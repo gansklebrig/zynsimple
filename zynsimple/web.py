@@ -118,6 +118,23 @@ def make_handler(bridge, pin):
                     self._send(200, dj.stick_modul().liste(q.get("pfad", [""])[0] or None))
                 except Exception as e:
                     self._send(200, {"fehler": str(e)})
+            elif path == "/speicher":
+                with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dj", "www",
+                                       "speicher.html"), "rb") as f:
+                    self._send(200, f.read(), "text/html; charset=utf-8")
+            elif path in ("/api/speicher", "/api/speicher/liste"):
+                if not self._authorized():
+                    return self._send(401, {"error": "pin"})
+                from . import dj
+                try:
+                    sp = dj.speicher_modul()
+                    if path == "/api/speicher":
+                        return self._send(200, {"platte": sp.platte(), "bereiche": sp.bereiche("frisch" in self.path)})
+                    from urllib.parse import parse_qs
+                    q = parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+                    self._send(200, sp.liste(q.get("bereich", [""])[0], q.get("pfad", [""])[0] or None))
+                except Exception as e:
+                    self._send(200, {"fehler": str(e)})
             elif path == "/api/fortschritt":
                 from . import fortschritt as fs
                 self._send(200, fs.als_dict())
@@ -288,6 +305,27 @@ def make_handler(bridge, pin):
                     sm.auswahl_vorbereiten(pfade)       # prüft Auswahl und Platz
                     start_import(bridge.zyngui, auswahl=pfade)
                     self._send(200, {"text": "Wird übernommen – Fortschritt auch am Zynthian-Display"})
+                except Exception as e:
+                    self._send(200, {"fehler": str(e)})
+                return
+            if self.path.split("?", 1)[0].startswith("/api/speicher/"):
+                if not self._authorized():
+                    return self._send(401, {"error": "pin"})
+                from . import dj
+                try:
+                    n = min(int(self.headers.get("Content-Length", 0)), 4 * 1024 * 1024)
+                    req = json.loads(self.rfile.read(n) or b"{}")
+                    sp = dj.speicher_modul()
+                    weg, bereich = self.path.split("?", 1)[0].rsplit("/", 1)[1], str(req.get("bereich", ""))
+                    if weg == "summe":
+                        return self._send(200, sp.summe(bereich, req.get("pfade") or []))
+                    if weg == "abwaehlen":
+                        return self._send(200, {"wahl": sp.abwaehlen(bereich, req.get("wahl") or [], req.get("pfad"))})
+                    if weg == "loeschen":
+                        return self._send(200, sp.loeschen(bereich, req.get("pfade") or []))
+                    if weg == "leeren":
+                        return self._send(200, sp.leeren(bereich))
+                    self._send(404, {"fehler": "gibt es nicht"})
                 except Exception as e:
                     self._send(200, {"fehler": str(e)})
                 return

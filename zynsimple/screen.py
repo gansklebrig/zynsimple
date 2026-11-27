@@ -185,7 +185,8 @@ class zynsimple_screen(zynthian_gui_base):
     # ------------------------------------------------------------------
     # Bedienung mit den Zynthian-Tasten: Drehregler/Pfeile wählen, SEL löst aus, BACK zurück
     # ------------------------------------------------------------------
-    FOKUS_MODES = ("more", "settings", "track", "newtrack", "autogain", "tuner", "looper", "stick", "lernen", "tasten")
+    FOKUS_MODES = ("more", "settings", "track", "newtrack", "autogain", "tuner", "looper", "stick", "lernen", "tasten",
+                   "speicher")
 
     def _fokus_ziele(self):
         roh = [(h[0], h[1], h[2], h[3], h[4], None) for h in getattr(self, "more_hits", [])] if self.mode == "more" \
@@ -379,6 +380,8 @@ class zynsimple_screen(zynthian_gui_base):
             self.draw_settings()
         elif self.mode == "stick":
             self.draw_stick()
+        elif self.mode == "speicher":
+            self.draw_speicher()
         elif self.mode == "lernen":
             self.draw_lernen()
         elif self.mode == "tasten":
@@ -449,6 +452,9 @@ class zynsimple_screen(zynthian_gui_base):
                 if self.strips:
                     self.selected = max(0, min(self.selected, len(self.strips) - 1))
             self.edit_tick2 = getattr(self, "edit_tick2", 0) + 1
+            if getattr(self, "spaet_meldung", None):       # Meldung aus einem Hintergrund-Faden (Speicher)
+                m_, self.spaet_meldung = self.spaet_meldung, None
+                self._flash(m_)
             g_ = getattr(self.bridge, "geraete", None)
             if g_ is not None and getattr(g_, "hinweis", None):
                 txt_, g_.hinweis = g_.hinweis, None
@@ -508,9 +514,20 @@ class zynsimple_screen(zynthian_gui_base):
             elif self.mode == "lernen":
                 self.tick_lernen()
             elif self.mode == "stick":
+                fr = self.stick.get("frage")
+                if fr and time.monotonic() > fr:        # „Wirklich löschen?“ ist abgelaufen
+                    self.stick["frage"] = None
+                    self.stick["neu"] = True
                 if self.stick.get("neu"):
                     self.stick["neu"] = False
                     self.draw_stick()
+            elif self.mode == "speicher":
+                sp = getattr(self, "speicher", {})
+                if sp.get("neu") or (sp.get("frage") and time.monotonic() > sp["frage"][1]):
+                    sp["neu"] = False
+                    if sp.get("frage") and time.monotonic() > sp["frage"][1]:
+                        sp["frage"] = None
+                    self.draw_speicher()
             elif self.mode == "update":
                 self.draw_update()
                 delay = 40
@@ -689,9 +706,10 @@ class zynsimple_screen(zynthian_gui_base):
     # ------------------------------------------------------------------
     # Stick-Browser: Inhalt von USB-Stick / SD-Karte, Alben und Titel antippen, gesammelt übernehmen
     # ------------------------------------------------------------------
-    def open_stick(self, pfad=None):
+    def open_stick(self, pfad=None, bereich=None):
+        """Stick durchblättern (Musik übernehmen) – oder mit bereich („musik“/„aufnahmen“) Eigenes zum Löschen."""
         self.stick = {"pfad": pfad, "daten": None, "wahl": set(), "seite": 0, "fehler": None, "neu": False,
-                      "summe": None, "erst": pfad is None}
+                      "summe": None, "erst": pfad is None, "bereich": bereich, "frage": None}
         self.mode = "stick"
         self.fokus_i = 0
         self._stick_laden(pfad)
@@ -704,6 +722,11 @@ class zynsimple_screen(zynthian_gui_base):
         def lauf():
             try:
                 from . import dj
+                if st.get("bereich"):
+                    st["daten"] = dj.speicher_modul().liste(st["bereich"], pfad)
+                    st["pfad"] = st["daten"]["pfad"]
+                    st["neu"] = True
+                    return
                 d = dj.stick_modul().liste(pfad)
                 # nur ein Stick steckt → gleich hinein
                 if pfad is None and len(d["eintraege"]) == 1 and st.get("erst"):
@@ -720,7 +743,10 @@ class zynsimple_screen(zynthian_gui_base):
         st = self.stick
         try:
             from . import dj
-            st["summe"] = dj.stick_modul().summe(st["wahl"]) if st["wahl"] else None
+            if st.get("bereich"):
+                st["summe"] = dj.speicher_modul().summe(st["bereich"], st["wahl"]) if st["wahl"] else None
+            else:
+                st["summe"] = dj.stick_modul().summe(st["wahl"]) if st["wahl"] else None
         except Exception:
             st["summe"] = None
 
@@ -737,7 +763,9 @@ class zynsimple_screen(zynthian_gui_base):
         from . import dj
         gr = dj.stick_modul().groesse
         cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
-        cv.create_text(20, 28, anchor="w", text="⇩ Musik übernehmen", font=self.f_big, fill=P["gold"])
+        loesch = bool(st.get("bereich"))
+        cv.create_text(20, 28, anchor="w", text=("🗑 Musik löschen" if st.get("bereich") == "musik" else "🗑 Aufnahmen löschen")
+                       if loesch else "⇩ Musik übernehmen", font=self.f_big, fill=P["rose"] if loesch else P["gold"])
         self._tbtn(W - 170, 8, W - 12, 50, "✕ Schließen", "k_close", font=self.f_small)
         d = st["daten"]
         if st["fehler"] or d is None:
@@ -750,7 +778,9 @@ class zynsimple_screen(zynthian_gui_base):
         cv.create_text(20, 66, anchor="w", text=self._clip_text(d["name"], W - 40, self.f_small), font=self.f_small,
                        fill=P["tx2"])
         zeilen = []
-        if d["eltern"] is not None and not (d["eltern"] == "" and len(dj.stick_modul().sticks()) <= 1):
+        if loesch:
+            zeilen.append(("hoch", None))       # ganz oben: zurück zur Speicher-Übersicht
+        elif d["eltern"] is not None and not (d["eltern"] == "" and len(dj.stick_modul().sticks()) <= 1):
             zeilen.append(("hoch", None))
         zeilen += [("eintrag", e) for e in d["eintraege"]]
         y0, y1 = 84, H - 74
@@ -758,7 +788,9 @@ class zynsimple_screen(zynthian_gui_base):
         pro = max(1, int((y1 - y0) // rh))
         seiten = max(1, math.ceil(len(zeilen) / pro))
         st["seite"] = min(st["seite"], seiten - 1)
-        if not d["eintraege"]:
+        if not d["eintraege"] and loesch:
+            cv.create_text(W / 2, (y0 + y1) / 2, text="Hier ist nichts (mehr).", font=self.f_mid, fill=P["tx2"])
+        elif not d["eintraege"]:
             diag = d.get("diagnose") or ["Hier ist keine Musik (mp3, flac, wav, m4a, ogg …)"]
             cv.create_text(W / 2, y0 + 40, text="Keine Musik gefunden – das sieht der Zynthian:" if d.get("diagnose")
                            else "", font=self.f_mid, fill=P["gold"])
@@ -768,7 +800,8 @@ class zynsimple_screen(zynthian_gui_base):
         for k, (art, e) in enumerate(zeilen[st["seite"] * pro:(st["seite"] + 1) * pro]):
             ya, yb = y0 + k * rh + 2, y0 + (k + 1) * rh - 2
             if art == "hoch":
-                self._tbtn(14, ya, W - 14, yb, "⟵  eine Ebene hoch", "k_hoch", font=self.f_small)
+                self._tbtn(14, ya, W - 14, yb, "⟵  zurück zum Speicher" if loesch and d.get("eltern") is None
+                           else "⟵  eine Ebene hoch", "k_hoch", font=self.f_small)
                 continue
             an = self._stick_gewaehlt(e["pfad"])
             self.rrect(14, ya, W - 14, yb, 12, fill="#2a2014" if an else P["card"],
@@ -818,12 +851,16 @@ class zynsimple_screen(zynthian_gui_base):
         else:
             cv.create_text((bx + W - lw - 20) / 2, (by0 + by1) / 2, text="Alben/Titel antippen ☐",
                            font=self.f_tiny, fill=P["tx2"])
-        if st["wahl"]:
-            self._tbtn(W - lw - 14, by0, W - 14, by1, "⇩ Übernehmen", "k_los", fill=P["gold"], fg=P["black"],
-                       font=self.f_mid)
+        knopf = "🗑 Löschen" if loesch else "⇩ Übernehmen"
+        if loesch and st.get("frage") and time.monotonic() < st["frage"]:
+            self._tbtn(W - lw - 14, by0, W - 14, by1, "Wirklich löschen?", "k_los", fill=P["rose"], fg="#ffffff",
+                       font=self.f_small)
+        elif st["wahl"]:
+            self._tbtn(W - lw - 14, by0, W - 14, by1, knopf, "k_los", fill=P["rose"] if loesch else P["gold"],
+                       fg="#ffffff" if loesch else P["black"], font=self.f_mid)
         else:
             self.rrect(W - lw - 14, by0, W - 14, by1, 14, fill=P["card"], outline=P["line"])
-            cv.create_text(W - lw / 2 - 14, (by0 + by1) / 2, text="⇩ Übernehmen", font=self.f_mid, fill=P["tx2"])
+            cv.create_text(W - lw / 2 - 14, (by0 + by1) / 2, text=knopf, font=self.f_mid, fill=P["tx2"])
 
     def stick_press(self, ev):
         h = None
@@ -849,11 +886,17 @@ class zynsimple_screen(zynthian_gui_base):
             self.fokus_i = 0
         elif art == "k_wahl":
             from . import dj
-            sm = dj.stick_modul()
-            if self._stick_gewaehlt(extra):
-                st["wahl"] = set(sm.abwaehlen(st["wahl"], extra))
+            st["frage"] = None
+            if st.get("bereich"):
+                sp = dj.speicher_modul()
+                st["wahl"] = set(sp.abwaehlen(st["bereich"], st["wahl"], extra) if self._stick_gewaehlt(extra)
+                                 else sp.waehlen(st["wahl"], extra))
             else:
-                st["wahl"] = set(sm.waehlen(st["wahl"], extra))
+                sm = dj.stick_modul()
+                if self._stick_gewaehlt(extra):
+                    st["wahl"] = set(sm.abwaehlen(st["wahl"], extra))
+                else:
+                    st["wahl"] = set(sm.waehlen(st["wahl"], extra))
             self._stick_summe()
         elif art == "k_alle":
             for e in (st["daten"] or {}).get("eintraege", []):
@@ -863,6 +906,24 @@ class zynsimple_screen(zynthian_gui_base):
         elif art == "k_nichts":
             st["wahl"].clear()
             st["summe"] = None
+        elif art == "k_los" and st.get("bereich"):
+            # Löschen: erst nachfragen (4 s), beim zweiten Tipp wirklich
+            if not (st.get("frage") and time.monotonic() < st["frage"]):
+                st["frage"] = time.monotonic() + 4
+            else:
+                st["frage"] = None
+                auswahl, bereich = sorted(st["wahl"]), st["bereich"]
+                st["wahl"], st["summe"] = set(), None
+
+                def weg():
+                    try:
+                        from . import dj
+                        res = dj.speicher_modul().loeschen(bereich, auswahl)
+                        self.spaet_meldung = res["text"]
+                    except Exception as e:
+                        self.spaet_meldung = str(e)
+                    self._stick_laden(st["pfad"])
+                threading.Thread(target=weg, daemon=True).start()
         elif art == "k_los":
             from . import start_import
             auswahl = sorted(st["wahl"])
@@ -878,6 +939,12 @@ class zynsimple_screen(zynthian_gui_base):
 
     def _stick_hoch(self):
         d = self.stick.get("daten") or {}
+        if self.stick.get("bereich"):
+            if d.get("eltern"):
+                self.fokus_i = 0
+                self._stick_laden(d["eltern"])
+                return self.draw_stick()
+            return self.open_speicher()
         if d.get("eltern") is None:
             return self.close_stick()
         if d.get("eltern") == "":
@@ -890,6 +957,120 @@ class zynsimple_screen(zynthian_gui_base):
         self.fokus_i = 0
         self._stick_laden(d["eltern"] or None)
         self.draw_stick()
+
+    # ------------------------------------------------------------------
+    # 💾 Speicher: was braucht Platz – mit zwei Tipps frei machen
+    # ------------------------------------------------------------------
+    def open_speicher(self):
+        alt = getattr(self, "speicher", {}) or {}
+        self.speicher = {"daten": alt.get("daten"), "fehler": None, "neu": False, "frage": None, "laeuft": None}
+        self.mode = "speicher"
+        self.fokus_i = 0
+        self._speicher_laden()
+        self.draw_speicher()
+
+    def _speicher_laden(self, frisch=False):
+        sp = self.speicher
+
+        def lauf():
+            try:
+                from . import dj
+                m = dj.speicher_modul()
+                sp["daten"], sp["platte"], sp["fehler"] = m.bereiche(frisch), m.platte(), None
+            except Exception as e:
+                sp["fehler"] = str(e)
+            sp["neu"] = True
+        threading.Thread(target=lauf, daemon=True).start()
+
+    def close_speicher(self):
+        self.mode = "mix"
+        self.sig = None
+
+    def draw_speicher(self):
+        cv = self.canvas
+        cv.delete("all")
+        self.trk_hits = []
+        W, H = self._geom()
+        sp = self.speicher
+        from . import dj
+        gr = dj.speicher_modul().groesse
+        cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
+        cv.create_text(20, 28, anchor="w", text="💾 Speicher", font=self.f_big, fill=P["gold"])
+        self._tbtn(W - 170, 8, W - 12, 50, "✕ Schließen", "s_close", font=self.f_small)
+        pl = sp.get("platte") or {}
+        if pl.get("gesamt"):
+            # Balken: belegt / frei
+            x0, x1, y = 20, W - 20, 66
+            anteil = pl["belegt"] / pl["gesamt"]
+            self.rrect(x0, y, x1, y + 14, 7, fill=P["card2"], outline=P["line"])
+            voll = P["rose"] if pl["frei"] < 3 * 2 ** 30 else P["gold"]
+            self.rrect(x0, y, x0 + max(14, (x1 - x0) * anteil), y + 14, 7, fill=voll, outline="")
+            cv.create_text(x0, y + 28, anchor="w", font=self.f_small, fill=P["champ"],
+                           text=f"{gr(pl['frei'])} frei von {gr(pl['gesamt'])}")
+            if pl["frei"] < 3 * 2 ** 30:
+                cv.create_text(x1, y + 28, anchor="e", font=self.f_tiny, fill=P["rose"],
+                               text="knapp – Updates brauchen bis zu 1,5 GB")
+        if sp.get("fehler") or sp.get("daten") is None:
+            cv.create_text(W / 2, H / 2, text=sp.get("fehler") or "Wird gemessen …", font=self.f_mid,
+                           fill=P["rose"] if sp.get("fehler") else P["tx2"], width=W - 80, justify="center")
+            return
+        liste = sp["daten"]
+        y0, y1 = 112, H - 12
+        if not liste:
+            cv.create_text(W / 2, (y0 + y1) / 2, text="Nichts zum Aufräumen gefunden.", font=self.f_mid, fill=P["tx2"])
+            return
+        rh = min(max(58, int(H / 7.5)), (y1 - y0) / len(liste))
+        for k, b in enumerate(liste):
+            ya, yb = y0 + k * rh + 3, y0 + (k + 1) * rh - 3
+            self.rrect(14, ya, W - 14, yb, 12, fill=P["card"], outline=P["line"])
+            bw = 230
+            cv.create_text(28, ya + (yb - ya) * 0.34, anchor="w", font=self.f_small, fill=P["champ"],
+                           text=self._clip_text(f"{b['name']}  ·  {gr(b['bytes'])}", W - bw - 60, self.f_small))
+            cv.create_text(28, ya + (yb - ya) * 0.72, anchor="w", font=self.f_tiny, fill=P["tx2"],
+                           text=self._clip_text(b["text"], W - bw - 60, self.f_tiny))
+            bx0, bx1 = W - bw - 22, W - 22
+            if sp.get("laeuft") == b["id"]:
+                cv.create_text((bx0 + bx1) / 2, (ya + yb) / 2, text="Wird gelöscht …", font=self.f_small, fill=P["gold"])
+            elif b["art"] == "durchsehen":
+                self._tbtn(bx0, ya + 6, bx1, yb - 6, "Durchsehen ›", "s_auf", b["id"], font=self.f_small)
+            elif b["leer"]:
+                cv.create_text((bx0 + bx1) / 2, (ya + yb) / 2, text="leer", font=self.f_small, fill=P["tx2"])
+            elif sp.get("frage") and sp["frage"][0] == b["id"] and time.monotonic() < sp["frage"][1]:
+                self._tbtn(bx0, ya + 6, bx1, yb - 6, "Wirklich leeren?", "s_leeren", b["id"], fill=P["rose"],
+                           fg="#ffffff", font=self.f_small)
+            else:
+                self._tbtn(bx0, ya + 6, bx1, yb - 6, "🗑 Leeren", "s_leeren", b["id"], font=self.f_small)
+
+    def speicher_press(self, ev):
+        h = None
+        for hh in reversed(getattr(self, "trk_hits", [])):
+            if hh[0] <= ev.x <= hh[2] and hh[1] <= ev.y <= hh[3]:
+                h = hh
+                break
+        if not h:
+            return
+        art, extra = h[4], h[5]
+        sp = self.speicher
+        if art == "s_close":
+            return self.close_speicher()
+        if art == "s_auf":
+            return self.open_stick(None, bereich=extra)
+        if art == "s_leeren":
+            if not (sp.get("frage") and sp["frage"][0] == extra and time.monotonic() < sp["frage"][1]):
+                sp["frage"] = (extra, time.monotonic() + 4)
+            else:
+                sp["frage"], sp["laeuft"] = None, extra
+
+                def weg():
+                    try:
+                        from . import dj
+                        self.spaet_meldung = dj.speicher_modul().leeren(extra)["text"]
+                    except Exception as e:
+                        self.spaet_meldung = str(e)
+                    sp["laeuft"] = None
+                    self._speicher_laden(frisch=True)
+                threading.Thread(target=weg, daemon=True).start()
+        self.draw_speicher()
 
     def close_stick(self):
         self.mode = "mix"
@@ -1833,6 +2014,8 @@ class zynsimple_screen(zynthian_gui_base):
             return self.settings_press(ev)
         if self.mode == "stick":
             return self.stick_press(ev)
+        if self.mode == "speicher":
+            return self.speicher_press(ev)
         if self.mode == "lernen":
             return self.lern_press(ev)
         if self.mode == "tasten":
@@ -2188,7 +2371,15 @@ class zynsimple_screen(zynthian_gui_base):
             upd = updater.status.get("available") and updater.status.get("latest")
         except Exception:
             upd = None
+        try:
+            from . import dj as _dj
+            _sp = _dj.speicher_modul()
+            _pl = _sp.platte()
+            _frei = f"{_sp.groesse(_pl['frei'])} frei" if _pl["gesamt"] else "Platz schaffen"
+        except Exception:
+            _frei = "Platz schaffen"
         items = [("update", f"⬇ Update {upd} installieren" if upd else "⬇ Aktualisieren", "ZynSimple · holt die neueste Version"),
+                 ("speicher", "💾 Speicher", f"{_frei} · Musik, Aufnahmen, alte Versionen löschen"),
                  ("help", "? Hilfe", "erklärt Bildschirm und Tasten"),
                  ("newtrack", "＋ Neue Spur", "Eingang, Handpan, Gesang, Synth …"),
                  ("fxview", "Alle Effekte", "auch mit der CTRL-Taste"),
@@ -2356,6 +2547,8 @@ class zynsimple_screen(zynthian_gui_base):
                     self.open_synth_browser()
                 elif art == "settings":
                     self.open_settings()
+                elif art == "speicher":
+                    return self.open_speicher()
                 return
 
     def open_expert(self):
@@ -4736,6 +4929,8 @@ class zynsimple_screen(zynthian_gui_base):
             self.close_tool()
         elif self.mode == "stick":
             self._stick_hoch()
+        elif self.mode == "speicher":
+            self.close_speicher()
         elif self.mode == "lernen":
             self.lern_ab()
         elif self.mode == "tasten":

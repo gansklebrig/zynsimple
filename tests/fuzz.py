@@ -24,6 +24,43 @@ os.environ.setdefault("HOME", tempfile.mkdtemp())
 
 # ---------- Canvas-Ersatz ----------
 from canvas_attrappe import C  # noqa: E402
+
+# ---------- Speicher: Übungs-Ordner statt der echten Zynthian-Daten ----------
+import importlib.util as _ilu  # noqa: E402
+_SP_TMP = tempfile.mkdtemp()
+_spec = _ilu.spec_from_file_location("zs_dj_speicher", os.path.join(REPO, "dj", "speicher.py"))
+_SP = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(_SP)
+sys.modules["zs_dj_speicher"] = _SP
+_SP.DATEN = _SP_TMP
+_SP.DJ = os.path.join(_SP_TMP, "dj")
+_SP.MUSIK = os.path.join(_SP.DJ, "MUSIK gekauft")
+_SP.STEMS = os.path.join(_SP.MUSIK, "Stems")
+_SP.DB = os.path.join(_SP.DJ, ".mixxx", "mixxxdb.sqlite")
+_SP.AUFNAHMEN = os.path.join(_SP_TMP, "capture")
+_SP.IMRES = os.path.join(_SP_TMP, "imres")
+_SP._EIGEN = {os.path.realpath(_SP.STEMS)}
+_SP.SYSTEM_BEFEHLE = []
+_SP._system_reste = lambda: 50 << 20
+
+
+def speicher_fuellen():
+    for rel in ["Künstler A/Album 1/01 Lied.mp3", "Künstler A/Album 1/02 Lied.flac", "Künstler B/Album/x.mp3", "lose.mp3",
+                "Stems/x.stem.mp4"]:
+        q = os.path.join(_SP.MUSIK, rel)
+        os.makedirs(os.path.dirname(q), exist_ok=True)
+        if not os.path.exists(q):
+            with open(q, "wb") as f:
+                f.write(b"\0" * 70000)
+    for rel in ["capture/auftritt-1.wav", "imres/seite.alt-20260101-1/a.txt", "imres/seite.alt-20260102-1/a.txt"]:
+        q = os.path.join(_SP_TMP, rel)
+        os.makedirs(os.path.dirname(q), exist_ok=True)
+        if not os.path.exists(q):
+            with open(q, "wb") as f:
+                f.write(b"\0" * 2000000)
+
+
+speicher_fuellen()
 JOBS = []          # (fällig, id, fn)
 JOB_N = [0]
 UHR = [0.0]
@@ -317,7 +354,7 @@ def schritt():
     else:
         # direkt in einen Modus springen (damit alle Seiten oft genug drankommen)
         ziel = random.choice(["track", "newtrack", "settings", "tool_autogain", "tool_tuner", "tool_looper", "xy", "fxview",
-                              "help", "more", "tasten", "editor", "lernen", "geraetneu"])
+                              "help", "more", "tasten", "editor", "lernen", "geraetneu", "speicher", "speicher_musik"])
         VERLAUF.append(("springe", ziel))
         if ziel == "track": o.open_track(1)
         elif ziel == "newtrack": o.open_newtrack()
@@ -333,6 +370,8 @@ def schritt():
         elif ziel == "synth": o.open_synth_browser()
         elif ziel == "lernen": o.open_lernen()
         elif ziel == "geraetneu": o.mode = "mix"; o.neues_geraet(random.choice(["Keytar", "Arturia BeatStep Pro"]))
+        elif ziel == "speicher": speicher_fuellen(); o.open_speicher()
+        elif ziel == "speicher_musik": o.open_stick(None, bereich=random.choice(["musik", "aufnahmen"]))
 
 
 
