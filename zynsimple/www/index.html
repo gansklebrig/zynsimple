@@ -1227,7 +1227,12 @@
         if (r.error && r.error !== 'pin') alert(r.error);
         appsZeigen(false);
       };
-      z.appendChild(t); z.appendChild(b); box.appendChild(z);
+      z.appendChild(t);
+      if (wer === 'tekk' && a.aktiv) {                 // läuft die Tekk-Maschine, hat sie ihre eigene Seite fürs Handy
+        const l = document.createElement('a'); l.className = 'btn'; l.textContent = 'Fernbedienung';
+        l.href = 'http://' + location.hostname + ':8085/'; l.target = '_blank'; l.style.textDecoration = 'none'; z.appendChild(l);
+      }
+      z.appendChild(b); box.appendChild(z);
     }
     clearTimeout(appsTimer);
     if (laeuft) appsTimer = setTimeout(() => appsZeigen(false), 2500);
