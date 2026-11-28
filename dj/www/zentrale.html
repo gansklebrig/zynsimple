@@ -169,6 +169,7 @@
       <div class="werkzeug">
         <input type="search" id="suche" placeholder="Suchen: Interpret, Titel, Album, Genre, Ordner …">
         <select id="ordner"><option value="">Alle Ordner</option></select>
+        <select id="kiste"><option value="">Alle Titel</option></select>
         <select id="sortierung">
           <option value="az">Interpret A–Z</option><option value="titel">Titel A–Z</option><option value="album">Album</option>
           <option value="neu">Zuletzt dazu</option><option value="sterne">★ zuerst</option><option value="bpm">BPM</option>
@@ -276,6 +277,8 @@
   <button id="a-stems">≋ Stems erzeugen</button>
   <button id="a-analyse">♩ Neu analysieren</button>
   <button id="a-verschieben">↦ Verschieben</button>
+  <button id="a-kiste">＋ In Kiste</button>
+  <button id="a-raus" hidden>− Aus Kiste</button>
   <button id="a-deckA">→ Deck A</button><button id="a-deckB">→ Deck B</button>
   <button id="a-laden">⇩ Herunterladen</button>
   <button id="a-loeschen" class="gefahr">🗑 Löschen</button>
@@ -305,6 +308,16 @@
   <label>Ordner (neu oder vorhanden)</label><input id="d-v-ziel" list="ordnerliste">
   <div class="reihe" style="margin-top:14px; justify-content:flex-end">
     <button id="d-v-ab">Abbrechen</button><button class="haupt" id="d-v-ok">Verschieben</button>
+  </div>
+</dialog>
+<dialog id="d-kiste">
+  <h2>In eine Kiste legen</h2>
+  <p class="klein">Kisten sammeln Titel für ein Set – in Mixxx links unter „Plattenkisten“ (auch für Auto-DJ).</p>
+  <div id="d-k-liste" class="reihe" style="margin:8px 0"></div>
+  <label>oder neue Kiste</label><input id="d-k-neu" placeholder="z. B. Feuerinsel Donnerstag">
+  <div class="reihe" style="margin-top:14px; justify-content:space-between">
+    <button class="gefahr" id="d-k-weg" hidden>🗑 Diese Kiste löschen</button>
+    <span><button id="d-k-ab">Abbrechen</button> <button class="haupt" id="d-k-ok">Neue Kiste anlegen</button></span>
   </div>
 </dialog>
 <dialog id="d-pin">
@@ -405,10 +418,10 @@ $$("[data-modus]").forEach(b => b.onclick = async () => {
 $$("[data-dj]").forEach(b => b.onclick = () => tu("/api/dj", { befehl: b.dataset.dj }));
 
 // ---- Musik
-let TITEL = [], GESAMT = 0, WAHL = new Map(), SORT = "az";
+let TITEL = [], GESAMT = 0, WAHL = new Map(), SORT = "az", KISTEN = [];
 async function musikLaden(mehr) {
   const start = mehr ? TITEL.length : 0;
-  const q = new URLSearchParams({ q: $("#suche").value, sort: SORT, ordner: $("#ordner").value, start, limit: 300 });
+  const q = new URLSearchParams({ q: $("#suche").value, sort: SORT, ordner: $("#ordner").value, kiste: $("#kiste").value, start, limit: 300 });
   let j;
   try { j = await api("/api/musik?" + q); } catch (e) { toast(e.message, true); return; }
   TITEL = mehr ? TITEL.concat(j.titel) : j.titel; GESAMT = j.gesamt;
@@ -417,6 +430,10 @@ async function musikLaden(mehr) {
     o.innerHTML = `<option value="">Alle Ordner</option>` + j.ordner.map(x => `<option>${esc(x)}</option>`).join("");
     o.value = alt;
     $("#ordnerliste").innerHTML = j.ordner.map(x => `<option value="${esc(x)}">`).join("");
+    KISTEN = j.kisten || [];
+    const k = $("#kiste"), kalt = k.value;
+    k.innerHTML = `<option value="">Alle Titel</option>` + KISTEN.filter(x => x.id).map(x => `<option value="${x.id}">📦 ${esc(x.name)} (${x.anzahl})</option>`).join("");
+    k.value = kalt;
     $("#genres").innerHTML = [...new Set(TITEL.map(t => t.genre).filter(Boolean))].sort().map(x => `<option value="${esc(x)}">`).join("");
   }
   $("#mixxx-hinweis").hidden = !j.mixxx;
@@ -453,6 +470,29 @@ $("#alle").onchange = e => { if (e.target.checked) TITEL.forEach(t => WAHL.set(t
 $$("th[data-sort]").forEach(th => th.onclick = () => { SORT = th.dataset.sort; $("#sortierung").value = SORT; musikLaden(); });
 $("#sortierung").onchange = e => { SORT = e.target.value; musikLaden(); };
 $("#ordner").onchange = () => musikLaden();
+$("#kiste").onchange = () => { WAHL.clear(); musikLaden(); };
+$("#a-kiste").onclick = () => {
+  const ids = [...WAHL.values()].filter(t => t.id).map(t => t.id);
+  if (!ids.length) return toast("Nur Titel, die schon in Mixxx sind (ohne NEU), können in eine Kiste", true);
+  $("#d-k-liste").innerHTML = KISTEN.filter(x => x.id).map(x => `<button data-k="${x.id}">📦 ${esc(x.name)}</button>`).join("") || `<span class="klein">Noch keine Kisten.</span>`;
+  $("#d-k-weg").hidden = !$("#kiste").value; $("#d-k-neu").value = ""; $("#d-kiste").showModal();
+};
+$("#d-k-liste").onclick = async e => {
+  const b = e.target.closest("[data-k]"); if (!b) return; $("#d-kiste").close();
+  await tu("/api/kiste", { was: "hinzu", kiste: +b.dataset.k, ids: [...WAHL.values()].filter(t => t.id).map(t => t.id) }); musikLaden();
+};
+$("#d-k-ok").onclick = async () => {
+  const name = $("#d-k-neu").value.trim(); if (!name) return toast("Name für die neue Kiste fehlt", true);
+  $("#d-kiste").close(); await tu("/api/kiste", { was: "neu", name, ids: [...WAHL.values()].filter(t => t.id).map(t => t.id) }); musikLaden();
+};
+$("#d-k-ab").onclick = () => $("#d-kiste").close();
+$("#d-k-weg").onclick = async e => {
+  const b = e.target;
+  if (!b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = "Wirklich löschen?"; return; }
+  b.classList.remove("frage"); b.textContent = "🗑 Diese Kiste löschen"; $("#d-kiste").close();
+  await tu("/api/kiste", { was: "loeschen", kiste: +$("#kiste").value }); $("#kiste").value = ""; musikLaden();
+};
+$("#a-raus").onclick = async () => { await tu("/api/kiste", { was: "entfernen", kiste: +$("#kiste").value, ids: [...WAHL.values()].filter(t => t.id).map(t => t.id) }); WAHL.clear(); musikLaden(); };
 let suchT; $("#suche").oninput = () => { clearTimeout(suchT); suchT = setTimeout(() => musikLaden(), 250); };
 $("#mehr").onclick = () => musikLaden(true);
 
@@ -464,6 +504,7 @@ function auswahlLeiste() {
   $("#a-analyse").disabled = !mitId.length || ST.mixxx;
   $("#a-tags").disabled = !n;
   $("#a-laden").hidden = n !== 1;
+  $("#a-raus").hidden = !$("#kiste").value;
 }
 $("#a-nichts").onclick = () => { WAHL.clear(); $("#alle").checked = false; zeichnen(); };
 $("#a-stems").onclick = async () => { await tu("/api/musik/stems", { pfade: [...WAHL.keys()] }); };

@@ -32,6 +32,8 @@ with open(os.path.join(T, "capture", "set.wav"), "wb") as f:
 DB = os.path.join(DJ, ".mixxx", "mixxxdb.sqlite")
 c = sqlite3.connect(DB)
 c.execute("CREATE TABLE track_locations (id INTEGER PRIMARY KEY, location TEXT, filename TEXT, directory TEXT, filesize INTEGER, fs_deleted INTEGER DEFAULT 0)")
+c.execute("CREATE TABLE crates (id INTEGER PRIMARY KEY, name TEXT UNIQUE, count INTEGER, show INTEGER, locked INTEGER, autodj_source INTEGER)")
+c.execute("CREATE TABLE crate_tracks (crate_id INTEGER, track_id INTEGER, UNIQUE(crate_id, track_id))")
 c.execute("CREATE TABLE library (id INTEGER PRIMARY KEY, artist TEXT, title TEXT, album TEXT, genre TEXT, year TEXT, bpm REAL, "
           "key_id INTEGER, key TEXT, rating INTEGER, duration REAL, comment TEXT, location INTEGER, mixxx_deleted INTEGER DEFAULT 0, "
           "datetime_added TEXT, tracknumber TEXT)")
@@ -98,6 +100,17 @@ soll("nächsten Start" in r.get("text", "") and c.execute("SELECT genre FROM lib
 mixxx["laeuft"] = False
 soll(z.aenderungen_anwenden() == 1 and c.execute("SELECT genre FROM library WHERE id=2").fetchone()[0] == "Techno", "beim DJ-Start übernommen")
 c.close()
+r = post("/api/kiste", {"was": "neu", "name": "Feuerinsel", "ids": [1, 2]})
+k = get("/api/musik")["kisten"]
+soll(k and k[0]["name"] == "Feuerinsel" and k[0]["anzahl"] == 2, "Kiste angelegt: " + r.get("text", ""))
+soll(get("/api/musik?kiste=%d" % k[0]["id"])["gesamt"] == 2, "Filter nach Kiste")
+post("/api/kiste", {"was": "entfernen", "kiste": k[0]["id"], "ids": [2]})
+soll(get("/api/musik?kiste=%d" % k[0]["id"])["gesamt"] == 1, "aus der Kiste entfernt")
+mixxx["laeuft"] = True
+r = post("/api/kiste", {"was": "hinzu", "kiste": k[0]["id"], "ids": [2]})
+mixxx["laeuft"] = False
+soll("gemerkt" in r.get("text", "") and z.aenderungen_anwenden() == 1 and get("/api/musik?kiste=%d" % k[0]["id"])["gesamt"] == 2,
+     "Kiste während DJ-Pult: beim Start übernommen")
 r = post("/api/musik/stems", {"pfade": ["Band/Album/Lied 1.mp3"]})
 soll(os.path.exists(os.path.join(M, "Stems erzeugen", "Lied 1.mp3")), "Stems eingereiht")
 r = post("/api/musik/loeschen", {"pfade": ["../../etc/passwd"]})

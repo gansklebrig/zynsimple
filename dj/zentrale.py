@@ -220,7 +220,7 @@ def _db(rw=False):
     return sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
 
 
-def musik(q="", sortierung="az", start=0, limit=200, ordner=""):
+def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste=""):
     woerter = [w for w in re.findall(r"[^\W_]+", str(q or ""), re.U)][:8]
     stems = _stem_namen()
     titel, bekannt = [], set()
@@ -263,6 +263,17 @@ def musik(q="", sortierung="az", start=0, limit=200, ordner=""):
                     "genre": "", "year": "", "bpm": 0, "key": "", "rating": 0, "dauer": 0, "comment": "", "pfad": rel,
                     "groesse": g, "stems": name.lower() in stems, "neu": True})
     alle = neu + titel
+    if kiste:
+        con = _db()
+        ids = set()
+        if con is not None:
+            try:
+                ids = {r[0] for r in con.execute("SELECT track_id FROM crate_tracks WHERE crate_id = ?", (int(kiste),))}
+            except (sqlite3.OperationalError, ValueError):
+                pass
+            finally:
+                con.close()
+        alle = [t for t in alle if t["id"] in ids]
     if ordner:
         o = ordner.strip("/") + "/"
         alle = [t for t in alle if (t["pfad"] or "").startswith(o)]
@@ -271,7 +282,7 @@ def musik(q="", sortierung="az", start=0, limit=200, ordner=""):
         alle = [t for t in alle if wl in " ".join(str(t[k]) for k in ("artist", "title", "album", "genre", "pfad")).lower()]
     gesamt = len(alle)
     return {"titel": alle[int(start):int(start) + int(limit)], "gesamt": gesamt, "mixxx": speicher._mixxx_laeuft(),
-            "ordner": ordner_liste()}
+            "ordner": ordner_liste(), "kisten": kisten()}
 
 
 def ordner_liste():
@@ -337,6 +348,10 @@ def aenderungen_anwenden(con=None):
     n = 0
     try:
         for a in offen:
+            if a.get("art") == "kiste":
+                _kiste_anwenden(con, a)
+                n += 1
+                continue
             felder = {k: (TAG_FELDER[k](v) if v not in (None, "") else ("" if TAG_FELDER[k] is str else 0))
                       for k, v in (a.get("felder") or {}).items() if k in TAG_FELDER}
             if not felder:
@@ -350,6 +365,71 @@ def aenderungen_anwenden(con=None):
             con.close()
     _aenderungen_schreiben([])
     return n
+
+
+# ---- Kisten (Crates in Mixxx): Titel für ein Set sammeln
+def kisten():
+    con = _db()
+    if con is None:
+        return []
+    try:
+        rows = con.execute("SELECT c.id, c.name, (SELECT COUNT(*) FROM crate_tracks t WHERE t.crate_id = c.id) "
+                           "FROM crates c ORDER BY c.name COLLATE NOCASE").fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    finally:
+        con.close()
+    offen = [a for a in _aenderungen() if a.get("art") == "kiste" and a.get("was") == "neu"]
+    return [{"id": r[0], "name": r[1], "anzahl": r[2]} for r in rows] + \
+           [{"id": None, "name": a["name"], "anzahl": len(a.get("ids") or []), "gemerkt": True} for a in offen]
+
+
+def _kiste_id(con, a):
+    if a.get("kiste"):
+        return int(a["kiste"])
+    name = str(a.get("name") or "").strip()[:80]
+    if not name:
+        raise ValueError("Name fehlt")
+    r = con.execute("SELECT id FROM crates WHERE name = ?", (name,)).fetchone()
+    if r:
+        return r[0]
+    return con.execute("INSERT INTO crates (name, count, show, locked, autodj_source) VALUES (?, 0, 1, 0, 0)", (name,)).lastrowid
+
+
+def _kiste_anwenden(con, a):
+    was = a.get("was")
+    if was == "loeschen":
+        con.execute("DELETE FROM crate_tracks WHERE crate_id = ?", (int(a["kiste"]),))
+        con.execute("DELETE FROM crates WHERE id = ?", (int(a["kiste"]),))
+        return
+    kid = _kiste_id(con, a)
+    for i in a.get("ids") or []:
+        if was == "entfernen":
+            con.execute("DELETE FROM crate_tracks WHERE crate_id = ? AND track_id = ?", (kid, int(i)))
+        else:
+            con.execute("INSERT OR IGNORE INTO crate_tracks (crate_id, track_id) VALUES (?, ?)", (kid, int(i)))
+    con.execute("UPDATE crates SET count = (SELECT COUNT(*) FROM crate_tracks WHERE crate_id = ?) WHERE id = ?", (kid, kid))
+
+
+def kiste_aendern(was, kiste=None, name=None, ids=()):
+    """was: neu (name, ids) · hinzu (kiste, ids) · entfernen (kiste, ids) · loeschen (kiste)."""
+    if was not in ("neu", "hinzu", "entfernen", "loeschen"):
+        raise ValueError("Unbekannt")
+    a = {"art": "kiste", "was": was, "kiste": kiste, "name": name, "ids": [int(i) for i in ids or []]}
+    with _lock:
+        if speicher._mixxx_laeuft():
+            _aenderungen_schreiben(_aenderungen() + [a])
+            return "✓ gemerkt – das DJ-Pult läuft gerade, die Kiste wird beim nächsten Start angepasst"
+        con = _db(rw=True)
+        if con is None:
+            raise ValueError("Noch keine Bibliothek – das DJ-Pult einmal starten")
+        try:
+            _kiste_anwenden(con, a)
+            con.commit()
+        finally:
+            con.close()
+    return {"neu": f"✓ Kiste „{name}“ angelegt", "hinzu": f"✓ {len(a['ids'])} Titel in die Kiste",
+            "entfernen": f"✓ {len(a['ids'])} Titel aus der Kiste", "loeschen": "🗑 Kiste gelöscht (die Titel bleiben)"}[was]
 
 
 def tags_setzen(eintraege):
@@ -753,7 +833,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, status())
             if p == "/api/musik":
                 return self.antwort(200, musik(q.get("q", [""])[0], q.get("sort", ["az"])[0], int(q.get("start", ["0"])[0]),
-                                               int(q.get("limit", ["200"])[0]), q.get("ordner", [""])[0]))
+                                               int(q.get("limit", ["200"])[0]), q.get("ordner", [""])[0], q.get("kiste", [""])[0]))
             if p == "/api/datei":
                 bereich = q.get("bereich", ["musik"])[0]
                 if bereich == "musik":
@@ -802,6 +882,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": einlesen()})
             if p == "/api/aufnahmen/loeschen":
                 return self.antwort(200, aufnahmen_loeschen(d.get("pfade") or []))
+            if p == "/api/kiste":
+                return self.antwort(200, {"ok": True, "text": kiste_aendern(d.get("was", ""), d.get("kiste"), d.get("name"),
+                                                                            d.get("ids") or [])})
             if p == "/api/ordner/neu":
                 return self.antwort(200, {"ok": True, "text": ordner_neu(d.get("pfad", ""))})
             if p == "/api/modus":

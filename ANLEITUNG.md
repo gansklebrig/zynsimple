@@ -73,6 +73,12 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.35 – Kisten in der Zentrale
+
+- **Zentrale → Musik → ＋ In Kiste:** Titel für ein Set sammeln (z. B. „Feuerinsel Donnerstag“). In Mixxx stehen sie links
+  unter „Plattenkisten“ – auch als Quelle für Auto-DJ. Oben „Alle Titel ▾“ zeigt nur eine Kiste; dort gibt es „− Aus Kiste“
+  und „Kiste löschen“ (die Titel bleiben). Läuft gerade das DJ-Pult, wird die Änderung beim nächsten Start übernommen.
+
 ## Neu in Version 6.34 – Fehler behoben (mit echtem Mixxx geprüft)
 
 - **Übersteuerungs-Schutz im DJ-Pult** hat nie ausgelöst: er hörte auf einen Mixxx-Regler, den es nicht gibt. Jetzt richtig.
