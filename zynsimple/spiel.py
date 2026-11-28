@@ -19,7 +19,7 @@ APPS = {
                  "install_log": "/tmp/bardhero-install.log", "zweige": ("stabil", "main")},
     "tekk": {"name": "Tekk-Maschine", "befehl": "/usr/local/bin/tekk-maschine", "app": "/zynthian/zynthian-my-data/tekk-maschine",
              "repo": "gansklebrig/tekkkeee", "datei": "maschine.py", "app_log": "/tmp/tekk-app-install.log",
-             "install_log": "/tmp/tekk-install.log", "zweige": ("stabil", "main"), "groesse": 36_000_000},
+             "install_log": "/tmp/tekk-install.log", "zweige": ("stabil", "main"), "groesse": 115_000_000},
 }
 _A = APPS["bardhero"]
 BEFEHL, APP, REPO, APP_LOG, INSTALL_LOG = _A["befehl"], _A["app"], _A["repo"], _A["app_log"], _A["install_log"]
@@ -44,7 +44,8 @@ def app_laden(wer="bardhero"):
     if not os.path.isdir(os.path.dirname(a["app"])):
         return False, f"{name} läuft nur auf dem Zynthian"
     fs.start(f"{name} wird geladen", [("Herunterladen", 60), ("Installieren", 40)])
-    tmp = tempfile.mkdtemp(prefix=f"{wer}-app-")
+    # auf der Karte arbeiten, nicht in /tmp (liegt im Arbeitsspeicher, zu klein für 150 MB Klänge)
+    tmp = tempfile.mkdtemp(prefix=f".{wer}-update-", dir=os.path.dirname(a["app"]))
     try:
         daten = None
         for zweig in a["zweige"]:
@@ -53,23 +54,22 @@ def app_laden(wer="bardhero"):
                 with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ZynSimple"}),
                                             timeout=60) as r:
                     total = int(r.headers.get("Content-Length") or 0) or a.get("groesse", 3_000_000)
-                    teile, n = [], 0
-                    while True:
-                        b = r.read(64 * 1024)
-                        if not b:
-                            break
-                        teile.append(b)
-                        n += len(b)
-                        fs.teil(bytes_=n, anteil=min(0.97, n / total))
-                    daten = b"".join(teile)
+                    n = 0
+                    with open(os.path.join(tmp, "app.zip"), "wb") as f:      # gleich auf die Karte – nicht erst alles im Arbeitsspeicher sammeln
+                        while True:
+                            b = r.read(256 * 1024)
+                            if not b:
+                                break
+                            f.write(b)
+                            n += len(b)
+                            fs.teil(bytes_=n, anteil=min(0.97, n / total))
+                    daten = True
                 break
             except Exception as e:
                 log.info(f"ZynSimple: {name} von {zweig}: {e}")
         if not daten:
             raise RuntimeError("Kein Internet oder GitHub nicht erreichbar")
         zp = os.path.join(tmp, "app.zip")
-        with open(zp, "wb") as f:
-            f.write(daten)
         with zipfile.ZipFile(zp) as z:
             for name in z.namelist():
                 if name.startswith("/") or ".." in name.split("/"):
@@ -81,7 +81,7 @@ def app_laden(wer="bardhero"):
         fs.schritt(1, f"{name} wird installiert")
         with open(a["app_log"], "w") as logf:
             rc = subprocess.call(["bash", os.path.join(src, "install.sh")], stdout=logf, stderr=subprocess.STDOUT,
-                                 timeout=300)
+                                 timeout=600)
         if rc != 0 or not eingerichtet(wer):
             raise RuntimeError("Installation fehlgeschlagen – Protokoll: " + a["app_log"])
         fs.fertig(f"{name} ist installiert")

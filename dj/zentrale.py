@@ -819,8 +819,15 @@ def app_update(wer):
     import tempfile
     import zipfile
     a = APPS[wer]
-    tmp = tempfile.mkdtemp(prefix=f"{wer}-zentrale-")
+    # auf der Karte arbeiten, nicht in /tmp: /tmp liegt im Arbeitsspeicher und ist für 150 MB Klänge (ZIP + ausgepackt) zu klein
+    ort = os.path.dirname(a["app"])
+    for alt in glob.glob(os.path.join(ort, f".{wer}-update-*")):
+        shutil.rmtree(alt, ignore_errors=True)
+    tmp = tempfile.mkdtemp(prefix=f".{wer}-update-", dir=ort)
     try:
+        frei = shutil.disk_usage(ort).free
+        if frei < 500_000_000:
+            raise RuntimeError(f"Zu wenig Platz auf der Karte ({ort}): {frei / 1e6:.0f} MB frei, 500 MB nötig")
         _app_lauf.pop(wer + "/fehler", None)
         zp = os.path.join(tmp, "app.zip")
         ok = False
