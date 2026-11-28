@@ -35,18 +35,44 @@ SCHLIESSEN_NACH = 90
 SOCK = "/tmp/zynsimple-dj-menue.sock"
 SCHRIFT = "DejaVu Sans"
 
-HILFE = [
-    ("Unten am Bildschirm", "steht immer, was die 4 Regler und F1–F4 gerade tun – bei jeder Bewegung kommt ein Hinweis"),
-    ("Titel laden", "Regler 1 (Ebene Mischen) oder ▲▼ wählen · SEL lädt ins freie Deck · Regler 1/2 drücken = Deck A/B"),
-    ("Abspielen & Mischen", "am DDJ: PLAY ▶, Fader, Crossfader · SYNC drücken = Tempo passt sich an"),
-    ("Ebenen (MIXER)", "MISCHEN: Titel · Kopfhörer · Filter A/B  │  EFFEKTE: 2 Effekte + Loops  │  HANDPAN: Eingang, Effekt, Lautstärken"),
-    ("F1–F4", "Mischen: Stems Drums/Bass/Melodie/Vocals (ALT = Deck B) · Effekte: Loop 4/8/16/aus · Handpan: an/aus, Effekt"),
-    ("Schnelltasten", "CTRL Vorhören A → B → aus · PLAY Deck A ▶/❚❚ (ALT: B) · ALT+PAD Auto-DJ · REC Aufnahme · PAD Handpan · TEMPO tippen (ALT: Sync) · ZS3 große Liste"),
-    ("Handy, Sterne, Cues", "Musik am Handy suchen: zynthian.local:8090 · ALT + ▲▼ = Sterne (ab ★★★★ in „★ Favoriten“) · "
-                            "Hot Cues: Pads am DDJ (SHIFT + Pad = löschen)"),
-    ("Panik", "STOP: alle Effekte und Filter aus · Ausschalten: BACK 3 s → System-Menü"),
-    ("Menü", "☰ oben rechts, MENU kurz oder BACK 3 s halten – auch mit den Tasten bedienbar"),
+# Regler je Ebene (wie im Mixxx-Mapping): (Ebene, Farbe, nur ohne DDJ?, [(R1 drehen, drücken, ALT)…], F1–F4)
+EBENEN = [
+    ("MISCHEN", "gold", False, [("Titel wählen", "laden", "Titel schnell"), ("Überblenden A⇄B¹", "Mitte", "Gesamtlautstärke"),
+                                ("Filter A", "aus", "Tempo A"), ("Filter B", "aus", "Tempo B")],
+     "Spuren Deck A (ALT: B) · sonst Sampler"),
+    ("DECK A / B", "gelb", True, [("Tiefen", "Bass weg", "Tempo"), ("Mitten", "normal", "Vorverstärkung"),
+                                  ("Höhen", "normal", "Filter"), ("Lautstärke", "100 %", "Takt anschieben")],
+     "Spuren dieses Decks"),
+    ("HANDPAN", "rot", False, [("Handpan laut", "normal", ""), ("Handpan-Effekt", "an/aus", "Charakter"),
+                               ("Gesamtlautstärke", "normal", ""), ("Effekt wählen²", "an/aus", "")],
+     "Handpan an/aus · Effekt · nächster · Durchsage"),
+    ("CTRL halten = EFFEKTE", "gruen", False, [("Effekt 1 Stärke", "an/aus", "Charakter"), ("Effekt 1 wählen", "wirkt auf", ""),
+                                               ("Effekt 2 Stärke", "an/aus", "Charakter"), ("Effekt 2 wählen", "wirkt auf", "")],
+     "Loop 4 · 8 · 16 · aus"),
 ]
+FUSS = ("¹ mit DDJ: Gesamtlautstärke (der DDJ hat Fader und Crossfader)   ² mit Kopfhörer am DDJ: Kopfhörer\n"
+        "Regler HALTEN + drehen = anderen Inhalt für diesen Regler wählen (bleibt gespeichert, „Standard“ = zurück)")
+TON_DATEI = "/run/zynsimple-dj-ton.txt"
+BEFEHL_SOCK = "/tmp/zynsimple-dj-befehl.sock"
+
+
+def an_mixxx(cc, wert):
+    """Befehl über den DJ-Helfer an Mixxx (z. B. CC 115 2 = alles auf normal)."""
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        s.sendto(f"CC {cc} {wert}".encode(), BEFEHL_SOCK)
+        s.close()
+        return True
+    except OSError:
+        return False
+
+
+def ton_problem():
+    try:
+        with open(TON_DATEI, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
 
 
 def ausfuehren(aktion):
@@ -237,6 +263,8 @@ class Menue:
         self.hits = []
         if self.seite == "hilfe":
             return self.zeichnen_hilfe()
+        if self.seite == "regler":
+            return self.zeichnen_regler()
         if self.seite == "updates":
             return self.zeichnen_updates()
         if self.seite == "tasten":
@@ -282,8 +310,9 @@ class Menue:
             ("MUSIK", [("auflegen", "▶  Auflegen", "Menü schließen, zurück zu Mixxx", GOLD, True),
                        ("einlesen", "⟳  USB-Stick neu einlesen", "nach dem Einstecken – Mixxx startet kurz neu", GRUEN, False),
                        ("importieren", "⇩  Musik auf den Zynthian", "alle Musik vom Stick, egal welcher Ordner · nur Neues wird kopiert", None, False)]),
-            ("WECHSELN", [("zynthian", "◼  Zum Mischpult", "Instrumente · auch: CTRL 1,5 s halten", None, False),
-                          ("hilfe", "?  So geht's", "Tasten erklärt · Tasten belegen", GOLD, False)]),
+            ("HILFE", [("ton", "⚠  Kein Ton?", self.ton_sub(), ROT if ton_problem() else None, False),
+                       ("hilfe", "?  So geht's", "Tasten und Regler auf einen Blick", GOLD, False),
+                       ("zynthian", "◼  Zum Mischpult", "Instrumente · auch: CTRL 1,5 s halten", None, False)]),
             ("SYSTEM", [("updates", "⬇  Updates", "ZynSimple · Zynthian · Barden Beats", None, False),
                         ("neustart", "↻  Neu starten", "speichert vorher", None, False),
                         ("aus", "⏻  Ausschalten", "speichert vorher", ROT, False)]),
@@ -298,17 +327,68 @@ class Menue:
                 x0 = 12 + j * kw
                 self.kachel(x0 + 4, yy + 18, x0 + kw - 4, yy + rh - 4, key, t, sub, farbe, haupt)
 
+    def ton_sub(self):
+        p = ton_problem()
+        if p:
+            return p.replace("⚠ Kein Ton? ", "").split("→")[0].strip() + " – antippen = alles auf normal"
+        return "Lautstärken, Filter, Spuren, Effekte auf normal stellen"
+
     def zeichnen_hilfe(self):
+        """Tastenbild: die Tasten des Zynthian so angeordnet wie am Gerät, mit ihrer Funktion im DJ-Pult."""
         cv, W, H = self.cv, self.W, self.H
-        cv.create_text(18, 26, anchor="w", text="? So geht's", font=(SCHRIFT, 18, "bold"), fill=GOLD)
-        self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
-        self.kachel(W - 360, 8, W - 180, 46, "tasten", "⌨ Tasten belegen", None, GOLD)
-        rh = (H - 60) / len(HILFE)
-        for k, (was, wie) in enumerate(HILFE):
-            yy = 56 + k * rh
-            self.rrect(12, yy + 2, W - 12, yy + rh - 2, 8, fill=CARD, outline=LINIE)
-            cv.create_text(24, yy + rh / 2, anchor="w", text=was, font=(SCHRIFT, 11, "bold"), fill=GOLD)
-            cv.create_text(210, yy + rh / 2, anchor="w", text=wie, font=(SCHRIFT, 10), fill=CHAMP, width=W - 230)
+        cv.create_text(18, 24, anchor="w", text="? Tasten im DJ-Pult", font=(SCHRIFT, 16, "bold"), fill=GOLD)
+        self.kachel(W - 150, 6, W - 10, 42, "zurueck", "← Zurück", None, GOLD)
+        self.kachel(W - 300, 6, W - 158, 42, "regler", "◎ Regler", None, GOLD)
+        self.kachel(W - 470, 6, W - 308, 42, "tasten", "⌨ umbelegen", None, None)
+        f = {r["taste"]: r for r in tb.liste("dj")}
+        gx0, gy0, gx1, gy1 = 12, 50, W - 12, H - 36
+        cw, ch = (gx1 - gx0) / 4, (gy1 - gy0) / 5
+        for zi, zeile in enumerate(tb.LAYOUT):
+            for si, phys in enumerate(zeile):
+                x0, y0 = gx0 + si * cw, gy0 + zi * ch
+                r = f.get(phys)
+                farbe = ROT if phys in ("STOP", "BACK") else (GRUEN if phys == "CTRL" else (GOLD if phys in ("MIXER", "ALT", "MENU") else LINIE))
+                self.rrect(x0 + 3, y0 + 3, x0 + cw - 3, y0 + ch - 3, 10, fill=CARD, outline=farbe, width=2 if farbe != LINIE else 1)
+                cv.create_text(x0 + 12, y0 + 15, anchor="w", text=tb.ANZEIGE.get(phys, phys), font=(SCHRIFT, 10, "bold"), fill=GOLD2)
+                if phys == "BACK":
+                    text, mehr = "zurück · 3 s halten: System-Menü", ""
+                elif r:
+                    text = r["kurz"]
+                    mehr = " · ".join(x for x in ((f"ALT: {r['alt']}" if r["alt"] else ""),
+                                                  (f"halten: {r['halten']}" if r["halten"] else "")) if x)
+                else:
+                    text, mehr = "", ""
+                cv.create_text(x0 + 12, y0 + 33, anchor="nw", text=text, font=(SCHRIFT, 8), fill=CHAMP, width=cw - 22)
+                if mehr:
+                    cv.create_text(x0 + 12, y0 + ch - 8, anchor="sw", text=mehr, font=(SCHRIFT, 7), fill=TX2, width=cw - 22)
+        cv.create_text(18, H - 26, anchor="w", font=(SCHRIFT, 8), fill=TX2,
+                       text="So sitzen die Tasten am Gerät · unten am Bildschirm steht immer, was die Regler gerade tun")
+
+    def zeichnen_regler(self):
+        """Die 4 Drehregler je Ebene – MIXER schaltet die Ebene weiter, CTRL halten = Effekte."""
+        cv, W, H = self.cv, self.W, self.H
+        cv.create_text(18, 24, anchor="w", text="◎ Drehregler je Ebene", font=(SCHRIFT, 16, "bold"), fill=GOLD)
+        self.kachel(W - 150, 6, W - 10, 42, "zurueck", "← Zurück", None, GOLD)
+        self.kachel(W - 300, 6, W - 158, 42, "hilfe", "? Tasten", None, GOLD)
+        farben = {"gold": GOLD, "gelb": "#e8d24a", "rot": ROT, "gruen": GRUEN}
+        y, rh = 50, (H - 50 - 52) / len(EBENEN)
+        lb = 118
+        cw = (W - 24 - lb) / 4
+        for name, fk, nur_ohne, regler, ftext in EBENEN:
+            farbe = farben[fk]
+            self.rrect(12, y + 2, W - 12, y + rh - 2, 8, fill=CARD, outline=farbe, width=1)
+            cv.create_text(20, y + 16, anchor="w", text=name, font=(SCHRIFT, 9, "bold"), fill=farbe, width=lb - 10)
+            if nur_ohne:
+                cv.create_text(20, y + rh - 12, anchor="w", text="nur ohne DDJ", font=(SCHRIFT, 7), fill=TX2)
+            for i, (dreh, druck, alt) in enumerate(regler):
+                x = 12 + lb + i * cw
+                cv.create_text(x + 6, y + 13, anchor="w", text=f"R{i + 1}", font=(SCHRIFT, 8, "bold"), fill=farbe)
+                cv.create_text(x + 26, y + 13, anchor="w", text=dreh, font=(SCHRIFT, 9, "bold"), fill=CHAMP)
+                cv.create_text(x + 6, y + 30, anchor="w", text="⏎ " + druck + (f"   ALT: {alt}" if alt else ""),
+                               font=(SCHRIFT, 7), fill=TX2)
+            cv.create_text(12 + lb + 6, y + rh - 11, anchor="w", text="F1–F4: " + ftext, font=(SCHRIFT, 8), fill=GOLD2)
+            y += rh
+        cv.create_text(18, H - 42, anchor="nw", font=(SCHRIFT, 7), fill=TX2, text=FUSS, width=W - 30)
 
     def zeichnen_tasten(self):
         """Alle DJ-Tasten mit ihrer Funktion – antippen = auf eine andere Taste legen."""
@@ -394,7 +474,15 @@ class Menue:
     def ausloesen(self, key):
         if key == "auflegen":
             self.schliessen()
-        elif key in ("hilfe", "updates"):
+        elif key == "ton":
+            ok = an_mixxx(115, 2)
+            self.cv.delete("all")
+            self.cv.create_text(self.W / 2, self.H / 2, font=(SCHRIFT, 15, "bold"), fill=GOLD, justify="center",
+                                text="↺ Alles auf normal gestellt:\nLautstärken, Filter, Höhen/Mitten/Tiefen, Spuren, Effekte"
+                                if ok else "DJ-Pult antwortet nicht – läuft Mixxx?")
+            self.root.update()
+            self.root.after(1600, self.schliessen)
+        elif key in ("hilfe", "updates", "regler"):
             self.seite = key
             self.fokus = 0
             self.zeichnen()

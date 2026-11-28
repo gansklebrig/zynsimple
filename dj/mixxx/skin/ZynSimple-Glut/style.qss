@@ -62,3 +62,19 @@ WOverview, WWaveformViewer { background-color: #0b0908; }
 #FxAn { border: 1px solid #5a4524; border-radius: 4px; color: #a69a8a; background: #1f1915; font-size: 11px; }
 #FxAn[displayValue="1"] { background: #34c78a; color: #000000; border-color: #34c78a; }
 #FxName { color: #f3e9d8; font-size: 12px; padding: 0 8px; }
+
+/* Pult-Ansicht (CDJ-artig) */
+#PultReihe { background-color: #16120f; border-bottom: 1px solid #2e261f; }
+#PultDeck1, #PultDeck2 { padding: 2px 8px; }
+#PultDeckName { color: #e8b04a; font-weight: bold; font-size: 18px; qproperty-alignment: AlignCenter; }
+#PultTitel { color: #f3e9d8; font-size: 16px; font-weight: bold; }
+#PultKuenstler { color: #a69a8a; font-size: 12px; }
+#PultZeit { color: #ffd98a; font-size: 26px; font-weight: bold; }
+#PultTempo { color: #e8b04a; font-size: 20px; font-weight: bold; }
+#PultEinheit { color: #a69a8a; font-size: 10px; padding: 0 8px 0 2px; }
+#PultTonart { color: #34c78a; font-size: 18px; font-weight: bold; }
+#PultSync { border: 1px solid #5a4524; border-radius: 4px; color: #a69a8a; background: #1f1915; font-size: 11px; font-weight: bold; }
+#PultSync[displayValue="1"] { background: #e8b04a; color: #000000; border-color: #e8b04a; }
+#Mischpult { background-color: #120f0d; border-left: 1px solid #2e261f; border-right: 1px solid #2e261f; padding: 2px 4px; }
+#KnopfName { color: #a69a8a; font-size: 10px; font-weight: bold; qproperty-alignment: AlignCenter; }
+#AnsichtKnopf { border: 1px solid #e8b04a; border-radius: 4px; color: #e8b04a; background: #1f1915; font-size: 11px; font-weight: bold; }

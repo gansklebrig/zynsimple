@@ -481,8 +481,11 @@ def controller(data, ver):
         x = ddj_mapping(mo)
         if x:
             mappings[mo] = x
+    reihe_ok = effekt_reihe()            # auch für die Zynthian-Regler: Effekte mit Namen durchschalten
+    with open(os.path.join(ziel, "ZynSimple-FxReihe.js"), "w", encoding="utf-8") as f:
+        f.write("var ZynSimpleFxReihe = %s;\n" % ("true" if reihe_ok else "false"))
     if "400" in mappings:
-        mappings["400"] = ddj400_padfx(mappings["400"], ziel, effekt_reihe()) or mappings["400"]
+        mappings["400"] = ddj400_padfx(mappings["400"], ziel, reihe_ok) or mappings["400"]
     log("DDJ-Modelle:", ", ".join(sorted(modelle)), "→", ", ".join(os.path.basename(v) for v in mappings.values()) or "keine Belegung")
     zyn = os.path.join(ziel, "Zynthian-V5-ZynSimple.midi.xml")
     namen = midi_namen()
@@ -661,6 +664,16 @@ def skin(data, s):
     data["[Config]"]["Skin"] = wahl
 
 
+def regler_belegung():
+    """Eigene Belegung der Zynthian-Drehregler im DJ-Pult (Regler halten + drehen), vom DJ-Helfer gespeichert."""
+    try:
+        with open(os.path.join(DATEN, "regler.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
 def config_js(s):
     ziel = os.path.join(MIXXX, "controllers", "Zynthian-V5-ZynSimple-config.js")
     with open(ziel, "w", encoding="utf-8") as f:
@@ -672,6 +685,8 @@ def config_js(s):
             "handpanFx": bool(s.get("dj_handpan_fx", True)),
             "lautstaerke": int(s.get("dj_lautstaerke", 100) or 100),
             "kopfhoerer": bool(s.get("_kopfhoerer", True)),
+            "ddj": bool(s.get("_ddj", True)),
+            "regler": regler_belegung(),
             "schutz": bool(s.get("dj_schutz", True)),
         }) + ";\n")
 
@@ -706,6 +721,10 @@ def main():
     s = einstellungen()
     ver = mixxx_version()
     try:
+        s["_ddj"] = bool(angeschlossene_ddj())   # ohne DDJ: Zynthian-Regler übernehmen Überblenden & Co.
+    except Exception as e:
+        log("DDJ-Erkennung:", e)
+    try:
         ok, kh = ton_einrichten(s)
         s["_kopfhoerer"] = bool(kh)
         if ok:
@@ -736,6 +755,8 @@ def main():
     # Mixxx 2.5+/2.6: nie mehr fragen „Darf Mixxx die Menüleiste ausblenden?“ – ausgeblendet, ohne Rückfrage
     data.setdefault("[Config]", {})["hide_menubar"] = "1"
     data["[Config]"]["show_menubar_hint"] = "0"
+    # Zeit wie am CDJ: Restzeit (passt groß in die Pult-Ansicht)
+    data.setdefault("[Controls]", {}).setdefault("PositionDisplay", "1")
     # Mixxx auf Deutsch
     if not data.setdefault("[Config]", {}).get("Locale", "").strip():
         data["[Config]"]["Locale"] = "de_DE"

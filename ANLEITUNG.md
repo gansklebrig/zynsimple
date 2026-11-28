@@ -73,6 +73,30 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.31 – DJ-Pult: CTRL = Effekte, Pult-Ansicht, Höhen/Mitten/Tiefen
+
+**Am Zynthian (auch ohne DDJ gut bedienbar):**
+
+| Ebene (MIXER schaltet weiter, ALT + MIXER zurück) | R1 | R2 | R3 | R4 | F1–F4 |
+| --- | --- | --- | --- | --- | --- |
+| MISCHEN (gold) | Titel wählen · ⏎ laden | ohne DDJ: Überblenden A⇄B · ⏎ Mitte (mit DDJ: Gesamtlautstärke) | Filter A · ⏎ aus | Filter B · ⏎ aus | Spuren Deck A (ALT: B) / Sampler |
+| DECK A, DECK B (gelb, nur ohne DDJ) | Tiefen · ⏎ Bass weg/zurück | Mitten · ⏎ normal | Höhen · ⏎ normal | Lautstärke · ⏎ 100 % | Spuren dieses Decks |
+| HANDPAN (rot) | Handpan laut | Handpan-Effekt · ⏎ an/aus | Gesamtlautstärke | Effekt wählen (mit Kopfhörer: Kopfhörer) | Handpan · Effekt · nächster · Durchsage |
+| **CTRL halten** = EFFEKTE (grün) | Effekt 1 Stärke (links = aus) · ⏎ an/aus | Effekt 1 wählen (Echo, Hall, Flanger …) · ⏎ wirkt auf A+B/A/B | Effekt 2 Stärke | Effekt 2 wählen | Loop 4 · 8 · 16 · aus |
+
+- **ALT halten** gibt jedem Regler eine zweite Aufgabe (z. B. Tempo, Vorverstärkung, Takt anschieben, Effekt-Charakter) –
+  die Leiste unten zeigt sie in Gold an („ALT: Tempo A“).
+- **Regler gedrückt halten und drehen** = anderen Inhalt für diesen Regler wählen (aus allen Funktionen); wird gespeichert.
+  Ganz vorne in der Liste steht „Standard“.
+- **CTRL kurz** = Vorhören (nur mit Kopfhörer am DDJ). **CTRL 1,5 s halten, ohne zu drehen** = zurück ins Mischpult.
+- **Effekte** haben jetzt Namen, und schnelles Durchdrehen lädt nur noch EINEN Effekt (vorher dutzende – das konnte Mixxx abstürzen lassen).
+- **Kein Ton?** Unten erscheint dann eine rote Zeile mit dem Grund (z. B. „Deck A: alle Spuren stumm“, „Filter ganz zu“).
+  **STOP** stellt Effekte, Filter, Loops und Spuren zurück, **☰ → ⚠ Kein Ton?** stellt alles auf normal.
+- **Pult-Ansicht wie am CDJ:** große Decks (Restzeit, BPM, Tonart, SYNC), dazwischen ein Mischpult mit Höhen/Mitten/Tiefen,
+  Filter, Lautstärke, Pegel und Crossfader. **ZS3** oder der Knopf **≡ Liste / ▦ Pult** wechselt zur Titelliste. Wer im Pult
+  am Titel-Regler dreht, sieht kurz die Liste – nach dem Laden geht es von selbst zurück ins Pult.
+- **☰ → ? So geht's** zeigt alle Tasten so, wie sie am Gerät sitzen, und die Regler je Ebene.
+
 ## Neu in Version 6.29 – Update-Knopf
 
 - **⇄ Apps → „⬇ ZynSimple aktualisieren“** (und ganz vorne unter ⋯): ein Tipp sucht das neueste Update und

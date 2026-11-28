@@ -1,0 +1,265 @@
+// Test für das Mixxx-Mapping der Zynthian-Tasten (ohne Mixxx): node tests/mapping_test.js [schritte]
+// Ein nachgebautes „engine“ mit allen Reglern, die das Mapping benutzen darf. Prüft:
+//  - keine Skriptfehler (Mixxx zeigt sonst ein Fehlerfenster und die Tasten sind tot)
+//  - nur bekannte Mixxx-Regler werden angefasst (Tippfehler = stiller Ausfall)
+//  - Zufalls-Bedienung: Werte bleiben in ihren Grenzen
+//  - Szenarien: Effekte mit CTRL, Ton-Wächter, STOP/Zurücksetzen, ohne DDJ Überblenden
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const BEKANNT = [
+    /^\[Master\],(gain|headGain|balance|crossfader|num_decks|peak_indicator)$/,
+    /^\[Channel[12]\],(play|pfl|volume|mute|pregain|orientation|track_loaded|LoadSelectedTrack|stem_count|loop_enabled|beatloop_size|beatloop_(4|8|16)_toggle|reloop_toggle|beatsync|bpm_tap|bpm|sync_enabled|beat_active|stars_up|stars_down|rate|jog|duration|playposition|file_bpm|CloneFromDeck|eject)$/,
+    /^\[Channel[34]\],(play|beat_active|volume|orientation|bpm)$/,
+    /^\[Channel[12]_Stem[1-4]\],(mute|volume)$/,
+    /^\[QuickEffectRack1_\[Channel[12]\]\],super1$/,
+    /^\[EqualizerRack1_\[Channel[12]\]_Effect1\],parameter[123]$/,
+    /^\[EffectRack1_EffectUnit[1-3]\],(enabled|mix|super1|focused_effect|group_\[(Channel[12]|Master|Auxiliary1)\]_enable)$/,
+    /^\[EffectRack1_EffectUnit[1-3]_Effect1\],(effect_selector|loaded_effect|enabled|loaded)$/,
+    /^\[Sampler[1-4]\],(play|play_indicator|track_loaded|cue_gotoandstop|cue_gotoandplay)$/,
+    /^\[Auxiliary1\],(talkover|main_mix|master|pregain|input_configured)$/,
+    /^\[Library\],(MoveVertical|MoveUp|MoveDown|MoveFocusForward|MoveFocusBackward|focused_widget)$/,
+    /^\[Recording\],(status|toggle_recording)$/,
+    /^\[AutoDJ\],enabled$/, /^\[Skin\],(show_maximized_library|zs_pult)$/, /^\[InternalClock\],(bpm|sync_leader)$/,
+];
+const START = {
+    "[Master],gain": 1, "[Master],headGain": 1, "[Master],num_decks": 2, "[Master],crossfader": 0,
+    "[Channel1],volume": 1, "[Channel2],volume": 1, "[Channel1],orientation": 1, "[Channel2],orientation": 1,
+    "[Channel1],pregain": 1, "[Channel2],pregain": 1,
+    "[QuickEffectRack1_[Channel1]],super1": 0.5, "[QuickEffectRack1_[Channel2]],super1": 0.5,
+    "[EffectRack1_EffectUnit1],mix": 1, "[EffectRack1_EffectUnit2],mix": 1, "[EffectRack1_EffectUnit3],mix": 1,
+    "[Auxiliary1],input_configured": 1, "[Auxiliary1],pregain": 1, "[Skin],zs_pult": 1,
+};
+for (const d of [1, 2]) { for (const k of [1, 2, 3]) { START["[EqualizerRack1_[Channel" + d + "]_Effect1],parameter" + k] = 1; } }
+const GRENZEN = {
+    "[Master],gain": [0, 5], "[Master],headGain": [0, 5], "[Master],crossfader": [-1, 1],
+    "[QuickEffectRack1_[Channel1]],super1": [0, 1], "[QuickEffectRack1_[Channel2]],super1": [0, 1],
+    "[EffectRack1_EffectUnit1],mix": [0, 1], "[EffectRack1_EffectUnit2],mix": [0, 1], "[EffectRack1_EffectUnit3],mix": [0, 1],
+    "[Auxiliary1],pregain": [0, 4], "[Channel1],rate": [-1, 1], "[Channel2],rate": [-1, 1],
+    "[EqualizerRack1_[Channel1]_Effect1],parameter1": [0, 4], "[EqualizerRack1_[Channel2]_Effect1],parameter3": [0, 4],
+};
+
+function neueWelt(cfg, fxReihe) {
+    const werte = Object.assign({}, START), fehler = [], texte = [], unbekannt = new Set(), timer = [];
+    let jetzt = 1000000, tid = 0;
+    const pruefe = (g, k) => { const s = g + "," + k; if (!BEKANNT.some(r => r.test(s))) { unbekannt.add(s); } return s; };
+    const engine = {
+        getValue: (g, k) => { const s = pruefe(g, k); return werte[s] || 0; },
+        setValue: (g, k, v) => {
+            const s = pruefe(g, k);
+            if (typeof v !== "number" || !isFinite(v)) { fehler.push("kein Zahlenwert für " + s + ": " + v); }
+            // ein paar Mixxx-Eigenheiten nachbauen
+            if (k === "LoadSelectedTrack" && v) { werte[g + ",track_loaded"] = 1; return; }
+            if (/beatloop_\d+_toggle/.test(k)) { werte[g + ",loop_enabled"] = werte[g + ",loop_enabled"] ? 0 : 1; werte[g + ",beatloop_size"] = +k.match(/\d+/)[0]; return; }
+            if (k === "reloop_toggle") { werte[g + ",loop_enabled"] = 0; return; }
+            if (k === "loaded_effect") { werte[g + ",loaded"] = 1; }
+            if (k === "toggle_recording") { werte["[Recording],status"] = werte["[Recording],status"] ? 0 : 2; return; }
+            werte[s] = v;
+        },
+        makeConnection: (g, k, fn) => { pruefe(g, k); return { trigger: () => fn(werte[g + "," + k] || 0, g, k), disconnect: () => {} }; },
+        beginTimer: (ms, fn, einmal) => { tid++; timer.push({ id: tid, ms, fn, einmal, faellig: jetzt + ms }); return tid; },
+        stopTimer: (id) => { const i = timer.findIndex(t => t.id === id); if (i >= 0) { timer.splice(i, 1); } },
+        brake() {}, spinback() {},
+    };
+    const midi = {
+        sendShortMsg() {},
+        sendSysexMsg: (d) => {
+            const roh = d.slice(2, -1); let s = "";
+            for (let i = 0; i + 1 < roh.length; i += 2) { s += String.fromCharCode((roh[i] << 7) | roh[i + 1]); }
+            texte.push(s);
+        },
+    };
+    const ctx = { engine, midi, print: (s) => fehler.push("print: " + s), Date: { now: () => jetzt }, Math, ZynV5Config: cfg,
+                  ZynSimpleWiederauf: null, ZynSimpleFxReihe: fxReihe };
+    vm.createContext(ctx);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "dj", "mixxx", "Zynthian-V5-ZynSimple.js"), "utf8") + "\nthis.ZynV5 = ZynV5;", ctx);
+    const Z = ctx.ZynV5;
+    const welt = {
+        Z, werte, fehler, texte, unbekannt,
+        zeit(ms) {
+            const ende = jetzt + ms;
+            for (;;) {
+                timer.sort((a, b) => a.faellig - b.faellig);
+                const t = timer[0];
+                if (!t || t.faellig > ende) { break; }
+                jetzt = t.faellig;
+                if (t.einmal) { timer.shift(); } else { t.faellig += t.ms; }
+                try { t.fn(); } catch (e) { fehler.push("Timer: " + e.stack); }
+            }
+            jetzt = ende;
+        },
+        taste(nr, an) { try { Z.taste(0, nr, an ? 127 : 0, an ? 0x90 : 0x80, "[Master]"); } catch (e) { fehler.push("taste: " + e.stack); } },
+        tippe(nr) { welt.taste(nr, true); welt.zeit(30); welt.taste(nr, false); welt.zeit(30); },
+        dreh(nr, d) { try { Z.regler(0, nr, 64 + d, 0xB0, "[Master]"); } catch (e) { fehler.push("regler: " + e.stack); } },
+        befehl(cc, v) { try { Z.befehl(0, cc, v, 0xB0, "[Master]"); } catch (e) { fehler.push("befehl: " + e.stack); } },
+        letzte(art) { for (let i = texte.length - 1; i >= 0; i--) { if (texte[i].startsWith(art + "|")) { return texte[i].slice(2); } } return null; },
+    };
+    try { Z.init("t", false); } catch (e) { fehler.push("init: " + e.stack); }
+    welt.zeit(2000);
+    return welt;
+}
+
+let probleme = 0;
+function soll(bed, text) { if (!bed) { probleme++; console.log("✗ " + text); } else { console.log("✓ " + text); } }
+const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8, REC: 9, STOP: 10, PLAY: 11, F2: 12,
+    BACK: 13, UP: 14, SEL: 15, F3: 16, LEFT: 17, DOWN: 18, RIGHT: 19, F4: 20, DREH1: 21, DREH2: 22, DREH3: 23, DREH4: 24 };
+
+// ---- 1. Ohne DDJ, ohne Kopfhörer: CTRL halten = Effekte
+{
+    const w = neueWelt({ ddj: false, kopfhoerer: false, lautstaerke: 100 }, true);
+    soll(w.letzte("B").startsWith("MISCHEN"), "Start: Ebene Mischen");
+    soll(w.letzte("B").includes("Überblenden"), "ohne DDJ: R2 = Überblenden");
+    w.taste(N.CTRL, true); w.zeit(50);
+    soll(w.letzte("B").startsWith("EFFEKTE"), "CTRL gehalten: Leiste zeigt EFFEKTE");
+    for (let i = 0; i < 10; i++) { w.dreh(1, 1); }
+    soll(w.werte["[EffectRack1_EffectUnit1],enabled"] === 1, "Stärke aufdrehen schaltet Effekt 1 an");
+    for (let i = 0; i < 25; i++) { w.dreh(2, 1); w.zeit(20); }       // schnell durchdrehen
+    const vorher = w.texte.length;
+    w.zeit(500);
+    const geladen = w.texte.slice(vorher).filter(t => t.startsWith("T|Effekt 1:") && !t.endsWith("…"));
+    soll(geladen.length === 1, "schnelles Durchdrehen lädt genau EINEN Effekt (" + geladen.join(", ") + ")");
+    soll(w.Z.fxWahl[0] === (0 + 25) % 8, "richtiger Effekt nach 25 Schritten: " + w.Z.fxName(0));
+    w.taste(N.CTRL, false); w.zeit(50);
+    soll(w.letzte("B").startsWith("MISCHEN"), "CTRL los: zurück zu Mischen");
+    soll(!w.letzte("T").includes("Vorhören A"), "nach Effekt-Benutzung kein Vorhören-Umschalten");
+    w.tippe(N.CTRL);
+    soll(w.letzte("T").includes("CTRL halten"), "CTRL kurz ohne Kopfhörer: erklärt, wie Effekte gehen");
+    for (let i = 0; i < 30; i++) { w.dreh(1, 1); w.dreh(1, -1); }
+    for (let i = 0; i < 20; i++) { w.dreh(2, 3); }
+    soll(w.werte["[Master],crossfader"] > 0.9, "R2 dreht den Crossfader");
+    w.taste(N.DREH2, true); w.taste(N.DREH2, false);
+    soll(w.werte["[Master],crossfader"] === 0, "R2 drücken: Crossfader Mitte");
+    for (let i = 0; i < 30; i++) { w.dreh(2, -2); }
+    w.werte["[Channel1],track_loaded"] = 1; w.werte["[Channel2],track_loaded"] = 1;
+    w.werte["[Channel2],play"] = 1;
+    w.zeit(1200);
+    soll((w.letzte("W") || "").includes("Deck B ist weggeblendet"), "Ton-Wächter: Deck B weggeblendet");
+    w.tippe(N.STOP); w.befehl(115, 2); w.zeit(1200);
+    soll(w.letzte("W") === "", "„Alles auf normal“: Warnung weg");
+    if (w.fehler.length) { console.log(w.fehler.join("\n")); }
+    soll(!w.fehler.length, "keine Skriptfehler (Szenario 1)");
+}
+
+// ---- 2. Stems alle stumm → Warnung → STOP behebt
+{
+    const w = neueWelt({ ddj: true, kopfhoerer: true }, true);
+    w.werte["[Channel1],stem_count"] = 4; w.werte["[Channel1],track_loaded"] = 1; w.werte["[Channel1],play"] = 1;
+    [N.F1, N.F2, N.F3, N.F4].forEach(f => w.tippe(f));
+    w.zeit(1100);
+    soll((w.letzte("W") || "").includes("alle Spuren stumm"), "Ton-Wächter: alle Spuren stumm");
+    w.tippe(N.STOP); w.zeit(1100);
+    soll(w.letzte("W") === "" && !w.werte["[Channel1_Stem1],mute"], "STOP: Spuren wieder an, Warnung weg");
+    for (let i = 0; i < 60; i++) { w.dreh(3, -1); }
+    w.zeit(1100);
+    soll((w.letzte("W") || "").includes("Filter ganz zu"), "Ton-Wächter: Filter ganz zu");
+    w.tippe(N.CTRL);
+    soll(w.werte["[Channel1],pfl"] === 1, "mit Kopfhörer: CTRL kurz = Vorhören A");
+    w.tippe(N.MIXER);
+    soll(w.letzte("B").startsWith("HANDPAN"), "MIXER: Handpan-Ebene");
+    w.tippe(N.MIXER);
+    soll(w.letzte("B").startsWith("MISCHEN"), "MIXER nochmal: zurück zu Mischen (nur zwei Ebenen)");
+    w.werte["[Channel2],track_loaded"] = 1; w.werte["[Channel2],play"] = 1;
+    const vorher = w.werte["[Channel1],track_loaded"];
+    w.tippe(N.SEL);
+    soll(w.letzte("T").includes("Beide Decks spielen"), "SEL bei zwei laufenden Decks lädt nichts (keine Musik weg)");
+    soll(!w.fehler.length, "keine Skriptfehler (Szenario 2)" + (w.fehler.length ? "\n" + w.fehler.join("\n") : ""));
+}
+
+// ---- 2b. Ohne DDJ: Ebenen Deck A/B mit Höhen/Mitten/Tiefen, ALT-Funktionen, Regler umbelegen
+{
+    const w = neueWelt({ ddj: false, kopfhoerer: false }, true);
+    w.tippe(N.MIXER);
+    soll(w.letzte("B").startsWith("DECK A") && w.letzte("B").includes("Tiefen A"), "MIXER: Ebene Deck A mit Tiefen/Mitten/Höhen");
+    soll(w.letzte("B").includes("ALT: Tempo A"), "Leiste zeigt die ALT-Funktion an");
+    for (let i = 0; i < 50; i++) { w.dreh(1, -1); }
+    soll(w.werte["[EqualizerRack1_[Channel1]_Effect1],parameter1"] === 0, "R1 ganz runter: Tiefen A aus");
+    w.tippe(N.DREH1);
+    soll(w.werte["[EqualizerRack1_[Channel1]_Effect1],parameter1"] === 1, "R1 drücken: Tiefen zurück");
+    w.tippe(N.DREH1);
+    soll(w.werte["[EqualizerRack1_[Channel1]_Effect1],parameter1"] === 0, "R1 nochmal drücken: Bass weg");
+    w.tippe(N.DREH1);
+    for (let i = 0; i < 5; i++) { w.dreh(3, 1); }
+    soll(w.werte["[EqualizerRack1_[Channel1]_Effect1],parameter3"] > 1, "R3: Höhen A rauf");
+    w.taste(N.ALT, true);
+    w.dreh(1, 2);
+    soll(w.werte["[Channel1],rate"] > 0, "ALT + R1 in Deck A: Tempo");
+    w.taste(N.ALT, false);
+    // R4 gedrückt halten und drehen: neuer Inhalt
+    w.taste(N.DREH4, true); w.dreh(4, 1); w.dreh(4, 1);
+    w.taste(N.DREH4, false);
+    const k = w.letzte("K");
+    soll(k && k.includes("DECK A"), "Umbelegung wird zum Speichern gemeldet: " + k);
+    soll(w.werte["[Channel1],volume"] === 1, "Umbelegen löst keinen Druck aus");
+    const id = w.Z.reglerIds("DECK A", false)[3];
+    soll(id !== "lautA", "R4 hat jetzt einen anderen Inhalt: " + id);
+    w.taste(N.DREH4, true); w.dreh(4, -1); w.dreh(4, -1); w.taste(N.DREH4, false);
+    soll(w.Z.reglerIds("DECK A", false)[3] === "lautA", "zurückdrehen: wieder Standard");
+    w.tippe(N.MIXER); w.tippe(N.MIXER); w.tippe(N.MIXER);
+    soll(w.letzte("B").startsWith("MISCHEN"), "vier Ebenen ohne DDJ, dann wieder Mischen");
+    soll(!w.fehler.length, "keine Skriptfehler (Szenario 2b)" + (w.fehler.length ? "\n" + w.fehler.join("\n") : ""));
+}
+
+// ---- 2c. Ansicht Pult ⇄ Liste
+{
+    const w = neueWelt({ ddj: false, kopfhoerer: false }, true);
+    w.dreh(1, 1);
+    soll(w.werte["[Skin],zs_pult"] === 0, "Titel wählen im Pult: Liste erscheint");
+    w.zeit(9500);
+    soll(w.werte["[Skin],zs_pult"] === 1, "nach 8 s Ruhe: zurück ins Pult");
+    w.dreh(1, 1); w.tippe(N.SEL); w.zeit(1000);
+    soll(w.werte["[Skin],zs_pult"] === 1 && w.werte["[Channel1],track_loaded"] === 1, "Laden: Titel im Deck, zurück ins Pult");
+    w.tippe(N.ZS3);
+    soll(w.werte["[Skin],zs_pult"] === 0, "ZS3: Titelliste");
+    w.dreh(1, 1); w.zeit(9500);
+    soll(w.werte["[Skin],zs_pult"] === 0, "in der Liste bleibt die Liste");
+    soll(!w.fehler.length, "keine Skriptfehler (Szenario 2c)");
+}
+
+// ---- 3. Effekt-Reihenfolge unbekannt (erster Start): nur einzelne Schritte
+{
+    const w = neueWelt({ ddj: false, kopfhoerer: false }, false);
+    w.taste(N.CTRL, true);
+    for (let i = 0; i < 12; i++) { w.dreh(4, 1); }
+    w.zeit(500);
+    soll(w.werte["[EffectRack1_EffectUnit2_Effect1],effect_selector"] === 1, "ohne Reihenfolge: ein Schritt weiter");
+    w.taste(N.CTRL, false);
+    soll(!w.fehler.length, "keine Skriptfehler (Szenario 3)");
+}
+
+// ---- 4. Zufalls-Bedienung
+{
+    const schritte = +(process.argv[2] || 20000);
+    for (const cfg of [{ ddj: false, kopfhoerer: false }, { ddj: true, kopfhoerer: true }, {}]) {
+        const w = neueWelt(cfg, Math.random() < 0.7);
+        let r = 7;
+        const zufall = (n) => { r = (r * 1103515245 + 12345) & 0x7fffffff; return r % n; };
+        const gedrueckt = new Set();
+        for (let i = 0; i < schritte; i++) {
+            const a = zufall(10);
+            if (a < 4) { w.dreh(1 + zufall(4), zufall(2) ? 1 + zufall(5) : -1 - zufall(5)); }
+            else if (a < 8) {
+                const t = 1 + zufall(24);
+                if (gedrueckt.has(t)) { gedrueckt.delete(t); w.taste(t, false); } else { gedrueckt.add(t); w.taste(t, true); }
+            } else if (a < 9) { w.befehl([112, 113, 114, 115][zufall(4)], zufall(3)); }
+            else {
+                const k = ["[Channel1],play", "[Channel2],play", "[Channel1],stem_count", "[Channel2],track_loaded"][zufall(4)];
+                w.werte[k] = k.includes("stem_count") ? zufall(5) : zufall(2);
+            }
+            w.zeit(zufall(200));
+            for (const k in GRENZEN) {
+                const v = w.werte[k] || 0;
+                if (v < GRENZEN[k][0] - 1e-9 || v > GRENZEN[k][1] + 1e-9) { w.fehler.push("außerhalb: " + k + " = " + v); }
+            }
+            if (w.fehler.length) { break; }
+        }
+        const lang = w.texte.filter(t => t.length > 380);
+        soll(!lang.length, "Texte an die Leiste passen in die Nachricht (" + JSON.stringify(cfg) + ")");
+        soll(!w.fehler.length, "Zufall " + schritte + " Schritte " + JSON.stringify(cfg) + (w.fehler.length ? ":\n" + w.fehler.slice(0, 5).join("\n") : ""));
+        soll(!w.unbekannt.size, "nur bekannte Mixxx-Regler" + (w.unbekannt.size ? ": " + [...w.unbekannt].join(", ") : ""));
+    }
+}
+
+console.log(probleme ? `\n${probleme} Problem(e)` : "\nalles gut");
+process.exit(probleme ? 1 : 0);

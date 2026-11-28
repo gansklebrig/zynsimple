@@ -13,7 +13,8 @@ ZynSimple DJ-Pult: macht im DJ-Modus aus den Tasten und Reglern des Zynthian V5 
   BACK 3 s halten    → DJ-Menü (Updates, Neustart, Ausschalten, Mischpult)
   MENU kurz          → DJ-Menü auf/zu
   Im Menü: Drehregler oder Pfeile = auswählen · SEL oder Regler drücken = los · BACK = zurück/schließen
-  CTRL 1,5 s halten  → zurück ins Mischpult (fragt nach, wenn Musik läuft)
+  CTRL halten        → Regler = Effekte (Mixxx). 1,5 s halten, OHNE etwas zu drehen → zurück ins Mischpult
+                       (fragt nach, wenn Musik läuft)
 
 Läuft nur, solange die DJ-Sitzung läuft (wird von dj-sitzung.sh gestartet).
 """
@@ -43,7 +44,11 @@ NUMMER = {v: k for k, v in TASTEN.items()}
 # LED-Farbcodes, die das Mixxx-Mapping schickt (ohne Blau)
 FARBE = {0: (0, 0, 0), 1: (26, 12, 2), 2: (200, 130, 15), 3: (210, 20, 25), 4: (30, 170, 60), 5: (235, 210, 60)}
 HALTEN = {"BACK": (3.0, "menue"), "CTRL": (1.5, "zynthian")}   # CTRL halten = zurück ins Mischpult
-SELBST = set(HALTEN) | {"MENU"}     # diese Tasten wertet der Helfer selbst aus (gehen nicht an Mixxx)
+SELBST = {"BACK", "MENU"}          # diese Tasten wertet der Helfer selbst aus (gehen nicht an Mixxx)
+# CTRL geht auch an Mixxx (gehalten = Effekte). Der Wechsel ins Mischpult zählt nur, wenn dabei nichts
+# gedreht oder gedrückt wurde.
+REGLER_DATEI = "/zynthian/zynthian-my-data/dj/regler.json"
+TON_DATEI = "/run/zynsimple-dj-ton.txt"
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 import tastenbelegung as tb  # noqa: E402   eigene Tastenbelegung (Einstellungen → Bedienung → Tasten belegen)
@@ -491,6 +496,28 @@ def decks_merken(text):
         pass
 
 
+def regler_merken(text):
+    """Eigene Belegung der Drehregler (Regler halten + drehen) – beim nächsten Start lädt Mixxx sie wieder."""
+    try:
+        d = json.loads(text)
+        if isinstance(d, dict):
+            os.makedirs(os.path.dirname(REGLER_DATEI), exist_ok=True)
+            with open(REGLER_DATEI + ".neu", "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False)
+            os.replace(REGLER_DATEI + ".neu", REGLER_DATEI)
+    except Exception as e:
+        log("Regler-Belegung:", e)
+
+
+def ton_merken(text):
+    """Warum gerade nichts zu hören ist (leer = alles gut) – zeigt das DJ-Menü unter „Kein Ton?“."""
+    try:
+        with open(TON_DATEI, "w", encoding="utf-8") as f:
+            f.write(text)
+    except OSError:
+        pass
+
+
 def an_hud(text):
     """Text an die Hinweisleiste (dj-hud.py) – z. B. „T|Filter A: 62 %“ oder „E|EFFEKTE|0|1“."""
     import socket
@@ -535,14 +562,18 @@ def mixxx_lesen(v, clock, leds):
                         text = "".join(chr((roh[i] << 7) | roh[i + 1]) for i in range(0, len(roh) - 1, 2))
                         if text.startswith("S|"):
                             decks_merken(text[2:])
+                        elif text.startswith("K|"):
+                            regler_merken(text[2:])
                         else:
+                            if text.startswith("W|"):
+                                ton_merken(text[2:])
                             an_hud(text)
                     sysex = None
                 elif b & 0x80:
                     sysex = None
                 else:
                     sysex.append(b)
-                    if len(sysex) > 400:
+                    if len(sysex) > 1200:
                         sysex = None
                 continue
             if b & 0x80:
@@ -616,6 +647,7 @@ def main():
     seit = {}
     erledigt = set()
     gesperrt = set()
+    benutzt = set()                 # gehaltene Tasten, während derer etwas anderes bedient wurde
     while True:
         jetzt = time.monotonic()
         for idx in range(4, letzter + 1):
@@ -629,6 +661,7 @@ def main():
             d = lib.get_zynswitch(idx, 20 * 1000000)
             if d == 0:
                 if idx not in seit:
+                    benutzt.update(seit)            # andere Taste gedrückt → gehaltene Tasten sind „benutzt“
                     seit[idx] = jetzt
                     # Menü offen? Dann steuern die Tasten das Menü, nicht Mixxx
                     if name in NAV and menue_offen():
@@ -642,27 +675,19 @@ def main():
                 t0_ = seit.pop(idx, None)
                 kurz = t0_ is not None and idx not in erledigt
                 erledigt.discard(idx)
+                benutzt.discard(idx)
                 if idx in gesperrt:
                     gesperrt.discard(idx)
                 elif name not in SELBST:
                     v.send(0x80, nr, 0)
                 elif kurz and name == "BACK":
                     an_menue("BACK")                    # BACK kurz: im Menü zurück / Menü schließen
-                elif kurz and name == "STOP":
-                    if menue_offen():
-                        an_menue("BACK")
-                    else:
-                        v.send(0x90, nr, 127)           # STOP kurz: Panik (Effekte und Filter aus)
-                        v.send(0x80, nr, 0)
-                elif kurz and name == "CTRL":
-                    if not menue_offen():
-                        v.send(0x90, nr, 127)           # CTRL kurz: wie bisher in Mixxx (Vorhören A → B → aus)
-                        v.send(0x80, nr, 0)
                 elif kurz and name == "MENU":
                     if not an_menue("BACK"):            # MENU kurz: Menü auf (oder wieder zu)
                         menue_zeigen()
             t0 = seit.get(idx)
-            if t0 is not None and name in HALTEN and idx not in erledigt and jetzt - t0 >= HALTEN[name][0]:
+            if t0 is not None and name in HALTEN and idx not in erledigt and idx not in benutzt \
+                    and jetzt - t0 >= HALTEN[name][0]:
                 erledigt.add(idx)
                 ziel = HALTEN[name][1]
                 musik = getattr(clock, "musik", False)
@@ -678,6 +703,7 @@ def main():
         for i in range(npots):
             d = lib.get_value_zynpot(i)
             if d:
+                benutzt.update(seit)                # gedreht, während eine Taste gehalten wird
                 if menue_offen():
                     an_menue(f"DREH:{int(d)}")
                 else:

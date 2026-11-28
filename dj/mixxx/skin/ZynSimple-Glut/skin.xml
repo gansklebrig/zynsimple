@@ -18,16 +18,22 @@
       <attribute config_key="[Master],num_microphones">0</attribute>
       <attribute config_key="[Master],num_auxiliaries">1</attribute>
       <attribute config_key="[Skin],show_maximized_library">0</attribute>
+      <attribute persist="true" config_key="[Skin],zs_pult">1</attribute>
     </attributes>
   </manifest>
   <ObjectName>Mixxx</ObjectName>
   <BgColor>#100e0d</BgColor>
   <Style src="skin:style.qss"/>
-  <MinimumSize>780,420</MinimumSize>
+  <MinimumSize>640,400</MinimumSize>
   <SizePolicy>me,me</SizePolicy>
   <Layout>vertical</Layout>
   <Children>
 
+    <WidgetGroup>
+      <Layout>vertical</Layout>
+      <SizePolicy>me,min</SizePolicy>
+      <Connection><ConfigKey>[Skin],zs_pult</ConfigKey><Transform><Not/></Transform><BindProperty>visible</BindProperty></Connection>
+      <Children>
     <!-- Decks: Titel, Zeit, Tempo, Tonart -->
     <WidgetGroup>
       <ObjectName>DeckReihe</ObjectName>
@@ -252,6 +258,347 @@
       </Children>
     </WidgetGroup>
 
+      </Children>
+    </WidgetGroup>
+
+    <!-- PULT-Ansicht (wie am CDJ): große Decks, dazwischen das Mischpult mit Höhen/Mitten/Tiefen, Filter,
+         Lautstärke und Pegel, unten der Crossfader. ZS3 oder der Knopf „≡ Liste“ wechselt zur Titelliste. -->
+    <WidgetGroup>
+      <ObjectName>PultReihe</ObjectName>
+      <Layout>horizontal</Layout>
+      <SizePolicy>me,min</SizePolicy>
+      <Connection><ConfigKey>[Skin],zs_pult</ConfigKey><BindProperty>visible</BindProperty></Connection>
+      <Children>
+        <WidgetGroup>
+          <ObjectName>PultDeck1</ObjectName>
+          <Layout>vertical</Layout>
+          <SizePolicy>me,min</SizePolicy>
+          <MinimumSize>120,-1</MinimumSize>
+          <MaximumSize>308,-1</MaximumSize>
+          <Children>
+            <WidgetGroup><Layout>horizontal</Layout><SizePolicy>me,min</SizePolicy><Children>
+              <PushButton>
+                <ObjectName>PlayAnzeige</ObjectName><Size>30f,26f</Size><NumberStates>2</NumberStates>
+                <State><Number>0</Number><Text>▶</Text></State><State><Number>1</Number><Text>❚❚</Text></State>
+                <Connection><ConfigKey>[Channel1],play</ConfigKey></Connection>
+              </PushButton>
+              <Label><ObjectName>PultDeckName</ObjectName><Text>A</Text><Size>22f,26f</Size></Label>
+              <TrackProperty><ObjectName>PultTitel</ObjectName><Channel>1</Channel><Property>title</Property><SizePolicy>me,min</SizePolicy><MinimumSize>30,-1</MinimumSize></TrackProperty>
+            </Children></WidgetGroup>
+            <TrackProperty><ObjectName>PultKuenstler</ObjectName><Channel>1</Channel><Property>artist</Property><SizePolicy>me,min</SizePolicy><MinimumSize>30,-1</MinimumSize></TrackProperty>
+            <WidgetGroup><Layout>horizontal</Layout><SizePolicy>me,min</SizePolicy><Children>
+              <NumberPos>
+                <ObjectName>PultZeit</ObjectName><Channel>1</Channel><NumberOfDigits>6</NumberOfDigits><SizePolicy>me,min</SizePolicy><MinimumSize>30,-1</MinimumSize>
+                <Connection><ConfigKey>[Channel1],playposition</ConfigKey></Connection>
+              </NumberPos>
+            </Children></WidgetGroup>
+            <WidgetGroup><Layout>horizontal</Layout><SizePolicy>me,min</SizePolicy><Children>
+              <Number>
+                <ObjectName>PultTempo</ObjectName><Channel>1</Channel><NumberOfDigits>1</NumberOfDigits><SizePolicy>min,min</SizePolicy>
+                <Connection><ConfigKey>[Channel1],visual_bpm</ConfigKey></Connection>
+              </Number>
+              <Label><ObjectName>PultEinheit</ObjectName><Text>BPM</Text></Label>
+              <Key>
+                <ObjectName>PultTonart</ObjectName><Channel>1</Channel><SizePolicy>min,min</SizePolicy>
+                <Connection><ConfigKey>[Channel1],visual_key</ConfigKey></Connection>
+              </Key>
+              <WidgetGroup><SizePolicy>me,min</SizePolicy><Layout>horizontal</Layout><Children/></WidgetGroup>
+              <PushButton>
+                <ObjectName>PultSync</ObjectName><Size>50f,22f</Size><NumberStates>2</NumberStates>
+                <State><Number>0</Number><Text>SYNC</Text></State><State><Number>1</Number><Text>SYNC</Text></State>
+                <Connection><ConfigKey>[Channel1],sync_enabled</ConfigKey></Connection>
+              </PushButton>
+            </Children></WidgetGroup>
+            <WidgetGroup>
+              <ObjectName>StemReihe</ObjectName>
+              <Layout>horizontal</Layout>
+              <SizePolicy>me,min</SizePolicy>
+              <Connection>
+                <ConfigKey>[Channel1],stem_count</ConfigKey>
+                <BindProperty>visible</BindProperty>
+              </Connection>
+              <Children>
+                    <PushButton>
+                      <ObjectName>StemDrums</ObjectName>
+                      <Size>54f,22f</Size>
+                      <NumberStates>2</NumberStates>
+                      <State><Number>0</Number><Text>Drums</Text></State>
+                      <State><Number>1</Number><Text>Drums</Text></State>
+                      <Connection><ConfigKey>[Channel1_Stem1],mute</ConfigKey></Connection>
+                    </PushButton>
+                    <PushButton>
+                      <ObjectName>StemBass</ObjectName>
+                      <Size>54f,22f</Size>
+                      <NumberStates>2</NumberStates>
+                      <State><Number>0</Number><Text>Bass</Text></State>
+                      <State><Number>1</Number><Text>Bass</Text></State>
+                      <Connection><ConfigKey>[Channel1_Stem2],mute</ConfigKey></Connection>
+                    </PushButton>
+                    <PushButton>
+                      <ObjectName>StemMelodie</ObjectName>
+                      <Size>54f,22f</Size>
+                      <NumberStates>2</NumberStates>
+                      <State><Number>0</Number><Text>Melodie</Text></State>
+                      <State><Number>1</Number><Text>Melodie</Text></State>
+                      <Connection><ConfigKey>[Channel1_Stem3],mute</ConfigKey></Connection>
+                    </PushButton>
+                    <PushButton>
+                      <ObjectName>StemVocals</ObjectName>
+                      <Size>54f,22f</Size>
+                      <NumberStates>2</NumberStates>
+                      <State><Number>0</Number><Text>Vocals</Text></State>
+                      <State><Number>1</Number><Text>Vocals</Text></State>
+                      <Connection><ConfigKey>[Channel1_Stem4],mute</ConfigKey></Connection>
+                    </PushButton>
+              </Children>
+            </WidgetGroup>
+            <Overview>
+              <Channel>1</Channel>
+              <SizePolicy>me,f</SizePolicy><Size>0me,34f</Size>
+              <BgColor>#16120f</BgColor>
+              <SignalColor>#e8b04a</SignalColor><SignalLowColor>#e0445e</SignalLowColor><SignalMidColor>#e8b04a</SignalMidColor><SignalHighColor>#34c78a</SignalHighColor>
+              <SignalRGBLowColor>#e0445e</SignalRGBLowColor><SignalRGBMidColor>#e8b04a</SignalRGBMidColor><SignalRGBHighColor>#34c78a</SignalRGBHighColor>
+              <PlayPosColor>#f3e9d8</PlayPosColor><EndOfTrackColor>#e0445e</EndOfTrackColor>
+              <Connection><ConfigKey>[Channel1],playposition</ConfigKey></Connection>
+            </Overview>
+          </Children>
+        </WidgetGroup>
+        <WidgetGroup>
+          <ObjectName>Mischpult</ObjectName>
+          <Layout>vertical</Layout>
+          <SizePolicy>min,min</SizePolicy>
+          <Children>
+            <WidgetGroup><Layout>horizontal</Layout><SizePolicy>min,min</SizePolicy><Children>
+                <WidgetGroup><Layout>vertical</Layout><SizePolicy>min,min</SizePolicy><Children>
+                  <WidgetGroup><Layout>horizontal</Layout><SizePolicy>min,min</SizePolicy><Children>
+                    <Label><ObjectName>KnopfName</ObjectName><Text>H</Text><Size>14f,30f</Size></Label>
+                    <KnobComposed>
+                      <Size>30f,30f</Size>
+                      <Knob>skin:knob.svg</Knob>
+                      <MinAngle>-135</MinAngle><MaxAngle>135</MaxAngle>
+                      <ArcRadius>13.5</ArcRadius><ArcThickness>3</ArcThickness><ArcColor>#34c78a</ArcColor>
+                      <ArcBgThickness>3</ArcBgThickness><ArcBgColor>#2a2119</ArcBgColor><ArcRoundCaps>true</ArcRoundCaps>
+                      <Connection><ConfigKey>[EqualizerRack1_[Channel1]_Effect1],parameter3</ConfigKey></Connection>
+                    </KnobComposed>
+                  </Children></WidgetGroup>
+                  <WidgetGroup><Layout>horizontal</Layout><SizePolicy>min,min</SizePolicy><Children>
+                    <Label><ObjectName>KnopfName</ObjectName><Text>M</Text><Size>14f,30f</Size></Label>
+                    <KnobComposed>
+                      <Size>30f,30f</Size>
+                      <Knob>skin:knob.svg</Knob>
+                      <MinAngle>-135</MinAngle><MaxAngle>135</MaxAngle>
+                      <ArcRadius>13.5</ArcRadius><ArcThickness>3</ArcThickness><ArcColor>#e8b04a</ArcColor>
+                      <ArcBgThickness>3</ArcBgThickness><ArcBgColor>#2a2119</ArcBgColor><ArcRoundCaps>true</ArcRoundCaps>
+                      <Connection><ConfigKey>[EqualizerRack1_[Channel1]_Effect1],parameter2</ConfigKey></Connection>
+                    </KnobComposed>
+                  </Children></WidgetGroup>
+                  <WidgetGroup><Layout>horizontal</Layout><SizePolicy>min,min</SizePolicy><Children>
+                    <Label><ObjectName>KnopfName</ObjectName><Text>T</Text><Size>14f,30f</Size></Label>
+                    <KnobComposed>
+                      <Size>30f,30f</Size>
+                      <Knob>skin:knob.svg</Knob>
+                      <MinAngle>-135</MinAngle><MaxAngle>135</MaxAngle>
+                      <ArcRadius>13.5</ArcRadius><ArcThickness>3</ArcThickness><ArcColor>#e0445e</ArcColor>
+                      <ArcBgThickness>3</ArcBgThickness><ArcBgColor>#2a2119</ArcBgColor><ArcRoundCaps>true</ArcRoundCaps>
+                      <Connection><ConfigKey>[EqualizerRack1_[Channel1]_Effect1],parameter1</ConfigKey></Connection>
+                    </KnobComposed>
+                  </Children></WidgetGroup>
+                  <WidgetGroup><Layout>horizontal</Layout><SizePolicy>min,min</SizePolicy><Children>
+                    <Label><ObjectName>KnopfName</ObjectName><Text>F</Text><Size>14f,30f</Size></Label>
+                    <KnobComposed>
+                      <Size>30f,30f</Size>
+                      <Knob>skin:knob.svg</Knob>
+                      <MinAngle>-135</MinAngle><MaxAngle>135</MaxAngle>
+                      <ArcRadius>13.5</ArcRadius><ArcThickness>3</ArcThickness><ArcColor>#f3e9d8</ArcColor>
+                      <ArcBgThickness>3</ArcBgThickness><ArcBgColor>#2a2119</ArcBgColor><ArcRoundCaps>true</ArcRoundCaps>
+                      <Connection><ConfigKey>[QuickEffectRack1_[Channel1]],super1</ConfigKey></Connection>
+                    </KnobComposed>
+                  </Children></WidgetGroup>
+                </Children></WidgetGroup>
+                <WidgetGroup><Layout>horizontal</Layout><SizePolicy>min,min</SizePolicy><Children>
+                  <VuMeter>
+                    <Size>6f,110f</Size>
+                    <PathVu>skin:vu_an.svg</PathVu><PathBack>skin:vu_aus.svg</PathBack><Horizontal>false</Horizontal>
+                    <PeakHoldSize>3</PeakHoldSize><PeakHoldTime>400</PeakHoldTime><PeakFallTime>40</PeakFallTime><PeakFallStep>3</PeakFallStep>
+                    <Connection><ConfigKey>[Channel1],vu_meter</ConfigKey></Connection>
+                  </VuMeter>
+                  <SliderComposed>
+                    <Size>22f,110f</Size>
+                    <Slider scalemode="STRETCH">skin:fader_bahn.svg</Slider>
+                    <Handle>skin:fader_griff.svg</Handle>
+                    <Horizontal>false</Horizontal>
+                    <Connection><ConfigKey>[Channel1],volume</ConfigKey></Connection>
+                  </SliderComposed>
+                </Children></WidgetGroup>
+                <WidgetGroup><Layout>horizontal</Layout><SizePolicy>min,min</SizePolicy><Children>
+                  <VuMeter>
+                    <Size>6f,110f</Size>
+                    <PathVu>skin:vu_an.svg</PathVu><PathBack>skin:vu_aus.svg</PathBack><Horizontal>false</Horizontal>
+                    <PeakHoldSize>3</PeakHoldSize><PeakHoldTime>400</PeakHoldTime><PeakFallTime>40</PeakFallTime><PeakFallStep>3</PeakFallStep>
+                    <Connection><ConfigKey>[Channel2],vu_meter</ConfigKey></Connection>
+                  </VuMeter>
+                  <SliderComposed>
+                    <Size>22f,110f</Size>
+                    <Slider scalemode="STRETCH">skin:fader_bahn.svg</Slider>
+                    <Handle>skin:fader_griff.svg</Handle>
+                    <Horizontal>false</Horizontal>
+                    <Connection><ConfigKey>[Channel2],volume</ConfigKey></Connection>
+                  </SliderComposed>
+                </Children></WidgetGroup>
+                <WidgetGroup><Layout>vertical</Layout><SizePolicy>min,min</SizePolicy><Children>
+                  <WidgetGroup><Layout>horizontal</Layout><SizePolicy>min,min</SizePolicy><Children>
+                    <Label><ObjectName>KnopfName</ObjectName><Text>H</Text><Size>14f,30f</Size></Label>
+                    <KnobComposed>
+                      <Size>30f,30f</Size>
+                      <Knob>skin:knob.svg</Knob>
+                      <MinAngle>-135</MinAngle><MaxAngle>135</MaxAngle>
+                      <ArcRadius>13.5</ArcRadius><ArcThickness>3</ArcThickness><ArcColor>#34c78a</ArcColor>
+                      <ArcBgThickness>3</ArcBgThickness><ArcBgColor>#2a2119</ArcBgColor><ArcRoundCaps>true</ArcRoundCaps>
+                      <Connection><ConfigKey>[EqualizerRack1_[Channel2]_Effect1],parameter3</ConfigKey></Connection>
+                    </KnobComposed>
+                  </Children></WidgetGroup>
+                  <WidgetGroup><Layout>horizontal</Layout><SizePolicy>min,min</SizePolicy><Children>
+                    <Label><ObjectName>KnopfName</ObjectName><Text>M</Text><Size>14f,30f</Size></Label>
+                    <KnobComposed>
+                      <Size>30f,30f</Size>
+                      <Knob>skin:knob.svg</Knob>
+                      <MinAngle>-135</MinAngle><MaxAngle>135</MaxAngle>
+                      <ArcRadius>13.5</ArcRadius><ArcThickness>3</ArcThickness><ArcColor>#e8b04a</ArcColor>
+                      <ArcBgThickness>3</ArcBgThickness><ArcBgColor>#2a2119</ArcBgColor><ArcRoundCaps>true</ArcRoundCaps>
+                      <Connection><ConfigKey>[EqualizerRack1_[Channel2]_Effect1],parameter2</ConfigKey></Connection>
+                    </KnobComposed>
+                  </Children></WidgetGroup>
+                  <WidgetGroup><Layout>horizontal</Layout><SizePolicy>min,min</SizePolicy><Children>
+                    <Label><ObjectName>KnopfName</ObjectName><Text>T</Text><Size>14f,30f</Size></Label>
+                    <KnobComposed>
+                      <Size>30f,30f</Size>
+                      <Knob>skin:knob.svg</Knob>
+                      <MinAngle>-135</MinAngle><MaxAngle>135</MaxAngle>
+                      <ArcRadius>13.5</ArcRadius><ArcThickness>3</ArcThickness><ArcColor>#e0445e</ArcColor>
+                      <ArcBgThickness>3</ArcBgThickness><ArcBgColor>#2a2119</ArcBgColor><ArcRoundCaps>true</ArcRoundCaps>
+                      <Connection><ConfigKey>[EqualizerRack1_[Channel2]_Effect1],parameter1</ConfigKey></Connection>
+                    </KnobComposed>
+                  </Children></WidgetGroup>
+                  <WidgetGroup><Layout>horizontal</Layout><SizePolicy>min,min</SizePolicy><Children>
+                    <Label><ObjectName>KnopfName</ObjectName><Text>F</Text><Size>14f,30f</Size></Label>
+                    <KnobComposed>
+                      <Size>30f,30f</Size>
+                      <Knob>skin:knob.svg</Knob>
+                      <MinAngle>-135</MinAngle><MaxAngle>135</MaxAngle>
+                      <ArcRadius>13.5</ArcRadius><ArcThickness>3</ArcThickness><ArcColor>#f3e9d8</ArcColor>
+                      <ArcBgThickness>3</ArcBgThickness><ArcBgColor>#2a2119</ArcBgColor><ArcRoundCaps>true</ArcRoundCaps>
+                      <Connection><ConfigKey>[QuickEffectRack1_[Channel2]],super1</ConfigKey></Connection>
+                    </KnobComposed>
+                  </Children></WidgetGroup>
+                </Children></WidgetGroup>
+            </Children></WidgetGroup>
+            <SliderComposed>
+              <ObjectName>Crossfader</ObjectName>
+              <Size>150f,20f</Size>
+              <Slider scalemode="STRETCH">skin:xfader_bahn.svg</Slider>
+              <Handle>skin:xfader_griff.svg</Handle>
+              <Horizontal>true</Horizontal>
+              <Connection><ConfigKey>[Master],crossfader</ConfigKey></Connection>
+            </SliderComposed>
+          </Children>
+        </WidgetGroup>
+        <WidgetGroup>
+          <ObjectName>PultDeck2</ObjectName>
+          <Layout>vertical</Layout>
+          <SizePolicy>me,min</SizePolicy>
+          <MinimumSize>120,-1</MinimumSize>
+          <MaximumSize>308,-1</MaximumSize>
+          <Children>
+            <WidgetGroup><Layout>horizontal</Layout><SizePolicy>me,min</SizePolicy><Children>
+              <PushButton>
+                <ObjectName>PlayAnzeige</ObjectName><Size>30f,26f</Size><NumberStates>2</NumberStates>
+                <State><Number>0</Number><Text>▶</Text></State><State><Number>1</Number><Text>❚❚</Text></State>
+                <Connection><ConfigKey>[Channel2],play</ConfigKey></Connection>
+              </PushButton>
+              <Label><ObjectName>PultDeckName</ObjectName><Text>B</Text><Size>22f,26f</Size></Label>
+              <TrackProperty><ObjectName>PultTitel</ObjectName><Channel>2</Channel><Property>title</Property><SizePolicy>me,min</SizePolicy><MinimumSize>30,-1</MinimumSize></TrackProperty>
+              <WidgetGroup><ObjectName>KnopfPlatz</ObjectName><Size>96f,26f</Size><Layout>horizontal</Layout><Children/></WidgetGroup>
+            </Children></WidgetGroup>
+            <TrackProperty><ObjectName>PultKuenstler</ObjectName><Channel>2</Channel><Property>artist</Property><SizePolicy>me,min</SizePolicy><MinimumSize>30,-1</MinimumSize></TrackProperty>
+            <WidgetGroup><Layout>horizontal</Layout><SizePolicy>me,min</SizePolicy><Children>
+              <NumberPos>
+                <ObjectName>PultZeit</ObjectName><Channel>2</Channel><NumberOfDigits>6</NumberOfDigits><SizePolicy>me,min</SizePolicy><MinimumSize>30,-1</MinimumSize>
+                <Connection><ConfigKey>[Channel2],playposition</ConfigKey></Connection>
+              </NumberPos>
+            </Children></WidgetGroup>
+            <WidgetGroup><Layout>horizontal</Layout><SizePolicy>me,min</SizePolicy><Children>
+              <Number>
+                <ObjectName>PultTempo</ObjectName><Channel>2</Channel><NumberOfDigits>1</NumberOfDigits><SizePolicy>min,min</SizePolicy>
+                <Connection><ConfigKey>[Channel2],visual_bpm</ConfigKey></Connection>
+              </Number>
+              <Label><ObjectName>PultEinheit</ObjectName><Text>BPM</Text></Label>
+              <Key>
+                <ObjectName>PultTonart</ObjectName><Channel>2</Channel><SizePolicy>min,min</SizePolicy>
+                <Connection><ConfigKey>[Channel2],visual_key</ConfigKey></Connection>
+              </Key>
+              <WidgetGroup><SizePolicy>me,min</SizePolicy><Layout>horizontal</Layout><Children/></WidgetGroup>
+              <PushButton>
+                <ObjectName>PultSync</ObjectName><Size>50f,22f</Size><NumberStates>2</NumberStates>
+                <State><Number>0</Number><Text>SYNC</Text></State><State><Number>1</Number><Text>SYNC</Text></State>
+                <Connection><ConfigKey>[Channel2],sync_enabled</ConfigKey></Connection>
+              </PushButton>
+            </Children></WidgetGroup>
+            <WidgetGroup>
+              <ObjectName>StemReihe</ObjectName>
+              <Layout>horizontal</Layout>
+              <SizePolicy>me,min</SizePolicy>
+              <Connection>
+                <ConfigKey>[Channel2],stem_count</ConfigKey>
+                <BindProperty>visible</BindProperty>
+              </Connection>
+              <Children>
+                    <PushButton>
+                      <ObjectName>StemDrums</ObjectName>
+                      <Size>54f,22f</Size>
+                      <NumberStates>2</NumberStates>
+                      <State><Number>0</Number><Text>Drums</Text></State>
+                      <State><Number>1</Number><Text>Drums</Text></State>
+                      <Connection><ConfigKey>[Channel2_Stem1],mute</ConfigKey></Connection>
+                    </PushButton>
+                    <PushButton>
+                      <ObjectName>StemBass</ObjectName>
+                      <Size>54f,22f</Size>
+                      <NumberStates>2</NumberStates>
+                      <State><Number>0</Number><Text>Bass</Text></State>
+                      <State><Number>1</Number><Text>Bass</Text></State>
+                      <Connection><ConfigKey>[Channel2_Stem2],mute</ConfigKey></Connection>
+                    </PushButton>
+                    <PushButton>
+                      <ObjectName>StemMelodie</ObjectName>
+                      <Size>54f,22f</Size>
+                      <NumberStates>2</NumberStates>
+                      <State><Number>0</Number><Text>Melodie</Text></State>
+                      <State><Number>1</Number><Text>Melodie</Text></State>
+                      <Connection><ConfigKey>[Channel2_Stem3],mute</ConfigKey></Connection>
+                    </PushButton>
+                    <PushButton>
+                      <ObjectName>StemVocals</ObjectName>
+                      <Size>54f,22f</Size>
+                      <NumberStates>2</NumberStates>
+                      <State><Number>0</Number><Text>Vocals</Text></State>
+                      <State><Number>1</Number><Text>Vocals</Text></State>
+                      <Connection><ConfigKey>[Channel2_Stem4],mute</ConfigKey></Connection>
+                    </PushButton>
+              </Children>
+            </WidgetGroup>
+            <Overview>
+              <Channel>2</Channel>
+              <SizePolicy>me,f</SizePolicy><Size>0me,34f</Size>
+              <BgColor>#16120f</BgColor>
+              <SignalColor>#e8b04a</SignalColor><SignalLowColor>#e0445e</SignalLowColor><SignalMidColor>#e8b04a</SignalMidColor><SignalHighColor>#34c78a</SignalHighColor>
+              <SignalRGBLowColor>#e0445e</SignalRGBLowColor><SignalRGBMidColor>#e8b04a</SignalRGBMidColor><SignalRGBHighColor>#34c78a</SignalRGBHighColor>
+              <PlayPosColor>#f3e9d8</PlayPosColor><EndOfTrackColor>#e0445e</EndOfTrackColor>
+              <Connection><ConfigKey>[Channel2],playposition</ConfigKey></Connection>
+            </Overview>
+          </Children>
+        </WidgetGroup>
+      </Children>
+    </WidgetGroup>
     <!-- Wellenformen: Bässe rot, Mitten gold, Höhen grün -->
     <WidgetGroup>
       <ObjectName>Wellen</ObjectName>
@@ -327,6 +674,7 @@
           <Layout>horizontal</Layout>
           <SizePolicy>me,f</SizePolicy>
           <Size>0me,28f</Size>
+          <Connection><ConfigKey>[Skin],zs_pult</ConfigKey><Transform><Not/></Transform><BindProperty>visible</BindProperty></Connection>
           <Children>
             <Overview>
               <Channel>1</Channel>
@@ -404,9 +752,22 @@
           <Effect>1</Effect>
           <SizePolicy>me,min</SizePolicy>
         </EffectName>
+        <PushButton>
+          <ObjectName>AnsichtKnopf</ObjectName>
+          <Size>84f,22f</Size>
+          <NumberStates>2</NumberStates>
+          <State><Number>0</Number><Text>▦ Pult</Text></State>
+          <State><Number>1</Number><Text>≡ Liste</Text></State>
+          <Connection><ConfigKey>[Skin],zs_pult</ConfigKey></Connection>
+        </PushButton>
       </Children>
     </WidgetGroup>
 
+    <WidgetGroup>
+      <Layout>vertical</Layout>
+      <SizePolicy>me,me</SizePolicy>
+      <Connection><ConfigKey>[Skin],zs_pult</ConfigKey><Transform><Not/></Transform><BindProperty>visible</BindProperty></Connection>
+      <Children>
     <!-- Bibliothek: Seitenleiste (Kisten, Auto-DJ, Ordner) und Trackliste -->
     <WidgetGroup>
       <ObjectName>BibliothekKopf</ObjectName>
@@ -455,11 +816,14 @@
       </Children>
     </WidgetGroup>
 
+      </Children>
+    </WidgetGroup>
+
     <!-- Platz für die Hinweisleiste des Zynthian (unten) -->
     <WidgetGroup>
       <ObjectName>LeistePlatz</ObjectName>
       <SizePolicy>me,f</SizePolicy>
-      <Size>0me,48f</Size>
+      <Size>0me,60f</Size>
       <Layout>horizontal</Layout>
       <Children/>
     </WidgetGroup>

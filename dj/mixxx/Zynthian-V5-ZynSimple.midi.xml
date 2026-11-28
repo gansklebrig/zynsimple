@@ -9,6 +9,7 @@
     <scriptfiles>
       <file filename="Zynthian-V5-ZynSimple-config.js" functionprefix=""/>
       <file filename="ZynSimple-Wiederauf.js" functionprefix=""/>
+      <file filename="ZynSimple-FxReihe.js" functionprefix=""/>
       <file filename="Zynthian-V5-ZynSimple.js" functionprefix="ZynV5"/>
     </scriptfiles>
     <controls>
@@ -409,6 +410,13 @@
         <key>ZynV5.befehl</key>
         <status>0xB0</status>
         <midino>0x72</midino>
+        <options><script-binding/></options>
+      </control>
+      <control>
+        <group>[Master]</group>
+        <key>ZynV5.befehl</key>
+        <status>0xB0</status>
+        <midino>0x73</midino>
         <options><script-binding/></options>
       </control>
     </controls>
