@@ -73,6 +73,11 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.36 – Zentrale überall auffindbar
+
+- Die Adresse der Zynthian-Zentrale steht jetzt auch im DJ-Menü oben („Am PC: …:8091“) und am Zynthian unter ⋯ → ? Hilfe.
+- In der Zentrale führt im Mischpult-Modus ein Link direkt zur Mischer-Seite (Kanäle, Effekte).
+
 ## Neu in Version 6.35 – Kisten in der Zentrale
 
 - **Zentrale → Musik → ＋ In Kiste:** Titel für ein Set sammeln (z. B. „Feuerinsel Donnerstag“). In Mixxx stehen sie links

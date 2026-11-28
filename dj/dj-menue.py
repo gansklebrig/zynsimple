@@ -67,6 +67,18 @@ def an_mixxx(cc, wert):
         return False
 
 
+def zentrale_adresse():
+    """Adresse der Zynthian-Zentrale (Programm für den Computer)."""
+    try:
+        sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sk.connect(("10.255.255.255", 1))
+        ip = sk.getsockname()[0]
+        sk.close()
+    except Exception:
+        ip = "zynthian.local"
+    return f"{ip}:8091"
+
+
 def ton_problem():
     try:
         with open(TON_DATEI, encoding="utf-8") as f:
@@ -283,6 +295,7 @@ class Menue:
         cv.create_text(W - 18, 16, anchor="e", text=f"Bibliothek: {n if n is not None else '?'} Titel · Mixxx {mixxx_version()}",
                        font=(SCHRIFT, 10), fill=CHAMP)
         cv.create_text(W - 18, 34, anchor="e", text="USB: " + usb, font=(SCHRIFT, 10), fill=usb_farbe)
+        cv.create_text(170, 36, anchor="w", text="Am PC: " + zentrale_adresse(), font=(SCHRIFT, 9), fill=TX2)
         y = 50
         # Hinweis, wenn noch nichts da ist
         hinweis = None
@@ -293,7 +306,7 @@ class Menue:
                        "„USB-Stick neu einlesen“ tippen, dann erscheinen sie in Mixxx.")
         elif not n:
             hinweis = ("Noch keine Musik in der Bibliothek. USB-Stick einstecken und „USB-Stick neu einlesen“ tippen – "
-                       "oder am PC Musik in \\\\zynthian\\MUSIK gekauft legen (Benutzer musik, Passwort gekauft).")
+                       "oder am PC in der Zynthian-Zentrale (Adresse oben links) Musik hochladen.")
             try:
                 import stick
                 hinweis += "  ·  USB: " + stick.diagnose()[0]

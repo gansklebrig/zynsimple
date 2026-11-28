@@ -132,6 +132,7 @@
             <button data-modus="imres" id="b-barden">♫ Barden Beats</button>
           </div>
           <p class="klein">Wechselt am Zynthian. Läuft gerade Musik, wird sie dabei angehalten.</p>
+          <p class="klein" id="mischer-link" hidden>🎚 Die Kanäle des Mischpults steuern: <a id="mischer-a" href="#" target="_blank">Mischer-Seite öffnen</a></p>
         </div>
         <div class="karte" id="k-dj">
           <h2>DJ-Pult – Fernbedienung</h2>
@@ -380,6 +381,7 @@ async function statusLaden() {
   $("#kopf").innerHTML = `${esc(ST.geraet?.name || "zynthian")} · <span class="modus ${m}">${esc(MODUS[m] || m)}</span>`;
   $("#fuss").textContent = "ZynSimple " + ST.version;
   $$("[data-modus]").forEach(b => { if (["zynthian", "dj", "imres"].includes(b.dataset.modus)) b.classList.toggle("haupt", ({ zynthian: "mischpult", dj: "dj", imres: "barden" })[b.dataset.modus] === m); });
+  $("#mischer-link").hidden = m !== "mischpult"; $("#mischer-a").href = location.protocol + "//" + location.hostname + ":8090/";
   const dj = m === "dj";
   $$("[data-dj]").forEach(b => b.disabled = !dj);
   $("#dj-hinweis").textContent = dj ? "Titel laden: unter ♪ Musik einen Titel wählen → „→ Deck A/B“." : "Das DJ-Pult läuft gerade nicht.";
