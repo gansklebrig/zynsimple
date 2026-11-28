@@ -821,8 +821,20 @@ def app_update(wer):
     a = APPS[wer]
     # auf der Karte arbeiten, nicht in /tmp: /tmp liegt im Arbeitsspeicher und ist für 150 MB Klänge (ZIP + ausgepackt) zu klein
     ort = os.path.dirname(a["app"])
-    for alt in glob.glob(os.path.join(ort, f".{wer}-update-*")):
-        shutil.rmtree(alt, ignore_errors=True)
+    # Reste früherer Versuche weg – vor allem aus /tmp: der liegt im Arbeitsspeicher, und ist er voll, scheitert jede Installation
+    # schon an ihrer ersten Protokoll-Zeile
+    reste = glob.glob(os.path.join(ort, f".{wer}-update-*"))
+    for muster in ("tekk-update-*", "tekk-zentrale-*", "bardhero-zentrale-*", "tekk-app-*", "bardhero-app-*", "tekk-*.zip", "tekk-*.zip.teil"):
+        reste += glob.glob(os.path.join(tempfile.gettempdir(), muster))
+    for alt in reste:
+        if os.path.isdir(alt):
+            shutil.rmtree(alt, ignore_errors=True)
+        elif not alt.endswith(".log"):
+            try:
+                os.remove(alt)
+            except OSError:
+                pass
+    protokoll = os.path.join(ort, f".{wer}-update.log")          # das Protokoll liegt auf der Karte, nicht in /tmp
     tmp = tempfile.mkdtemp(prefix=f".{wer}-update-", dir=ort)
     try:
         frei = shutil.disk_usage(ort).free
@@ -860,10 +872,16 @@ def app_update(wer):
         if not src:
             raise RuntimeError("In der ZIP fehlt install.sh")
         _app_lauf[wer] = "wird installiert …"
-        with open(a["log"], "w") as logf:
-            rc = subprocess.call(["bash", os.path.join(src, "install.sh")], stdout=logf, stderr=subprocess.STDOUT, timeout=600)
+        with open(protokoll, "w") as logf:
+            rc = subprocess.call(["bash", os.path.join(src, "install.sh")], stdout=logf, stderr=subprocess.STDOUT, timeout=600,
+                                 env=dict(os.environ, TMPDIR=tmp))          # auch der Übersetzer soll auf der Karte arbeiten
         if rc != 0:
-            raise RuntimeError("Installation fehlgeschlagen – Protokoll: " + a["log"])
+            try:
+                with open(protokoll, encoding="utf-8", errors="replace") as f:
+                    ende = " · ".join(x.strip() for x in f.read().splitlines()[-3:] if x.strip())[-220:]
+            except OSError:
+                ende = ""
+            raise RuntimeError(f"Installation fehlgeschlagen (Schritt endete mit {rc}): {ende or 'kein Protokoll'}")
         if subprocess.call(["systemctl", "is-active", "-q", a["dienst"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
             _app_lauf[wer] = "startet neu …"
             subprocess.call(["systemctl", "restart", "--no-block", a["dienst"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
