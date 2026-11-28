@@ -835,6 +835,33 @@ def app_update(wer):
             except OSError:
                 pass
     protokoll = os.path.join(ort, f".{wer}-update.log")          # das Protokoll liegt auf der Karte, nicht in /tmp
+    # Kann das Programm sich selbst sparsam aktualisieren (nur geänderte Dateien laden)? Dann das nehmen – es spart jedes Mal
+    # über 100 MB. Scheitert es, geht es unten wie bisher mit dem ganzen Paket weiter.
+    eigen = os.path.join(a["app"], "aktualisieren.py")
+    try:
+        kann = "--jetzt" in open(eigen, encoding="utf-8").read()
+    except OSError:
+        kann = False
+    if kann:
+        try:
+            _app_lauf.pop(wer + "/fehler", None)
+            p = subprocess.Popen(["/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable, eigen, "--jetzt", "--auch-wenn-aktuell"],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            letzte = ""
+            for zeile in p.stdout:
+                if zeile.strip():
+                    letzte = zeile.strip()
+                    _app_lauf[wer] = letzte[:90]
+            if p.wait(timeout=900) == 0 and letzte.startswith("Fertig!"):
+                if subprocess.call(["systemctl", "is-active", "-q", a["dienst"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+                    _app_lauf[wer] = "startet neu …"
+                    subprocess.call(["systemctl", "restart", "--no-block", a["dienst"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    time.sleep(3)
+                _app_lauf.pop(wer, None)
+                return
+        except Exception:
+            pass
+        _app_lauf[wer] = "sparsames Update ging nicht – lade das ganze Paket …"
     tmp = tempfile.mkdtemp(prefix=f".{wer}-update-", dir=ort)
     try:
         frei = shutil.disk_usage(ort).free
