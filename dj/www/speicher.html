@@ -95,6 +95,7 @@ async function uebersicht(frisch) {
   document.body.className = ""; document.getElementById("titel").textContent = "💾 Speicher";
   document.getElementById("pfad").textContent = "";
   const z = document.getElementById("zurueck"); z.textContent = "⟵ zurück"; z.href = "/"; z.onclick = null;
+  if (window.self !== window.top) z.style.display = "none";      // in der Zentrale eingebettet: dort gibt es die Seitenleiste
   liste.innerHTML = '<div class="leer">Wird gemessen …</div>';
   try {
     const d = await (await fetch("/api/speicher" + (frisch ? "?frisch=1" : ""), {headers: kopf()})).json();

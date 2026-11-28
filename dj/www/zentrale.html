@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0908">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/zentrale-icon.svg" type="image/svg+xml">
+<title>Zynthian-Zentrale</title>
+<style>
+  :root {
+    --bg: #0b0908; --panel: #16120f; --panel2: #1f1915; --panel3: #2a2119; --line: #2e261f; --line2: #5a4524;
+    --tx: #f3e9d8; --tx2: #a69a8a; --gold: #e8b04a; --gold2: #ffd98a; --rot: #e0445e; --gruen: #34c78a; --gelb: #e8d24a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--tx); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; padding: 7px 12px; color: var(--tx); }
+  button:hover { border-color: var(--gold); }
+  button.haupt { background: var(--gold); color: #000; border-color: var(--gold); font-weight: 700; }
+  button.gefahr { border-color: var(--rot); color: #ffb3bf; }
+  button.gefahr.frage { background: var(--rot); color: #fff; font-weight: 700; }
+  button:disabled { opacity: .4; cursor: default; }
+  input, select, textarea { background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; padding: 7px 10px; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--gold); outline-offset: -1px; }
+  a { color: var(--gold2); }
+
+  #app { display: grid; grid-template-columns: 210px 1fr; height: 100%; }
+  nav { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px; gap: 4px; }
+  nav .logo { color: var(--gold); font-weight: 800; font-size: 17px; padding: 2px 8px 2px; }
+  nav .unter { color: var(--tx2); font-size: 12px; padding: 0 8px 12px; }
+  nav button { text-align: left; border: 1px solid transparent; background: none; padding: 9px 10px; font-size: 15px; }
+  nav button.an { background: var(--panel3); border-color: var(--line2); color: var(--gold2); }
+  nav .rest { margin-top: auto; font-size: 12px; color: var(--tx2); padding: 8px; }
+  .modus { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 12px; font-weight: 700; background: var(--panel3); color: var(--gold2); }
+  .modus.dj { background: #3a2a10; color: var(--gold); } .modus.barden { background: #3a1018; color: #ffb3bf; }
+  .modus.weg { background: #3a1018; color: #fff; }
+  main { overflow: auto; padding: 18px 22px 120px; }
+  h1 { margin: 0 0 14px; font-size: 22px; color: var(--gold); }
+  h2 { margin: 0 0 10px; font-size: 15px; color: var(--gold2); }
+  .raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+  .karte { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .karte.warn { border-color: var(--rot); background: #1d0d10; }
+  .reihe { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .klein { font-size: 12px; color: var(--tx2); }
+  .balken { height: 10px; background: var(--panel3); border-radius: 6px; overflow: hidden; margin: 6px 0; }
+  .balken i { display: block; height: 100%; background: var(--gold); }
+  .balken.knapp i { background: var(--rot); }
+  .werte { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; }
+  .werte b { color: var(--gold2); font-weight: 600; }
+  .deck { display: flex; gap: 10px; align-items: center; padding: 6px 0; }
+  .deck .name { font-weight: 800; color: var(--gold); width: 18px; }
+  .deck .fort { flex: 1; }
+  .seite { display: none; } .seite.an { display: block; }
+
+  /* Musik */
+  .werkzeug { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; position: sticky; top: -18px; background: var(--bg); padding: 8px 0; z-index: 3; }
+  .werkzeug input[type=search] { flex: 1; min-width: 200px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; color: var(--gold); font-size: 12px; font-weight: 700; padding: 6px; border-bottom: 2px solid var(--line2); cursor: pointer; user-select: none; position: sticky; top: 34px; background: var(--bg); }
+  td { padding: 5px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  tr:hover td { background: #1a1512; }
+  tr.an td { background: #2a2014; }
+  td.box, th.box { width: 30px; }
+  td.zahl { text-align: right; font-variant-numeric: tabular-nums; color: var(--tx2); }
+  .stern { color: var(--line2); cursor: pointer; } .stern.an { color: var(--gold); }
+  .marke { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; margin-left: 4px; vertical-align: 1px; }
+  .marke.neu { background: var(--gruen); color: #000; } .marke.stems { background: var(--panel3); color: var(--gold2); border: 1px solid var(--line2); }
+  .spielen { background: none; border: none; color: var(--gold); padding: 0 4px; font-size: 15px; }
+  #auswahl { position: fixed; left: 210px; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line2); padding: 10px 22px; display: none; gap: 8px; align-items: center; flex-wrap: wrap; z-index: 5; }
+  #auswahl.da { display: flex; }
+  #auswahl .wer { margin-right: 8px; color: var(--gold2); font-weight: 700; }
+  #spieler { position: fixed; right: 16px; bottom: 70px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 12px; padding: 8px 12px; display: none; z-index: 6; max-width: 460px; }
+  #spieler.da { display: block; }
+  #spieler .t { font-size: 12px; color: var(--gold2); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #spieler audio { width: 420px; max-width: 100%; height: 32px; }
+
+  /* Hochladen */
+  #ablage { border: 2px dashed var(--line2); border-radius: 16px; padding: 40px; text-align: center; color: var(--tx2); font-size: 16px; }
+  #ablage.drueber { border-color: var(--gold); background: #1d1610; color: var(--gold2); }
+  .datei { display: grid; grid-template-columns: 1fr 120px 80px; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .datei .ok { color: var(--gruen); } .datei .weh { color: var(--rot); }
+
+  /* Dialog */
+  dialog { background: var(--panel); color: var(--tx); border: 1px solid var(--gold); border-radius: 14px; padding: 18px; width: min(520px, 94vw); }
+  dialog::backdrop { background: rgba(0, 0, 0, .6); }
+  dialog label { display: block; font-size: 12px; color: var(--tx2); margin: 8px 0 2px; }
+  dialog input, dialog select, dialog textarea { width: 100%; }
+  pre { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 11px; overflow: auto; max-height: 360px; }
+  #toast { position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); background: #2a2014; border: 1px solid var(--gold); border-radius: 12px; padding: 10px 16px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; max-width: 80vw; text-align: center; }
+  #toast.da { opacity: 1; } #toast.fehler { border-color: var(--rot); }
+  #weg { position: fixed; inset: 0; background: rgba(11, 9, 8, .85); display: none; align-items: center; justify-content: center; z-index: 9; text-align: center; color: var(--gold2); font-size: 18px; }
+  #weg.da { display: flex; }
+
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    nav { flex-direction: row; overflow-x: auto; padding: 8px; border-right: none; border-bottom: 1px solid var(--line); }
+    nav .unter, nav .rest { display: none; }
+    nav .logo { display: none; }
+    nav button { white-space: nowrap; }
+    #auswahl { left: 0; }
+    .ausblendbar { display: none; }
+    table { display: block; overflow-x: auto; }
+    main { padding: 12px 12px 120px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <nav>
+    <div class="logo">🎛 Zynthian-Zentrale</div>
+    <div class="unter" id="kopf">verbinde …</div>
+    <button data-s="uebersicht" class="an">⌂ Übersicht</button>
+    <button data-s="musik">♪ Musik</button>
+    <button data-s="hochladen">⇪ Hochladen</button>
+    <button data-s="aufnahmen">● Aufnahmen</button>
+    <button data-s="speicher">💾 Speicher</button>
+    <button data-s="system">⚙ System &amp; Updates</button>
+    <div class="rest" id="fuss"></div>
+  </nav>
+  <main>
+    <!-- ÜBERSICHT -->
+    <section class="seite an" id="s-uebersicht">
+      <h1>Übersicht</h1>
+      <div class="raster">
+        <div class="karte" id="k-modus">
+          <h2>Was läuft</h2>
+          <div class="reihe" style="margin-bottom:10px"><span>Gerade:</span> <span class="modus" id="modus">…</span></div>
+          <div class="reihe">
+            <button data-modus="zynthian">🎚 Mischpult</button>
+            <button data-modus="dj">♪ DJ-Pult</button>
+            <button data-modus="imres" id="b-barden">♫ Barden Beats</button>
+          </div>
+          <p class="klein">Wechselt am Zynthian. Läuft gerade Musik, wird sie dabei angehalten.</p>
+        </div>
+        <div class="karte" id="k-dj">
+          <h2>DJ-Pult – Fernbedienung</h2>
+          <div id="decks"></div>
+          <div class="reihe" style="margin-top:8px">
+            <button data-dj="play_a">▶/❚❚ Deck A</button>
+            <button data-dj="play_b">▶/❚❚ Deck B</button>
+            <button data-dj="panik">Panik</button>
+            <button data-dj="normal">↺ Alles auf normal</button>
+          </div>
+          <p class="klein" id="dj-hinweis">Titel laden: unter ♪ Musik einen Titel wählen → „In Deck A/B“.</p>
+        </div>
+        <div class="karte warn" id="k-ton" hidden><h2>⚠ Kein Ton?</h2><div id="ton"></div>
+          <div class="reihe" style="margin-top:8px"><button data-dj="normal" class="haupt">↺ Alles auf normal</button></div></div>
+        <div class="karte">
+          <h2>Speicher</h2>
+          <div class="balken" id="platte"><i></i></div>
+          <div class="klein" id="platte-t">…</div>
+          <div class="reihe" style="margin-top:8px"><button data-geh="speicher">Platz schaffen</button></div>
+        </div>
+        <div class="karte">
+          <h2>Im Hintergrund</h2>
+          <div class="werte" id="hintergrund"></div>
+        </div>
+        <div class="karte">
+          <h2>Gerät</h2>
+          <div class="werte" id="geraet"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MUSIK -->
+    <section class="seite" id="s-musik">
+      <h1>Musik auf dem Zynthian</h1>
+      <div class="werkzeug">
+        <input type="search" id="suche" placeholder="Suchen: Interpret, Titel, Album, Genre, Ordner …">
+        <select id="ordner"><option value="">Alle Ordner</option></select>
+        <select id="sortierung">
+          <option value="az">Interpret A–Z</option><option value="titel">Titel A–Z</option><option value="album">Album</option>
+          <option value="neu">Zuletzt dazu</option><option value="sterne">★ zuerst</option><option value="bpm">BPM</option>
+        </select>
+        <span class="klein" id="anzahl"></span>
+      </div>
+      <p class="klein" id="mixxx-hinweis" hidden>Das DJ-Pult läuft: Änderungen an Tags werden beim nächsten Start übernommen. Neue Titel: „In Mixxx übernehmen“.</p>
+      <table>
+        <thead><tr>
+          <th class="box"><input type="checkbox" id="alle"></th><th style="width:28px"></th>
+          <th data-sort="titel">Titel</th><th data-sort="az">Interpret</th><th data-sort="album" class="ausblendbar">Album</th>
+          <th class="ausblendbar">Genre</th><th data-sort="bpm">BPM</th><th>Tonart</th><th data-sort="sterne">★</th><th>Dauer</th>
+        </tr></thead>
+        <tbody id="liste"></tbody>
+      </table>
+      <div class="reihe" style="margin-top:10px"><button id="mehr" hidden>Mehr laden …</button></div>
+    </section>
+
+    <!-- HOCHLADEN -->
+    <section class="seite" id="s-hochladen">
+      <h1>Musik hochladen</h1>
+      <div class="reihe" style="margin-bottom:12px">
+        <label class="klein">Ziel-Ordner in „MUSIK gekauft“:</label>
+        <input id="ziel" list="ordnerliste" placeholder="(oberste Ebene)" style="min-width:280px">
+        <datalist id="ordnerliste"></datalist>
+      </div>
+      <div id="ablage">
+        <div style="font-size:40px">⇪</div>
+        Dateien oder ganze Ordner hierher ziehen<br>
+        <span class="klein">mp3, flac, wav, ogg, m4a, aiff … – Ordner behalten ihren Aufbau (z. B. „Künstler/Album“)</span><br><br>
+        <button id="waehlen">Dateien auswählen …</button> <button id="waehlen-ordner">Ordner auswählen …</button>
+        <input type="file" id="datei-wahl" multiple accept="audio/*,.flac,.aiff,.aif,.m4a,.opus" hidden>
+        <input type="file" id="ordner-wahl" webkitdirectory hidden>
+      </div>
+      <div class="karte" style="margin-top:14px" id="k-lade" hidden>
+        <h2 id="lade-t">Wird hochgeladen …</h2>
+        <div class="balken"><i id="lade-b" style="width:0"></i></div>
+        <div id="lade-liste" style="max-height:340px; overflow:auto"></div>
+        <div class="reihe" style="margin-top:10px">
+          <button id="einlesen" class="haupt" hidden>In Mixxx übernehmen</button>
+          <button data-geh="musik">Zur Musik</button>
+        </div>
+      </div>
+      <p class="klein">Tipp: Am Windows-PC geht es auch über den Netzwerk-Ordner <b>\\zynthian\MUSIK gekauft</b> (Benutzer musik, Passwort gekauft).</p>
+    </section>
+
+    <!-- AUFNAHMEN -->
+    <section class="seite" id="s-aufnahmen">
+      <h1>Aufnahmen</h1>
+      <p class="klein">Mitschnitte aus dem Mischpult und DJ-Sets. Anhören, herunterladen, löschen.</p>
+      <table><thead><tr><th class="box"></th><th></th><th>Name</th><th>Wo</th><th>Wann</th><th>Größe</th><th></th></tr></thead>
+        <tbody id="aufn"></tbody></table>
+      <div class="reihe" style="margin-top:10px"><button class="gefahr" id="aufn-loeschen" disabled>🗑 Ausgewählte löschen</button></div>
+    </section>
+
+    <!-- SPEICHER -->
+    <section class="seite" id="s-speicher">
+      <h1>Speicher</h1>
+      <iframe id="speicher-rahmen" style="width:100%; height:calc(100vh - 120px); border:1px solid var(--line); border-radius:12px; background:var(--bg)"></iframe>
+    </section>
+
+    <!-- SYSTEM -->
+    <section class="seite" id="s-system">
+      <h1>System &amp; Updates</h1>
+      <div class="raster">
+        <div class="karte">
+          <h2>Updates</h2>
+          <div class="werte" id="upd"></div>
+          <div class="reihe" style="margin-top:10px">
+            <button id="upd-pruefen">Jetzt prüfen</button>
+            <button id="upd-zs" class="haupt">ZynSimple aktualisieren</button>
+            <button id="upd-bb">Barden Beats aktualisieren</button>
+          </div>
+          <p class="klein">Der Zynthian zeigt den Fortschritt am Bildschirm und startet danach von selbst neu. Diese Seite verbindet sich wieder.</p>
+        </div>
+        <div class="karte">
+          <h2>Als Programm auf dem Computer</h2>
+          <p class="klein">Chrome oder Edge: Adressleiste → Symbol „App installieren“ (⊕). Dann gibt es die Zentrale als eigenes Fenster mit Symbol im Startmenü.</p>
+          <div class="reihe"><a href="/starter/windows"><button>Starter für Windows</button></a>
+            <a href="/starter/mac"><button>für Mac</button></a><a href="/starter/linux"><button>für Linux</button></a></div>
+          <p class="klein">Adresse merken: <b id="adresse"></b></p>
+        </div>
+        <div class="karte">
+          <h2>Gerät</h2>
+          <div class="reihe">
+            <button class="gefahr" data-modus="neustart">↻ Neu starten</button>
+            <button class="gefahr" data-modus="aus">⏻ Ausschalten</button>
+          </div>
+          <p class="klein">Beides speichert vorher. Zum Einschalten danach den Knopf am Zynthian drücken.</p>
+        </div>
+        <div class="karte" style="grid-column: 1 / -1">
+          <h2>Diagnose</h2>
+          <p class="klein">Protokolle von Abstürzen und Hängern. Bei Problemen einfach herunterladen und Claude zeigen.</p>
+          <div id="diag"></div>
+          <details><summary class="klein" style="cursor:pointer">Wache (letzte Minuten)</summary><pre id="wache"></pre></details>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="auswahl">
+  <span class="wer" id="wer"></span>
+  <button id="a-tags">✎ Tags</button>
+  <button id="a-stems">≋ Stems erzeugen</button>
+  <button id="a-analyse">♩ Neu analysieren</button>
+  <button id="a-verschieben">↦ Verschieben</button>
+  <button id="a-deckA">→ Deck A</button><button id="a-deckB">→ Deck B</button>
+  <button id="a-laden">⇩ Herunterladen</button>
+  <button id="a-loeschen" class="gefahr">🗑 Löschen</button>
+  <button id="a-nichts">✕</button>
+</div>
+<div id="spieler"><div class="t" id="spieler-t"></div><audio id="audio" controls></audio></div>
+
+<dialog id="d-tags">
+  <h2 id="d-tags-t">Tags bearbeiten</h2>
+  <p class="klein" id="d-tags-u"></p>
+  <label>Titel</label><input data-f="title">
+  <label>Interpret</label><input data-f="artist">
+  <label>Album</label><input data-f="album">
+  <div class="reihe" style="gap:12px">
+    <div style="flex:1"><label>Genre</label><input data-f="genre" list="genres"></div>
+    <div style="width:110px"><label>Jahr</label><input data-f="year"></div>
+    <div style="width:120px"><label>Sterne</label><select data-f="rating"><option value="">–</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+  </div>
+  <datalist id="genres"></datalist>
+  <label>Kommentar</label><input data-f="comment">
+  <div class="reihe" style="margin-top:14px; justify-content:flex-end">
+    <button id="d-tags-ab">Abbrechen</button><button class="haupt" id="d-tags-ok">Speichern</button>
+  </div>
+</dialog>
+<dialog id="d-verschieben">
+  <h2>Verschieben nach …</h2>
+  <label>Ordner (neu oder vorhanden)</label><input id="d-v-ziel" list="ordnerliste">
+  <div class="reihe" style="margin-top:14px; justify-content:flex-end">
+    <button id="d-v-ab">Abbrechen</button><button class="haupt" id="d-v-ok">Verschieben</button>
+  </div>
+</dialog>
+<dialog id="d-pin">
+  <h2>PIN</h2><p class="klein">Der Zynthian ist mit einer PIN geschützt (wie die Handy-Seite).</p>
+  <input id="pin" inputmode="numeric" autocomplete="off">
+  <div class="reihe" style="margin-top:14px; justify-content:flex-end"><button class="haupt" id="pin-ok">OK</button></div>
+</dialog>
+<div id="weg"><div>🔌 Keine Verbindung zum Zynthian …<br><span class="klein">Er startet vielleicht gerade neu. Die Seite verbindet sich von selbst wieder.</span></div></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+let PIN = localStorage.getItem("zs_pin") || "";
+let ST = {};
+const MODUS = { mischpult: "Mischpult", dj: "DJ-Pult", barden: "Barden Beats", wechselt: "wechselt …" };
+
+function kopf(extra = {}) { return Object.assign(PIN ? { "X-Zynsimple-Pin": PIN } : {}, extra); }
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function gr(b) { b = +b || 0; const e = ["B", "kB", "MB", "GB", "TB"]; let i = 0; while (b >= 1000 && i < 4) { b /= 1000; i++; } return (i ? b.toFixed(b < 10 ? 1 : 0) : b) + " " + e[i]; }
+function zeit(s) { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+function toast(t, fehler) { const el = $("#toast"); el.textContent = t; el.className = "da" + (fehler ? " fehler" : ""); clearTimeout(toast.t); toast.t = setTimeout(() => el.className = "", fehler ? 6000 : 3500); }
+
+async function api(pfad, daten, methode) {
+  const r = await fetch(pfad, daten === undefined && !methode ? { headers: kopf() } :
+    { method: methode || "POST", headers: kopf({ "Content-Type": "application/json" }), body: JSON.stringify(daten || {}) });
+  if (r.status === 401) { pinFragen(); throw new Error("PIN nötig"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.fehler) throw new Error(j.fehler || ("Fehler " + r.status));
+  return j;
+}
+async function tu(pfad, daten) { try { const j = await api(pfad, daten); toast(j.text || "✓"); return j; } catch (e) { toast(e.message, true); } }
+
+function pinFragen() { if (!$("#d-pin").open) $("#d-pin").showModal(); }
+$("#pin-ok").onclick = () => { PIN = $("#pin").value.trim(); localStorage.setItem("zs_pin", PIN); $("#d-pin").close(); laden(); };
+
+// ---- Seiten
+function geh(s) {
+  $$("nav button").forEach(b => b.classList.toggle("an", b.dataset.s === s));
+  $$(".seite").forEach(x => x.classList.toggle("an", x.id === "s-" + s));
+  location.hash = s;
+  if (s === "musik") musikLaden();
+  if (s === "aufnahmen") aufnLaden();
+  if (s === "system") systemLaden();
+  if (s === "speicher") $("#speicher-rahmen").src = "/speicher";
+  $("#auswahl").classList.toggle("da", s === "musik" && WAHL.size > 0);
+}
+$$("nav button").forEach(b => b.onclick = () => geh(b.dataset.s));
+document.addEventListener("click", e => { const g = e.target.closest("[data-geh]"); if (g) geh(g.dataset.geh); });
+
+// ---- Übersicht
+async function statusLaden() {
+  try {
+    ST = await api("/api/status");
+    $("#weg").classList.remove("da");
+  } catch (e) { if (e.message !== "PIN nötig") $("#weg").classList.add("da"); return; }
+  const m = ST.modus;
+  $("#modus").textContent = MODUS[m] || m; $("#modus").className = "modus " + m;
+  $("#kopf").innerHTML = `${esc(ST.geraet?.name || "zynthian")} · <span class="modus ${m}">${esc(MODUS[m] || m)}</span>`;
+  $("#fuss").textContent = "ZynSimple " + ST.version;
+  $$("[data-modus]").forEach(b => { if (["zynthian", "dj", "imres"].includes(b.dataset.modus)) b.classList.toggle("haupt", ({ zynthian: "mischpult", dj: "dj", imres: "barden" })[b.dataset.modus] === m); });
+  const dj = m === "dj";
+  $$("[data-dj]").forEach(b => b.disabled = !dj);
+  $("#dj-hinweis").textContent = dj ? "Titel laden: unter ♪ Musik einen Titel wählen → „→ Deck A/B“." : "Das DJ-Pult läuft gerade nicht.";
+  let deckHtml = "";
+  for (const n of [1, 2]) {
+    const d = ST.decks && ST.decks["d" + n];
+    deckHtml += `<div class="deck"><span class="name">${n === 1 ? "A" : "B"}</span>` + (d ?
+      `<div class="fort"><div class="balken"><i style="width:${(d.pos * 100).toFixed(1)}%"></i></div>
+       <div class="klein">${d.play ? "▶ läuft" : "❚❚"} · ${zeit(d.pos * d.dauer)} / ${zeit(d.dauer)} · ${(d.bpm || 0).toFixed(1)} BPM</div></div>`
+      : `<div class="fort klein">leer</div>`) + "</div>";
+  }
+  $("#decks").innerHTML = deckHtml;
+  $("#k-ton").hidden = !ST.ton; $("#ton").textContent = (ST.ton || "").replace("⚠ Kein Ton? ", "").split("→")[0];
+  const p = ST.platte || {};
+  if (p.gesamt) {
+    const frei = p.frei || 0, anteil = 1 - frei / p.gesamt;
+    $("#platte").classList.toggle("knapp", frei < 3e9); $("#platte i").style.width = (anteil * 100).toFixed(1) + "%";
+    $("#platte-t").textContent = `${gr(frei)} frei von ${gr(p.gesamt)}`;
+  }
+  const s = ST.stems, a = ST.analyse;
+  $("#hintergrund").innerHTML =
+    `<span>Stems</span><b>${s ? (s.aktuell ? `${esc(s.aktuell)} – ${Math.round(s.prozent || 0)} %` : (s.pause ? "pausiert (Auftritt läuft)" : "nichts zu tun")) : "–"}</b>` +
+    `<span>Warteschlange</span><b>${ST.warteschlange_stems || 0} Titel</b>` +
+    `<span>BPM/Tonart</span><b>${a ? (a.pause ? "pausiert" : (a.offen ? `${a.offen} offen` : "alles analysiert")) : "–"}</b>` +
+    (ST.aenderungen_offen ? `<span>Tags</span><b>${ST.aenderungen_offen} Änderung(en) warten auf den nächsten DJ-Start</b>` : "");
+  const g = ST.geraet || {};
+  $("#geraet").innerHTML = `<span>Temperatur</span><b>${g.temperatur ?? "–"} °C</b><span>Auslastung</span><b>${g.last ?? "–"}</b>` +
+    `<span>Arbeitsspeicher frei</span><b>${g.ram_frei_mb ?? "–"} MB</b>` + (g.strom_schwach ? `<span>Strom</span><b style="color:var(--rot)">zu schwach! Netzteil prüfen</b>` : "");
+  $("#adresse").textContent = location.host;
+}
+$$("[data-modus]").forEach(b => b.onclick = async () => {
+  const z = b.dataset.modus;
+  if ((z === "aus" || z === "neustart") && !b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = "Wirklich?"; setTimeout(() => { b.classList.remove("frage"); b.textContent = z === "aus" ? "⏻ Ausschalten" : "↻ Neu starten"; }, 4000); return; }
+  await tu("/api/modus", { ziel: z }); setTimeout(statusLaden, 2500);
+});
+$$("[data-dj]").forEach(b => b.onclick = () => tu("/api/dj", { befehl: b.dataset.dj }));
+
+// ---- Musik
+let TITEL = [], GESAMT = 0, WAHL = new Map(), SORT = "az";
+async function musikLaden(mehr) {
+  const start = mehr ? TITEL.length : 0;
+  const q = new URLSearchParams({ q: $("#suche").value, sort: SORT, ordner: $("#ordner").value, start, limit: 300 });
+  let j;
+  try { j = await api("/api/musik?" + q); } catch (e) { toast(e.message, true); return; }
+  TITEL = mehr ? TITEL.concat(j.titel) : j.titel; GESAMT = j.gesamt;
+  if (!mehr) {
+    const o = $("#ordner"), alt = o.value;
+    o.innerHTML = `<option value="">Alle Ordner</option>` + j.ordner.map(x => `<option>${esc(x)}</option>`).join("");
+    o.value = alt;
+    $("#ordnerliste").innerHTML = j.ordner.map(x => `<option value="${esc(x)}">`).join("");
+    $("#genres").innerHTML = [...new Set(TITEL.map(t => t.genre).filter(Boolean))].sort().map(x => `<option value="${esc(x)}">`).join("");
+  }
+  $("#mixxx-hinweis").hidden = !j.mixxx;
+  $("#anzahl").textContent = `${GESAMT} Titel`;
+  $("#mehr").hidden = TITEL.length >= GESAMT;
+  zeichnen();
+}
+function sterne(t) { let h = ""; for (let i = 1; i <= 5; i++) h += `<span class="stern${t.rating >= i ? " an" : ""}" data-st="${i}">★</span>`; return h; }
+function zeichnen() {
+  $("#liste").innerHTML = TITEL.map((t, i) => `<tr data-i="${i}" class="${WAHL.has(t.pfad) ? "an" : ""}">
+    <td class="box"><input type="checkbox" ${WAHL.has(t.pfad) ? "checked" : ""}></td>
+    <td><button class="spielen" title="Anhören">▶</button></td>
+    <td title="${esc(t.pfad)}">${esc(t.title)}${t.neu ? '<span class="marke neu">NEU</span>' : ""}${t.stems ? '<span class="marke stems">STEMS</span>' : ""}</td>
+    <td>${esc(t.artist)}</td><td class="ausblendbar">${esc(t.album)}</td><td class="ausblendbar">${esc(t.genre)}</td>
+    <td class="zahl">${t.bpm ? t.bpm.toFixed(1) : ""}</td><td>${esc(t.key)}</td><td>${t.id ? sterne(t) : ""}</td><td class="zahl">${t.dauer ? zeit(t.dauer) : ""}</td></tr>`).join("") ||
+    `<tr><td colspan="10" class="klein" style="padding:30px; text-align:center">Keine Titel gefunden. Musik hochladen: ⇪ Hochladen.</td></tr>`;
+  auswahlLeiste();
+}
+$("#liste").addEventListener("click", e => {
+  const tr = e.target.closest("tr[data-i]"); if (!tr) return;
+  const t = TITEL[+tr.dataset.i];
+  if (e.target.closest(".spielen")) return spielen(`/api/datei?pfad=${encodeURIComponent(t.pfad)}`, `${t.artist ? t.artist + " – " : ""}${t.title}`);
+  const st = e.target.closest("[data-st]");
+  if (st) { const r = +st.dataset.st === t.rating ? 0 : +st.dataset.st; t.rating = r; zeichnen(); return tu("/api/musik/tags", { eintraege: [{ id: t.id, felder: { rating: r } }] }); }
+  if (e.shiftKey && zeichnen.letzte !== undefined) {
+    const [a, b] = [zeichnen.letzte, +tr.dataset.i].sort((x, y) => x - y);
+    for (let i = a; i <= b; i++) WAHL.set(TITEL[i].pfad, TITEL[i]);
+  } else if (WAHL.has(t.pfad)) WAHL.delete(t.pfad); else WAHL.set(t.pfad, t);
+  zeichnen.letzte = +tr.dataset.i;
+  zeichnen();
+});
+$("#liste").addEventListener("dblclick", e => { const tr = e.target.closest("tr[data-i]"); if (tr) { const t = TITEL[+tr.dataset.i]; WAHL = new Map([[t.pfad, t]]); zeichnen(); tagsDialog(); } });
+$("#alle").onchange = e => { if (e.target.checked) TITEL.forEach(t => WAHL.set(t.pfad, t)); else WAHL.clear(); zeichnen(); };
+$$("th[data-sort]").forEach(th => th.onclick = () => { SORT = th.dataset.sort; $("#sortierung").value = SORT; musikLaden(); });
+$("#sortierung").onchange = e => { SORT = e.target.value; musikLaden(); };
+$("#ordner").onchange = () => musikLaden();
+let suchT; $("#suche").oninput = () => { clearTimeout(suchT); suchT = setTimeout(() => musikLaden(), 250); };
+$("#mehr").onclick = () => musikLaden(true);
+
+function auswahlLeiste() {
+  const n = WAHL.size, liste = [...WAHL.values()], mitId = liste.filter(t => t.id);
+  $("#auswahl").classList.toggle("da", n > 0 && $("#s-musik").classList.contains("an"));
+  $("#wer").textContent = n === 1 ? "1 Titel" : n + " Titel";
+  $("#a-deckA").hidden = $("#a-deckB").hidden = !(ST.modus === "dj" && n === 1 && mitId.length === 1);
+  $("#a-analyse").disabled = !mitId.length || ST.mixxx;
+  $("#a-tags").disabled = !n;
+  $("#a-laden").hidden = n !== 1;
+}
+$("#a-nichts").onclick = () => { WAHL.clear(); $("#alle").checked = false; zeichnen(); };
+$("#a-stems").onclick = async () => { await tu("/api/musik/stems", { pfade: [...WAHL.keys()] }); };
+$("#a-analyse").onclick = async () => { await tu("/api/musik/analyse", { ids: [...WAHL.values()].filter(t => t.id).map(t => t.id) }); musikLaden(); };
+$("#a-deckA").onclick = () => tu("/api/dj/laden", { id: [...WAHL.values()][0].id, deck: 1 });
+$("#a-deckB").onclick = () => tu("/api/dj/laden", { id: [...WAHL.values()][0].id, deck: 2 });
+$("#a-laden").onclick = () => { const t = [...WAHL.values()][0]; location.href = `/api/datei?download=1&pfad=${encodeURIComponent(t.pfad)}` + (PIN ? "&pin=" + PIN : ""); };
+$("#a-loeschen").onclick = async e => {
+  const b = e.target;
+  if (!b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = `Wirklich ${WAHL.size} löschen?`; setTimeout(() => { b.classList.remove("frage"); b.textContent = "🗑 Löschen"; }, 4000); return; }
+  b.classList.remove("frage"); b.textContent = "🗑 Löschen";
+  const j = await tu("/api/musik/loeschen", { pfade: [...WAHL.keys()] });
+  if (j) { WAHL.clear(); musikLaden(); }
+};
+$("#a-verschieben").onclick = () => { $("#d-v-ziel").value = $("#ordner").value; $("#d-verschieben").showModal(); };
+$("#d-v-ab").onclick = () => $("#d-verschieben").close();
+$("#d-v-ok").onclick = async () => { $("#d-verschieben").close(); const j = await tu("/api/musik/verschieben", { pfade: [...WAHL.keys()], ziel: $("#d-v-ziel").value }); if (j) { WAHL.clear(); musikLaden(); } };
+
+function tagsDialog() {
+  const liste = [...WAHL.values()], eins = liste.length === 1;
+  $("#d-tags-t").textContent = eins ? "Tags bearbeiten" : `Tags für ${liste.length} Titel`;
+  $("#d-tags-u").textContent = eins ? liste[0].pfad : "Nur ausgefüllte Felder werden geändert (z. B. allen dasselbe Genre geben).";
+  $$("#d-tags [data-f]").forEach(f => { f.value = eins ? (liste[0][f.dataset.f] ?? "") : ""; if (f.tagName === "SELECT" && !eins) f.value = ""; });
+  if (eins && !liste[0].id) $("#d-tags-u").textContent += " · noch nicht in Mixxx eingelesen – Tags gehen nur in die Datei (falls möglich)";
+  $("#d-tags").showModal();
+}
+$("#a-tags").onclick = tagsDialog;
+$("#d-tags-ab").onclick = () => $("#d-tags").close();
+$("#d-tags-ok").onclick = async () => {
+  const liste = [...WAHL.values()], eins = liste.length === 1, felder = {};
+  $$("#d-tags [data-f]").forEach(f => { if (eins || f.value !== "") felder[f.dataset.f] = f.dataset.f === "rating" ? +(f.value || 0) : f.value; });
+  $("#d-tags").close();
+  const j = await tu("/api/musik/tags", { eintraege: liste.map(t => ({ id: t.id, pfad: t.pfad, felder })) });
+  if (j) musikLaden();
+};
+function spielen(url, titel) {
+  $("#spieler").classList.add("da"); $("#spieler-t").textContent = titel;
+  const a = $("#audio"); a.src = url + (PIN ? (url.includes("?") ? "&" : "?") + "pin=" + PIN : ""); a.play().catch(() => {});
+}
+
+// ---- Hochladen
+const ENDUNGEN = /\.(mp3|flac|wav|ogg|m4a|aac|aiff?|opus|mp4|wma|alac|jpe?g|png|cue|m3u)$/i;
+let WARTE = [], AKTIV = 0, FERTIG = 0, BYTES = 0, BYTES_FERTIG = 0;
+function zielPfad(rel) { const z = $("#ziel").value.trim().replace(/^\/+|\/+$/g, ""); return (z ? z + "/" : "") + rel.replace(/^\/+/, ""); }
+function einreihen(dateien) {
+  dateien = dateien.filter(d => ENDUNGEN.test(d.rel || d.datei.name));
+  if (!dateien.length) return toast("Keine Musikdateien dabei", true);
+  $("#k-lade").hidden = false; $("#einlesen").hidden = true;
+  for (const d of dateien) {
+    const el = document.createElement("div"); el.className = "datei";
+    el.innerHTML = `<span>${esc(d.rel || d.datei.name)}</span><span class="klein">${gr(d.datei.size)}</span><span class="st klein">wartet</span>`;
+    $("#lade-liste").appendChild(el);
+    WARTE.push({ ...d, el }); BYTES += d.datei.size;
+  }
+  weiter();
+}
+function weiter() {
+  while (AKTIV < 2 && WARTE.length) hoch(WARTE.shift());
+  $("#lade-t").textContent = WARTE.length || AKTIV ? `Wird hochgeladen … (${FERTIG} fertig, ${WARTE.length + AKTIV} offen)` : `✓ ${FERTIG} Dateien hochgeladen`;
+  if (!WARTE.length && !AKTIV && FERTIG) { $("#einlesen").hidden = ST.modus !== "dj"; if (ST.modus !== "dj") toast("Fertig – neue Titel erscheinen beim nächsten Start des DJ-Pults"); }
+}
+function hoch(d) {
+  AKTIV++;
+  const st = $(".st", d.el); let vorher = 0;
+  const x = new XMLHttpRequest();
+  x.open("PUT", "/api/upload?pfad=" + encodeURIComponent(zielPfad(d.rel || d.datei.name)));
+  if (PIN) x.setRequestHeader("X-Zynsimple-Pin", PIN);
+  x.upload.onprogress = e => { BYTES_FERTIG += e.loaded - vorher; vorher = e.loaded; st.textContent = Math.round(e.loaded / e.total * 100) + " %"; balken(); };
+  x.onload = () => {
+    AKTIV--; let j = {}; try { j = JSON.parse(x.responseText); } catch (e) { }
+    if (x.status === 200) { FERTIG++; st.textContent = j.uebersprungen ? "schon da" : "✓"; st.className = "st ok"; }
+    else { st.textContent = j.fehler || "Fehler"; st.className = "st weh"; }
+    BYTES_FERTIG += d.datei.size - vorher; balken(); weiter();
+  };
+  x.onerror = () => { AKTIV--; st.textContent = "Verbindung weg"; st.className = "st weh"; weiter(); };
+  x.send(d.datei);
+}
+function balken() { $("#lade-b").style.width = (BYTES ? Math.min(100, BYTES_FERTIG / BYTES * 100) : 0).toFixed(1) + "%"; }
+async function eintrag(e, pfad, out) {
+  if (e.isFile) { await new Promise(r => e.file(f => { out.push({ datei: f, rel: pfad + f.name }); r(); }, r)); }
+  else if (e.isDirectory) {
+    const leser = e.createReader();
+    for (;;) { const teil = await new Promise(r => leser.readEntries(r, () => r([]))); if (!teil.length) break; for (const x of teil) await eintrag(x, pfad + e.name + "/", out); }
+  }
+}
+const ab = $("#ablage");
+ab.addEventListener("dragover", e => { e.preventDefault(); ab.classList.add("drueber"); });
+ab.addEventListener("dragleave", () => ab.classList.remove("drueber"));
+ab.addEventListener("drop", async e => {
+  e.preventDefault(); ab.classList.remove("drueber");
+  const out = [];
+  const items = [...(e.dataTransfer.items || [])].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (items.length) { for (const it of items) await eintrag(it, "", out); }
+  else [...e.dataTransfer.files].forEach(f => out.push({ datei: f, rel: f.name }));
+  einreihen(out);
+});
+$("#waehlen").onclick = () => $("#datei-wahl").click();
+$("#waehlen-ordner").onclick = () => $("#ordner-wahl").click();
+$("#datei-wahl").onchange = e => einreihen([...e.target.files].map(f => ({ datei: f, rel: f.name })));
+$("#ordner-wahl").onchange = e => einreihen([...e.target.files].map(f => ({ datei: f, rel: f.webkitRelativePath || f.name })));
+$("#einlesen").onclick = () => tu("/api/musik/einlesen", {});
+
+// ---- Aufnahmen
+let AUFN = [], AWAHL = new Set();
+async function aufnLaden() {
+  try { AUFN = await api("/api/aufnahmen"); } catch (e) { return toast(e.message, true); }
+  $("#aufn").innerHTML = AUFN.map((a, i) => `<tr data-i="${i}"><td class="box"><input type="checkbox" ${AWAHL.has(a.pfad) ? "checked" : ""}></td>
+    <td><button class="spielen">▶</button></td><td>${esc(a.name)}</td><td class="klein">${esc(a.ort)}</td>
+    <td class="klein">${new Date(a.t * 1000).toLocaleString("de-DE")}</td><td class="zahl">${gr(a.bytes)}</td>
+    <td><a href="/api/datei?bereich=aufnahmen&download=1&pfad=${encodeURIComponent(a.pfad)}${PIN ? "&pin=" + PIN : ""}">⇩</a></td></tr>`).join("") ||
+    `<tr><td colspan="7" class="klein" style="padding:30px; text-align:center">Noch keine Aufnahmen.</td></tr>`;
+  $("#aufn-loeschen").disabled = !AWAHL.size;
+}
+$("#aufn").addEventListener("click", e => {
+  const tr = e.target.closest("tr[data-i]"); if (!tr) return; const a = AUFN[+tr.dataset.i];
+  if (e.target.closest(".spielen")) return spielen(`/api/datei?bereich=aufnahmen&pfad=${encodeURIComponent(a.pfad)}`, a.name);
+  if (e.target.tagName === "A") return;
+  AWAHL.has(a.pfad) ? AWAHL.delete(a.pfad) : AWAHL.add(a.pfad); aufnLaden();
+});
+$("#aufn-loeschen").onclick = async e => {
+  const b = e.target;
+  if (!b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = `Wirklich ${AWAHL.size} löschen?`; setTimeout(() => { b.classList.remove("frage"); b.textContent = "🗑 Ausgewählte löschen"; }, 4000); return; }
+  b.classList.remove("frage"); b.textContent = "🗑 Ausgewählte löschen";
+  await tu("/api/aufnahmen/loeschen", { pfade: [...AWAHL] }); AWAHL.clear(); aufnLaden();
+};
+
+// ---- System
+async function systemLaden(frisch) {
+  try {
+    const u = await api("/api/updates" + (frisch ? "?frisch=1" : ""));
+    const z = u.zynsimple || {};
+    $("#upd").innerHTML = `<span>ZynSimple</span><b>${esc(z.installiert)}${z.online ? (z.neu ? ` → <span style="color:var(--gruen)">${esc(z.online)} ist da</span>` : " (aktuell)") : (u.internet === false ? " · kein Internet" : "")}</b>` +
+      `<span>Barden Beats</span><b>${u.barden?.installiert ? "installiert" : "nicht installiert"}</b>`;
+    $("#upd-zs").disabled = !z.neu; $("#upd-zs").textContent = z.neu ? `ZynSimple ${z.online} installieren` : "ZynSimple ist aktuell";
+    $("#upd-bb").hidden = !u.barden?.installiert;
+  } catch (e) { $("#upd").textContent = e.message; }
+  try {
+    const d = await api("/api/diagnose");
+    $("#diag").innerHTML = d.dateien.map(f => `<div class="reihe" style="justify-content:space-between; border-bottom:1px solid var(--line); padding:4px 0">
+      <span>${esc(f.name)}</span><span class="klein">${new Date(f.t * 1000).toLocaleString("de-DE")} · ${gr(f.groesse)}
+      <a href="/api/diagnose/datei?download=1&name=${encodeURIComponent(f.name)}${PIN ? "&pin=" + PIN : ""}">⇩</a></span></div>`).join("") || `<p class="klein">Keine Protokolle – alles ruhig.</p>`;
+    $("#wache").textContent = d.wache || "–";
+  } catch (e) { }
+}
+$("#upd-pruefen").onclick = () => systemLaden(true);
+$("#upd-zs").onclick = async () => { await tu("/api/update", { was: "zynsimple" }); };
+$("#upd-bb").onclick = async () => { await tu("/api/update", { was: "barden" }); };
+
+// ---- Start
+function laden() { statusLaden(); const s = (location.hash || "#uebersicht").slice(1); geh($("#s-" + s) ? s : "uebersicht"); }
+laden();
+setInterval(() => { if (!document.hidden) statusLaden(); }, 3000);
+</script>
+</body>
+</html>

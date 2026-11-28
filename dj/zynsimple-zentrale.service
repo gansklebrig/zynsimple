@@ -1,0 +1,12 @@
+[Unit]
+Description=Zynthian-Zentrale: Musik, Aufnahmen, Speicher, Updates und Fernbedienung am Computer (Port 8091)
+After=network.target local-fs.target
+
+[Service]
+ExecStart=/usr/bin/python3 /zynthian/zynthian-my-data/zynsimple/dj/zentrale.py
+Nice=10
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

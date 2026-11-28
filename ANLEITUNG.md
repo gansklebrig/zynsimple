@@ -73,6 +73,25 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.32 – Zynthian-Zentrale (Programm für den Computer)
+
+Am PC (gleiches WLAN) im Browser **http://zynthian.local:8091** öffnen – die Adresse steht auch am Zynthian unter ⋯ → ? Hilfe.
+In Chrome/Edge oben in der Adressleiste **„App installieren“** → die Zentrale wird ein eigenes Programm mit Symbol.
+(Unter System gibt es außerdem Starter-Dateien für Windows, Mac und Linux.) Läuft immer – im Mischpult, im DJ-Pult und in Barden Beats.
+
+- **Übersicht:** was gerade läuft, umschalten (Mischpult · DJ-Pult · Barden Beats), DJ-Fernbedienung (▶/❚❚ Deck A/B, Panik,
+  „Alles auf normal“), Decks mit Fortschritt, Speicher, Stems-/Analyse-Warteschlange, Temperatur, Strom.
+- **Musik:** alle Titel auf dem Zynthian – suchen, nach Ordner filtern, sortieren, **anhören**, **Sterne** per Klick,
+  **Tags ändern** (Doppelklick; bei mehreren Titeln nur die ausgefüllten Felder, z. B. allen dasselbe Genre),
+  **Stems erzeugen**, **neu analysieren** (BPM/Tonart), **in Ordner verschieben**, **herunterladen**, **löschen**,
+  im DJ-Pult direkt **→ Deck A/B**. Shift-Klick wählt einen Bereich. NEU = noch nicht in Mixxx eingelesen, STEMS = Stem-Datei da.
+- **Hochladen:** Dateien oder ganze Ordner ins Fenster ziehen – der Ordner-Aufbau bleibt. Doppelte werden übersprungen.
+  Läuft das DJ-Pult, holt „In Mixxx übernehmen“ die neuen Titel sofort rein.
+- **Aufnahmen:** Mitschnitte und DJ-Sets anhören, herunterladen, löschen. **Speicher:** Platz schaffen.
+- **System:** Updates prüfen und installieren (ZynSimple, Barden Beats), Neustart, Ausschalten, Diagnose-Protokolle herunterladen.
+- Tags, die geändert werden, während das DJ-Pult läuft, übernimmt Mixxx beim nächsten Start (Mixxx überschreibt sonst die Bibliothek).
+- Geschützt mit derselben PIN wie die Handy-Seite, falls eine gesetzt ist.
+
 ## Neu in Version 6.31 – DJ-Pult: CTRL = Effekte, Pult-Ansicht, Höhen/Mitten/Tiefen
 
 **Am Zynthian (auch ohne DDJ gut bedienbar):**

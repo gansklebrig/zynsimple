@@ -1,0 +1,899 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Zynthian-Zentrale – das Programm für den Computer (und das Tablet): http://zynthian.local:8091
+
+Läuft immer im Hintergrund (Dienst zynsimple-zentrale), egal ob gerade Mischpult, DJ-Pult oder Barden Beats läuft:
+
+  Übersicht      Was läuft gerade (Modus, Decks, Speicher, Stems, Analyse, Temperatur) · Fernbedienung
+  Musik          die Musik auf dem Zynthian: suchen, sortieren, anhören, Tags ändern, Sterne, löschen,
+                 in Ordner verschieben, Stems erzeugen, neu analysieren, ins Deck laden
+  Hochladen      Dateien und ganze Ordner per Ziehen & Ablegen auf den Zynthian
+  Aufnahmen      DJ-Sets und Mitschnitte anhören, herunterladen, löschen
+  Speicher       Platz schaffen (gleiche Seite wie am Handy)
+  System         Updates (ZynSimple, Barden Beats), Neustart, Ausschalten, Diagnose-Protokolle
+
+Im Browser „Als App installieren“ (Chrome/Edge) macht daraus ein eigenes Programm-Fenster mit Symbol.
+Geschützt mit derselben PIN wie die Handy-Seite (Einstellungen → PIN), falls eine gesetzt ist.
+"""
+import glob
+import json
+import os
+import re
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, quote, urlparse
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HIER)
+import speicher  # noqa: E402
+
+WWW = os.path.join(HIER, "www")
+ZS_DIR = os.path.dirname(HIER)
+ZS_JSON = "/zynthian/zynthian-my-data/zynsimple/zynsimple.json"
+DATEN = speicher.DJ
+MUSIK = speicher.MUSIK
+STEMS = speicher.STEMS
+EINGANG = os.path.join(MUSIK, "Stems erzeugen")
+DB = speicher.DB
+DIAG = os.path.join(MUSIK, "_Diagnose")
+WACHE_LOG = "/zynthian/zynthian-my-data/zynsimple/wache.log"
+AENDERUNGEN = os.path.join(DATEN, ".zentrale-aenderungen.json")
+ANALYSE_ERLEDIGT = os.path.join(DATEN, ".analyse-erledigt.json")
+BEFEHL = "/usr/local/bin/zynsimple-dj"
+BEFEHL_SOCK = "/tmp/zynsimple-dj-befehl.sock"
+DECKS = "/run/zynsimple-decks.json"
+TON = "/run/zynsimple-dj-ton.txt"
+ENDUNGEN = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".aif", ".aiff", ".opus", ".mp4", ".wma", ".alac")
+TONARTEN = ["", "C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "H",
+            "Cm", "C♯m", "Dm", "E♭m", "Em", "Fm", "F♯m", "Gm", "G♯m", "Am", "B♭m", "Hm"]
+TAG_FELDER = {"title": str, "artist": str, "album": str, "genre": str, "year": str, "comment": str, "rating": int}
+_lock = threading.Lock()
+
+
+def einstellungen():
+    try:
+        with open(ZS_JSON, encoding="utf-8") as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def version():
+    try:
+        with open(os.path.join(ZS_DIR, "VERSION"), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return "?"
+
+
+def _ver(v):
+    return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.\-]", str(v or "0")))
+
+
+# ---------------------------------------------------------------------------------------------
+# Zustand
+# ---------------------------------------------------------------------------------------------
+def _aktiv(dienst):
+    try:
+        return subprocess.run(["systemctl", "is-active", "--quiet", dienst], timeout=3).returncode == 0
+    except Exception:
+        return False
+
+
+def modus():
+    if _aktiv("zynsimple-dj"):
+        return "dj"
+    if _aktiv("imres-buehne"):
+        return "barden"
+    if _aktiv("zynthian"):
+        return "mischpult"
+    return "wechselt"
+
+
+def _json(pfad, alter=None):
+    try:
+        if alter and time.time() - os.path.getmtime(pfad) > alter:
+            return None
+        with open(pfad, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _lesen(pfad):
+    try:
+        with open(pfad, encoding="utf-8", errors="replace") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def geraet():
+    d = {}
+    try:
+        d["temperatur"] = round(int(_lesen("/sys/class/thermal/thermal_zone0/temp") or 0) / 1000, 1)
+    except ValueError:
+        pass
+    try:
+        d["last"] = float(_lesen("/proc/loadavg").split()[0])
+    except (ValueError, IndexError):
+        pass
+    try:
+        m = dict(re.findall(r"^(\w+):\s+(\d+)", _lesen("/proc/meminfo"), re.M))
+        d["ram_frei_mb"] = int(m.get("MemAvailable", 0)) // 1024
+    except ValueError:
+        pass
+    try:
+        out = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=3).stdout
+        d["strom_schwach"] = bool(int(out.strip().split("=")[1], 16) & 0x50005)
+    except Exception:
+        pass
+    d["name"] = socket.gethostname()
+    return d
+
+
+def status():
+    m = modus()
+    d = {"version": version(), "modus": m, "zeit": int(time.time()), "geraet": geraet()}
+    try:
+        d["platte"] = speicher.platte()
+    except Exception:
+        pass
+    decks = _json(DECKS, alter=15) if m == "dj" else None
+    if decks:
+        d["decks"] = decks
+    d["stems"] = _json("/tmp/zynsimple-stems.json", alter=600)
+    d["analyse"] = _json("/tmp/zynsimple-analyse.json", alter=600)
+    d["ton"] = _lesen(TON) if m == "dj" else ""
+    d["mixxx"] = speicher._mixxx_laeuft()
+    try:
+        d["warteschlange_stems"] = sum(1 for _, _, fs in os.walk(EINGANG) for f in fs if f.lower().endswith(ENDUNGEN))
+    except OSError:
+        d["warteschlange_stems"] = 0
+    d["aenderungen_offen"] = len(_aenderungen())
+    d["pin"] = bool(einstellungen().get("pin"))
+    return d
+
+
+# ---------------------------------------------------------------------------------------------
+# Musik
+# ---------------------------------------------------------------------------------------------
+def _rel(pfad):
+    p = os.path.realpath(pfad)
+    m = os.path.realpath(MUSIK)
+    return os.path.relpath(p, m) if p == m or p.startswith(m + os.sep) else None
+
+
+def _sicher(rel, muss_da_sein=True):
+    """Relativen Pfad in „MUSIK gekauft“ prüfen (kein .., keine Links nach draußen)."""
+    rel = str(rel or "").strip().lstrip("/\\")
+    if not rel or "\x00" in rel:
+        raise ValueError("Pfad fehlt")
+    p = os.path.realpath(os.path.join(MUSIK, rel))
+    m = os.path.realpath(MUSIK)
+    if not (p == m or p.startswith(m + os.sep)):
+        raise ValueError("Pfad außerhalb des Musik-Ordners")
+    if muss_da_sein and not os.path.exists(p):
+        raise ValueError("Nicht gefunden: " + rel)
+    return p
+
+
+def _stem_namen():
+    try:
+        return {f[:-len(".stem.mp4")].lower() for f in os.listdir(STEMS) if f.lower().endswith(".stem.mp4")}
+    except OSError:
+        return set()
+
+
+_dateien_cache = {"t": 0, "liste": []}
+
+
+def _alle_dateien():
+    """Alle Musikdateien im Musik-Ordner (ohne Stems/Diagnose) – 30 s gemerkt."""
+    if time.time() - _dateien_cache["t"] < 30:
+        return _dateien_cache["liste"]
+    out = []
+    ohne = {os.path.realpath(x) for x in (STEMS, DIAG, EINGANG)}
+    for root, dirs, files in os.walk(MUSIK):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and os.path.realpath(os.path.join(root, d)) not in ohne]
+        for f in files:
+            if f.lower().endswith(ENDUNGEN) and not f.startswith(".") and not f.lower().endswith(".stem.mp4"):
+                out.append(os.path.join(root, f))
+    _dateien_cache.update(t=time.time(), liste=out)
+    return out
+
+
+def _db(rw=False):
+    if not os.path.exists(DB):
+        return None
+    if rw:
+        return sqlite3.connect(DB, timeout=5)
+    return sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
+
+
+def musik(q="", sortierung="az", start=0, limit=200, ordner=""):
+    woerter = [w for w in re.findall(r"[^\W_]+", str(q or ""), re.U)][:8]
+    stems = _stem_namen()
+    titel, bekannt = [], set()
+    con = _db()
+    if con is not None:
+        try:
+            ordnung = {"neu": "l.datetime_added DESC", "sterne": "l.rating DESC, l.artist COLLATE NOCASE",
+                       "bpm": "l.bpm", "titel": "l.title COLLATE NOCASE",
+                       "album": "l.album COLLATE NOCASE, l.tracknumber"}.get(
+                sortierung, "l.artist COLLATE NOCASE, l.album COLLATE NOCASE, l.tracknumber, l.title COLLATE NOCASE")
+            rows = con.execute(
+                "SELECT l.id, l.artist, l.title, l.album, l.genre, l.year, l.bpm, l.key_id, l.rating, l.duration, "
+                "l.comment, t.location, t.filesize FROM library l JOIN track_locations t ON l.location = t.id "
+                "WHERE l.mixxx_deleted = 0 AND IFNULL(t.fs_deleted, 0) = 0 ORDER BY " + ordnung).fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        finally:
+            con.close()
+        for r in rows:
+            rel = _rel(r[11])
+            bekannt.add(os.path.realpath(r[11]))
+            if rel is None:
+                continue                                   # USB-Stick o. ä. – nicht auf dem Zynthian
+            titel.append({"id": r[0], "artist": r[1] or "", "title": r[2] or "", "album": r[3] or "", "genre": r[4] or "",
+                          "year": r[5] or "", "bpm": round(r[6] or 0, 1), "key": TONARTEN[r[7]] if 0 < (r[7] or 0) < 25 else "",
+                          "rating": r[8] or 0, "dauer": int(r[9] or 0), "comment": r[10] or "", "pfad": rel,
+                          "groesse": r[12] or 0, "stems": os.path.splitext(os.path.basename(rel))[0].lower() in stems})
+    # neue Dateien, die Mixxx noch nicht kennt
+    neu = []
+    for p in _alle_dateien():
+        if os.path.realpath(p) in bekannt:
+            continue
+        rel = _rel(p)
+        try:
+            g = os.path.getsize(p)
+        except OSError:
+            continue
+        name = os.path.splitext(os.path.basename(p))[0]
+        neu.append({"id": None, "artist": "", "title": name, "album": os.path.basename(os.path.dirname(p)) if rel and "/" in rel else "",
+                    "genre": "", "year": "", "bpm": 0, "key": "", "rating": 0, "dauer": 0, "comment": "", "pfad": rel,
+                    "groesse": g, "stems": name.lower() in stems, "neu": True})
+    alle = neu + titel
+    if ordner:
+        o = ordner.strip("/") + "/"
+        alle = [t for t in alle if (t["pfad"] or "").startswith(o)]
+    for w in woerter:
+        wl = w.lower()
+        alle = [t for t in alle if wl in " ".join(str(t[k]) for k in ("artist", "title", "album", "genre", "pfad")).lower()]
+    gesamt = len(alle)
+    return {"titel": alle[int(start):int(start) + int(limit)], "gesamt": gesamt, "mixxx": speicher._mixxx_laeuft(),
+            "ordner": ordner_liste()}
+
+
+def ordner_liste():
+    out = []
+    ohne = {os.path.realpath(x) for x in (STEMS, DIAG, EINGANG)}
+    for root, dirs, _ in os.walk(MUSIK):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and os.path.realpath(os.path.join(root, d)) not in ohne)
+        rel = _rel(root)
+        if rel and rel != ".":
+            out.append(rel)
+        if len(out) > 3000:
+            break
+    return out
+
+
+# ---- Änderungen an Tags: sofort, wenn Mixxx nicht läuft – sonst vor dem nächsten Start (dj-einrichten.py)
+def _aenderungen():
+    d = _json(AENDERUNGEN)
+    return d if isinstance(d, list) else []
+
+
+def _aenderungen_schreiben(liste):
+    os.makedirs(DATEN, exist_ok=True)
+    with open(AENDERUNGEN + ".neu", "w", encoding="utf-8") as f:
+        json.dump(liste, f, ensure_ascii=False)
+    os.replace(AENDERUNGEN + ".neu", AENDERUNGEN)
+
+
+def _tags_in_datei(pfad, felder):
+    """Tags auch in die Datei schreiben, wenn mutagen da ist (sonst nur in die Bibliothek)."""
+    try:
+        import mutagen
+    except ImportError:
+        return False
+    try:
+        f = mutagen.File(pfad, easy=True)
+        if f is None:
+            return False
+        if f.tags is None:
+            f.add_tags()
+        namen = {"title": "title", "artist": "artist", "album": "album", "genre": "genre", "year": "date"}
+        for k, v in felder.items():
+            if k in namen:
+                if v:
+                    f[namen[k]] = [str(v)]
+                elif namen[k] in f:
+                    del f[namen[k]]
+        f.save()
+        return True
+    except Exception:
+        return False
+
+
+def aenderungen_anwenden(con=None):
+    """Gemerkte Tag-Änderungen in die Mixxx-Bibliothek schreiben (nur wenn Mixxx nicht läuft)."""
+    offen = _aenderungen()
+    if not offen:
+        return 0
+    eigen = con is None
+    con = con or _db(rw=True)
+    if con is None:
+        return 0
+    n = 0
+    try:
+        for a in offen:
+            felder = {k: (TAG_FELDER[k](v) if v not in (None, "") else ("" if TAG_FELDER[k] is str else 0))
+                      for k, v in (a.get("felder") or {}).items() if k in TAG_FELDER}
+            if not felder:
+                continue
+            sets = ", ".join(f"{k} = ?" for k in felder)
+            con.execute(f"UPDATE library SET {sets} WHERE id = ?", list(felder.values()) + [int(a["id"])])
+            n += 1
+        con.commit()
+    finally:
+        if eigen:
+            con.close()
+    _aenderungen_schreiben([])
+    return n
+
+
+def tags_setzen(eintraege):
+    """eintraege: [{id, pfad, felder:{title, artist, …, rating}}] – auch mehrere Titel auf einmal (z. B. Genre)."""
+    n_datei = 0
+    gemerkt = []
+    for e in eintraege:
+        felder = {k: v for k, v in (e.get("felder") or {}).items() if k in TAG_FELDER}
+        if "rating" in felder:
+            felder["rating"] = max(0, min(5, int(felder["rating"] or 0)))
+        if not felder:
+            continue
+        if e.get("pfad"):
+            try:
+                if _tags_in_datei(_sicher(e["pfad"]), felder):
+                    n_datei += 1
+            except ValueError:
+                pass
+        if e.get("id"):
+            gemerkt.append({"id": int(e["id"]), "felder": felder})
+    if not gemerkt:
+        return f"{n_datei} Datei(en) geändert" if n_datei else "Nichts zu ändern"
+    with _lock:
+        liste = _aenderungen() + gemerkt
+        _aenderungen_schreiben(liste)
+        if not speicher._mixxx_laeuft():
+            n = aenderungen_anwenden()
+            return f"✓ {n} Titel geändert" + (" (auch in den Dateien)" if n_datei else "")
+    return (f"✓ {len(gemerkt)} Titel gemerkt – das DJ-Pult läuft gerade, die Änderung wird beim nächsten Start "
+            "übernommen" + (" (in den Dateien schon geändert)" if n_datei else ""))
+
+
+def loeschen(pfade):
+    abs_ = [_sicher(p) for p in pfade]
+    _dateien_cache["t"] = 0
+    return speicher.loeschen("musik", abs_)
+
+
+def verschieben(pfade, ziel):
+    ziel_abs = _sicher(ziel, muss_da_sein=False) if ziel not in ("", ".", "/") else os.path.realpath(MUSIK)
+    os.makedirs(ziel_abs, exist_ok=True)
+    n = 0
+    for p in pfade:
+        q = _sicher(p)
+        dst = os.path.join(ziel_abs, os.path.basename(q))
+        if os.path.realpath(q) == os.path.realpath(dst):
+            continue
+        if os.path.exists(dst):
+            raise ValueError(f"Gibt es dort schon: {os.path.basename(q)}")
+        shutil.move(q, dst)
+        n += 1
+    _dateien_cache["t"] = 0
+    return (f"✓ {n} verschoben" + (" – Mixxx findet sie beim nächsten Einlesen am neuen Ort" if n else ""))
+
+
+def ordner_neu(rel):
+    p = _sicher(rel, muss_da_sein=False)
+    os.makedirs(p, exist_ok=True)
+    return "✓ Ordner angelegt: " + _rel(p)
+
+
+def stems_auftrag(pfade):
+    """Titel in den Ordner „Stems erzeugen“ verlinken – der Stem-Dienst arbeitet sie nacheinander ab."""
+    os.makedirs(EINGANG, exist_ok=True)
+    n = 0
+    for p in pfade:
+        q = _sicher(p)
+        if not q.lower().endswith(ENDUNGEN):
+            continue
+        dst = os.path.join(EINGANG, os.path.basename(q))
+        if os.path.exists(dst):
+            continue
+        try:
+            os.link(q, dst)              # gleiche Datei, kein zusätzlicher Platz
+        except OSError:
+            shutil.copy2(q, dst)
+        n += 1
+    da = os.path.exists("/opt/zynsimple-stems/venv")
+    return (f"✓ {n} Titel für Stems eingereiht" + ("" if da else
+            " – das Stem-Werkzeug ist noch nicht installiert (Einstellungen → DJ-Pult → Stems)"))
+
+
+def neu_analysieren(ids):
+    """BPM und Tonart dieser Titel vergessen – die Hintergrund-Analyse bestimmt sie neu."""
+    if speicher._mixxx_laeuft():
+        raise ValueError("Geht nur, solange das DJ-Pult nicht läuft (die Analyse pausiert dann ohnehin)")
+    con = _db(rw=True)
+    if con is None:
+        raise ValueError("Noch keine Bibliothek")
+    try:
+        pfade = []
+        for i in ids:
+            r = con.execute("SELECT t.location FROM library l JOIN track_locations t ON l.location = t.id WHERE l.id = ?",
+                            (int(i),)).fetchone()
+            if r:
+                pfade.append(r[0])
+                con.execute("UPDATE library SET bpm = 0, key_id = 0, key = '' WHERE id = ?", (int(i),))
+        con.commit()
+    finally:
+        con.close()
+    erledigt = _json(ANALYSE_ERLEDIGT) or {}
+    for p in pfade:
+        erledigt.pop(p, None)
+    try:
+        with open(ANALYSE_ERLEDIGT, "w", encoding="utf-8") as f:
+            json.dump(erledigt, f)
+    except OSError:
+        pass
+    subprocess.call(["systemctl", "restart", "--no-block", "zynsimple-analyse"], stderr=subprocess.DEVNULL)
+    return f"✓ {len(pfade)} Titel werden neu analysiert (im Hintergrund, solange das DJ-Pult nicht läuft)"
+
+
+# ---------------------------------------------------------------------------------------------
+# Fernbedienung, Updates
+# ---------------------------------------------------------------------------------------------
+def _befehl(*args):
+    cmd = [BEFEHL] + list(args)
+    if shutil.which("systemd-run"):
+        cmd = ["systemd-run", "--no-block", "--collect", "--quiet"] + cmd
+    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def an_mixxx(cc, wert):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    try:
+        s.sendto(f"CC {int(cc)} {int(wert)}".encode(), BEFEHL_SOCK)
+    finally:
+        s.close()
+
+
+MODI = {"dj": "DJ-Pult", "zynthian": "Mischpult", "imres": "Barden Beats", "neustart": "Neustart", "aus": "Ausschalten"}
+
+
+def modus_wechseln(ziel):
+    if ziel not in MODI:
+        raise ValueError("Unbekanntes Ziel")
+    if ziel == "imres" and not os.path.exists("/usr/local/bin/imres-modus"):
+        raise ValueError("Barden Beats ist nicht installiert")
+    _befehl(ziel)
+    return f"→ {MODI[ziel]} …"
+
+
+DJ_BEFEHLE = {"play_a": (114, 1), "play_b": (114, 2), "panik": (115, 1), "normal": (115, 2)}
+
+
+def dj_befehl(was):
+    if modus() != "dj":
+        raise ValueError("Das DJ-Pult läuft gerade nicht")
+    if was not in DJ_BEFEHLE:
+        raise ValueError("Unbekannter Befehl")
+    an_mixxx(*DJ_BEFEHLE[was])
+    return "✓"
+
+
+def dj_laden(track_id, deck):
+    """Über die Handy-Seite des DJ-Pults laden (sie läuft in der DJ-Sitzung und darf das Mixxx-Fenster bedienen)."""
+    if modus() != "dj":
+        raise ValueError("Das DJ-Pult läuft gerade nicht")
+    req = urllib.request.Request(f"http://127.0.0.1:{einstellungen().get('web_port', 8090)}/api/bib/laden",
+                                 data=json.dumps({"id": int(track_id), "deck": int(deck)}).encode(), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        j = json.loads(r.read() or b"{}")
+    if j.get("fehler"):
+        raise ValueError(j["fehler"])
+    return f"→ Deck {'A' if int(deck) == 1 else 'B'}"
+
+
+def einlesen():
+    if modus() != "dj":
+        return "Neue Titel erscheinen beim nächsten Start des DJ-Pults von selbst"
+    _befehl("neu-einlesen")
+    return "Mixxx startet kurz neu und liest die Musik ein …"
+
+
+_update = {"t": 0, "daten": {}}
+
+
+def updates(frisch=False):
+    if not frisch and time.time() - _update["t"] < 600:
+        return _update["daten"]
+    s = einstellungen()
+    repo, zweig = s.get("update_repo", "gansklebrig/zynsimple"), s.get("update_branch", "main")
+    d = {"zynsimple": {"installiert": version(), "online": None}, "barden": {"installiert": os.path.exists("/usr/local/bin/imres-modus")}}
+    for z in (zweig, "main"):
+        try:
+            url = f"https://raw.githubusercontent.com/{repo}/{z}/VERSION?t={int(time.time())}"
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ZynSimple-Zentrale"}), timeout=8) as r:
+                d["zynsimple"]["online"] = r.read(64).decode("utf-8", "replace").strip()
+            break
+        except Exception:
+            continue
+    on = d["zynsimple"]["online"]
+    d["zynsimple"]["neu"] = bool(on and _ver(on) > _ver(version()))
+    d["internet"] = on is not None
+    _update.update(t=time.time(), daten=d)
+    return d
+
+
+def update_starten(was):
+    if was == "zynsimple":
+        if modus() == "mischpult":
+            # die Mischpult-Oberfläche lädt und installiert selbst (mit Fortschrittsanzeige am Gerät)
+            req = urllib.request.Request(f"http://127.0.0.1:{einstellungen().get('web_port', 8090)}/api/update_github",
+                                         data=b"{}", method="POST", headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=5):
+                    pass
+            except Exception:
+                pass                     # läuft weiter, auch wenn die Antwort erst nach dem Neustart käme
+            return "Update läuft – der Zynthian zeigt den Fortschritt und startet danach neu"
+        _befehl("update-zynsimple")
+        return "Der Zynthian wechselt ins Mischpult und installiert dort das Update"
+    if was == "barden":
+        _befehl("update-barden")
+        return "Barden Beats wird im Hintergrund aktualisiert"
+    if was == "zynthian":
+        _befehl("update-zynthian")
+        return "Der Zynthian wechselt ins Mischpult und startet das System-Update"
+    raise ValueError("Unbekannt")
+
+
+# ---------------------------------------------------------------------------------------------
+# Aufnahmen (Mitschnitte des Mischpults und DJ-Sets)
+# ---------------------------------------------------------------------------------------------
+AUFNAHME_ORTE = [("Mitschnitte", speicher.AUFNAHMEN), ("DJ-Sets", os.path.join(DATEN, "DJ-Sets"))]
+
+
+def _aufnahme_erlaubt(pfad):
+    p = os.path.realpath(pfad or "")
+    return any(p.startswith(os.path.realpath(w) + os.sep) for _, w in AUFNAHME_ORTE) and os.path.isfile(p)
+
+
+def aufnahmen():
+    out = []
+    for name, wurzel in AUFNAHME_ORTE:
+        for root, dirs, files in os.walk(wurzel):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for f in files:
+                if f.startswith(".") or os.path.splitext(f)[1].lower() not in speicher.AUDIO | {".wav"}:
+                    continue
+                p = os.path.join(root, f)
+                try:
+                    st = os.stat(p)
+                except OSError:
+                    continue
+                out.append({"name": f, "ort": name, "pfad": p, "bytes": st.st_size, "t": int(st.st_mtime)})
+    out.sort(key=lambda x: -x["t"])
+    return out
+
+
+def aufnahmen_loeschen(pfade):
+    n = frei = 0
+    for p in pfade:
+        if _aufnahme_erlaubt(p):
+            frei += os.path.getsize(p)
+            os.remove(p)
+            n += 1
+    return {"text": f"🗑 {n} Aufnahme(n) gelöscht · {speicher.groesse(frei)} frei geworden"}
+
+
+# ---------------------------------------------------------------------------------------------
+# Diagnose
+# ---------------------------------------------------------------------------------------------
+def diagnose():
+    out = []
+    for p in sorted(glob.glob(os.path.join(DIAG, "*.txt")), key=os.path.getmtime, reverse=True)[:40]:
+        out.append({"name": os.path.basename(p), "t": int(os.path.getmtime(p)), "groesse": os.path.getsize(p)})
+    return {"dateien": out, "wache": "\n".join(_lesen(WACHE_LOG).splitlines()[-60:])}
+
+
+# ---------------------------------------------------------------------------------------------
+# Webserver
+# ---------------------------------------------------------------------------------------------
+TYPEN = {".mp3": "audio/mpeg", ".flac": "audio/flac", ".wav": "audio/wav", ".ogg": "audio/ogg", ".opus": "audio/ogg",
+         ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".aac": "audio/aac", ".aif": "audio/aiff", ".aiff": "audio/aiff",
+         ".txt": "text/plain; charset=utf-8", ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml",
+         ".json": "application/json", ".webmanifest": "application/manifest+json"}
+
+STARTER = {
+    "windows": ("Zynthian-Zentrale.bat", "@echo off\r\nrem Zynthian-Zentrale als eigenes Fenster öffnen\r\n"
+                "start \"\" msedge --app=http://{h}:{p}/ 2>nul || start \"\" chrome --app=http://{h}:{p}/ "
+                "2>nul || start http://{h}:{p}/\r\n"),
+    "mac": ("Zynthian-Zentrale.command", "#!/bin/sh\nopen -na 'Google Chrome' --args --app=http://{h}:{p}/ 2>/dev/null "
+            "|| open http://{h}:{p}/\n"),
+    "linux": ("zynthian-zentrale.desktop", "[Desktop Entry]\nType=Application\nName=Zynthian-Zentrale\n"
+              "Exec=sh -c 'chromium --app=http://{h}:{p}/ || google-chrome --app=http://{h}:{p}/ || xdg-open http://{h}:{p}/'\n"
+              "Icon=audio-x-generic\n"),
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Zynthian-Zentrale"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def antwort(self, code, daten, typ="application/json; charset=utf-8", kopf=None):
+        roh = daten if isinstance(daten, bytes) else (daten.encode() if isinstance(daten, str) else
+                                                      json.dumps(daten, ensure_ascii=False).encode())
+        self.send_response(code)
+        self.send_header("Content-Type", typ)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(roh)))
+        for k, v in (kopf or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(roh)
+
+    def erlaubt(self):
+        pin = str(einstellungen().get("pin") or "")
+        if not pin or self.client_address[0] in ("127.0.0.1", "::1"):
+            return True
+        q = parse_qs(urlparse(self.path).query)
+        return self.headers.get("X-Zynsimple-Pin", "") == pin or q.get("pin", [""])[0] == pin
+
+    def daten(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 2_000_000:
+            raise ValueError("zu groß")
+        return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+    def datei_senden(self, pfad, typ=None):
+        """Datei mit Range-Unterstützung (zum Anhören und Springen im Browser)."""
+        groesse = os.path.getsize(pfad)
+        typ = typ or TYPEN.get(os.path.splitext(pfad)[1].lower(), "application/octet-stream")
+        von, bis = 0, groesse - 1
+        m = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+        if m and groesse:
+            if m.group(1):
+                von = int(m.group(1))
+                bis = int(m.group(2)) if m.group(2) else groesse - 1
+            elif m.group(2):
+                von = max(0, groesse - int(m.group(2)))
+            bis = min(bis, groesse - 1)
+            if von > bis:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{groesse}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {von}-{bis}/{groesse}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Type", typ)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(bis - von + 1))
+        q = parse_qs(urlparse(self.path).query)
+        if q.get("download"):
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(os.path.basename(pfad)))
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with open(pfad, "rb") as f:
+            f.seek(von)
+            rest = bis - von + 1
+            while rest > 0:
+                stueck = f.read(min(256 * 1024, rest))
+                if not stueck:
+                    break
+                try:
+                    self.wfile.write(stueck)
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+                rest -= len(stueck)
+
+    def seite(self, name):
+        with open(os.path.join(WWW, name), "rb") as f:
+            inhalt = f.read()
+        self.antwort(200, inhalt, TYPEN.get(os.path.splitext(name)[1], "text/html; charset=utf-8"))
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        p = u.path
+        try:
+            if p in ("/", "/index.html"):
+                return self.seite("zentrale.html")
+            if p == "/speicher":
+                with open(os.path.join(WWW, "speicher.html"), "rb") as f:
+                    return self.antwort(200, f.read(), "text/html; charset=utf-8")
+            if p in ("/manifest.webmanifest", "/zentrale-icon.svg"):
+                return self.seite(p.lstrip("/"))
+            if p.startswith("/starter/"):
+                art = p.split("/")[-1]
+                if art not in STARTER:
+                    return self.antwort(404, {"fehler": "?"})
+                name, text = STARTER[art]
+                h = (self.headers.get("Host") or "zynthian.local").split(":")[0]
+                return self.antwort(200, text.format(h=h, p=self.server.server_port).encode(), "application/octet-stream",
+                                    {"Content-Disposition": f'attachment; filename="{name}"'})
+            if not self.erlaubt():
+                return self.antwort(401, {"fehler": "pin"})
+            if p == "/api/status":
+                return self.antwort(200, status())
+            if p == "/api/musik":
+                return self.antwort(200, musik(q.get("q", [""])[0], q.get("sort", ["az"])[0], int(q.get("start", ["0"])[0]),
+                                               int(q.get("limit", ["200"])[0]), q.get("ordner", [""])[0]))
+            if p == "/api/datei":
+                bereich = q.get("bereich", ["musik"])[0]
+                if bereich == "musik":
+                    pfad = _sicher(q.get("pfad", [""])[0])
+                else:
+                    pfad = os.path.realpath(q.get("pfad", [""])[0])
+                    if not _aufnahme_erlaubt(pfad):
+                        raise ValueError("Datei nicht erlaubt")
+                return self.datei_senden(pfad)
+            if p == "/api/aufnahmen":
+                return self.antwort(200, aufnahmen())
+            if p == "/api/updates":
+                return self.antwort(200, updates(q.get("frisch", ["0"])[0] == "1"))
+            if p == "/api/diagnose":
+                return self.antwort(200, diagnose())
+            if p == "/api/diagnose/datei":
+                name = os.path.basename(q.get("name", [""])[0])
+                return self.datei_senden(os.path.join(DIAG, name), "text/plain; charset=utf-8")
+            if p in ("/api/speicher", "/api/speicher/liste"):
+                if p == "/api/speicher":
+                    return self.antwort(200, {"platte": speicher.platte(), "bereiche": speicher.bereiche(q.get("frisch", ["0"])[0] == "1")})
+                return self.antwort(200, speicher.liste(q.get("bereich", [""])[0], q.get("pfad", [""])[0] or None))
+            return self.antwort(404, {"fehler": "nicht gefunden"})
+        except (ValueError, RuntimeError) as e:
+            return self.antwort(400, {"fehler": str(e)})
+        except Exception as e:
+            return self.antwort(500, {"fehler": f"{type(e).__name__}: {e}"})
+
+    def do_POST(self):
+        p = urlparse(self.path).path
+        if not self.erlaubt():
+            return self.antwort(401, {"fehler": "pin"})
+        try:
+            d = self.daten()
+            if p == "/api/musik/tags":
+                return self.antwort(200, {"ok": True, "text": tags_setzen(d.get("eintraege") or [])})
+            if p == "/api/musik/loeschen":
+                return self.antwort(200, dict(loeschen(d.get("pfade") or []), ok=True))
+            if p == "/api/musik/verschieben":
+                return self.antwort(200, {"ok": True, "text": verschieben(d.get("pfade") or [], d.get("ziel", ""))})
+            if p == "/api/musik/stems":
+                return self.antwort(200, {"ok": True, "text": stems_auftrag(d.get("pfade") or [])})
+            if p == "/api/musik/analyse":
+                return self.antwort(200, {"ok": True, "text": neu_analysieren(d.get("ids") or [])})
+            if p == "/api/musik/einlesen":
+                return self.antwort(200, {"ok": True, "text": einlesen()})
+            if p == "/api/aufnahmen/loeschen":
+                return self.antwort(200, aufnahmen_loeschen(d.get("pfade") or []))
+            if p == "/api/ordner/neu":
+                return self.antwort(200, {"ok": True, "text": ordner_neu(d.get("pfad", ""))})
+            if p == "/api/modus":
+                return self.antwort(200, {"ok": True, "text": modus_wechseln(d.get("ziel", ""))})
+            if p == "/api/dj":
+                return self.antwort(200, {"ok": True, "text": dj_befehl(d.get("befehl", ""))})
+            if p == "/api/dj/laden":
+                return self.antwort(200, {"ok": True, "text": dj_laden(d.get("id"), d.get("deck", 1))})
+            if p == "/api/update":
+                return self.antwort(200, {"ok": True, "text": update_starten(d.get("was", ""))})
+            if p.startswith("/api/speicher/"):
+                was, bereich = p.rsplit("/", 1)[-1], str(d.get("bereich", ""))
+                try:                         # wie die Handy-Seite: Fehler als {"fehler"} mit 200
+                    if was == "summe":
+                        return self.antwort(200, speicher.summe(bereich, d.get("pfade") or []))
+                    if was == "abwaehlen":
+                        return self.antwort(200, {"wahl": speicher.abwaehlen(bereich, d.get("wahl") or [], d.get("pfad"))})
+                    if was == "loeschen":
+                        _dateien_cache["t"] = 0
+                        return self.antwort(200, speicher.loeschen(bereich, d.get("pfade") or []))
+                    if was == "leeren":
+                        return self.antwort(200, speicher.leeren(bereich))
+                except Exception as e:
+                    return self.antwort(200, {"fehler": str(e)})
+            return self.antwort(404, {"fehler": "nicht gefunden"})
+        except (ValueError, RuntimeError, KeyError) as e:
+            return self.antwort(400, {"fehler": str(e)})
+        except Exception as e:
+            return self.antwort(500, {"fehler": f"{type(e).__name__}: {e}"})
+
+    def do_PUT(self):
+        """Hochladen: PUT /api/upload?pfad=Ordner/Datei.mp3 – der Inhalt ist die Datei."""
+        u = urlparse(self.path)
+        if u.path != "/api/upload":
+            return self.antwort(404, {"fehler": "nicht gefunden"})
+        if not self.erlaubt():
+            return self.antwort(401, {"fehler": "pin"})
+        teil = None
+        try:
+            rel = parse_qs(u.query).get("pfad", [""])[0].replace("\\", "/")
+            rel = "/".join(x for x in rel.split("/") if x not in ("", ".", ".."))
+            if not rel.lower().endswith(ENDUNGEN + (".jpg", ".jpeg", ".png", ".cue", ".m3u")):
+                raise ValueError("Nur Musikdateien (mp3, flac, wav, ogg, m4a, aiff …)")
+            ziel = _sicher(rel, muss_da_sein=False)
+            n = int(self.headers.get("Content-Length") or -1)
+            if n < 0:
+                raise ValueError("Größe fehlt")
+            frei = shutil.disk_usage(MUSIK).free
+            if n > frei - 300 * 1024 * 1024:
+                raise ValueError("Zu wenig Platz auf dem Zynthian – erst unter „Speicher“ etwas löschen")
+            if os.path.exists(ziel) and os.path.getsize(ziel) == n:
+                self.rfile.read(n) if n < 64 * 1024 * 1024 else self._wegwerfen(n)
+                return self.antwort(200, {"ok": True, "text": "schon da", "uebersprungen": True})
+            os.makedirs(os.path.dirname(ziel), exist_ok=True)
+            teil = os.path.join(os.path.dirname(ziel), f".teil-{os.getpid()}-{threading.get_ident()}-{os.path.basename(ziel)}")
+            rest = n
+            with open(teil, "wb") as f:
+                while rest > 0:
+                    stueck = self.rfile.read(min(1024 * 1024, rest))
+                    if not stueck:
+                        raise ValueError("Verbindung abgebrochen")
+                    f.write(stueck)
+                    rest -= len(stueck)
+            os.replace(teil, ziel)
+            teil = None
+            _dateien_cache["t"] = 0
+            return self.antwort(200, {"ok": True, "text": "✓", "pfad": _rel(ziel)})
+        except (ValueError, OSError) as e:
+            return self.antwort(400, {"fehler": str(e)})
+        finally:
+            if teil and os.path.exists(teil):
+                try:
+                    os.remove(teil)
+                except OSError:
+                    pass
+
+    def _wegwerfen(self, n):
+        while n > 0:
+            s = self.rfile.read(min(1024 * 1024, n))
+            if not s:
+                break
+            n -= len(s)
+
+
+def main():
+    port = int(einstellungen().get("zentrale_port", 8091))
+    os.makedirs(MUSIK, exist_ok=True)
+    srv = ThreadingHTTPServer(("", port), Handler)
+    srv.daemon_threads = True
+    print(f"Zynthian-Zentrale: http://{socket.gethostname()}.local:{port}/", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

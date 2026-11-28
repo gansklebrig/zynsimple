@@ -127,6 +127,14 @@ if [ -f "$DEST/dj/zynsimple-wache.service" ] && [ -d /run/systemd/system ]; then
         && systemctl restart zynsimple-wache.service >/dev/null 2>&1 && echo "Wache läuft (Protokoll bei Hängern)"
 fi
 
+# 2d1) Zynthian-Zentrale: das Programm für den Computer (http://zynthian.local:8091) – läuft in jedem Modus
+if [ -f "$DEST/dj/zynsimple-zentrale.service" ] && [ -d /run/systemd/system ]; then
+    cp "$DEST/dj/zynsimple-zentrale.service" /etc/systemd/system/zynsimple-zentrale.service 2>/dev/null \
+        && systemctl daemon-reload && systemctl enable zynsimple-zentrale.service >/dev/null 2>&1 \
+        && systemctl restart zynsimple-zentrale.service >/dev/null 2>&1 \
+        && echo "Zynthian-Zentrale: am Computer http://$(hostname).local:8091"
+fi
+
 # 2d2) Leistung: CPU immer voll, WLAN ohne Stromsparen
 if [ -f "$DEST/dj/zynsimple-leistung.service" ] && [ -d /run/systemd/system ]; then
     cp "$DEST/dj/zynsimple-leistung.service" /etc/systemd/system/zynsimple-leistung.service 2>/dev/null \

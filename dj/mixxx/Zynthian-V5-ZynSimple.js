@@ -946,7 +946,7 @@ ZynV5._befehl = function(control, value) {
         ZynV5.extBpm = bpm;
         return;
     }
-    if (control === 112) { ZynV5.setze("[Library]", "focused_widget", value); return; }
+    if (control === 112) { ZynV5.listeKurz(); ZynV5.setze("[Library]", "focused_widget", value); return; }
     if (control === 114) {
         var gp = "[Channel" + (value === 2 ? 2 : 1) + "]";
         if (ZynV5.hole(gp, "track_loaded")) { ZynV5.setze(gp, "play", ZynV5.hole(gp, "play") ? 0 : 1); }
@@ -965,6 +965,7 @@ ZynV5._befehl = function(control, value) {
         ZynV5.timer(200, function() {
             ZynV5.setze("[Channel" + deck + "]", "LoadSelectedTrack", 1);
             ZynV5.zeige("Vom Handy → Deck " + ZynV5.deckName(deck));
+            if (ZynV5.pultZurueck) { ZynV5.timer(800, function() { ZynV5.pultPruefen(true); }, true); }
         }, true);
     }
 };

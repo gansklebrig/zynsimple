@@ -2380,7 +2380,7 @@ class zynsimple_screen(zynthian_gui_base):
             _frei = "Platz schaffen"
         items = [("update", f"⬇ Update {upd} installieren" if upd else "⬇ Aktualisieren", "ZynSimple · holt die neueste Version"),
                  ("speicher", "💾 Speicher", f"{_frei} · Musik, Aufnahmen, alte Versionen löschen"),
-                 ("help", "? Hilfe", "erklärt Bildschirm und Tasten"),
+                 ("help", "? Hilfe", "erklärt Bildschirm und Tasten · am Computer: " + self._zentrale_adresse()),
                  ("newtrack", "＋ Neue Spur", "Eingang, Handpan, Gesang, Synth …"),
                  ("fxview", "Alle Effekte", "auch mit der CTRL-Taste"),
                  ("idle", "Bühnenbild", "Animation jetzt zeigen"),
@@ -2503,6 +2503,15 @@ class zynsimple_screen(zynthian_gui_base):
                 self.sig = None
                 self._flash("Der Wechsel hat nicht geklappt – noch einmal versuchen")
         self.canvas.after(90000, zurueck)
+
+    def _zentrale_adresse(self):
+        """Adresse der Zynthian-Zentrale (Programm für den Computer, Port 8091)."""
+        try:
+            from . import settings as st
+            ip = st.address(self.settings).get("ip")
+        except Exception:
+            ip = None
+        return f"{ip or 'zynthian.local'}:{self.settings.get('zentrale_port', 8091)}"
 
     def more_press(self, ev):
         for h in self.more_hits:

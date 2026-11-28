@@ -691,6 +691,15 @@ def config_js(s):
         }) + ";\n")
 
 
+def zentrale_aenderungen():
+    """Tag-Änderungen aus der Zynthian-Zentrale, die während des DJ-Pults gemacht wurden, jetzt eintragen."""
+    sys.path.insert(0, HIER)
+    import zentrale
+    n = zentrale.aenderungen_anwenden()
+    if n:
+        log(f"Zentrale: {n} Tag-Änderung(en) übernommen")
+
+
 def wiederauf_leeren():
     """Normaler Start: keine Wiederaufnahme (die Datei muss aber da sein – das Mapping lädt sie)."""
     with open(os.path.join(MIXXX, "controllers", "ZynSimple-Wiederauf.js"), "w", encoding="utf-8") as f:
@@ -771,7 +780,8 @@ def main():
     data["[Recording]"].setdefault("Encoding", "FLAC")
     skin(data, s)
     cfg_schreiben(pfad, data, order)
-    for schritt in (lambda: config_js(s), wiederauf_leeren, lambda: bibliothek(ordner), lambda: passende_kiste(s),
+    for schritt in (lambda: config_js(s), wiederauf_leeren, lambda: bibliothek(ordner), zentrale_aenderungen,
+                    lambda: passende_kiste(s),
                     stem_kiste, favoriten_kiste, stick_status):
         try:
             schritt()
