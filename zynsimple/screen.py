@@ -58,26 +58,6 @@ class zynsimple_screen(zynthian_gui_base):
     }
     DEFER = set(EXPLAIN)
 
-    TASTEN_HILFE = [
-        # überall gleich – Mischpult, DJ-Pult, Barden Beats
-        ("BACK", "überall: eine Ebene zurück · 3 s halten = System-Menü (Update, Neustart, Aus)"),
-        ("STOP", "überall: Panik – Hall, Echos, Filter und hängende Töne aus"),
-        ("CTRL halten", "1,5 s: Mischpult ⇄ DJ-Pult (läuft Musik, fragt das DJ-Pult vorher nach)"),
-        ("MENU", "Menü: Mischpult ⋯ · im DJ-Pult das DJ-Menü"),
-        ("♪ oben rechts", "Mischpult: halten oder doppelt tippen = DJ-Pult"),
-        ("SEL", "das Gewählte auslösen · Mischer: kurz stumm, doppelt Solo"),
-        ("◀  ▶  ▲  ▼", "wählen · Mischer: ◀ ▶ Kanal, ▲ ▼ Tiefe · DJ: ▲ ▼ Titel"),
-        # Mischpult
-        ("MIXER / CTRL", "Mischer: kurz = Mischer ⇄ alle Effekte auf einen Blick"),
-        ("Drehregler 1–4", "Mischer: die vier LIVE-Regler rechts (Tiefe, Hall, Echo …)"),
-        ("F1 – F4", "Mischer: Effekt 1–4 an/aus · DJ: F1/F2 = in Deck A/B laden"),
-        ("ALT + F1 – F4", "Szene 1–4 laden · lang: speichern (10 s rückgängig)"),
-        ("PLAY", "Mischer: ↯ Echo-Wurf · DJ: Deck A ▶/❚❚ (ALT: Deck B)"),
-        ("REC", "Mischer: ❄ Freeze – tippen an/aus, halten = solange gedrückt"),
-        ("METRONOM", "Tempo tippen (TAP)"),
-        ("Neues Gerät", "USB-Instrument einstecken → Mischpult bietet eine Spur an"),
-    ]
-
     def __init__(self, bridge, settings):
         zynthian_gui_base.__init__(self)
         self.bridge = bridge
@@ -1379,7 +1359,7 @@ class zynsimple_screen(zynthian_gui_base):
             y0 = H * 0.30
             self.rrect((W - tw) / 2, y0, (W + tw) / 2, y0 + 150, 14, fill=P["card"], outline=P["gold"], width=2)
             cv.create_text(W / 2, y0 + 24, text=titel, font=self.f_big, fill=P["gold"])
-            for k, (taste, was) in enumerate((("CTRL ⏱", "1,5 s halten: DJ-Pult ⇄ Mischpult"),
+            for k, (taste, was) in enumerate((("CTRL", "1,5 s halten: DJ-Pult ⇄ Mischpult · MIXER: alle Effekte"),
                                               ("MENU", "⋯ Menü · Barden Beats: Einstellungen → System"),
                                               ("BACK · STOP", "überall: zurück · Panik"))):
                 yy = y0 + 56 + k * 24
@@ -1388,23 +1368,55 @@ class zynsimple_screen(zynthian_gui_base):
             cv.create_text(W / 2, y0 + 134, font=self.f_tiny, fill=P["tx2"],
                            text="Antippen: weiter zu allen Tasten · langer Druck auf M, S, ❄ … erklärt sie auch")
         else:
-            cv.delete("all")
-            cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
-            cv.create_text(18, 28, anchor="w", text="Tasten & Regler am Zynthian", font=self.f_big, fill=P["gold"])
-            cv.create_text(W - 18, 28, anchor="e", text="antippen schließt", font=self.f_tiny, fill=P["tx2"])
-            rows = self.TASTEN_HILFE
-            cols = 2
-            per = math.ceil(len(rows) / cols)
-            rh = (H - 64) / per
-            cw = (W - 24) / cols
-            for k, (taste, was) in enumerate(rows):
-                x0, y0 = 12 + (k // per) * cw, 54 + (k % per) * rh
-                self.rrect(x0 + 3, y0 + 2, x0 + cw - 3, y0 + rh - 2, 10, fill=P["card2"], outline=P["line"])
-                kw = cw * 0.3
-                self.rrect(x0 + 10, y0 + 8, x0 + kw, y0 + rh - 8, 8, fill="#2a2014", outline=P["gold_dim"])
-                cv.create_text(x0 + (10 + kw) / 2, y0 + rh / 2, text=taste, font=self.f_tiny, fill=P["gold"])
-                cv.create_text(x0 + kw + 12, y0 + rh / 2, anchor="w", text=was, font=self.f_tiny, fill=P["champ"],
-                               width=cw - kw - 24)
+            self.draw_tastenbild()
+
+    # Tasten, die man im Mischer nicht umbelegen kann (der Rest kommt aus der Tastenbelegung)
+    TASTEN_FEST = {
+        "MENU": ("⋯ Menü", "", ""),
+        "MIXER": ("alle Effekte auf einen Blick · in Menüs: zurück zum Mischer", "", ""),
+        "CTRL": ("1,5 s halten: DJ-Pult", "", ""),
+        "ZS3": ("–", "", ""), "PAD": ("–", "", ""),
+        "ALT": ("halten: F1–F4 = Szenen", "", ""),
+        "BACK": ("eine Ebene zurück", "", "3 s: System-Menü"),
+        "SEL": ("Kanal stumm · doppelt tippen: Solo", "", ""),
+    }
+
+    def draw_tastenbild(self):
+        """Alle Tasten so angeordnet wie am Gerät – mit dem, was sie im Mischer tun."""
+        cv = self.canvas
+        W, H = self._geom()
+        cv.delete("all")
+        cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
+        cv.create_text(18, 24, anchor="w", text="Tasten im Mischpult", font=self.f_big, fill=P["gold"])
+        cv.create_text(W - 18, 24, anchor="e", text="so sitzen sie am Gerät · antippen schließt", font=self.f_tiny, fill=P["tx2"])
+        try:
+            from . import dj
+            tb = dj.tasten_modul()
+            layout, anzeige = tb.LAYOUT, tb.ANZEIGE
+            belegt = {r["taste"]: r for r in tb.liste("mischer")}
+        except Exception:
+            layout = [["MENU", "MIXER", "CTRL", "ZS3"], ["ALT", "TEMPO", "PAD", "F1"], ["REC", "STOP", "PLAY", "F2"],
+                      ["BACK", "UP", "SEL", "F3"], ["LEFT", "DOWN", "RIGHT", "F4"]]
+            anzeige, belegt = {}, {}
+        gx0, gy0, gx1, gy1 = 10, 44, W - 10, H - 22
+        cw, ch = (gx1 - gx0) / 4, (gy1 - gy0) / 5
+        for zi, zeile in enumerate(layout):
+            for si, phys in enumerate(zeile):
+                x0, y0 = gx0 + si * cw, gy0 + zi * ch
+                r = belegt.get(phys)
+                kurz, alt_, halten = (r["kurz"], r["alt"], r["halten"]) if r else self.TASTEN_FEST.get(phys, ("", "", ""))
+                farbe = P["rose"] if phys in ("STOP", "BACK") else (P["gold"] if phys in ("CTRL", "MENU", "MIXER", "ALT") else P["line"])
+                leer = kurz in ("", "–")
+                self.rrect(x0 + 3, y0 + 3, x0 + cw - 3, y0 + ch - 3, 10, fill=P["bg"] if leer else P["card2"], outline=farbe,
+                           width=2 if farbe != P["line"] else 1)
+                cv.create_text(x0 + 12, y0 + 14, anchor="w", text=anzeige.get(phys, phys), font=self.f_small, fill=P["gold2"])
+                cv.create_text(x0 + 12, y0 + 30, anchor="nw", text=kurz, font=self.f_tiny, fill=P["champ"] if not leer else P["tx2"],
+                               width=cw - 22)
+                mehr = " · ".join(x for x in ((f"ALT: {alt_}" if alt_ else ""), (f"halten: {halten}" if halten else "")) if x)
+                if mehr:
+                    cv.create_text(x0 + 12, y0 + ch - 14, anchor="w", text=mehr, font=self.f_tiny, fill=P["tx2"], width=cw - 22)
+        cv.create_text(W / 2, H - 10, font=self.f_tiny, fill=P["tx2"],
+                       text="Überall gleich: BACK zurück · STOP Panik · CTRL 1,5 s Mischpult ⇄ DJ-Pult · MENU Menü")
 
     # ------------------------------------------------------------------
     # Werkzeuge: Auto-Gain, Stimmgerät, Looper
@@ -2382,9 +2394,9 @@ class zynsimple_screen(zynthian_gui_base):
                  ("speicher", "💾 Speicher", f"{_frei} · Musik, Aufnahmen, alte Versionen löschen"),
                  ("help", "? Hilfe", "erklärt Bildschirm und Tasten · am Computer: " + self._zentrale_adresse()),
                  ("newtrack", "＋ Neue Spur", "Eingang, Handpan, Gesang, Synth …"),
-                 ("fxview", "Alle Effekte", "auch mit der CTRL-Taste"),
+                 ("fxview", "Alle Effekte", "auch mit der MIXER-Taste"),
                  ("idle", "Bühnenbild", "Animation jetzt zeigen"),
-                 ("settings", f"Update {upd} bereit" if upd else "Einstellungen", "Update, Start-Logo, Bühnenbild …"),
+                 ("settings", "⚙ Einstellungen", "Tonart, Takt, Geräte, DJ-Pult, Tasten belegen …"),
                  ("close", "Zurück", "")]
         items.insert(0, ("bardhero", "🎸 Bard Hero", "Rhythmusspiel mit der Keytar"
                          + ("" if getattr(self, "spiel_installed", False) else " · wird beim ersten Mal geladen")))
@@ -4739,6 +4751,8 @@ class zynsimple_screen(zynthian_gui_base):
             if t == "P":
                 self._ctrl_abbrechen()
                 self._ctrl_timer = self.canvas.after(1500, self._ctrl_lang)
+                if getattr(self, "dj_installed", False):
+                    self._flash("♪ weiter halten → DJ-Pult …")
                 return True
             war_lang = getattr(self, "_ctrl_lang_erledigt", False)
             self._ctrl_abbrechen()
@@ -4766,12 +4780,9 @@ class zynsimple_screen(zynthian_gui_base):
                 self.sig = None
             return True
         if re.search(r"CHAIN_CONTROL|CONTROL", txt):
-            # CTRL: Mischer ⇄ alle Effekte (auf einen Blick)
-            if self.mode == "mix":
-                self.open_fxview()
-            else:
-                self.mode = "mix"
-                self.sig = None
+            # CTRL kurz: keine eigene Ansicht mehr (wer 1,5 s halten wollte und zu früh losließ, landete sonst
+            # versehentlich in den Effekten) – nur erklären. Alle Effekte: MIXER.
+            self._flash("CTRL 1,5 s halten = DJ-Pult · alle Effekte: MIXER")
             return True
         self._flash(self.ANSICHT_HINWEIS)
         return True
@@ -4801,7 +4812,7 @@ class zynsimple_screen(zynthian_gui_base):
         self._ctrl_timer = None
         self._ctrl_lang_erledigt = False
 
-    ANSICHT_HINWEIS = "CTRL 1,5 s halten = DJ-Pult · MIXER = Mischer ⇄ Effekte · MENU = ⋯"
+    ANSICHT_HINWEIS = "CTRL 1,5 s halten = DJ-Pult · MIXER = alle Effekte · MENU = ⋯ · Tastenbild: ⋯ → ? Hilfe"
 
     def cuia_v5_zynpot_switch(self, params):
         """Drehknopf drücken (V5). In ZynSimple nur Funktionen der aktuellen Seite – nie eine andere Ansicht

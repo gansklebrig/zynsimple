@@ -73,6 +73,15 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.33 – Aufgeräumt: Tastenbild, keine versehentlichen Untermenüs
+
+- **⋯ → ? Hilfe → antippen** zeigt jetzt ein **Tastenbild**: alle Tasten so angeordnet wie am Gerät, mit dem, was sie im
+  Mischpult tun (auch mit ALT und beim Halten). Im DJ-Pult gibt es dasselbe unter ☰ → ? So geht's.
+- **CTRL kurz** öffnet im Mischpult keine Effekt-Ansicht mehr (wer 1,5 s halten wollte und zu früh losließ, landete dort).
+  Beim Halten steht „weiter halten → DJ-Pult …“. Alle Effekte auf einen Blick: **MIXER**.
+- Im ⋯-Menü ist „Einstellungen“ kein zweiter Update-Knopf mehr. Updates: ⋯ → Aktualisieren, ⇄ Apps oder Einstellungen.
+- Überall gleich: **BACK** zurück (3 s: System-Menü) · **STOP** Panik · **CTRL 1,5 s** Mischpult ⇄ DJ-Pult · **MENU** Menü.
+
 ## Neu in Version 6.32 – Zynthian-Zentrale (Programm für den Computer)
 
 Am PC (gleiches WLAN) im Browser **http://zynthian.local:8091** öffnen – die Adresse steht auch am Zynthian unter ⋯ → ? Hilfe.
