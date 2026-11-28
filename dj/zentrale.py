@@ -1031,6 +1031,59 @@ def diagnose_upload(d):
     return ((r.stdout or r.stderr or "").strip().splitlines()[-1:] or ["fertig"])[0]
 
 
+def _aus(cmd, zeit=6):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=zeit).stdout.strip()
+    except Exception:
+        return ""
+
+
+def _ende(pfad, zeilen):
+    try:
+        with open(pfad, encoding="utf-8", errors="replace") as f:
+            return "".join(f.readlines()[-zeilen:]).rstrip() or "(leer)"
+    except OSError:
+        return "(nicht vorhanden)"
+
+
+def bericht_senden(notiz=""):
+    """Knopf „Fehlerbericht jetzt senden“: alles Nützliche in eine Datei im Diagnose-Ordner schreiben und hochladen.
+    Ohne Internet bleibt sie dort liegen – die Wache lädt sie bei der nächsten Verbindung von selbst hoch."""
+    if not diagnose_upload_stand()["an"]:
+        raise ValueError("Erst einrichten: Repository und Schlüssel eintragen (gleich hier darüber)")
+    tekk = "/zynthian/zynthian-my-data/tekkmaschine"
+    teile = [f"Fehlerbericht von Hand · {time.strftime('%Y-%m-%d %H:%M:%S')}", f"ZynSimple {version()} · läuft gerade: {modus()}",
+             "Programme: " + " · ".join(f"{a['name']} {_app_version(w) or '–'}" for w, a in APPS.items()), "",
+             "--- Was ist passiert? ---", str(notiz).strip()[:4000] or "(keine Angabe)", "",
+             "--- Gerät ---", "Last: " + _lesen("/proc/loadavg").strip(), _aus(["free", "-m"]), _aus(["df", "-h", "/", "/tmp", "/zynthian/zynthian-my-data"]),
+             "Drosselung: " + _aus(["vcgencmd", "get_throttled"]) + " · Temperatur: " + _aus(["vcgencmd", "measure_temp"]),
+             "Dienste: " + " · ".join(f"{d}={_aus(['systemctl', 'is-active', d]) or '?'}" for d in ("jack2", "zynthian", "zynsimple-dj", "imres-buehne", "bard-hero", "tekk-maschine")), "",
+             "--- Tekk-Maschine: ton.log ---", _ende(os.path.join(tekk, "ton.log"), 80), "",
+             "--- Tekk-Maschine: haenger.log ---", _ende(os.path.join(tekk, "haenger.log"), 60), "",
+             "--- Tekk-Maschine: letztes Update ---", _ende(os.path.join(tekk, "updates", "update.log"), 25), _ende("/zynthian/zynthian-my-data/.tekk-update.log", 25), "",
+             "--- Wache ---", "\n".join(_lesen(WACHE_LOG).splitlines()[-60:]), "",
+             "--- JACK ---", _aus(["journalctl", "-u", "jack2", "-n", "40", "--no-pager", "-o", "short-precise"]), "",
+             "--- Fehler im System-Protokoll (letzte Stunde) ---", _aus(["journalctl", "-p", "3", "--since", "-1h", "-n", "60", "--no-pager", "-o", "short-precise"], 10), "",
+             "--- Kern-Meldungen ---", "\n".join(_aus(["dmesg", "--ctime"]).splitlines()[-60:])]
+    os.makedirs(DIAG, exist_ok=True)
+    name = f"bericht-{time.strftime('%Y-%m-%d_%H-%M-%S')}.txt"
+    with open(os.path.join(DIAG, name), "w", encoding="utf-8") as f:
+        f.write("\n".join(teile)[-600000:])
+    # wartende Berichte der Tekk-Maschine gleich mitnehmen (sie lädt sonst nur hoch, solange sie selbst läuft)
+    offen = os.path.join(tekk, "berichte", "offen")
+    try:
+        for n in sorted(os.listdir(offen))[-15:]:
+            if n.endswith(".txt"):
+                shutil.move(os.path.join(offen, n), os.path.join(DIAG, "tekk-" + n))
+    except OSError:
+        pass
+    r = subprocess.run([sys.executable, DIAG_SKRIPT, "--jetzt"], capture_output=True, text=True, timeout=180)
+    aus = (r.stdout or r.stderr or "").strip().splitlines()
+    if any(z_.startswith("hochgeladen: " + name) for z_ in aus):
+        return f"Bericht gesendet ({name})"
+    return f"Bericht gespeichert ({name}) – geht bei der nächsten Internet-Verbindung raus" + (f" · {aus[-1][:80]}" if aus else "")
+
+
 def diagnose():
     out = []
     for p in sorted(glob.glob(os.path.join(DIAG, "*.txt")), key=os.path.getmtime, reverse=True)[:40]:
@@ -1238,6 +1291,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": dj_laden(d.get("id"), d.get("deck", 1))})
             if p == "/api/update":
                 return self.antwort(200, {"ok": True, "text": update_starten(d.get("was", ""))})
+            if p == "/api/diagnose/bericht":
+                return self.antwort(200, {"ok": True, "text": bericht_senden(d.get("notiz", ""))})
             if p == "/api/diagnose/upload":
                 return self.antwort(200, {"ok": True, "text": diagnose_upload(d)})
             if p.startswith("/api/speicher/"):
