@@ -29,7 +29,6 @@ HOEHE = 60
 SCHRIFT = "DejaVu Sans"
 FARBE = {"MISCHEN": GOLD, "EFFEKTE": GRUEN, "HANDPAN": ROT, "DECK A": GELB, "DECK B": GELB}
 NAME = {"MISCHEN": "MISCHEN", "EFFEKTE": "EFFEKTE", "HANDPAN": "HANDPAN", "DECK A": "DECK A", "DECK B": "DECK B"}
-CTRL_HALTEN = 1.5          # so lange CTRL halten (ohne zu drehen) = zurück ins Mischpult (DJ-Helfer)
 
 # Bis die erste Meldung von Mixxx kommt
 START = ["Titel wählen~laden~0~ALT: Titel schnell (10er)", "Überblenden A ⇄ B~Mitte~1~ALT: Gesamtlautstärke",
@@ -152,12 +151,8 @@ class Leiste:
                                fill=GOLD2 if not self.alt else TX2)
         # untere Zeile: F1–F4 bzw. CTRL-Hinweis
         if self.ctrl == 1:
-            rest = max(0.0, CTRL_HALTEN - (time.monotonic() - self.ctrl_seit))
-            text = "CTRL gehalten: Regler = Effekte  ·  weiter halten, ohne zu drehen → ins Mischpult"
+            text = "CTRL gehalten: Regler = Effekte  ·  loslassen = zurück zur Ebene"
             cv.create_text(x0 + 4, 52, anchor="w", text=text, font=(SCHRIFT, 8), fill=CHAMP)
-            pa, pc = W - 150, W - 10
-            cv.create_rectangle(pa, 48, pc, 56, fill="#2a2119", outline="")
-            cv.create_rectangle(pa, 48, pa + (pc - pa) * (1 - rest / CTRL_HALTEN), 56, fill=GOLD, outline="")
         else:
             cv.create_text(x0 + 4, 52, anchor="w", text=self.f_text, font=(SCHRIFT, 9), fill=CHAMP)
             cv.create_text(W - 8, 52, anchor="e", text="Regler halten + drehen = umbelegen · ☰ Hilfe",

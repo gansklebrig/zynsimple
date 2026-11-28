@@ -73,6 +73,15 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.44 – CTRL wechselt nie mehr das Programm
+
+- **CTRL gehalten schließt nichts mehr.** Im DJ-Pult heißt CTRL halten nur noch: Regler = Effekte – so lange
+  du willst. Ins Mischpult geht es über **BACK 3 s → Zum Mischpult** (oder ☰).
+- **Im Mischpult** öffnet CTRL die Übersicht **⇄ Apps** (noch einmal CTRL = zu). Gestartet wird erst mit Tipp/SEL.
+- **Höhen, Mitten, Tiefen auch mit DDJ an den Zynthian-Reglern:** im DJ-Pult mit **MIXER** durchschalten –
+  Mischen → **Deck A** (Tiefen · Mitten · Höhen · Filter) → **Deck B** (dasselbe) → Handpan → Mischen.
+  Regler drücken = zurück auf normal (Tiefen: Bass weg).
+
 ## Neu in Version 6.38 – Playlists: zusammenstellen am PC, abspielen am Zynthian
 
 - **Zentrale → ♪ Musik:** Titel wählen → **＋ In Playlist** (neu oder vorhanden). Oben „Alle Titel ▾“ eine Playlist wählen:

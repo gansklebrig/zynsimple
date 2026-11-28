@@ -34,7 +34,8 @@ ZynV5.N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     BACK: 13, UP: 14, SEL: 15, F3: 16, LEFT: 17, DOWN: 18, RIGHT: 19, F4: 20, DREH1: 21, DREH2: 22, DREH3: 23, DREH4: 24 };
 ZynV5.F = [8, 12, 16, 20];
 // Mit DDJ: Mischen und Handpan. Ohne DDJ zusätzlich je Deck eine Ebene mit Höhen/Mitten/Tiefen und Lautstärke.
-ZynV5.ebenen = function() { return ZynV5.ddj() ? ["MISCHEN", "HANDPAN"] : ["MISCHEN", "DECK A", "DECK B", "HANDPAN"]; };
+// Höhen/Mitten/Tiefen von Deck A und B auch mit DDJ an den Zynthian-Reglern (MIXER schaltet durch)
+ZynV5.ebenen = function() { return ["MISCHEN", "DECK A", "DECK B", "HANDPAN"]; };
 ZynV5.EBENE_FARBE = { "MISCHEN": 2, "DECK A": 5, "DECK B": 5, "HANDPAN": 3 };   // MIXER-LED (Effekte: grün, solange CTRL)
 ZynV5.EBENE_TEXT = { "MISCHEN": "Mischen", "DECK A": "Deck A (Höhen, Mitten, Tiefen)", "DECK B": "Deck B (Höhen, Mitten, Tiefen)", "HANDPAN": "Handpan" };
 ZynV5.EQ_NAME = ["Tiefen", "Mitten", "Höhen"];
@@ -578,13 +579,13 @@ ZynV5.def("kopfhoerer", { name: "Kopfhörer", druck: "normal", nur: function() {
     ZynV5.def("filter" + L, { name: "Filter " + L, druck: "aus", mitte: 1, wert: function() { return ZynV5.hole(q, "super1"); },
         dreh: function(d) { var v = ZynV5.drehen(q, "super1", d, 0, 1, 0.02, "Filter " + L, 0.5); ZynV5.zeige("Filter " + L + ": " + ZynV5.filterText(v)); },
         drueck: function() { ZynV5.setze(q, "super1", 0.5); ZynV5.zeige("Filter " + L + ": aus (Mitte)"); } });
-    ZynV5.def("tiefen" + L, { name: "Tiefen " + L, druck: "Bass weg", mitte: 1, nur: function() { return !ZynV5.ddj(); },
+    ZynV5.def("tiefen" + L, { name: "Tiefen " + L, druck: "Bass weg", mitte: 1,
         wert: function() { return ZynV5.eqPos(ZynV5.hole(ZynV5.eqGruppe(dk), "parameter1")); },
         dreh: function(d) { ZynV5.eqDrehen(dk, 1, d); }, drueck: function() { ZynV5.bassWeg(dk); } });
-    ZynV5.def("mitten" + L, { name: "Mitten " + L, druck: "normal", mitte: 1, nur: function() { return !ZynV5.ddj(); },
+    ZynV5.def("mitten" + L, { name: "Mitten " + L, druck: "normal", mitte: 1,
         wert: function() { return ZynV5.eqPos(ZynV5.hole(ZynV5.eqGruppe(dk), "parameter2")); },
         dreh: function(d) { ZynV5.eqDrehen(dk, 2, d); }, drueck: function() { ZynV5.eqNormal(dk, 2); } });
-    ZynV5.def("hoehen" + L, { name: "Höhen " + L, druck: "normal", mitte: 1, nur: function() { return !ZynV5.ddj(); },
+    ZynV5.def("hoehen" + L, { name: "Höhen " + L, druck: "normal", mitte: 1,
         wert: function() { return ZynV5.eqPos(ZynV5.hole(ZynV5.eqGruppe(dk), "parameter3")); },
         dreh: function(d) { ZynV5.eqDrehen(dk, 3, d); }, drueck: function() { ZynV5.eqNormal(dk, 3); } });
     ZynV5.def("laut" + L, { name: "Lautstärke " + L, druck: "100 %", nur: function() { return !ZynV5.ddj(); },
@@ -637,8 +638,9 @@ ZynV5.standard = function(ansicht) {
     var ddj = ZynV5.ddj(), kh = ZynV5.kh();
     switch (ansicht) {
     case "EFFEKTE": return [["fx1", "fx1wahl", "fx2", "fx2wahl"], ["fx1art", "fx1wahl", "fx2art", "fx2wahl"]];
-    case "DECK A": return [["tiefenA", "mittenA", "hoehenA", "lautA"], ["tempoA", "vorverstA", "filterA", "schiebenA"]];
-    case "DECK B": return [["tiefenB", "mittenB", "hoehenB", "lautB"], ["tempoB", "vorverstB", "filterB", "schiebenB"]];
+    // mit DDJ macht dessen Kanal-Fader die Lautstärke → Regler 4 ist dann der Filter
+    case "DECK A": return [["tiefenA", "mittenA", "hoehenA", ddj ? "filterA" : "lautA"], ["tempoA", "vorverstA", "filterA", "schiebenA"]];
+    case "DECK B": return [["tiefenB", "mittenB", "hoehenB", ddj ? "filterB" : "lautB"], ["tempoB", "vorverstB", "filterB", "schiebenB"]];
     case "HANDPAN": return [["handpan", "hpfx", "master", kh ? "kopfhoerer" : "hpfxwahl"], ["handpan", "hpart", "master", "hpfxwahl"]];
     default: return [["titel", ddj ? "master" : "xfade", "filterA", "filterB"], ["titel10", ddj ? (kh ? "kopfhoerer" : "master") : "master", "tempoA", "tempoB"]];
     }

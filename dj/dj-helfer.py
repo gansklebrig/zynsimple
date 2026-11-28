@@ -13,7 +13,7 @@ ZynSimple DJ-Pult: macht im DJ-Modus aus den Tasten und Reglern des Zynthian V5 
   BACK 3 s halten    → DJ-Menü (Updates, Neustart, Ausschalten, Mischpult)
   MENU kurz          → DJ-Menü auf/zu
   Im Menü: Drehregler oder Pfeile = auswählen · SEL oder Regler drücken = los · BACK = zurück/schließen
-  CTRL halten        → Regler = Effekte (Mixxx). 1,5 s halten, OHNE etwas zu drehen → zurück ins Mischpult
+  CTRL halten        → Regler = Effekte (Mixxx) – so lange man will, es wird nie umgeschaltet
                        (fragt nach, wenn Musik läuft)
 
 Läuft nur, solange die DJ-Sitzung läuft (wird von dj-sitzung.sh gestartet).
@@ -43,7 +43,7 @@ LED_NR = {"MENU": 0, "MIXER": 1, "CTRL": 2, "ZS3": 3, "F1": 4, "PAD": 5, "TEMPO"
 NUMMER = {v: k for k, v in TASTEN.items()}
 # LED-Farbcodes, die das Mixxx-Mapping schickt (ohne Blau)
 FARBE = {0: (0, 0, 0), 1: (26, 12, 2), 2: (200, 130, 15), 3: (210, 20, 25), 4: (30, 170, 60), 5: (235, 210, 60)}
-HALTEN = {"BACK": (3.0, "menue"), "CTRL": (1.5, "zynthian")}   # CTRL halten = zurück ins Mischpult
+HALTEN = {"BACK": (3.0, "menue")}   # CTRL wechselt nie das Programm – CTRL halten = Effekte (Mixxx)
 SELBST = {"BACK", "MENU"}          # diese Tasten wertet der Helfer selbst aus (gehen nicht an Mixxx)
 # CTRL geht auch an Mixxx (gehalten = Effekte). Der Wechsel ins Mischpult zählt nur, wenn dabei nichts
 # gedreht oder gedrückt wurde.

@@ -158,9 +158,14 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     w.tippe(N.CTRL);
     soll(w.werte["[Channel1],pfl"] === 1, "mit Kopfhörer: CTRL kurz = Vorhören A");
     w.tippe(N.MIXER);
+    soll(w.letzte("B").startsWith("DECK A"), "mit DDJ: MIXER → Deck A (Höhen, Mitten, Tiefen)");
+    soll(w.letzte("B").includes("Tiefen") && w.letzte("B").includes("Höhen"), "Deck A: Regler = Tiefen, Mitten, Höhen");
+    w.tippe(N.MIXER);
+    soll(w.letzte("B").startsWith("DECK B"), "MIXER: Deck B");
+    w.tippe(N.MIXER);
     soll(w.letzte("B").startsWith("HANDPAN"), "MIXER: Handpan-Ebene");
     w.tippe(N.MIXER);
-    soll(w.letzte("B").startsWith("MISCHEN"), "MIXER nochmal: zurück zu Mischen (nur zwei Ebenen)");
+    soll(w.letzte("B").startsWith("MISCHEN"), "MIXER nochmal: zurück zu Mischen");
     w.werte["[Channel2],track_loaded"] = 1; w.werte["[Channel2],play"] = 1;
     const vorher = w.werte["[Channel1],track_loaded"];
     w.tippe(N.SEL);

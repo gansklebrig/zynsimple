@@ -484,7 +484,7 @@ class Menue:
         cv.create_text(18, 26, anchor="w", text="⇄ Programme", font=(SCHRIFT, 18, "bold"), fill=GOLD)
         self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
         da = lambda b: os.path.exists(b)  # noqa: E731
-        items = [("zynthian", "🎛  Mischpult", "Instrumente, Effekte, Looper · auch: CTRL 1,5 s halten")]
+        items = [("zynthian", "🎛  Mischpult", "Instrumente, Effekte, Looper")]
         if os.path.exists(IMRES):
             items.append(("imres", "♫  Barden Beats", "Bühne & Klangwelten"))
         items.append(("bardhero", "🎸  Bard Hero", "Rhythmusspiel mit der Keytar"

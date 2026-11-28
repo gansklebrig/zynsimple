@@ -54,7 +54,7 @@ FUNKTIONEN = {
     "dj": {
         "MENU": ("☰ DJ-Menü (Kein Ton? · Hilfe · Mischpult)", "", ""),
         "MIXER": ("Ebene weiter: Mischen → Deck A → Deck B → Handpan", "Ebene zurück", ""),
-        "CTRL": ("halten: Regler = Effekte", "", "1,5 s ohne Drehen: Mischpult"),
+        "CTRL": ("halten: Regler = Effekte", "", ""),
         "ZS3": ("Titelliste groß / klein", "", ""),
         "ALT": ("zweite Belegung (halten): Regler, F-Tasten, PLAY", "", ""),
         "TEMPO": ("Tempo tippen", "Sync", ""),
