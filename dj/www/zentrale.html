@@ -287,6 +287,19 @@
           <p class="klein">Protokolle von Abstürzen und Hängern. Bei Problemen einfach herunterladen und Claude zeigen.</p>
           <div id="diag"></div>
           <details><summary class="klein" style="cursor:pointer">Wache (letzte Minuten)</summary><pre id="wache"></pre></details>
+          <h2 style="margin-top:14px">Automatisch an GitHub senden</h2>
+          <p class="klein" id="dgu-stand"></p>
+          <p class="klein">Fehlerberichte (ZynSimple, DJ-Pult, Tekk-Maschine) gehen von selbst in ein <b>privates</b> GitHub-Repository – dort kann Claude sie lesen.
+            Schlüssel: GitHub → Settings → Developer settings → Fine-grained tokens → nur dieses Repository, Recht „Contents: Read and write“.</p>
+          <div class="reihe">
+            <input id="dgu-repo" placeholder="gansklebrig/tekkdiagnose" style="flex:1; min-width:180px">
+            <input id="dgu-token" type="password" placeholder="github_pat_…" autocomplete="off" style="flex:2; min-width:220px">
+          </div>
+          <div class="reihe" style="margin-top:8px">
+            <button id="dgu-speichern" class="haupt">Speichern und testen</button>
+            <button id="dgu-test">Test senden</button>
+            <button id="dgu-aus">Ausschalten</button>
+          </div>
         </div>
       </div>
     </section>
@@ -702,11 +715,18 @@ async function systemLaden(frisch) {
       <span>${esc(f.name)}</span><span class="klein">${new Date(f.t * 1000).toLocaleString("de-DE")} · ${gr(f.groesse)}
       <a href="/api/diagnose/datei?download=1&name=${encodeURIComponent(f.name)}${PIN ? "&pin=" + PIN : ""}">⇩</a></span></div>`).join("") || `<p class="klein">Keine Protokolle – alles ruhig.</p>`;
     $("#wache").textContent = d.wache || "–";
+    const up = d.upload || {};
+    $("#dgu-stand").innerHTML = up.an ? `<span style="color:var(--gruen)">Eingerichtet</span> – Berichte gehen an <b>${esc(up.repo)}</b>` : "Noch nicht eingerichtet.";
+    if (up.repo && !$("#dgu-repo").value) $("#dgu-repo").value = up.repo;
+    $("#dgu-test").hidden = $("#dgu-aus").hidden = !up.an;
   } catch (e) { }
 }
 $("#sp-gross").onclick = () => { SORT = "groesse"; $("#sortierung").value = SORT; geh("musik"); };
 $("#sp-selten").onclick = () => { SORT = "selten"; $("#sortierung").value = SORT; geh("musik"); };
 $("#upd-pruefen").onclick = () => systemLaden(true);
+$("#dgu-speichern").onclick = async () => { const j = await tu("/api/diagnose/upload", { was: "einrichten", repo: $("#dgu-repo").value, token: $("#dgu-token").value }); if (j) { $("#dgu-token").value = ""; systemLaden(false); } };
+$("#dgu-test").onclick = () => tu("/api/diagnose/upload", { was: "test" });
+$("#dgu-aus").onclick = async () => { if (confirm("Automatisches Hochladen ausschalten?")) { await tu("/api/diagnose/upload", { was: "aus" }); systemLaden(false); } };
 $("#upd-zs").onclick = async () => { await tu("/api/update", { was: "zynsimple" }); };
 $("#upd-bb").onclick = async () => { await tu("/api/update", { was: "barden" }); };
 

@@ -963,11 +963,54 @@ def aufnahmen_loeschen(pfade):
 # ---------------------------------------------------------------------------------------------
 # Diagnose
 # ---------------------------------------------------------------------------------------------
+DIAG_KONF = "/zynthian/zynthian-my-data/zynsimple/diagnose.json"
+DIAG_SKRIPT = os.path.join(HIER, "diagnose-hochladen.py")
+
+
+def diagnose_upload_stand():
+    try:
+        with open(DIAG_KONF, encoding="utf-8") as f:
+            k = json.load(f)
+        return {"an": bool(k.get("token")), "repo": k.get("repo", "")}
+    except Exception:
+        return {"an": False, "repo": ""}
+
+
+def diagnose_upload(d):
+    """Automatisches Hochladen der Berichte (ZynSimple, DJ-Pult, Tekk-Maschine) in ein privates GitHub-Repository einrichten / testen / ausschalten."""
+    was = d.get("was", "")
+    if was == "aus":
+        try:
+            os.remove(DIAG_KONF)
+        except OSError:
+            pass
+        return "Hochladen ausgeschaltet"
+    if was == "einrichten":
+        repo = re.sub(r"^https?://github\.com/", "", str(d.get("repo", "")).strip()).strip("/")
+        repo = re.sub(r"\.git$", "", repo)
+        token = str(d.get("token", "")).strip()
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+            raise ValueError("Repository bitte als name/repository angeben, z. B. gansklebrig/tekkdiagnose")
+        if not re.fullmatch(r"(github_pat_|ghp_)\w{20,}", token):
+            raise ValueError("Das sieht nicht wie ein GitHub-Schlüssel aus (beginnt mit github_pat_)")
+        os.makedirs(os.path.dirname(DIAG_KONF), exist_ok=True)
+        alt = os.umask(0o077)
+        try:
+            with open(DIAG_KONF, "w", encoding="utf-8") as f:
+                json.dump({"repo": repo, "token": token}, f)
+        finally:
+            os.umask(alt)
+    elif not diagnose_upload_stand()["an"]:
+        raise ValueError("Erst einrichten (Repository und Schlüssel)")
+    r = subprocess.run([sys.executable, DIAG_SKRIPT, "--test" if was in ("einrichten", "test") else "--jetzt"], capture_output=True, text=True, timeout=120)
+    return ((r.stdout or r.stderr or "").strip().splitlines()[-1:] or ["fertig"])[0]
+
+
 def diagnose():
     out = []
     for p in sorted(glob.glob(os.path.join(DIAG, "*.txt")), key=os.path.getmtime, reverse=True)[:40]:
         out.append({"name": os.path.basename(p), "t": int(os.path.getmtime(p)), "groesse": os.path.getsize(p)})
-    return {"dateien": out, "wache": "\n".join(_lesen(WACHE_LOG).splitlines()[-60:])}
+    return {"dateien": out, "wache": "\n".join(_lesen(WACHE_LOG).splitlines()[-60:]), "upload": diagnose_upload_stand()}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1170,6 +1213,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": dj_laden(d.get("id"), d.get("deck", 1))})
             if p == "/api/update":
                 return self.antwort(200, {"ok": True, "text": update_starten(d.get("was", ""))})
+            if p == "/api/diagnose/upload":
+                return self.antwort(200, {"ok": True, "text": diagnose_upload(d)})
             if p.startswith("/api/speicher/"):
                 was, bereich = p.rsplit("/", 1)[-1], str(d.get("bereich", ""))
                 try:                         # wie die Handy-Seite: Fehler als {"fehler"} mit 200
