@@ -775,11 +775,102 @@ def einlesen():
 
 
 _update = {"t": 0, "daten": {}}
+# eigene Programme mit eigener Version: werden hier geprüft und von GitHub geholt (ZIP → install.sh), egal welches Programm gerade läuft
+APPS = {"tekk": {"name": "Tekk-Maschine", "app": "/zynthian/zynthian-my-data/tekk-maschine", "repo": "gansklebrig/tekkkeee", "datei": "maschine.py",
+                 "zweige": ("stabil", "main"), "dienst": "tekk-maschine.service", "log": "/tmp/tekk-app-install.log"},
+        "bardhero": {"name": "Bard Hero", "app": "/zynthian/zynthian-my-data/bard-hero", "repo": "gansklebrig/Bard-Hero", "datei": "bardhero.py",
+                     "zweige": ("stabil", "main"), "dienst": "bard-hero.service", "log": "/tmp/bardhero-app-install.log"}}
+_app_lauf = {}                    # wer → Text, solange ein Update läuft;  wer + "/fehler" → letzter Fehler
+
+
+def _app_version(wer):
+    try:
+        with open(os.path.join(APPS[wer]["app"], "VERSION"), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def _app_online(wer):
+    a = APPS[wer]
+    for zweig in a["zweige"]:
+        try:
+            url = f"https://raw.githubusercontent.com/{a['repo']}/{zweig}/VERSION?t={int(time.time())}"
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ZynSimple-Zentrale"}), timeout=8) as r:
+                return r.read(40).decode("utf-8", "replace").strip()
+        except Exception:
+            continue
+    return None
+
+
+def _apps_stand(d):
+    """laufende Angaben (Version auf dem Gerät, läuft gerade ein Update?) – immer frisch, auch wenn der Rest gemerkt ist"""
+    for wer, a in APPS.items():
+        e = d.setdefault("apps", {}).setdefault(wer, {"name": a["name"], "online": None})
+        e["installiert"] = _app_version(wer)
+        e["neu"] = bool(e.get("online") and (not e["installiert"] or _ver(e["online"]) > _ver(e["installiert"])))
+        e["laeuft"] = _app_lauf.get(wer)
+        e["fehler"] = _app_lauf.get(wer + "/fehler", "")
+    return d
+
+
+def app_update(wer):
+    """Programm von GitHub laden und installieren; läuft es gerade, wird es danach neu gestartet."""
+    import tempfile
+    import zipfile
+    a = APPS[wer]
+    tmp = tempfile.mkdtemp(prefix=f"{wer}-zentrale-")
+    try:
+        _app_lauf.pop(wer + "/fehler", None)
+        zp = os.path.join(tmp, "app.zip")
+        ok = False
+        for zweig in a["zweige"]:
+            try:
+                url = f"https://codeload.github.com/{a['repo']}/zip/refs/heads/{zweig}"
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ZynSimple-Zentrale"}), timeout=60) as r, open(zp, "wb") as f:
+                    n = 0
+                    while True:
+                        b = r.read(256 * 1024)
+                        if not b:
+                            break
+                        f.write(b)
+                        n += len(b)
+                        _app_lauf[wer] = f"wird geladen … {n / 1e6:.0f} MB"
+                ok = True
+                break
+            except Exception:
+                continue
+        if not ok:
+            raise RuntimeError("Kein Internet oder GitHub nicht erreichbar")
+        _app_lauf[wer] = "wird ausgepackt …"
+        with zipfile.ZipFile(zp) as zf:
+            for name in zf.namelist():
+                if name.startswith("/") or ".." in name.split("/"):
+                    raise RuntimeError("Ungültige ZIP-Datei")
+            zf.extractall(tmp)
+        os.remove(zp)
+        src = next((w for w, _, fs_ in os.walk(tmp) if "install.sh" in fs_ and a["datei"] in fs_), None)
+        if not src:
+            raise RuntimeError("In der ZIP fehlt install.sh")
+        _app_lauf[wer] = "wird installiert …"
+        with open(a["log"], "w") as logf:
+            rc = subprocess.call(["bash", os.path.join(src, "install.sh")], stdout=logf, stderr=subprocess.STDOUT, timeout=600)
+        if rc != 0:
+            raise RuntimeError("Installation fehlgeschlagen – Protokoll: " + a["log"])
+        if subprocess.call(["systemctl", "is-active", "-q", a["dienst"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+            _app_lauf[wer] = "startet neu …"
+            subprocess.call(["systemctl", "restart", "--no-block", a["dienst"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(3)
+    except Exception as e:
+        _app_lauf[wer + "/fehler"] = str(e)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        _app_lauf.pop(wer, None)
 
 
 def updates(frisch=False):
     if not frisch and time.time() - _update["t"] < 600:
-        return _update["daten"]
+        return _apps_stand(_update["daten"])
     s = einstellungen()
     repo, zweig = s.get("update_repo", "gansklebrig/zynsimple"), s.get("update_branch", "main")
     d = {"zynsimple": {"installiert": version(), "online": None}, "barden": {"installiert": os.path.exists("/usr/local/bin/imres-modus")}}
@@ -794,8 +885,9 @@ def updates(frisch=False):
     on = d["zynsimple"]["online"]
     d["zynsimple"]["neu"] = bool(on and _ver(on) > _ver(version()))
     d["internet"] = on is not None
+    d["apps"] = {wer: {"name": a["name"], "online": _app_online(wer) if on is not None else None} for wer, a in APPS.items()}
     _update.update(t=time.time(), daten=d)
-    return d
+    return _apps_stand(d)
 
 
 def update_starten(was):
@@ -812,6 +904,14 @@ def update_starten(was):
             return "Update läuft – der Zynthian zeigt den Fortschritt und startet danach neu"
         _befehl("update-zynsimple")
         return "Der Zynthian wechselt ins Mischpult und installiert dort das Update"
+    if was in APPS:
+        if not os.path.isdir(os.path.dirname(APPS[was]["app"])):
+            raise ValueError(f"{APPS[was]['name']} läuft nur auf dem Zynthian")
+        if _app_lauf.get(was):
+            return "Das läuft schon"
+        _app_lauf[was] = "wird geladen …"
+        threading.Thread(target=app_update, args=(was,), daemon=True).start()
+        return f"{APPS[was]['name']} wird geladen und installiert – läuft sie gerade, startet sie danach neu"
     if was == "barden":
         _befehl("update-barden")
         return "Barden Beats wird im Hintergrund aktualisiert"

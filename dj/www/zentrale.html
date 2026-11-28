@@ -264,6 +264,7 @@
             <button id="upd-zs" class="haupt">ZynSimple aktualisieren</button>
             <button id="upd-bb">Barden Beats aktualisieren</button>
           </div>
+          <div class="reihe" style="margin-top:8px" id="upd-apps"></div>
           <p class="klein">Der Zynthian zeigt den Fortschritt am Bildschirm und startet danach von selbst neu. Diese Seite verbindet sich wieder.</p>
         </div>
         <div class="karte">
@@ -681,6 +682,19 @@ async function systemLaden(frisch) {
       `<span>Barden Beats</span><b>${u.barden?.installiert ? "installiert" : "nicht installiert"}</b>`;
     $("#upd-zs").disabled = !z.neu; $("#upd-zs").textContent = z.neu ? `ZynSimple ${z.online} installieren` : "ZynSimple ist aktuell";
     $("#upd-bb").hidden = !u.barden?.installiert;
+    // eigene Programme (Tekk-Maschine, Bard Hero): Version, Update, Installieren
+    let laeuft = false, zeilen = "", knoepfe = "";
+    for (const [wer, a] of Object.entries(u.apps || {})) {
+      const st = a.laeuft ? esc(a.laeuft) : !a.installiert ? "nicht installiert" + (a.online ? ` (Version ${esc(a.online)})` : "")
+        : esc(a.installiert) + (a.neu ? ` → <span style="color:var(--gruen)">${esc(a.online)} ist da</span>` : a.online ? " (aktuell)" : "");
+      zeilen += `<span>${esc(a.name)}</span><b>${st}${a.fehler ? ` · <span style="color:var(--rot, #e0524a)">${esc(a.fehler)}</span>` : ""}</b>`;
+      knoepfe += `<button data-app="${wer}" ${a.laeuft ? "disabled" : ""} class="${a.neu || !a.installiert ? "haupt" : ""}">${esc(a.name)} ${
+        a.laeuft ? "…" : !a.installiert ? "installieren" : a.neu ? esc(a.online) + " installieren" : "neu installieren"}</button>`;
+      if (a.laeuft) laeuft = true;
+    }
+    $("#upd").innerHTML += zeilen; $("#upd-apps").innerHTML = knoepfe;
+    $$("[data-app]").forEach(b => b.onclick = async () => { b.disabled = true; await tu("/api/update", { was: b.dataset.app }); setTimeout(() => systemLaden(false), 800); });
+    clearTimeout(window.appsUhr); if (laeuft) window.appsUhr = setTimeout(() => systemLaden(false), 2000);
   } catch (e) { $("#upd").textContent = e.message; }
   try {
     const d = await api("/api/diagnose");
