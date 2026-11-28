@@ -442,6 +442,13 @@
     <div id="set-list"></div>
   </div>
   <div class="card">
+    <h2>♬ Eigene Programme</h2>
+    <p>Bard Hero und die Tekk-Maschine haben eigene Versionen. Hier holt der Zynthian sie von GitHub – zum ersten Mal oder als Update.
+      Läuft das Programm gerade, gilt die neue Version ab seinem nächsten Start.</p>
+    <div id="apps"></div>
+    <div class="line"><button class="btn sec" id="apps-check">Nach Updates suchen</button></div>
+  </div>
+  <div class="card">
     <h2>⬇ Update</h2>
     <p id="up-gh-info">Mit Internet holt sich der Zynthian neue Versionen selbst von GitHub.</p>
     <div class="line"><button class="btn" id="up-check">Nach Updates suchen</button><button class="btn" id="up-gh" style="display:none">Jetzt installieren</button></div>
@@ -1191,6 +1198,42 @@
     if (r.error) return uoFail(r.error);
     uoInstalling();
   }
+  // ---- Eigene Programme (Bard Hero, Tekk-Maschine): Version, Installieren, Update ----
+  let appsTimer = null;
+  async function appsZeigen(force) {
+    const box = document.getElementById('apps');
+    const d = await api('/api/apps' + (force ? '?force=1' : '')).catch(() => null);
+    if (!d || !d.apps) return;
+    box.textContent = '';
+    let laeuft = false;
+    for (const wer of Object.keys(d.apps)) {
+      const a = d.apps[wer], z = document.createElement('div'), t = document.createElement('span'), b = document.createElement('button');
+      z.className = 'line'; b.className = 'btn';
+      let text = a.name + ': ';
+      if (a.laeuft) { text += a.laeuft; laeuft = true; }
+      else if (!a.installiert) text += 'noch nicht installiert' + (a.neueste ? ' (Version ' + a.neueste + ')' : '');
+      else if (a.verfuegbar) text += 'Version ' + a.neueste + ' ist da (installiert: ' + (a.version || '?') + ')';
+      else text += 'aktuell (Version ' + (a.version || '?') + ')' + (a.fehler ? ' – ' + a.fehler : '');
+      if (a.ergebnis) text += ' – Fehler: ' + a.ergebnis;
+      if (a.aktiv) text += ' · läuft gerade';
+      t.textContent = text; t.style.flex = '1';
+      if (a.verfuegbar || !a.installiert) t.className = 'warn';
+      b.textContent = !a.installiert ? 'Installieren' : (a.verfuegbar ? 'Update ' + a.neueste : 'Neu installieren');
+      if (a.installiert && !a.verfuegbar) b.className = 'btn sec';
+      b.disabled = !!a.laeuft;
+      b.onclick = async () => {
+        b.disabled = true;
+        const r = await api('/api/apps', { wer: wer }).catch(e => ({ error: e.message }));
+        if (r.error && r.error !== 'pin') alert(r.error);
+        appsZeigen(false);
+      };
+      z.appendChild(t); z.appendChild(b); box.appendChild(z);
+    }
+    clearTimeout(appsTimer);
+    if (laeuft) appsTimer = setTimeout(() => appsZeigen(false), 2500);
+  }
+  document.getElementById('apps-check').onclick = () => appsZeigen(true);
+  setTimeout(() => appsZeigen(false), 2500);
   document.getElementById('up-check').onclick = () => updCheck(true);
   document.getElementById('up-gh').onclick = updGithub;
   setTimeout(() => updCheck(false), 2000);

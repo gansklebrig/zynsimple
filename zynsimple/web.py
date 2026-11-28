@@ -187,6 +187,10 @@ def make_handler(bridge, pin):
                             shutil.copyfileobj(f, self.wfile, 256 * 1024)
                 except FileNotFoundError:
                     self._send(404, {"error": "nicht gefunden"})
+            elif path == "/api/apps":
+                from . import spiel
+                neu = "force" in self.path
+                self._send(200, {"apps": {wer: dict(spiel.stand(wer, neu), ergebnis=spiel._LAEUFT.get(wer + "/ergebnis", "")) for wer in spiel.APPS}})
             elif path == "/api/update_check":
                 from . import updater
                 force = "force" in self.path
@@ -364,6 +368,18 @@ def make_handler(bridge, pin):
                     req = json.loads(self.rfile.read(n) or b"{}")
                     msg = theme.revert() if req.get("action") == "revert" else theme.apply(req.get("font"))
                     self._send(200, {"ok": True, "message": msg})
+                except Exception as e:
+                    self._send(400, {"error": str(e)})
+                return
+            if self.path.split("?", 1)[0] == "/api/apps":
+                if not self._authorized():
+                    return self._send(401, {"error": "pin"})
+                try:
+                    from . import spiel
+                    n = int(self.headers.get("Content-Length", 0))
+                    req = json.loads(self.rfile.read(n).decode("utf-8")) if 0 < n < 4096 else {}
+                    spiel.aktualisieren(str(req.get("wer", "")))
+                    self._send(200, {"ok": True})
                 except Exception as e:
                     self._send(400, {"error": str(e)})
                 return

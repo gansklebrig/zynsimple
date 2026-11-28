@@ -19,7 +19,7 @@ APPS = {
                  "install_log": "/tmp/bardhero-install.log", "zweige": ("stabil", "main")},
     "tekk": {"name": "Tekk-Maschine", "befehl": "/usr/local/bin/tekk-maschine", "app": "/zynthian/zynthian-my-data/tekk-maschine",
              "repo": "gansklebrig/tekkkeee", "datei": "maschine.py", "app_log": "/tmp/tekk-app-install.log",
-             "install_log": "/tmp/tekk-install.log", "zweige": ("main",)},
+             "install_log": "/tmp/tekk-install.log", "zweige": ("stabil", "main"), "groesse": 36_000_000},
 }
 _A = APPS["bardhero"]
 BEFEHL, APP, REPO, APP_LOG, INSTALL_LOG = _A["befehl"], _A["app"], _A["repo"], _A["app_log"], _A["install_log"]
@@ -52,7 +52,7 @@ def app_laden(wer="bardhero"):
                 url = f"https://codeload.github.com/{a['repo']}/zip/refs/heads/{zweig}"
                 with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ZynSimple"}),
                                             timeout=60) as r:
-                    total = int(r.headers.get("Content-Length") or 0) or 3_000_000
+                    total = int(r.headers.get("Content-Length") or 0) or a.get("groesse", 3_000_000)
                     teile, n = [], 0
                     while True:
                         b = r.read(64 * 1024)
@@ -91,6 +91,66 @@ def app_laden(wer="bardhero"):
         return False, str(e)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+_STAND = {}                       # wer → (zeit, neueste Version oder None, fehler)
+_LAEUFT = {}                      # wer → Text, solange ein Update aus der Zentrale läuft
+
+
+def _ver(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v))[:4])
+
+
+def stand(wer, neu=False):
+    """Für die Zentrale: installiert? welche Version? gibt es auf GitHub eine neuere? (10 Minuten gemerkt)"""
+    import urllib.request
+    a = APPS[wer]
+    version = None
+    try:
+        with open(os.path.join(a["app"], "VERSION"), encoding="utf-8") as f:
+            version = f.read().strip()
+    except OSError:
+        pass
+    zeit, neueste, fehler = _STAND.get(wer, (0, None, None))
+    if neu or time.time() - zeit > 600:
+        neueste, fehler = None, None
+        for zweig in a["zweige"]:
+            try:
+                url = f"https://raw.githubusercontent.com/{a['repo']}/{zweig}/VERSION"
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ZynSimple"}), timeout=8) as r:
+                    neueste = r.read(40).decode("utf-8", "replace").strip()
+                break
+            except Exception as e:
+                fehler = "GitHub nicht erreichbar"
+                log.info(f"ZynSimple: Version von {a['name']} ({zweig}): {e}")
+        if neueste:
+            fehler = None
+        _STAND[wer] = (time.time(), neueste, fehler)
+    try:
+        aktiv = subprocess.call(["systemctl", "is-active", "-q", os.path.basename(a["befehl"]) + ".service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3) == 0
+    except (OSError, subprocess.TimeoutExpired):
+        aktiv = False
+    return {"name": a["name"], "installiert": eingerichtet(wer), "version": version, "neueste": neueste, "fehler": fehler, "aktiv": aktiv,
+            "verfuegbar": bool(neueste and (not version or _ver(neueste) > _ver(version))), "laeuft": _LAEUFT.get(wer)}
+
+
+def aktualisieren(wer):
+    """Aus der Zentrale: App (neu) von GitHub holen und installieren – im Hintergrund. Die laufende App merkt es beim nächsten Start."""
+    import threading
+    if wer not in APPS:
+        raise ValueError("Unbekannte App")
+    if _LAEUFT.get(wer):
+        raise RuntimeError("Das läuft schon")
+    _LAEUFT[wer] = "wird geladen und installiert …"
+
+    def lauf():
+        try:
+            ok, meldung = app_laden(wer)
+            _STAND.pop(wer, None)
+            _LAEUFT[wer + "/ergebnis"] = meldung if not ok else ""
+        finally:
+            _LAEUFT.pop(wer, None)
+    threading.Thread(target=lauf, daemon=True).start()
 
 
 def bereit(wer="bardhero"):
