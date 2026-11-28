@@ -261,11 +261,19 @@
           <div class="werte" id="upd"></div>
           <div class="reihe" style="margin-top:10px">
             <button id="upd-pruefen">Jetzt prüfen</button>
+            <button id="upd-alle" class="haupt" hidden>Alles aktualisieren</button>
             <button id="upd-zs" class="haupt">ZynSimple aktualisieren</button>
             <button id="upd-bb">Barden Beats aktualisieren</button>
           </div>
           <div class="reihe" style="margin-top:8px" id="upd-apps"></div>
           <p class="klein">Der Zynthian zeigt den Fortschritt am Bildschirm und startet danach von selbst neu. Diese Seite verbindet sich wieder.</p>
+          <h2 style="margin-top:14px">Vorige Version</h2>
+          <p class="klein">Macht ein Update Ärger: zweimal tippen holt die Fassung von davor zurück. Projekte, Einstellungen und Klänge bleiben.
+            ZynSimple selbst: am Zynthian unter Einstellungen → System.</p>
+          <div class="reihe" id="upd-zurueck"></div>
+          <h2 style="margin-top:14px">Aufräumen</h2>
+          <p class="klein" id="upd-reste"></p>
+          <div class="reihe"><button id="upd-aufraeumen" hidden>Update-Reste aufräumen</button></div>
         </div>
         <div class="karte">
           <h2>Als Programm auf dem Computer</h2>
@@ -696,11 +704,22 @@ async function systemLaden(frisch) {
     const u = await api("/api/updates" + (frisch ? "?frisch=1" : ""));
     const z = u.zynsimple || {};
     $("#upd").innerHTML = `<span>ZynSimple</span><b>${esc(z.installiert)}${z.online ? (z.neu ? ` → <span style="color:var(--gruen)">${esc(z.online)} ist da</span>` : " (aktuell)") : (u.internet === false ? " · kein Internet" : "")}</b>` +
-      `<span>Barden Beats</span><b>${u.barden?.installiert ? "installiert" : "nicht installiert"}</b>`;
+      "";
     $("#upd-zs").disabled = !z.neu; $("#upd-zs").textContent = z.neu ? `ZynSimple ${z.online} installieren` : "ZynSimple ist aktuell";
-    $("#upd-bb").hidden = !u.barden?.installiert;
+    // Barden Beats: Version und Stand, ob es Neues gibt, Fortschritt des Updates
+    const bb = u.barden || {};
+    const bbText = bb.laeuft ? esc(bb.laeuft) : !bb.installiert ? "nicht installiert"
+      : esc(bb.version || "installiert") + (bb.stand ? ` <span class="klein">(Stand ${esc(bb.stand)})</span>` : "") +
+        (bb.neu ? ` → <span style="color:var(--gruen)">Neues ist da</span>` : bb.online ? " (aktuell)" : "");
+    $("#upd").innerHTML += `<span>Barden Beats</span><b>${bbText}${bb.fehler ? ` · <span style="color:var(--rot)">${esc(bb.fehler)}</span>` : ""}</b>`;
+    $("#upd-bb").hidden = !bb.installiert; $("#upd-bb").disabled = !!bb.laeuft; $("#upd-bb").classList.toggle("haupt", !!bb.neu);
+    $("#upd-bb").textContent = bb.laeuft ? "Barden Beats …" : bb.neu ? "Barden Beats aktualisieren" : bb.online ? "Barden Beats ist aktuell – trotzdem prüfen" : "Barden Beats aktualisieren";
+    const offen = u.offen || [];
+    $("#upd-alle").hidden = offen.length < 2 && !u.alle_laeuft; $("#upd-alle").disabled = !!u.alle_laeuft;
+    $("#upd-alle").textContent = u.alle_laeuft ? "Alles wird aktualisiert …" : `Alles aktualisieren (${offen.length})`;
     // eigene Programme (Tekk-Maschine, Bard Hero): Version, Update, Installieren
-    let laeuft = false, zeilen = "", knoepfe = "";
+    let laeuft = !!bb.laeuft || !!u.alle_laeuft, zeilen = "", knoepfe = "";
+    let zurueck = bb.installiert && bb.vorher ? `<button class="gefahr" data-zurueck="barden" data-text="Barden Beats: zurück zum Stand vor dem letzten Update" ${bb.laeuft ? "disabled" : ""}>Barden Beats: zurück zum Stand vor dem letzten Update</button>` : "";
     for (const [wer, a] of Object.entries(u.apps || {})) {
       const st = a.laeuft ? esc(a.laeuft) : !a.installiert ? "nicht installiert" + (a.online ? ` (Version ${esc(a.online)})` : "")
         : esc(a.installiert) + (a.neu ? ` → <span style="color:var(--gruen)">${esc(a.online)} ist da</span>` : a.online ? " (aktuell)" : "");
@@ -708,8 +727,17 @@ async function systemLaden(frisch) {
       knoepfe += `<button data-app="${wer}" ${a.laeuft ? "disabled" : ""} class="${a.neu || !a.installiert ? "haupt" : ""}">${esc(a.name)} ${
         a.laeuft ? "…" : !a.installiert ? "installieren" : a.neu ? esc(a.online) + " installieren" : "neu installieren"}</button>`;
       if (a.laeuft) laeuft = true;
+      if (a.installiert && a.vorher) { const t = `${esc(a.name)}: zurück zu Version ${esc(a.vorher)}`; zurueck += `<button class="gefahr" data-zurueck="${wer}" data-text="${t}" ${a.laeuft ? "disabled" : ""}>${t}</button>`; }
     }
     $("#upd").innerHTML += zeilen; $("#upd-apps").innerHTML = knoepfe;
+    $("#upd-zurueck").innerHTML = zurueck || `<span class="klein">Noch keine vorige Version gesichert – die entsteht beim nächsten Update.</span>`;
+    $$("[data-zurueck]").forEach(b => b.onclick = async () => {
+      if (!b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = "Wirklich? Nochmal tippen"; setTimeout(() => { b.classList.remove("frage"); b.textContent = b.dataset.text; }, 4000); return; }
+      b.disabled = true; await tu("/api/update/zurueck", { was: b.dataset.zurueck }); setTimeout(() => systemLaden(false), 800);
+    });
+    const r = u.reste || {};
+    $("#upd-reste").textContent = r.anzahl ? `${r.anzahl === 1 ? "Es liegt 1 Rest" : `Es liegen ${r.anzahl} Reste`} herum (${gr(r.groesse)}): ${(r.liste || []).join(" · ")}` : "Es liegt nichts herum.";
+    $("#upd-aufraeumen").hidden = !r.anzahl; $("#upd-aufraeumen").textContent = `Update-Reste aufräumen (${gr(r.groesse)})`;
     $$("[data-app]").forEach(b => b.onclick = async () => { b.disabled = true; await tu("/api/update", { was: b.dataset.app }); setTimeout(() => systemLaden(false), 800); });
     clearTimeout(window.appsUhr); if (laeuft) window.appsUhr = setTimeout(() => systemLaden(false), 2000);
   } catch (e) { $("#upd").textContent = e.message; }
@@ -738,7 +766,9 @@ $("#ber-senden").onclick = async () => {
 };
 $("#dgu-aus").onclick = async () => { if (confirm("Automatisches Hochladen ausschalten?")) { await tu("/api/diagnose/upload", { was: "aus" }); systemLaden(false); } };
 $("#upd-zs").onclick = async () => { await tu("/api/update", { was: "zynsimple" }); };
-$("#upd-bb").onclick = async () => { await tu("/api/update", { was: "barden" }); };
+$("#upd-bb").onclick = async () => { await tu("/api/update", { was: "barden" }); setTimeout(() => systemLaden(false), 800); };
+$("#upd-alle").onclick = async () => { $("#upd-alle").disabled = true; await tu("/api/update", { was: "alle" }); setTimeout(() => systemLaden(false), 800); };
+$("#upd-aufraeumen").onclick = async () => { await tu("/api/update/aufraeumen", {}); systemLaden(false); };
 
 // ---- Start
 function laden() { statusLaden(); const s = (location.hash || "#uebersicht").slice(1); geh($("#s-" + s) ? s : "uebersicht"); }

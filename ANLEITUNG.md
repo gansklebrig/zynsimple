@@ -73,6 +73,21 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.47 – Zentrale: alle Programme auf einen Blick aktualisieren, zurückholen, aufräumen
+
+**Zentrale → ⚙ System & Updates:**
+- **Barden Beats** zeigt jetzt Version und Stand und ob es bei GitHub **Neues** gibt. Das Update läuft sichtbar mit
+  („Schritt 3 von 6 …“); geht etwas schief, steht der Grund daneben.
+- **Alles aktualisieren:** ein Knopf holt nacheinander alles, wofür es etwas Neues gibt – Tekk-Maschine, Bard Hero,
+  Barden Beats und zuletzt ZynSimple (dessen Update startet die Zentrale neu). Nicht Installiertes bleibt unberührt.
+- **Vorige Version:** Tekk-Maschine, Bard Hero und Barden Beats lassen sich auf die Fassung vor dem letzten Update
+  zurückstellen – zweimal tippen. Projekte, Einstellungen und Klänge bleiben. (ZynSimple selbst wie bisher am
+  Zynthian: Einstellungen → System.)
+- **Aufräumen:** zeigt, was von Updates liegen geblieben ist und wie viel Platz es belegt – abgebrochene Downloads,
+  schon installierte Update-Dateien, Entpack-Reste, verworfene Fassungen von Barden Beats, der Paket-Zwischenspeicher –
+  und löscht genau das. Eine fertig geladene neuere Version bleibt liegen, damit eine abgebrochene Installation ohne
+  neuen Download weitergeht.
+
 ## Neu in Version 6.44 – CTRL wechselt nie mehr das Programm
 
 - **CTRL gehalten schließt nichts mehr.** Im DJ-Pult heißt CTRL halten nur noch: Regler = Effekte – so lange
