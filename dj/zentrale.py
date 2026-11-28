@@ -777,10 +777,74 @@ def einlesen():
 _update = {"t": 0, "daten": {}}
 # eigene Programme mit eigener Version: werden hier geprüft und von GitHub geholt (ZIP → install.sh), egal welches Programm gerade läuft
 APPS = {"tekk": {"name": "Tekk-Maschine", "app": "/zynthian/zynthian-my-data/tekk-maschine", "repo": "gansklebrig/tekkkeee", "datei": "maschine.py",
-                 "zweige": ("stabil", "main"), "dienst": "tekk-maschine.service", "log": "/tmp/tekk-app-install.log"},
+                 "zweige": ("stabil", "main"), "dienst": "tekk-maschine.service", "log": "/tmp/tekk-app-install.log",
+                 "daten": "/zynthian/zynthian-my-data/tekkmaschine"},
         "bardhero": {"name": "Bard Hero", "app": "/zynthian/zynthian-my-data/bard-hero", "repo": "gansklebrig/Bard-Hero", "datei": "bardhero.py",
-                     "zweige": ("stabil", "main"), "dienst": "bard-hero.service", "log": "/tmp/bardhero-app-install.log"}}
+                     "zweige": ("stabil", "main"), "dienst": "bard-hero.service", "log": "/tmp/bardhero-app-install.log",
+                     "daten": "/zynthian/zynthian-my-data/bardhero"}}
 _app_lauf = {}                    # wer → Text, solange ein Update läuft;  wer + "/fehler" → letzter Fehler
+# Barden Beats: kommt per git (die Seite liegt in BARDEN/seite), Update und „vorige Version“ macht imres-modus
+BARDEN = "/zynthian/zynthian-my-data/imres"
+BARDEN_BEFEHL = "/usr/local/bin/imres-modus"
+APT_CACHE = "/var/cache/apt/archives"
+
+
+def _git_barden(*args, zeit=15):
+    """git im Ordner von Barden Beats → Ausgabe oder None (kein git, kein Internet, Zeit um)"""
+    try:
+        r = subprocess.run(["git", "-C", os.path.join(BARDEN, "seite")] + list(args), capture_output=True, text=True, timeout=zeit,
+                           env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+        return r.stdout.strip() if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _barden_online():
+    """Stand von Barden Beats bei GitHub (Kennung der neuesten Fassung) – oder None"""
+    aus = _git_barden("ls-remote", "origin", "refs/heads/main")
+    return aus.split()[0] if aus else None
+
+
+def _barden_stand(e):
+    """Was von Barden Beats auf dem Gerät liegt: Version, Stand, ob es eine vorige Version zum Zurückholen gibt"""
+    e["installiert"] = os.path.exists(BARDEN_BEFEHL)
+    try:
+        with open(os.path.join(BARDEN, "seite", "zynthian", "VERSION"), encoding="utf-8") as f:
+            e["version"] = f.read().strip()
+    except OSError:
+        e["version"] = None
+    hier = _git_barden("rev-parse", "HEAD", zeit=5) if e["installiert"] else None
+    e["stand"] = hier[:7] if hier else None
+    e["neu"] = bool(e["installiert"] and hier and e.get("online") and e["online"] != hier)
+    alte = sorted(glob.glob(os.path.join(BARDEN, "seite.alt-*")))
+    e["vorher"] = os.path.basename(alte[-1])[len("seite.alt-"):] if alte else None
+    e["laeuft"] = _app_lauf.get("barden")
+    e["fehler"] = _app_lauf.get("barden/fehler", "")
+    return e
+
+
+def barden_lauf(was):
+    """Barden Beats aktualisieren oder die vorige Version zurückholen – der Fortschritt (SCHRITT n/m …) steht in der Zentrale."""
+    _app_lauf.pop("barden/fehler", None)
+    letzte = ""
+    try:
+        p = subprocess.Popen([BARDEN_BEFEHL, "aktualisieren" if was == "update" else "zurueck"], stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, errors="replace")
+        for zeile in p.stdout:
+            zeile = zeile.replace("\r", "\n").strip().splitlines()[-1:] or [""]
+            if not zeile[0]:
+                continue
+            letzte = zeile[0]
+            m = re.match(r"SCHRITT (\d+)/(\d+) (.*)", letzte)
+            if m:
+                _app_lauf["barden"] = f"Schritt {m.group(1)} von {m.group(2)}: {m.group(3)}"
+        if p.wait(timeout=900) != 0:
+            raise RuntimeError(letzte[-220:] or "Barden Beats meldet einen Fehler")
+        _update["t"] = 0                                  # Stand beim nächsten Blick neu holen
+    except Exception as e:
+        _app_lauf["barden/fehler"] = str(e)
+    finally:
+        _app_lauf.pop("barden", None)
 
 
 def _app_version(wer):
@@ -811,7 +875,174 @@ def _apps_stand(d):
         e["neu"] = bool(e.get("online") and (not e["installiert"] or _ver(e["online"]) > _ver(e["installiert"])))
         e["laeuft"] = _app_lauf.get(wer)
         e["fehler"] = _app_lauf.get(wer + "/fehler", "")
+        e["vorher"] = _app_vorher(wer)
+    _barden_stand(d.setdefault("barden", {}))
+    z = d.get("zynsimple", {})
+    d["offen"] = ([w for w, e in d["apps"].items() if e["neu"] and e["installiert"]] + (["barden"] if d["barden"]["neu"] else [])
+                  + (["zynsimple"] if z.get("neu") else []))
+    d["alle_laeuft"] = bool(_app_lauf.get("alle"))
+    weg = update_reste()
+    d["reste"] = {"anzahl": len(weg), "groesse": sum(g for _, g, _ in weg), "liste": [f"{os.path.basename(p)} – {grund}" for p, _, grund in weg][:12]}
     return d
+
+
+def _app_vorher(wer):
+    """Version der vorigen Fassung (install.sh hebt sie als <ordner>.vorher auf) – oder None"""
+    v = APPS[wer]["app"] + ".vorher"
+    try:
+        with open(os.path.join(v, "VERSION"), encoding="utf-8") as f:
+            return f.read().strip() if os.path.isfile(os.path.join(v, "install.sh")) else None
+    except OSError:
+        return None
+
+
+def _app_installieren(wer, src, tmp, protokoll):
+    """install.sh aus src laufen lassen; läuft das Programm gerade, danach neu starten"""
+    a = APPS[wer]
+    with open(protokoll, "w") as logf:
+        rc = subprocess.call(["bash", os.path.join(src, "install.sh")], stdout=logf, stderr=subprocess.STDOUT, timeout=600,
+                             env=dict(os.environ, TMPDIR=tmp))          # auch der Übersetzer soll auf der Karte arbeiten
+    if rc != 0:
+        try:
+            with open(protokoll, encoding="utf-8", errors="replace") as f:
+                ende = " · ".join(x.strip() for x in f.read().splitlines()[-3:] if x.strip())[-220:]
+        except OSError:
+            ende = ""
+        raise RuntimeError(f"Installation fehlgeschlagen (Schritt endete mit {rc}): {ende or 'kein Protokoll'}")
+    if subprocess.call(["systemctl", "is-active", "-q", a["dienst"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+        _app_lauf[wer] = "startet neu …"
+        subprocess.call(["systemctl", "restart", "--no-block", a["dienst"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(3)
+
+
+def app_zurueck(wer):
+    """Die vorige Version wieder einspielen. Sie wird erst kopiert: install.sh räumt <ordner>.vorher selbst weg, bevor es
+    die laufende Fassung dorthin schiebt – direkt von dort gestartet, würde es sich die eigene Quelle löschen."""
+    import tempfile
+    a = APPS[wer]
+    ort = os.path.dirname(a["app"])
+    tmp = tempfile.mkdtemp(prefix=f".{wer}-zurueck-", dir=ort)
+    try:
+        _app_lauf.pop(wer + "/fehler", None)
+        if not _app_vorher(wer):
+            raise RuntimeError("Es gibt keine gesicherte vorige Version")
+        src = os.path.join(tmp, "vorher")
+        shutil.copytree(a["app"] + ".vorher", src, symlinks=True)
+        _app_lauf[wer] = "vorige Version wird eingespielt …"
+        _app_installieren(wer, src, tmp, os.path.join(ort, f".{wer}-update.log"))
+    except Exception as e:
+        _app_lauf[wer + "/fehler"] = str(e)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        _app_lauf.pop(wer, None)
+
+
+# ---- Aufräumen: was von Updates liegen geblieben ist ----
+def _groesse(p):
+    try:
+        if os.path.isdir(p) and not os.path.islink(p):
+            return sum(os.path.getsize(os.path.join(w, f)) for w, _, fs_ in os.walk(p) for f in fs_ if not os.path.islink(os.path.join(w, f)))
+        return os.path.getsize(p)
+    except OSError:
+        return 0
+
+
+def _zip_version(p):
+    """Version in einer Update-ZIP (None = beschädigt oder keine solche ZIP)"""
+    import zipfile
+    try:
+        with zipfile.ZipFile(p) as zf:
+            for n in zf.namelist():
+                if n.count("/") <= 1 and n.endswith("VERSION"):
+                    return zf.read(n).decode("utf-8", "replace").strip()
+    except (OSError, zipfile.BadZipFile, RuntimeError):
+        pass
+    return None
+
+
+def update_reste():
+    """→ [(pfad, groesse, grund)] – nur, was sicher weg kann. Eine fertig geladene, noch nicht installierte neuere Version bleibt
+    liegen (damit setzt das Programm eine abgebrochene Installation ohne neuen Download fort)."""
+    import tempfile
+    weg = []
+    alt = lambda p: time.time() - os.path.getmtime(p) > 3600          # noqa: E731  älter als eine Stunde: gehört zu nichts Laufendem
+    for wer, a in APPS.items():
+        if _app_lauf.get(wer):
+            continue
+        for p in glob.glob(os.path.join(os.path.dirname(a["app"]), f".{wer}-update-*")) + glob.glob(os.path.join(os.path.dirname(a["app"]), f".{wer}-zurueck-*")):
+            if os.path.isdir(p):
+                weg.append((p, _groesse(p), "Rest eines abgebrochenen Updates"))
+        jetzt = _ver(_app_version(wer) or "0")
+        for p in sorted(glob.glob(os.path.join(a["daten"], "updates", "*"))):
+            if p.endswith(".teil"):
+                weg.append((p, _groesse(p), "abgebrochener Download"))
+            elif p.endswith(".zip"):
+                v = _zip_version(p)
+                if v is None:
+                    weg.append((p, _groesse(p), "beschädigte Datei"))
+                elif _ver(v) <= jetzt:
+                    weg.append((p, _groesse(p), f"Version {v} ist schon installiert"))
+    for muster in ("tekk-update-*", "bardhero-update-*", "tekk-zentrale-*", "bardhero-zentrale-*", "tekk-app-*", "bardhero-app-*", "zynsimple-zurueck-*"):
+        for p in glob.glob(os.path.join(tempfile.gettempdir(), muster)):
+            try:
+                if not p.endswith(".log") and alt(p):
+                    weg.append((p, _groesse(p), "Entpack-Rest eines früheren Updates"))
+            except OSError:
+                pass
+    if not _app_lauf.get("barden"):
+        for p in glob.glob(os.path.join(BARDEN, "seite.verworfen-*")):
+            weg.append((p, _groesse(p), "verworfene Fassung von Barden Beats"))
+        neu = os.path.join(BARDEN, "seite.neu")
+        try:
+            if os.path.isdir(neu) and os.path.isdir(os.path.join(BARDEN, "seite")) and alt(neu):
+                weg.append((neu, _groesse(neu), "Rest eines abgebrochenen Barden-Beats-Updates"))
+        except OSError:
+            pass
+    debs = glob.glob(os.path.join(APT_CACHE, "*.deb"))
+    if debs:
+        weg.append((APT_CACHE, sum(_groesse(x) for x in debs), f"Paket-Zwischenspeicher ({len(debs)} Pakete)"))
+    return weg
+
+
+def update_aufraeumen():
+    if any(v for k, v in _app_lauf.items() if "/" not in k):
+        raise ValueError("Gerade läuft ein Update – danach aufräumen")
+    frei = n = 0
+    for p, g, _ in update_reste():
+        try:
+            if p == APT_CACHE:
+                subprocess.call(["apt-get", "clean"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+            elif os.path.isdir(p):
+                shutil.rmtree(p)
+            else:
+                os.remove(p)
+            frei += g
+            n += 1
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if not n:
+        return "Es liegt nichts herum"
+    return f"✓ Aufgeräumt: {frei / 1e6:.0f} MB frei geworden".replace(" 0 MB", " unter 1 MB")
+
+
+def alle_aktualisieren(liste):
+    """Alles, wofür es etwas Neues gibt, der Reihe nach. ZynSimple kommt zuletzt: sein Update startet auch die Zentrale neu –
+    liefe da noch ein anderes, wäre es mittendrin weg."""
+    try:
+        for i, was in enumerate(liste):
+            _app_lauf["alle"] = f"{i + 1} von {len(liste)}"
+            if was in APPS:
+                _app_lauf[was] = "wird geladen …"
+                app_update(was)
+            elif was == "barden":
+                _app_lauf["barden"] = "wird geladen …"
+                barden_lauf("update")
+            elif was == "zynsimple":
+                _app_lauf.pop("alle", None)
+                update_starten("zynsimple")
+    finally:
+        _app_lauf.pop("alle", None)
+        _update["t"] = 0
 
 
 def app_update(wer):
@@ -901,20 +1132,7 @@ def app_update(wer):
         if not src:
             raise RuntimeError("In der ZIP fehlt install.sh")
         _app_lauf[wer] = "wird installiert …"
-        with open(protokoll, "w") as logf:
-            rc = subprocess.call(["bash", os.path.join(src, "install.sh")], stdout=logf, stderr=subprocess.STDOUT, timeout=600,
-                                 env=dict(os.environ, TMPDIR=tmp))          # auch der Übersetzer soll auf der Karte arbeiten
-        if rc != 0:
-            try:
-                with open(protokoll, encoding="utf-8", errors="replace") as f:
-                    ende = " · ".join(x.strip() for x in f.read().splitlines()[-3:] if x.strip())[-220:]
-            except OSError:
-                ende = ""
-            raise RuntimeError(f"Installation fehlgeschlagen (Schritt endete mit {rc}): {ende or 'kein Protokoll'}")
-        if subprocess.call(["systemctl", "is-active", "-q", a["dienst"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
-            _app_lauf[wer] = "startet neu …"
-            subprocess.call(["systemctl", "restart", "--no-block", a["dienst"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            time.sleep(3)
+        _app_installieren(wer, src, tmp, protokoll)
     except Exception as e:
         _app_lauf[wer + "/fehler"] = str(e)
     finally:
@@ -927,7 +1145,7 @@ def updates(frisch=False):
         return _apps_stand(_update["daten"])
     s = einstellungen()
     repo, zweig = s.get("update_repo", "gansklebrig/zynsimple"), s.get("update_branch", "main")
-    d = {"zynsimple": {"installiert": version(), "online": None}, "barden": {"installiert": os.path.exists("/usr/local/bin/imres-modus")}}
+    d = {"zynsimple": {"installiert": version(), "online": None}, "barden": {"online": None}}
     for z in (zweig, "main"):
         try:
             url = f"https://raw.githubusercontent.com/{repo}/{z}/VERSION?t={int(time.time())}"
@@ -940,6 +1158,8 @@ def updates(frisch=False):
     d["zynsimple"]["neu"] = bool(on and _ver(on) > _ver(version()))
     d["internet"] = on is not None
     d["apps"] = {wer: {"name": a["name"], "online": _app_online(wer) if on is not None else None} for wer, a in APPS.items()}
+    if on is not None and os.path.exists(BARDEN_BEFEHL):
+        d["barden"]["online"] = _barden_online()
     _update.update(t=time.time(), daten=d)
     return _apps_stand(d)
 
@@ -976,11 +1196,47 @@ def update_starten(was):
         threading.Thread(target=app_update, args=(was,), daemon=True).start()
         return f"{APPS[was]['name']} wird geladen und installiert – läuft sie gerade, startet sie danach neu"
     if was == "barden":
-        _befehl("update-barden")
-        return "Barden Beats wird im Hintergrund aktualisiert"
+        if not os.path.exists(BARDEN_BEFEHL):
+            raise ValueError("Barden Beats ist nicht installiert")
+        if _app_lauf.get("barden"):
+            return "Das läuft schon"
+        _app_lauf["barden"] = "wird geladen …"
+        threading.Thread(target=barden_lauf, args=("update",), daemon=True).start()
+        return "Barden Beats wird aktualisiert – der Fortschritt steht hier"
+    if was == "alle":
+        if any(v for k, v in _app_lauf.items() if "/" not in k):
+            return "Es läuft schon ein Update"
+        liste = updates().get("offen", [])
+        if not liste:
+            return "Alles ist aktuell"
+        _app_lauf["alle"] = f"1 von {len(liste)}"
+        threading.Thread(target=alle_aktualisieren, args=(liste,), daemon=True).start()
+        namen = [APPS[w]["name"] if w in APPS else {"barden": "Barden Beats", "zynsimple": "ZynSimple"}[w] for w in liste]
+        return "Wird der Reihe nach aktualisiert: " + ", ".join(namen)
     if was == "zynthian":
         _befehl("update-zynthian")
         return "Der Zynthian wechselt ins Mischpult und startet das System-Update"
+    raise ValueError("Unbekannt")
+
+
+def zurueck_starten(was):
+    """Vorige Version wieder einspielen (Tekk-Maschine, Bard Hero, Barden Beats)."""
+    _kein_auftritt()
+    if _app_lauf.get(was):
+        return "Da läuft gerade etwas"
+    if was in APPS:
+        v = _app_vorher(was)
+        if not v:
+            raise ValueError(f"Von {APPS[was]['name']} gibt es keine gesicherte vorige Version")
+        _app_lauf[was] = "vorige Version wird eingespielt …"
+        threading.Thread(target=app_zurueck, args=(was,), daemon=True).start()
+        return f"{APPS[was]['name']}: Version {v} wird wieder eingespielt"
+    if was == "barden":
+        if not glob.glob(os.path.join(BARDEN, "seite.alt-*")):
+            raise ValueError("Von Barden Beats gibt es keine gesicherte vorige Version")
+        _app_lauf["barden"] = "vorige Version wird eingespielt …"
+        threading.Thread(target=barden_lauf, args=("zurueck",), daemon=True).start()
+        return "Barden Beats: die vorige Version wird wieder eingespielt"
     raise ValueError("Unbekannt")
 
 
@@ -1484,6 +1740,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": dj_laden(d.get("id"), d.get("deck", 1))})
             if p == "/api/update":
                 return self.antwort(200, {"ok": True, "text": update_starten(d.get("was", ""))})
+            if p == "/api/update/zurueck":
+                return self.antwort(200, {"ok": True, "text": zurueck_starten(d.get("was", ""))})
+            if p == "/api/update/aufraeumen":
+                return self.antwort(200, {"ok": True, "text": update_aufraeumen()})
             if p == "/api/diagnose/bericht":
                 return self.antwort(200, {"ok": True, "text": bericht_senden(d.get("notiz", ""))})
             if p == "/api/diagnose/alles":
