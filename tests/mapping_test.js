@@ -10,7 +10,7 @@ const path = require("path");
 const vm = require("vm");
 
 const BEKANNT = [
-    /^\[Master\],(gain|headGain|balance|crossfader|num_decks|peak_indicator)$/,
+    /^\[Master\],(gain|headGain|balance|crossfader|num_decks)$/, /^\[Main\],peak_indicator$/,
     /^\[Channel[12]\],(play|pfl|volume|mute|pregain|orientation|track_loaded|LoadSelectedTrack|stem_count|loop_enabled|beatloop_size|beatloop_(4|8|16)_toggle|reloop_toggle|beatsync|bpm_tap|bpm|sync_enabled|beat_active|stars_up|stars_down|rate|jog|duration|playposition|file_bpm|CloneFromDeck|eject)$/,
     /^\[Channel[34]\],(play|beat_active|volume|orientation|bpm)$/,
     /^\[Channel[12]_Stem[1-4]\],(mute|volume)$/,
@@ -41,10 +41,11 @@ const GRENZEN = {
     "[EqualizerRack1_[Channel1]_Effect1],parameter1": [0, 4], "[EqualizerRack1_[Channel2]_Effect1],parameter3": [0, 4],
 };
 
+const BENUTZT = new Set();
 function neueWelt(cfg, fxReihe) {
     const werte = Object.assign({}, START), fehler = [], texte = [], unbekannt = new Set(), timer = [];
     let jetzt = 1000000, tid = 0;
-    const pruefe = (g, k) => { const s = g + "," + k; if (!BEKANNT.some(r => r.test(s))) { unbekannt.add(s); } return s; };
+    const pruefe = (g, k) => { const s = g + "," + k; BENUTZT.add(s); if (!BEKANNT.some(r => r.test(s))) { unbekannt.add(s); } return s; };
     const engine = {
         getValue: (g, k) => { const s = pruefe(g, k); return werte[s] || 0; },
         setValue: (g, k, v) => {
@@ -261,5 +262,6 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     }
 }
 
+if (process.env.REGLER_LISTE) { fs.writeFileSync(process.env.REGLER_LISTE, [...BENUTZT].sort().join("\n")); }
 console.log(probleme ? `\n${probleme} Problem(e)` : "\nalles gut");
 process.exit(probleme ? 1 : 0);

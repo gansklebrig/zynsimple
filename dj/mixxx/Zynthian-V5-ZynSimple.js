@@ -291,7 +291,8 @@ ZynV5.init = function(id, debugging) {
     // schrittweise etwas zurück (höchstens alle 2 s um 1 dB) – Mixxx 2.4 hat keinen eigenen Limiter
     if (ZynV5.cfg.schutz !== false) {
         ZynV5.schutzZeit = 0;
-        ZynV5.verbinde("[Master]", "peak_indicator", function(v) {
+        // Mixxx 2.4+: [Main],peak_indicator ([Master],peak_indicator gab es nie – der Schutz hat vorher nie ausgelöst)
+        ZynV5.verbinde("[Main]", "peak_indicator", function(v) {
             if (!v) { return; }
             var jetzt = Date.now();
             if (jetzt - ZynV5.schutzZeit < 2000) { return; }

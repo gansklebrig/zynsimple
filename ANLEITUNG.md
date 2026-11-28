@@ -73,6 +73,13 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.34 – Fehler behoben (mit echtem Mixxx geprüft)
+
+- **Übersteuerungs-Schutz im DJ-Pult** hat nie ausgelöst: er hörte auf einen Mixxx-Regler, den es nicht gibt. Jetzt richtig.
+- **Nach einem Mixxx-Absturz** wartet das DJ-Pult, bis die Soundkarte wieder frei ist, bevor Mixxx neu startet –
+  sonst konnte das neue Mixxx kein Ausgabegerät öffnen und alles blieb stumm.
+- Alle Regler, die die Zynthian-Tasten in Mixxx ansprechen, und die neue Pult-Ansicht wurden mit einem echten Mixxx 2.4 geprüft.
+
 ## Neu in Version 6.33 – Aufgeräumt: Tastenbild, keine versehentlichen Untermenüs
 
 - **⋯ → ? Hilfe → antippen** zeigt jetzt ein **Tastenbild**: alle Tasten so angeordnet wie am Gerät, mit dem, was sie im

@@ -134,6 +134,13 @@ while [ $VERSUCH -lt 8 ]; do
     phase start
     [ -n "$TKPY" ] && "$TKPY" "$HIER/dj-splash.py" &
     phase mixxx
+    # Erst weitermachen, wenn die alte Mixxx-Instanz wirklich weg ist und die Soundkarte wieder frei –
+    # sonst bekommt das neue Mixxx kein Ausgabegerät und alles bleibt stumm („lässt sich nicht entmuten“)
+    for _ in $(seq 1 30); do
+      if ! pgrep -x mixxx >/dev/null 2>&1 && ! grep -qs -v closed /proc/asound/card*/pcm*p/sub*/status; then break; fi
+      sleep 0.5
+    done
+    pkill -9 -x mixxx 2>/dev/null
     sleep 1
     continue
   fi
