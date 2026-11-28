@@ -291,6 +291,11 @@
           <p class="klein">Etwas ist schiefgegangen? Kurz beschreiben (muss nicht), senden – der Bericht nimmt alle Protokolle und den Zustand des Geräts mit.</p>
           <textarea id="ber-notiz" rows="2" placeholder="Was ist passiert? Z. B.: beim Würfeln im Stil Dub blieb der Ton weg" style="width:100%; box-sizing:border-box"></textarea>
           <div class="reihe" style="margin-top:8px"><button id="ber-senden" class="haupt">Fehlerbericht senden</button></div>
+          <h2 style="margin-top:14px">Alle gespeicherten Meldungen senden</h2>
+          <p class="klein">Schickt <b>alles</b>, was auf dem Gerät an Protokollen und Berichten liegt, auf einmal an GitHub – auch alte Meldungen aus der Zeit
+            vor der Einrichtung und solche, die schon einmal gesendet wurden (ZynSimple, DJ-Pult, Tekk-Maschine, Bard Hero, Barden Beats).
+            Gebündelt in wenige große Textdateien, damit Claude sie in einem Rutsch durchsuchen kann. Auf dem Gerät bleibt alles liegen.</p>
+          <div class="reihe" style="margin-top:8px"><button id="ber-alles">Alle gespeicherten Meldungen senden</button><span class="klein" id="ber-alles-stand"></span></div>
           <h2 style="margin-top:14px">Automatisch an GitHub senden</h2>
           <p class="klein" id="dgu-stand"></p>
           <p class="klein">Fehlerberichte (ZynSimple, DJ-Pult, Tekk-Maschine) gehen von selbst in ein <b>privates</b> GitHub-Repository – dort kann Claude sie lesen.
@@ -723,6 +728,13 @@ async function systemLaden(frisch) {
     $("#dgu-stand").innerHTML = up.an ? `<span style="color:var(--gruen)">Eingerichtet</span> – Berichte gehen an <b>${esc(up.repo)}</b>` : "Noch nicht eingerichtet.";
     if (up.repo && !$("#dgu-repo").value) $("#dgu-repo").value = up.repo;
     $("#dgu-test").hidden = $("#dgu-aus").hidden = !up.an;
+    const al = d.alles || {};
+    $("#ber-alles").disabled = !!al.laeuft || !al.dateien;
+    $("#ber-alles").textContent = al.laeuft ? "wird gesendet …" : "Alle gespeicherten Meldungen senden";
+    $("#ber-alles-stand").innerHTML = al.laeuft ? esc(al.laeuft)
+      : (al.ergebnis ? `<span style="color:var(${al.fehler ? "--rot" : "--gruen"})">${esc(al.ergebnis)}</span> · ` : "") +
+        (al.dateien ? `${al.dateien} Dateien · ${gr(al.bytes)} gespeichert` : "Es liegt nichts Gespeichertes auf dem Gerät.");
+    clearTimeout(window.allesUhr); if (al.laeuft) window.allesUhr = setTimeout(() => systemLaden(false), 2000);
   } catch (e) { }
 }
 $("#sp-gross").onclick = () => { SORT = "groesse"; $("#sortierung").value = SORT; geh("musik"); };
@@ -736,6 +748,7 @@ $("#ber-senden").onclick = async () => {
   b.disabled = false; b.textContent = "Fehlerbericht senden";
   if (j) { $("#ber-notiz").value = ""; systemLaden(false); }
 };
+$("#ber-alles").onclick = async () => { $("#ber-alles").disabled = true; await tu("/api/diagnose/alles", {}); setTimeout(() => systemLaden(false), 600); };
 $("#dgu-aus").onclick = async () => { if (confirm("Automatisches Hochladen ausschalten?")) { await tu("/api/diagnose/upload", { was: "aus" }); systemLaden(false); } };
 $("#upd-zs").onclick = async () => { await tu("/api/update", { was: "zynsimple" }); };
 $("#upd-bb").onclick = async () => { await tu("/api/update", { was: "barden" }); };

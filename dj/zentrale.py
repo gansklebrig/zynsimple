@@ -1111,11 +1111,56 @@ def bericht_senden(notiz=""):
     return f"Bericht gespeichert ({name}) – geht bei der nächsten Internet-Verbindung raus" + (f" · {aus[-1][:80]}" if aus else "")
 
 
+_alles = {"laeuft": "", "ergebnis": "", "fehler": False, "gezaehlt": 0.0, "dateien": 0, "bytes": 0}
+
+
+def alles_stand():
+    """Wie viel liegt gespeichert auf dem Gerät – und läuft gerade ein „Alles senden“? (zählen höchstens alle 20 s)"""
+    if time.time() - _alles["gezaehlt"] > 20 and not _alles["laeuft"]:
+        _alles["gezaehlt"] = time.time()
+        try:
+            r = subprocess.run([sys.executable, DIAG_SKRIPT, "--alles-zaehlen"], capture_output=True, text=True, timeout=20)
+            d = json.loads(r.stdout.strip().splitlines()[-1])
+            _alles["dateien"], _alles["bytes"] = int(d["dateien"]), int(d["bytes"])
+        except Exception:
+            pass
+    return {k: _alles[k] for k in ("laeuft", "ergebnis", "fehler", "dateien", "bytes")}
+
+
+def alles_senden():
+    """Knopf „Alle gespeicherten Meldungen senden“: sämtliche Protokolle und Berichte aller Programme – auch alte aus der
+    Zeit vor der Einrichtung und schon gesendete – gebündelt ins Diagnose-Repository. Läuft im Hintergrund."""
+    if not diagnose_upload_stand()["an"]:
+        raise ValueError("Erst einrichten: Repository und Schlüssel eintragen (gleich hier darunter)")
+    if _alles["laeuft"]:
+        return "Läuft schon: " + _alles["laeuft"]
+    _alles.update(laeuft="wird gesammelt …", ergebnis="", fehler=False)
+
+    def lauf():
+        letzte, code = "", 1
+        try:
+            p = subprocess.Popen([sys.executable, DIAG_SKRIPT, "--alles"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            for zeile in p.stdout:
+                zeile = zeile.strip()
+                if not zeile:
+                    continue
+                letzte = zeile
+                if zeile.startswith("SCHRITT "):
+                    _alles["laeuft"] = "Teil " + zeile[8:].split(" ", 1)[0] + " gesendet …"
+            code = p.wait()
+        except Exception as e:
+            letzte = f"Senden geht nicht: {e}"
+        _alles.update(laeuft="", ergebnis=letzte[:300] or "fertig", fehler=code != 0, gezaehlt=0.0)
+
+    threading.Thread(target=lauf, daemon=True).start()
+    return "Alle gespeicherten Meldungen werden gesendet …"
+
+
 def diagnose():
     out = []
     for p in sorted(glob.glob(os.path.join(DIAG, "*.txt")), key=os.path.getmtime, reverse=True)[:40]:
         out.append({"name": os.path.basename(p), "t": int(os.path.getmtime(p)), "groesse": os.path.getsize(p)})
-    return {"dateien": out, "wache": "\n".join(_lesen(WACHE_LOG).splitlines()[-60:]), "upload": diagnose_upload_stand()}
+    return {"dateien": out, "wache": "\n".join(_lesen(WACHE_LOG).splitlines()[-60:]), "upload": diagnose_upload_stand(), "alles": alles_stand()}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1320,6 +1365,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": update_starten(d.get("was", ""))})
             if p == "/api/diagnose/bericht":
                 return self.antwort(200, {"ok": True, "text": bericht_senden(d.get("notiz", ""))})
+            if p == "/api/diagnose/alles":
+                return self.antwort(200, {"ok": True, "text": alles_senden()})
             if p == "/api/diagnose/upload":
                 return self.antwort(200, {"ok": True, "text": diagnose_upload(d)})
             if p.startswith("/api/speicher/"):

@@ -13,8 +13,14 @@ Einrichtung (einmal, am Handy unter http://zynthian.local:8090 → Extras → �
 Aufruf:  diagnose-hochladen.py            neue Dateien hochladen (die Wache ruft das jede Minute auf)
          diagnose-hochladen.py --test     Verbindung prüfen (lädt eine kleine Testdatei hoch)
          diagnose-hochladen.py --jetzt    zusätzlich das laufende Wache-Protokoll hochladen
+         diagnose-hochladen.py --alles    ALLES Gespeicherte auf einmal senden – auch alte Meldungen aus der Zeit vor der
+                                          Einrichtung und solche, die schon einmal gesendet wurden: sämtliche Protokolle
+                                          und Berichte von ZynSimple, DJ-Pult, Tekk-Maschine, Bard Hero und Barden Beats,
+                                          gebündelt in wenige große Textdateien (Ordner „alles-<Zeit>“, mit inhalt.txt)
+         diagnose-hochladen.py --alles-zaehlen   nur zählen, was „--alles“ senden würde (JSON)
 """
 import base64
+import glob
 import json
 import os
 import socket
@@ -23,12 +29,20 @@ import time
 import urllib.error
 import urllib.request
 
-KONF = "/zynthian/zynthian-my-data/zynsimple/diagnose.json"
-ORDNER = "/zynthian/zynthian-my-data/dj/MUSIK gekauft/_Diagnose"
+# (die Umgebungsvariablen sind nur für die Tests da – auf dem Gerät gelten die festen Orte)
+WURZEL = os.environ.get("ZS_DIAG_WURZEL", "/zynthian/zynthian-my-data")
+KONF = os.environ.get("ZS_DIAG_KONF", "/zynthian/zynthian-my-data/zynsimple/diagnose.json")
+ORDNER = os.environ.get("ZS_DIAG_ORDNER", "/zynthian/zynthian-my-data/dj/MUSIK gekauft/_Diagnose")
 MERKER = os.path.join(ORDNER, ".hochgeladen.json")
-WACHE = "/zynthian/zynthian-my-data/zynsimple/wache.log"
-SPERRE = "/run/zynsimple-diagnose.lock"
+WACHE = os.environ.get("ZS_DIAG_WACHE", "/zynthian/zynthian-my-data/zynsimple/wache.log")
+SPERRE = os.environ.get("ZS_DIAG_SPERRE", "/run/zynsimple-diagnose.lock")
+API = os.environ.get("ZS_DIAG_API", "https://api.github.com")
 MAX_BYTES = 900 * 1024
+TEIL_BYTES = 700 * 1024                # „--alles“: so groß wird eine gebündelte Datei höchstens
+JE_DATEI_BYTES = 400 * 1024            # von einer einzelnen riesigen Datei zählt nur das Ende
+# wo die Programme ihre Protokolle und Berichte ablegen (Ordner unter WURZEL → Name im Bericht)
+QUELLEN = [("zynsimple", "ZynSimple"), ("tekkmaschine", "Tekk-Maschine"), ("bardhero", "Bard Hero"), ("bard-hero", "Bard Hero"),
+           ("imres", "Barden Beats"), ("dj", "DJ-Pult")]
 
 
 def konf():
@@ -45,7 +59,7 @@ def konf():
 def hochladen(k, pfad_im_repo, inhalt, nachricht):
     if len(inhalt) > MAX_BYTES:
         inhalt = b"[gekuerzt - nur das Ende]\n" + inhalt[-MAX_BYTES:]
-    url = f"https://api.github.com/repos/{k['repo']}/contents/{urllib.request.quote(pfad_im_repo)}"
+    url = f"{API}/repos/{k['repo']}/contents/{urllib.request.quote(pfad_im_repo)}"
     daten = json.dumps({"message": nachricht, "content": base64.b64encode(inhalt).decode()}).encode()
     req = urllib.request.Request(url, data=daten, method="PUT", headers={
         "Authorization": f"Bearer {k['token']}", "Accept": "application/vnd.github+json",
@@ -60,22 +74,124 @@ def lesen(p):
         return f.read()
 
 
+def sammeln():
+    """Alles, was an Protokollen und Berichten auf dem Gerät liegt: [(name im bericht, pfad, zeit, größe)], älteste zuerst."""
+    gefunden, gesehen = [], set()
+
+    def nimm(name, pfad):
+        try:
+            echt = os.path.realpath(pfad)
+            if echt in gesehen or not os.path.isfile(echt) or os.path.getsize(echt) == 0:
+                return
+            gesehen.add(echt)
+            gefunden.append((name, echt, int(os.path.getmtime(echt)), os.path.getsize(echt)))
+        except OSError:
+            pass
+
+    for p in sorted(glob.glob(os.path.join(glob.escape(ORDNER), "*.txt"))):
+        nimm("Diagnose/" + os.path.basename(p), p)
+    for p in sorted(glob.glob(glob.escape(WACHE) + "*")):
+        nimm("Wache/" + os.path.basename(p), p)
+    for ordner, titel in QUELLEN:
+        basis = os.path.join(WURZEL, ordner)
+        for muster in ("*.log", "*.log.*", "berichte/*/*.txt", "updates/*.log", "protokolle/*.log", "protokolle/*.txt"):
+            for p in sorted(glob.glob(os.path.join(glob.escape(basis), muster))):
+                nimm(f"{titel}/{os.path.relpath(p, basis)}", p)
+    for p in sorted(glob.glob(os.path.join(glob.escape(WURZEL), ".*-update.log"))):
+        nimm("Updates/" + os.path.basename(p), p)
+    gefunden.sort(key=lambda e: (e[2], e[0]))
+    return gefunden
+
+
+def _alles(k):
+    """Sämtliche gespeicherten Meldungen gebündelt hochladen. Gibt Fortschritt als „SCHRITT n/m Text“ aus."""
+    dateien = sammeln()
+    if not dateien:
+        print("Fertig! Es liegt nichts Gespeichertes auf dem Gerät.")
+        return 0
+    geraet = socket.gethostname() or "zynthian"
+    ziel = f"{geraet}/alles-{time.strftime('%Y-%m-%d_%H%M%S')}"
+    teile, jetzt, inhalt = [], [], []
+    groesse = 0
+    for name, pfad, zeit, gr in dateien:
+        try:
+            roh = lesen(pfad)
+        except OSError:
+            continue
+        if len(roh) > JE_DATEI_BYTES:
+            roh = b"[gekuerzt - nur das Ende]\n" + roh[-JE_DATEI_BYTES:]
+        kopf = f"\n\n===== {name} · {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(zeit))} · {gr} Bytes =====\n".encode()
+        if jetzt and groesse + len(kopf) + len(roh) > TEIL_BYTES:
+            teile.append(b"".join(jetzt))
+            jetzt, groesse = [], 0
+        jetzt += [kopf, roh]
+        groesse += len(kopf) + len(roh)
+        inhalt.append(f"Teil {len(teile) + 1:02d} · {time.strftime('%Y-%m-%d %H:%M', time.localtime(zeit))} · {gr:>9} Bytes · {name}")
+    if jetzt:
+        teile.append(b"".join(jetzt))
+    n = len(teile) + 1
+    kopfzeile = (f"Alle gespeicherten Meldungen von {geraet} · gesendet {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+                 f"{len(inhalt)} Dateien in {len(teile)} Teilen (teil-01.txt …). Älteste zuerst.\n\n")
+    auftraege = [("inhalt.txt", (kopfzeile + "\n".join(inhalt) + "\n").encode())] + [(f"teil-{i + 1:02d}.txt", t) for i, t in enumerate(teile)]
+    for i, (name, daten) in enumerate(auftraege):
+        for versuch in (1, 2, 3):
+            try:
+                hochladen(k, f"{ziel}/{name}", daten, f"Alle Meldungen: {name}")
+                break
+            except urllib.error.HTTPError as e:
+                if e.code == 422:                       # liegt schon dort
+                    break
+                if versuch == 3 or e.code in (401, 404):
+                    print({401: "Abgebrochen: Schlüssel falsch oder abgelaufen", 404: "Abgebrochen: Repository nicht gefunden"}.get(
+                        e.code, f"Abgebrochen bei {name}: GitHub-Fehler {e.code}"))
+                    return 1
+            except Exception as e:
+                if versuch == 3:
+                    print(f"Abgebrochen bei {name}: keine Verbindung ({e})")
+                    return 1
+            time.sleep(3 * versuch)
+        print(f"SCHRITT {i + 1}/{n} {name} gesendet", flush=True)
+    print(f"Fertig! {len(inhalt)} Dateien in {len(teile)} Teilen gesendet – liegen in {k['repo']} unter {ziel}/")
+    return 0
+
+
 def main():
+    if "--alles-zaehlen" in sys.argv:
+        d = sammeln()
+        print(json.dumps({"dateien": len(d), "bytes": sum(e[3] for e in d)}))
+        return 0
     k = konf()
     if not k:
         print("Diagnose-Upload ist nicht eingerichtet")
         return 2
     # nicht doppelt laufen
+    alles = "--alles" in sys.argv
+    for versuch in range(90 if alles else 1):           # „alles“ wartet, bis der Lauf der Wache durch ist – statt still aufzugeben
+        try:
+            fd = os.open(SPERRE, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                alt = time.time() - os.path.getmtime(SPERRE) >= 600
+            except OSError:
+                continue
+            if alt:
+                try:
+                    os.remove(SPERRE)
+                except OSError:
+                    pass
+                continue
+            if not alles:
+                return 0
+            time.sleep(1)
+    else:
+        if alles:
+            print("Abgebrochen: ein anderer Upload läuft noch – gleich nochmal versuchen")
+            return 1
+        return 0
     try:
-        fd = os.open(SPERRE, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        os.close(fd)
-    except FileExistsError:
-        if time.time() - os.path.getmtime(SPERRE) < 600:
-            return 0
-        os.remove(SPERRE)
-        open(SPERRE, "w").close()
-    try:
-        return _main(k)
+        return _alles(k) if alles else _main(k)
     finally:
         try:
             os.remove(SPERRE)

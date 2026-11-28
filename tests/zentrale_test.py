@@ -165,6 +165,82 @@ try:
     soll(True, "PIN: vom Gerät selbst erlaubt")
 except urllib.error.HTTPError:
     soll(False, "PIN: vom Gerät selbst erlaubt")
+
+# ---- „Alle gespeicherten Meldungen senden“: alte und schon gesendete Protokolle gebündelt an ein nachgestelltes GitHub ----
+import base64  # noqa: E402
+import time  # noqa: E402
+from http.server import BaseHTTPRequestHandler  # noqa: E402
+
+empfangen = {}
+
+
+class Github(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_PUT(self):
+        d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        empfangen[urllib.request.unquote(self.path)] = base64.b64decode(d["content"])
+        self.send_response(201)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+
+gh = ThreadingHTTPServer(("127.0.0.1", 0), Github)
+threading.Thread(target=gh.serve_forever, daemon=True).start()
+W = os.path.join(T, "daten")
+os.makedirs(os.path.join(W, "tekkmaschine", "berichte", "offen"))
+os.makedirs(os.path.join(W, "tekkmaschine", "berichte", "gesendet"))
+os.makedirs(os.path.join(W, "zynsimple"))
+os.makedirs(z.DIAG, exist_ok=True)
+with open(os.path.join(z.DIAG, "absturz-alt.txt"), "w") as f:
+    f.write("ALTER-ABSTURZ vor der Einrichtung\n")
+with open(os.path.join(z.DIAG, ".hochgeladen.json"), "w") as f:      # gilt als längst gesendet – „alles“ nimmt ihn trotzdem mit
+    json.dump({"absturz-alt.txt": int(os.path.getmtime(os.path.join(z.DIAG, "absturz-alt.txt")))}, f)
+with open(os.path.join(W, "tekkmaschine", "berichte", "gesendet", "haenger.txt"), "w") as f:
+    f.write("TEKK-HAENGER\n")
+with open(os.path.join(W, "tekkmaschine", "berichte", "offen", "ton.txt"), "w") as f:
+    f.write("TEKK-TON-WEG\n")
+with open(os.path.join(W, "tekkmaschine", "ton.log"), "w") as f:
+    f.write("TON-PROTOKOLL " + "x" * 900000 + " ENDE-TON\n")              # riesig: nur das Ende zählt, und es wird geteilt
+with open(os.path.join(W, "zynsimple", "wache.log"), "w") as f:
+    f.write("WACHE-ZEILE\n")
+z.DIAG_KONF = os.path.join(W, "zynsimple", "diagnose.json")
+os.environ.update(ZS_DIAG_WURZEL=W, ZS_DIAG_KONF=z.DIAG_KONF, ZS_DIAG_ORDNER=z.DIAG, ZS_DIAG_WACHE=os.path.join(W, "zynsimple", "wache.log"),
+                  ZS_DIAG_SPERRE=os.path.join(T, "diagnose.lock"), ZS_DIAG_API=f"http://127.0.0.1:{gh.server_port}")
+soll("fehler" in post("/api/diagnose/alles", {}), "Alles senden: ohne Einrichtung abgelehnt")
+with open(z.DIAG_KONF, "w") as f:
+    json.dump({"repo": "x/diagnose", "token": "github_pat_" + "a" * 30}, f)
+st = get("/api/diagnose")["alles"]
+soll(st["dateien"] == 5 and st["bytes"] > 900000, f"Alles senden: zählt, was gespeichert ist ({st['dateien']} Dateien)")
+r = post("/api/diagnose/alles", {})
+soll(r.get("ok"), "Alles senden: gestartet")
+for _ in range(100):
+    st = get("/api/diagnose")["alles"]
+    if not st["laeuft"]:
+        break
+    time.sleep(0.1)
+alles = b"".join(v for k, v in sorted(empfangen.items()) if "/teil-" in k)
+inhalt = next((v.decode() for k, v in empfangen.items() if k.endswith("/inhalt.txt")), "")
+soll(not st["laeuft"] and not st["fehler"] and st["ergebnis"].startswith("Fertig! 5 Dateien"), f"Alles senden: fertig gemeldet ({st['ergebnis'][:60]})")
+soll(all(k.startswith("/repos/x/diagnose/contents/") and "/alles-" in k for k in empfangen), "Alles senden: ein eigener Ordner im Repository")
+soll(all(t in alles for t in (b"ALTER-ABSTURZ", b"TEKK-HAENGER", b"TEKK-TON-WEG", b"WACHE-ZEILE", b"ENDE-TON")), "Alles senden: alte, offene und schon gesendete Meldungen sind dabei")
+soll(b"TON-PROTOKOLL" not in alles and all(len(v) <= 900 * 1024 for v in empfangen.values()), "Alles senden: riesige Protokolle gekürzt, kein Teil zu groß")
+soll("Diagnose/absturz-alt.txt" in inhalt and "Tekk-Maschine/berichte/gesendet/haenger.txt" in inhalt, "Alles senden: inhalt.txt nennt jede Datei")
+soll(os.path.exists(os.path.join(z.DIAG, "absturz-alt.txt")) and os.path.exists(os.path.join(W, "tekkmaschine", "berichte", "offen", "ton.txt")),
+     "Alles senden: auf dem Gerät bleibt alles liegen")
+gh.shutdown()
+gh.server_close()
+empfangen.clear()
+post("/api/diagnose/alles", {})
+for _ in range(400):
+    st = get("/api/diagnose")["alles"]
+    if not st["laeuft"]:
+        break
+    time.sleep(0.1)
+soll(st["fehler"] and "Abgebrochen" in st["ergebnis"], f"Alles senden: ohne Verbindung sauber abgebrochen ({st['ergebnis'][:50]})")
+
 z.subprocess.call = subprocess_call
 print("\nalles gut" if not probleme else f"\n{probleme} Problem(e)")
 sys.exit(1 if probleme else 0)

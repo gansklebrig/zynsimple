@@ -73,6 +73,16 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.48 – Alle gespeicherten Meldungen auf einmal senden
+
+- **Zentrale → System & Updates → Diagnose → „Alle gespeicherten Meldungen senden“:** schickt alles, was auf dem
+  Gerät an Protokollen und Berichten liegt, in einem Rutsch ins Diagnose-Repository – auch alte Meldungen aus der Zeit
+  **vor** der Einrichtung und solche, die schon einmal gesendet wurden (ZynSimple, DJ-Pult, Tekk-Maschine, Bard Hero,
+  Barden Beats, Wache, Update-Protokolle).
+- Gebündelt in wenige große Textdateien in einem eigenen Ordner `alles-<Datum>_<Zeit>` (mit `inhalt.txt`, das jede
+  Datei nennt) – so lässt sich alles auf einmal durchsuchen. Von riesigen Protokollen zählt das Ende.
+- Läuft im Hintergrund mit Fortschritt; neben dem Knopf steht, wie viel gespeichert ist. Auf dem Gerät bleibt alles liegen.
+
 ## Neu in Version 6.44 – CTRL wechselt nie mehr das Programm
 
 - **CTRL gehalten schließt nichts mehr.** Im DJ-Pult heißt CTRL halten nur noch: Regler = Effekte – so lange
