@@ -11,6 +11,7 @@ Aufbau (800 × 440):
 
 import logging
 import math
+import json
 import os
 import random
 import re
@@ -168,7 +169,7 @@ class zynsimple_screen(zynthian_gui_base):
     # Bedienung mit den Zynthian-Tasten: Drehregler/Pfeile wählen, SEL löst aus, BACK zurück
     # ------------------------------------------------------------------
     FOKUS_MODES = ("more", "settings", "track", "newtrack", "autogain", "tuner", "looper", "stick", "lernen", "tasten",
-                   "speicher")
+                   "speicher", "playlists")
 
     def _fokus_ziele(self):
         roh = [(h[0], h[1], h[2], h[3], h[4], None) for h in getattr(self, "more_hits", [])] if self.mode == "more" \
@@ -372,6 +373,8 @@ class zynsimple_screen(zynthian_gui_base):
             self.draw_stick()
         elif self.mode == "speicher":
             self.draw_speicher()
+        elif self.mode == "playlists":
+            self.draw_playlists()
         elif self.mode == "lernen":
             self.draw_lernen()
         elif self.mode == "tasten":
@@ -1063,6 +1066,74 @@ class zynsimple_screen(zynthian_gui_base):
     # ------------------------------------------------------------------
     # 💾 Speicher: was braucht Platz – mit zwei Tipps frei machen
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # ♫ Playlist abspielen: Playlists aus der Mixxx-Bibliothek → DJ-Pult mit Auto-DJ
+    # ------------------------------------------------------------------
+    def open_playlists(self):
+        self.mode = "playlists"
+        self.fokus_i = 0
+        self.pl = {"liste": None, "zufall": False, "fehler": None}
+        try:
+            from . import dj
+            self.pl["liste"] = dj.zentrale_modul().playlists()
+        except Exception as e:
+            self.pl["fehler"] = str(e)
+        self.draw_playlists()
+
+    def draw_playlists(self):
+        cv = self.canvas
+        cv.delete("all")
+        self.trk_hits = []
+        W, H = self._geom()
+        pl = self.pl
+        cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
+        cv.create_text(20, 28, anchor="w", text="♫ Playlist abspielen", font=self.f_big, fill=P["gold"])
+        self._tbtn(W - 170, 8, W - 12, 50, "✕ Schließen", "p_close", font=self.f_small)
+        self._tbtn(W - 400, 8, W - 180, 50, ("🔀 zufällig: an" if pl["zufall"] else "🔀 zufällig: aus"), "p_zufall",
+                   font=self.f_small, outline=P["gold"] if pl["zufall"] else None)
+        liste = pl.get("liste") or []
+        if not liste:
+            text = pl.get("fehler") or ("Noch keine Playlists.\n\nAm PC in der Zynthian-Zentrale (" + self._zentrale_adresse() +
+                                        ") unter ♪ Musik Titel wählen → „＋ In Playlist“.")
+            cv.create_text(W / 2, H / 2, text=text, font=self.f_mid, fill=P["tx2"], width=W - 80, justify="center")
+            return
+        cols = 2 if len(liste) > 4 else 1
+        rows = max(1, min(6, math.ceil(len(liste) / cols)))
+        gw, gh = (W - 24) / cols, (H - 90) / rows
+        for k, e in enumerate(liste[:cols * rows]):
+            x0, y0 = 12 + (k % cols) * gw, 64 + (k // cols) * gh
+            self._tbtn(x0 + 4, y0 + 4, x0 + gw - 4, y0 + gh - 4, "▶ " + e["name"], "p_spielen", e["id"],
+                       sub=f"{e['anzahl']} Titel", font=self.f_small)
+        cv.create_text(W / 2, H - 12, text="startet das DJ-Pult – Auto-DJ spielt die Titel und blendet über · "
+                       "ALT + PAD im DJ-Pult = Auto-DJ aus", font=self.f_tiny, fill=P["tx2"])
+
+    def playlists_press(self, ev):
+        h = None
+        for hh in reversed(getattr(self, "trk_hits", [])):
+            if hh[0] <= ev.x <= hh[2] and hh[1] <= ev.y <= hh[3]:
+                h = hh
+                break
+        if not h:
+            return
+        art, extra = h[4], h[5]
+        if art == "p_close":
+            self.mode, self.sig = "mix", None
+            return
+        if art == "p_zufall":
+            self.pl["zufall"] = not self.pl["zufall"]
+            return self.draw_playlists()
+        if art == "p_spielen":
+            try:
+                from . import dj
+                z = dj.zentrale_modul()
+                os.makedirs(z.DATEN, exist_ok=True)
+                with open(z.AUTODJ_START, "w", encoding="utf-8") as f:
+                    json.dump({"playlist": int(extra), "zufall": self.pl["zufall"], "t": int(time.time())}, f)
+            except Exception as e:
+                return self._flash(f"Playlist: {e}")
+            from . import start_dj
+            start_dj(self.zyngui)
+
     def open_speicher(self):
         alt = getattr(self, "speicher", {}) or {}
         self.speicher = {"daten": alt.get("daten"), "fehler": None, "neu": False, "frage": None, "laeuft": None}
@@ -2150,6 +2221,8 @@ class zynsimple_screen(zynthian_gui_base):
             return self.stick_press(ev)
         if self.mode == "speicher":
             return self.speicher_press(ev)
+        if self.mode == "playlists":
+            return self.playlists_press(ev)
         if self.mode == "lernen":
             return self.lern_press(ev)
         if self.mode == "tasten":
@@ -2514,6 +2587,7 @@ class zynsimple_screen(zynthian_gui_base):
             _frei = "Platz schaffen"
         items = [("update", f"⬇ Update {upd} installieren" if upd else "⬇ Aktualisieren", "ZynSimple · holt die neueste Version"),
                  ("speicher", "💾 Speicher", f"{_frei} · Musik, Aufnahmen, alte Versionen löschen"),
+                 ("playlists", "♫ Playlist abspielen", "im DJ-Pult mit Auto-DJ · Playlists macht die Zentrale am PC"),
                  ("help", "? Hilfe", "erklärt Bildschirm und Tasten · am Computer: " + self._zentrale_adresse()),
                  ("newtrack", "＋ Neue Spur", "Eingang, Handpan, Gesang, Synth …"),
                  ("fxview", "Alle Effekte", "auch mit der MIXER-Taste"),
@@ -2699,6 +2773,8 @@ class zynsimple_screen(zynthian_gui_base):
                     self.open_settings()
                 elif art == "speicher":
                     return self.open_speicher()
+                elif art == "playlists":
+                    return self.open_playlists()
                 return
 
     def open_expert(self):
@@ -5080,6 +5156,8 @@ class zynsimple_screen(zynthian_gui_base):
             self._stick_hoch()
         elif self.mode == "speicher":
             self.close_speicher()
+        elif self.mode == "playlists":
+            self.mode, self.sig = "mix", None
         elif self.mode == "lernen":
             self.lern_ab()
         elif self.mode == "tasten":

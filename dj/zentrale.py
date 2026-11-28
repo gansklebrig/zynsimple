@@ -224,7 +224,7 @@ def _db(rw=False):
     return sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
 
 
-def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste=""):
+def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste="", playlist=""):
     woerter = [w for w in re.findall(r"[^\W_]+", str(q or ""), re.U)][:8]
     stems = _stem_namen()
     titel, bekannt = [], set()
@@ -233,12 +233,17 @@ def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste=""):
         try:
             ordnung = {"neu": "l.datetime_added DESC", "sterne": "l.rating DESC, l.artist COLLATE NOCASE",
                        "bpm": "l.bpm", "titel": "l.title COLLATE NOCASE",
-                       "album": "l.album COLLATE NOCASE, l.tracknumber"}.get(
+                       "album": "l.album COLLATE NOCASE, l.tracknumber",
+                       "selten": "IFNULL(l.timesplayed, 0), l.datetime_added",
+                       "oft": "IFNULL(l.timesplayed, 0) DESC, l.artist COLLATE NOCASE"}.get(
                 sortierung, "l.artist COLLATE NOCASE, l.album COLLATE NOCASE, l.tracknumber, l.title COLLATE NOCASE")
-            rows = con.execute(
-                "SELECT l.id, l.artist, l.title, l.album, l.genre, l.year, l.bpm, l.key_id, l.rating, l.duration, "
-                "l.comment, t.location, t.filesize FROM library l JOIN track_locations t ON l.location = t.id "
-                "WHERE l.mixxx_deleted = 0 AND IFNULL(t.fs_deleted, 0) = 0 ORDER BY " + ordnung).fetchall()
+            sql = ("SELECT l.id, l.artist, l.title, l.album, l.genre, l.year, l.bpm, l.key_id, l.rating, l.duration, "
+                   "l.comment, t.location, t.filesize, IFNULL(l.timesplayed, 0) FROM library l JOIN track_locations t "
+                   "ON l.location = t.id WHERE l.mixxx_deleted = 0 AND IFNULL(t.fs_deleted, 0) = 0 ORDER BY ")
+            try:
+                rows = con.execute(sql + ordnung).fetchall()
+            except sqlite3.OperationalError:          # ältere Bibliothek ohne „timesplayed“
+                rows = con.execute(sql.replace("IFNULL(l.timesplayed, 0)", "0") + ordnung.replace("IFNULL(l.timesplayed, 0)", "0")).fetchall()
         except sqlite3.OperationalError:
             rows = []
         finally:
@@ -251,7 +256,8 @@ def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste=""):
             titel.append({"id": r[0], "artist": r[1] or "", "title": r[2] or "", "album": r[3] or "", "genre": r[4] or "",
                           "year": r[5] or "", "bpm": round(r[6] or 0, 1), "key": TONARTEN[r[7]] if 0 < (r[7] or 0) < 25 else "",
                           "rating": r[8] or 0, "dauer": int(r[9] or 0), "comment": r[10] or "", "pfad": rel,
-                          "groesse": r[12] or 0, "stems": os.path.splitext(os.path.basename(rel))[0].lower() in stems})
+                          "groesse": r[12] or 0, "gespielt": r[13] or 0,
+                          "stems": os.path.splitext(os.path.basename(rel))[0].lower() in stems})
     # neue Dateien, die Mixxx noch nicht kennt
     neu = []
     for p in _alle_dateien():
@@ -267,6 +273,20 @@ def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste=""):
                     "genre": "", "year": "", "bpm": 0, "key": "", "rating": 0, "dauer": 0, "comment": "", "pfad": rel,
                     "groesse": g, "stems": name.lower() in stems, "neu": True})
     alle = neu + titel
+    if sortierung == "groesse":
+        alle.sort(key=lambda t: -(t["groesse"] or 0))
+    if playlist:
+        con = _db()
+        reihe = {}
+        if con is not None:
+            try:
+                reihe = {r[0]: r[1] for r in con.execute(
+                    "SELECT track_id, position FROM PlaylistTracks WHERE playlist_id = ?", (int(playlist),))}
+            except (sqlite3.OperationalError, ValueError):
+                pass
+            finally:
+                con.close()
+        alle = sorted((t for t in alle if t["id"] in reihe), key=lambda t: reihe[t["id"]])
     if kiste:
         con = _db()
         ids = set()
@@ -286,7 +306,7 @@ def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste=""):
         alle = [t for t in alle if wl in " ".join(str(t[k]) for k in ("artist", "title", "album", "genre", "pfad")).lower()]
     gesamt = len(alle)
     return {"titel": alle[int(start):int(start) + int(limit)], "gesamt": gesamt, "mixxx": speicher._mixxx_laeuft(),
-            "ordner": ordner_liste(), "kisten": kisten()}
+            "ordner": ordner_liste(), "kisten": kisten(), "playlists": playlists()}
 
 
 def ordner_liste():
@@ -354,6 +374,10 @@ def aenderungen_anwenden(con=None):
         for a in offen:
             if a.get("art") == "kiste":
                 _kiste_anwenden(con, a)
+                n += 1
+                continue
+            if a.get("art") == "playlist":
+                _playlist_anwenden(con, a)
                 n += 1
                 continue
             felder = {k: (TAG_FELDER[k](v) if v not in (None, "") else ("" if TAG_FELDER[k] is str else 0))
@@ -434,6 +458,141 @@ def kiste_aendern(was, kiste=None, name=None, ids=()):
             con.close()
     return {"neu": f"✓ Kiste „{name}“ angelegt", "hinzu": f"✓ {len(a['ids'])} Titel in die Kiste",
             "entfernen": f"✓ {len(a['ids'])} Titel aus der Kiste", "loeschen": "🗑 Kiste gelöscht (die Titel bleiben)"}[was]
+
+
+# ---- Playlists (in Mixxx links unter „Playlisten“) – mit Reihenfolge; „▶ Abspielen“ startet sie im DJ-Pult als Auto-DJ
+AUTODJ_START = os.path.join(DATEN, ".autodj-start.json")
+
+
+def playlists():
+    con = _db()
+    if con is None:
+        return []
+    try:
+        rows = con.execute("SELECT p.id, p.name, (SELECT COUNT(*) FROM PlaylistTracks t WHERE t.playlist_id = p.id) "
+                           "FROM Playlists p WHERE p.hidden = 0 ORDER BY p.position, p.name COLLATE NOCASE").fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    finally:
+        con.close()
+    return [{"id": r[0], "name": r[1], "anzahl": r[2]} for r in rows]
+
+
+def _playlist_id(con, a):
+    if a.get("playlist"):
+        return int(a["playlist"])
+    name = str(a.get("name") or "").strip()[:48]
+    if not name:
+        raise ValueError("Name fehlt")
+    r = con.execute("SELECT id FROM Playlists WHERE name = ? AND hidden = 0", (name,)).fetchone()
+    if r:
+        return r[0]
+    pos = (con.execute("SELECT MAX(position) FROM Playlists").fetchone()[0] or 0) + 1
+    jetzt = time.strftime("%Y-%m-%d %H:%M:%S")
+    return con.execute("INSERT INTO Playlists (name, position, hidden, date_created, date_modified, locked) "
+                       "VALUES (?, ?, 0, ?, ?, 0)", (name, pos, jetzt, jetzt)).lastrowid
+
+
+def _playlist_anwenden(con, a):
+    was = a.get("was")
+    if was == "loeschen":
+        con.execute("DELETE FROM PlaylistTracks WHERE playlist_id = ?", (int(a["playlist"]),))
+        con.execute("DELETE FROM Playlists WHERE id = ? AND hidden = 0", (int(a["playlist"]),))
+        return
+    pid = _playlist_id(con, a)
+    jetzt = time.strftime("%Y-%m-%d %H:%M:%S")
+    if was == "umbenennen":
+        con.execute("UPDATE Playlists SET name = ?, date_modified = ? WHERE id = ?", (str(a.get("name"))[:48], jetzt, pid))
+        return
+    ids = [int(i) for i in a.get("ids") or []]
+    if was == "entfernen":
+        for i in ids:
+            con.execute("DELETE FROM PlaylistTracks WHERE playlist_id = ? AND track_id = ?", (pid, i))
+    elif was == "reihenfolge":                        # ids = alle Titel in neuer Reihenfolge
+        for pos, i in enumerate(ids, 1):
+            con.execute("UPDATE PlaylistTracks SET position = ? WHERE playlist_id = ? AND track_id = ?", (pos, pid, i))
+    else:                                             # neu / hinzu: hinten anhängen (doppelte nicht)
+        da = {r[0] for r in con.execute("SELECT track_id FROM PlaylistTracks WHERE playlist_id = ?", (pid,))}
+        pos = con.execute("SELECT IFNULL(MAX(position), 0) FROM PlaylistTracks WHERE playlist_id = ?", (pid,)).fetchone()[0]
+        for i in ids:
+            if i not in da:
+                pos += 1
+                con.execute("INSERT INTO PlaylistTracks (playlist_id, track_id, position, pl_datetime_added) VALUES (?, ?, ?, ?)",
+                            (pid, i, pos, jetzt))
+    # Positionen lückenlos halten
+    for pos, (tid,) in enumerate(con.execute("SELECT id FROM PlaylistTracks WHERE playlist_id = ? ORDER BY position", (pid,)).fetchall(), 1):
+        con.execute("UPDATE PlaylistTracks SET position = ? WHERE id = ?", (pos, tid))
+    con.execute("UPDATE Playlists SET date_modified = ? WHERE id = ?", (jetzt, pid))
+
+
+def playlist_aendern(was, playlist=None, name=None, ids=()):
+    """was: neu (name, ids) · hinzu/entfernen (playlist, ids) · reihenfolge (playlist, ids) · umbenennen · loeschen."""
+    if was not in ("neu", "hinzu", "entfernen", "reihenfolge", "umbenennen", "loeschen"):
+        raise ValueError("Unbekannt")
+    a = {"art": "playlist", "was": was, "playlist": playlist, "name": name, "ids": [int(i) for i in ids or []]}
+    with _lock:
+        if speicher._mixxx_laeuft():
+            _aenderungen_schreiben(_aenderungen() + [a])
+            return "✓ gemerkt – das DJ-Pult läuft gerade, die Playlist wird beim nächsten Start angepasst"
+        con = _db(rw=True)
+        if con is None:
+            raise ValueError("Noch keine Bibliothek – das DJ-Pult einmal starten")
+        try:
+            _playlist_anwenden(con, a)
+            con.commit()
+        finally:
+            con.close()
+    return {"neu": f"✓ Playlist „{name}“ angelegt", "hinzu": f"✓ {len(a['ids'])} Titel hinzugefügt",
+            "entfernen": f"✓ {len(a['ids'])} Titel entfernt", "reihenfolge": "✓ Reihenfolge gespeichert",
+            "umbenennen": "✓ umbenannt", "loeschen": "🗑 Playlist gelöscht (die Titel bleiben)"}[was]
+
+
+def playlist_abspielen(pid, zufall=False):
+    """Playlist im DJ-Pult als Auto-DJ abspielen: startet das DJ-Pult (läuft es schon, startet Mixxx kurz neu)."""
+    os.makedirs(DATEN, exist_ok=True)
+    with open(AUTODJ_START, "w", encoding="utf-8") as f:
+        json.dump({"playlist": int(pid), "zufall": bool(zufall), "t": int(time.time())}, f)
+    if modus() == "dj":
+        _befehl("neu-einlesen")
+        return "Mixxx startet kurz neu und spielt dann die Playlist (Auto-DJ)"
+    _befehl("dj")
+    return "Das DJ-Pult startet und spielt die Playlist (Auto-DJ)"
+
+
+def autodj_vorbereiten(con=None):
+    """Vor dem Mixxx-Start (dj-einrichten.py): gewünschte Playlist in die Auto-DJ-Warteschlange. True = Auto-DJ starten."""
+    d = _json(AUTODJ_START)
+    try:
+        os.remove(AUTODJ_START)
+    except OSError:
+        pass
+    if not d or time.time() - d.get("t", 0) > 600:
+        return False
+    eigen = con is None
+    con = con or _db(rw=True)
+    if con is None:
+        return False
+    try:
+        r = con.execute("SELECT id FROM Playlists WHERE hidden = 1").fetchone()
+        if r:
+            auto = r[0]
+        else:
+            auto = con.execute("INSERT INTO Playlists (name, position, hidden, locked) VALUES ('Auto DJ', 0, 1, 0)").lastrowid
+        ids = [x[0] for x in con.execute("SELECT track_id FROM PlaylistTracks WHERE playlist_id = ? ORDER BY position",
+                                         (int(d["playlist"]),))]
+        if d.get("zufall"):
+            import random
+            random.shuffle(ids)
+        con.execute("DELETE FROM PlaylistTracks WHERE playlist_id = ?", (auto,))
+        jetzt = time.strftime("%Y-%m-%d %H:%M:%S")
+        for pos, i in enumerate(ids, 1):
+            con.execute("INSERT INTO PlaylistTracks (playlist_id, track_id, position, pl_datetime_added) VALUES (?, ?, ?, ?)",
+                        (auto, i, pos, jetzt))
+        con.commit()
+        return bool(ids)
+    finally:
+        if eigen:
+            con.close()
 
 
 def tags_setzen(eintraege):
@@ -843,7 +1002,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, status())
             if p == "/api/musik":
                 return self.antwort(200, musik(q.get("q", [""])[0], q.get("sort", ["az"])[0], int(q.get("start", ["0"])[0]),
-                                               int(q.get("limit", ["200"])[0]), q.get("ordner", [""])[0], q.get("kiste", [""])[0]))
+                                               int(q.get("limit", ["200"])[0]), q.get("ordner", [""])[0], q.get("kiste", [""])[0],
+                                               q.get("playlist", [""])[0]))
             if p == "/api/datei":
                 bereich = q.get("bereich", ["musik"])[0]
                 if bereich == "musik":
@@ -895,6 +1055,11 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/kiste":
                 return self.antwort(200, {"ok": True, "text": kiste_aendern(d.get("was", ""), d.get("kiste"), d.get("name"),
                                                                             d.get("ids") or [])})
+            if p == "/api/playlist":
+                return self.antwort(200, {"ok": True, "text": playlist_aendern(d.get("was", ""), d.get("playlist"), d.get("name"),
+                                                                               d.get("ids") or [])})
+            if p == "/api/playlist/abspielen":
+                return self.antwort(200, {"ok": True, "text": playlist_abspielen(d.get("playlist"), d.get("zufall"))})
             if p == "/api/ordner/neu":
                 return self.antwort(200, {"ok": True, "text": ordner_neu(d.get("pfad", ""))})
             if p == "/api/modus":

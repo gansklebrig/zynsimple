@@ -32,6 +32,10 @@ with open(os.path.join(T, "capture", "set.wav"), "wb") as f:
 DB = os.path.join(DJ, ".mixxx", "mixxxdb.sqlite")
 c = sqlite3.connect(DB)
 c.execute("CREATE TABLE track_locations (id INTEGER PRIMARY KEY, location TEXT, filename TEXT, directory TEXT, filesize INTEGER, fs_deleted INTEGER DEFAULT 0)")
+c.execute("CREATE TABLE Playlists (id INTEGER PRIMARY KEY, name varchar(48), position INTEGER, hidden INTEGER DEFAULT 0 NOT NULL, "
+          "date_created datetime, date_modified datetime, locked INTEGER DEFAULT 0)")
+c.execute("CREATE TABLE PlaylistTracks (id INTEGER PRIMARY KEY, playlist_id INTEGER, track_id INTEGER, position INTEGER, pl_datetime_added)")
+c.execute("INSERT INTO Playlists (name, position, hidden) VALUES ('Auto DJ', 1, 1)")
 c.execute("CREATE TABLE crates (id INTEGER PRIMARY KEY, name TEXT UNIQUE, count INTEGER, show INTEGER, locked INTEGER, autodj_source INTEGER)")
 c.execute("CREATE TABLE crate_tracks (crate_id INTEGER, track_id INTEGER, UNIQUE(crate_id, track_id))")
 c.execute("CREATE TABLE library (id INTEGER PRIMARY KEY, artist TEXT, title TEXT, album TEXT, genre TEXT, year TEXT, bpm REAL, "
@@ -51,6 +55,7 @@ mixxx = {"laeuft": False}
 speicher._mixxx_laeuft = lambda: mixxx["laeuft"]
 z.DATEN, z.MUSIK, z.STEMS, z.EINGANG, z.DB = DJ, M, os.path.join(M, "Stems"), os.path.join(M, "Stems erzeugen"), DB
 z.DIAG, z.AENDERUNGEN, z.ANALYSE_ERLEDIGT = os.path.join(M, "_Diagnose"), os.path.join(DJ, ".aend.json"), os.path.join(DJ, ".an.json")
+z.AUTODJ_START = os.path.join(DJ, ".autodj.json")
 z.AUFNAHME_ORTE = [("Mitschnitte", os.path.join(T, "capture"))]
 z.ZS_JSON = os.path.join(T, "zs.json")
 befehle = []
@@ -111,6 +116,21 @@ r = post("/api/kiste", {"was": "hinzu", "kiste": k[0]["id"], "ids": [2]})
 mixxx["laeuft"] = False
 soll("gemerkt" in r.get("text", "") and z.aenderungen_anwenden() == 1 and get("/api/musik?kiste=%d" % k[0]["id"])["gesamt"] == 2,
      "Kiste während DJ-Pult: beim Start übernommen")
+r = post("/api/playlist", {"was": "neu", "name": "Feuerinsel", "ids": [2, 1]})
+pl = get("/api/musik")["playlists"]
+soll(pl and pl[0]["name"] == "Feuerinsel" and pl[0]["anzahl"] == 2, "Playlist angelegt (Auto DJ bleibt versteckt): " + r.get("text", ""))
+soll([t["id"] for t in get("/api/musik?playlist=%d" % pl[0]["id"])["titel"]] == [2, 1], "Playlist-Reihenfolge")
+post("/api/playlist", {"was": "reihenfolge", "playlist": pl[0]["id"], "ids": [1, 2]})
+soll([t["id"] for t in get("/api/musik?playlist=%d" % pl[0]["id"])["titel"]] == [1, 2], "Reihenfolge geändert")
+z.modus = lambda: "mischpult"
+r = post("/api/playlist/abspielen", {"playlist": pl[0]["id"]})
+soll(befehle[-1] == ("dj",) and os.path.exists(z.AUTODJ_START), "Abspielen startet das DJ-Pult: " + r.get("text", ""))
+soll(z.autodj_vorbereiten() is True, "Auto-DJ-Warteschlange gefüllt")
+c2 = sqlite3.connect(DB)
+soll([x[0] for x in c2.execute("SELECT track_id FROM PlaylistTracks WHERE playlist_id = 1 ORDER BY position")] == [1, 2],
+     "Auto DJ enthält die Playlist in Reihenfolge")
+c2.close()
+soll(get("/api/musik?sort=groesse")["titel"][0]["groesse"] >= get("/api/musik?sort=groesse")["titel"][-1]["groesse"], "Sortieren nach Größe")
 r = post("/api/musik/stems", {"pfade": ["Band/Album/Lied 1.mp3"]})
 soll(os.path.exists(os.path.join(M, "Stems erzeugen", "Lied 1.mp3")), "Stems eingereiht")
 r = post("/api/musik/loeschen", {"pfade": ["../../etc/passwd"]})

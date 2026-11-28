@@ -354,7 +354,8 @@ def schritt():
     else:
         # direkt in einen Modus springen (damit alle Seiten oft genug drankommen)
         ziel = random.choice(["track", "newtrack", "settings", "tool_autogain", "tool_tuner", "tool_looper", "xy", "fxview",
-                              "help", "more", "tasten", "editor", "lernen", "geraetneu", "speicher", "speicher_musik"])
+                              "help", "more", "tasten", "editor", "lernen", "geraetneu", "speicher", "speicher_musik",
+                              "playlists"])
         VERLAUF.append(("springe", ziel))
         if ziel == "track": o.open_track(1)
         elif ziel == "newtrack": o.open_newtrack()
@@ -371,6 +372,7 @@ def schritt():
         elif ziel == "lernen": o.open_lernen()
         elif ziel == "geraetneu": o.mode = "mix"; o.neues_geraet(random.choice(["Keytar", "Arturia BeatStep Pro"]))
         elif ziel == "speicher": speicher_fuellen(); o.open_speicher()
+        elif ziel == "playlists": o.open_playlists()
         elif ziel == "speicher_musik": o.open_stick(None, bereich=random.choice(["musik", "aufnahmen"]))
 
 

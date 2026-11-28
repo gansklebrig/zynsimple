@@ -687,6 +687,7 @@ def config_js(s):
             "kopfhoerer": bool(s.get("_kopfhoerer", True)),
             "ddj": bool(s.get("_ddj", True)),
             "regler": regler_belegung(),
+            "autoDjStart": bool(s.get("_autodj")),
             "schutz": bool(s.get("dj_schutz", True)),
         }) + ";\n")
 
@@ -780,6 +781,14 @@ def main():
     data["[Recording]"].setdefault("Encoding", "FLAC")
     skin(data, s)
     cfg_schreiben(pfad, data, order)
+    try:                                   # „▶ Abspielen“ aus der Zentrale/dem Menü: Playlist → Auto-DJ
+        sys.path.insert(0, HIER)
+        import zentrale
+        s["_autodj"] = zentrale.autodj_vorbereiten()
+        if s["_autodj"]:
+            log("Auto-DJ: Playlist liegt bereit")
+    except Exception as e:
+        log("Auto-DJ:", e)
     for schritt in (lambda: config_js(s), wiederauf_leeren, lambda: bibliothek(ordner), zentrale_aenderungen,
                     lambda: passende_kiste(s),
                     stem_kiste, favoriten_kiste, stick_status):

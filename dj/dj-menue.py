@@ -279,6 +279,8 @@ class Menue:
             return self.zeichnen_regler()
         if self.seite == "programme":
             return self.zeichnen_programme()
+        if self.seite == "playlists":
+            return self.zeichnen_playlists()
         if self.seite == "updates":
             return self.zeichnen_updates()
         if self.seite == "tasten":
@@ -324,7 +326,8 @@ class Menue:
         reihen = [
             ("MUSIK", [("auflegen", "▶  Auflegen", "Menü schließen, zurück zu Mixxx", GOLD, True),
                        ("einlesen", "⟳  USB-Stick neu einlesen", "nach dem Einstecken – Mixxx startet kurz neu", GRUEN, False),
-                       ("importieren", "⇩  Musik auf den Zynthian", "alle Musik vom Stick, egal welcher Ordner · nur Neues wird kopiert", None, False)]),
+                       ("importieren", "⇩  Musik auf den Zynthian", "alle Musik vom Stick, egal welcher Ordner · nur Neues wird kopiert", None, False),
+                       ("playlists", "♫  Playlist abspielen", "Auto-DJ spielt eine Playlist", None, False)]),
             ("HILFE", [("ton", "⚠  Kein Ton?", self.ton_sub(), ROT if ton_problem() else None, False),
                        ("hilfe", "?  So geht's", "Tasten und Regler auf einen Blick", GOLD, False),
                        ("programme", "⇄  Programme", "Mischpult · Barden Beats · Bard Hero · Tekk-Maschine", GOLD, False)]),
@@ -447,6 +450,34 @@ class Menue:
                 self.kachel(x0 + 3, y0 + 3, x0 + cw - 3, y0 + ch - 3, "tz:" + phys, tb.ANZEIGE.get(phys, phys), sub,
                             GOLD if phys == jetzt else None, phys == jetzt)
 
+    def zeichnen_playlists(self):
+        """Playlists aus der Bibliothek – antippen: Mixxx startet kurz neu und Auto-DJ spielt sie."""
+        cv, W, H = self.cv, self.W, self.H
+        cv.create_text(18, 26, anchor="w", text="♫ Playlist abspielen", font=(SCHRIFT, 18, "bold"), fill=GOLD)
+        self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
+        self.kachel(W - 360, 8, W - 178, 46, "pl-zufall", "🔀 zufällig: " + ("an" if getattr(self, "pl_zufall", False) else "aus"),
+                    None, GOLD if getattr(self, "pl_zufall", False) else None)
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import zentrale
+            liste = zentrale.playlists()
+        except Exception as e:
+            liste, fehler = [], str(e)
+        else:
+            fehler = ""
+        if not liste:
+            cv.create_text(W / 2, H / 2, font=(SCHRIFT, 13), fill=TX2, width=W - 80, justify="center",
+                           text=fehler or "Noch keine Playlists.\nAm PC in der Zynthian-Zentrale (" + zentrale_adresse() +
+                           ") unter ♪ Musik Titel wählen → „＋ In Playlist“.")
+            return
+        cols = 2 if len(liste) > 4 else 1
+        rows = max(1, min(5, (len(liste) + cols - 1) // cols))
+        kw, kh = (W - 24) / cols, (H - 80) / rows
+        for j, e in enumerate(liste[:cols * rows]):
+            x0, y0 = 12 + (j % cols) * kw, 58 + (j // cols) * kh
+            self.kachel(x0 + 4, y0 + 4, x0 + kw - 4, y0 + kh - 6, f"pl:{e['id']}", "▶  " + e["name"],
+                        f"{e['anzahl']} Titel · Mixxx startet kurz neu", None)
+
     def zeichnen_programme(self):
         """Zu den anderen Programmen auf dem Zynthian wechseln."""
         cv, W, H = self.cv, self.W, self.H
@@ -517,7 +548,25 @@ class Menue:
                                 if ok else "DJ-Pult antwortet nicht – läuft Mixxx?")
             self.root.update()
             self.root.after(1600, self.schliessen)
-        elif key in ("hilfe", "updates", "regler", "programme"):
+        elif key == "pl-zufall":
+            self.pl_zufall = not getattr(self, "pl_zufall", False)
+            self.zeichnen()
+        elif key.startswith("pl:"):
+            try:
+                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                import zentrale
+                os.makedirs(zentrale.DATEN, exist_ok=True)
+                with open(zentrale.AUTODJ_START, "w", encoding="utf-8") as f:
+                    json.dump({"playlist": int(key[3:]), "zufall": getattr(self, "pl_zufall", False), "t": int(time.time())}, f)
+            except Exception as e:
+                print("DJ-Menü: Playlist:", e, file=sys.stderr)
+            self.cv.delete("all")
+            self.cv.create_text(self.W / 2, self.H / 2, text="♫ Playlist wird geladen …\nMixxx startet gleich neu, dann spielt Auto-DJ",
+                                font=(SCHRIFT, 16, "bold"), fill=GOLD, justify="center")
+            self.root.update()
+            ausfuehren("neu-einlesen")
+            self.root.after(1500, self.schliessen)
+        elif key in ("hilfe", "updates", "regler", "programme", "playlists"):
             self.seite = key
             self.fokus = 0
             self.zeichnen()

@@ -73,6 +73,18 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.38 – Playlists: zusammenstellen am PC, abspielen am Zynthian
+
+- **Zentrale → ♪ Musik:** Titel wählen → **＋ In Playlist** (neu oder vorhanden). Oben „Alle Titel ▾“ eine Playlist wählen:
+  **▶ Abspielen**, **🔀 Zufällig abspielen**, **✎ Umbenennen**, **🗑 Löschen**; mit **↑ ↓** die Reihenfolge ändern,
+  **− Aus Playlist** entfernt. (Statt der Kisten aus 6.35 – Playlists haben eine Reihenfolge und lassen sich abspielen.)
+- **Abspielen** startet das DJ-Pult (läuft es schon, startet Mixxx kurz neu) und **Auto-DJ** spielt die Playlist der Reihe
+  nach und blendet über. Auto-DJ aus: im DJ-Pult **ALT + PAD**.
+- **Am Zynthian:** Mischpult **⋯ → ♫ Playlist abspielen**, DJ-Pult **☰ → ♫ Playlist abspielen** (beide mit „zufällig“).
+- **Sortieren:** nach **Größe**, **selten gespielt**, **oft gespielt** (neben Interpret, Titel, Album, BPM, ★, zuletzt dazu);
+  neue Spalte „Größe“. In der Zentrale unter 💾 Speicher führen zwei Knöpfe direkt zur Musik nach Größe bzw. selten gespielt.
+- Die Tekk-Maschine steht in der Zentrale unter Übersicht → „Was läuft“ (ab 6.37).
+
 ## Neu in Version 6.37 – Versionsanzeige stimmt, Tekk-Maschine überall, Speicher flüssig
 
 - **Die Versionsnummer stimmt wieder.** Seit 6.30 stand im Mischpult immer „6.29“, obwohl die neuen Versionen

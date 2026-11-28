@@ -193,6 +193,20 @@ def speicher_modul():
     return mod
 
 
+def zentrale_modul():
+    """dj/zentrale.py – Playlists lesen und abspielen (auch vom Display)."""
+    import importlib.util
+    import sys
+    mod = sys.modules.get("zs_dj_zentrale")
+    if mod is None:
+        pfad = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dj", "zentrale.py")
+        spec = importlib.util.spec_from_file_location("zs_dj_zentrale", pfad)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules["zs_dj_zentrale"] = mod
+    return mod
+
+
 def tasten_modul():
     """dj/tastenbelegung.py – eigene Tastenbelegung (Mischer, DJ-Pult, Barden Beats)."""
     import importlib.util

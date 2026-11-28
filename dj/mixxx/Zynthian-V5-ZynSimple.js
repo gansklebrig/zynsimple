@@ -286,6 +286,13 @@ ZynV5.init = function(id, debugging) {
         }, true);
     }
     ZynV5.timer(1500, function() { ZynV5.ebeneMelden(); ZynV5.fLeds(); ZynV5.ctrlLed(); }, true);
+    // Playlist aus der Zentrale oder dem Menü: Auto-DJ spielt sie ab
+    if (ZynV5.cfg.autoDjStart) {
+        ZynV5.timer(3500, function() {
+            ZynV5.setze("[AutoDJ]", "enabled", 1);
+            ZynV5.zeige("▶ Playlist läuft (Auto-DJ) · ALT + PAD = Auto-DJ aus");
+        }, true);
+    }
     ZynV5.wiederaufnehmen();
     // Übersteuerungs-Schutz: übersteuert der Ausgang, nimmt das DJ-Pult die Gesamtlautstärke
     // schrittweise etwas zurück (höchstens alle 2 s um 1 dB) – Mixxx 2.4 hat keinen eigenen Limiter

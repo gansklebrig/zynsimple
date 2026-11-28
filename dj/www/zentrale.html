@@ -172,12 +172,24 @@
       <div class="werkzeug">
         <input type="search" id="suche" placeholder="Suchen: Interpret, Titel, Album, Genre, Ordner …">
         <select id="ordner"><option value="">Alle Ordner</option></select>
-        <select id="kiste"><option value="">Alle Titel</option></select>
+        <select id="playlist"><option value="">Alle Titel</option></select>
         <select id="sortierung">
           <option value="az">Interpret A–Z</option><option value="titel">Titel A–Z</option><option value="album">Album</option>
           <option value="neu">Zuletzt dazu</option><option value="sterne">★ zuerst</option><option value="bpm">BPM</option>
+          <option value="groesse">Größe (groß zuerst)</option><option value="selten">Selten gespielt</option><option value="oft">Oft gespielt</option>
         </select>
         <span class="klein" id="anzahl"></span>
+      </div>
+      <div class="karte" id="pl-leiste" hidden style="margin-bottom:10px">
+        <div class="reihe">
+          <b id="pl-name" style="color:var(--gold2); margin-right:8px"></b>
+          <button class="haupt" id="pl-spielen">▶ Abspielen</button>
+          <button id="pl-zufall">🔀 Zufällig abspielen</button>
+          <button id="pl-umbenennen">✎ Umbenennen</button>
+          <button class="gefahr" id="pl-weg">🗑 Playlist löschen</button>
+        </div>
+        <p class="klein" style="margin:6px 0 0">Abspielen startet das DJ-Pult (läuft es schon: Mixxx startet kurz neu) – Auto-DJ spielt die Titel der Reihe nach
+          und blendet über. Reihenfolge: Titel wählen → ↑ ↓.</p>
       </div>
       <p class="klein" id="mixxx-hinweis" hidden>Das DJ-Pult läuft: Änderungen an Tags werden beim nächsten Start übernommen. Neue Titel: „In Mixxx übernehmen“.</p>
       <table>
@@ -185,6 +197,7 @@
           <th class="box"><input type="checkbox" id="alle"></th><th style="width:28px"></th>
           <th data-sort="titel">Titel</th><th data-sort="az">Interpret</th><th data-sort="album" class="ausblendbar">Album</th>
           <th class="ausblendbar">Genre</th><th data-sort="bpm">BPM</th><th>Tonart</th><th data-sort="sterne">★</th><th>Dauer</th>
+          <th data-sort="groesse" class="ausblendbar">Größe</th>
         </tr></thead>
         <tbody id="liste"></tbody>
       </table>
@@ -231,6 +244,11 @@
     <!-- SPEICHER -->
     <section class="seite" id="s-speicher">
       <h1>Speicher</h1>
+      <div class="reihe" style="margin-bottom:10px">
+        <button id="sp-gross">♪ Musik nach Größe sortiert</button>
+        <button id="sp-selten">♪ Selten gespielte Musik</button>
+        <span class="klein">– dort auch Tags, Sterne, Playlists, Verschieben und Löschen</span>
+      </div>
       <iframe id="speicher-rahmen" style="width:100%; height:calc(100vh - 120px); border:1px solid var(--line); border-radius:12px; background:var(--bg)"></iframe>
     </section>
 
@@ -280,8 +298,9 @@
   <button id="a-stems">≋ Stems erzeugen</button>
   <button id="a-analyse">♩ Neu analysieren</button>
   <button id="a-verschieben">↦ Verschieben</button>
-  <button id="a-kiste">＋ In Kiste</button>
-  <button id="a-raus" hidden>− Aus Kiste</button>
+  <button id="a-pl">＋ In Playlist</button>
+  <button id="a-hoch" hidden>↑</button><button id="a-runter" hidden>↓</button>
+  <button id="a-raus" hidden>− Aus Playlist</button>
   <button id="a-deckA">→ Deck A</button><button id="a-deckB">→ Deck B</button>
   <button id="a-laden">⇩ Herunterladen</button>
   <button id="a-loeschen" class="gefahr">🗑 Löschen</button>
@@ -313,14 +332,13 @@
     <button id="d-v-ab">Abbrechen</button><button class="haupt" id="d-v-ok">Verschieben</button>
   </div>
 </dialog>
-<dialog id="d-kiste">
-  <h2>In eine Kiste legen</h2>
-  <p class="klein">Kisten sammeln Titel für ein Set – in Mixxx links unter „Plattenkisten“ (auch für Auto-DJ).</p>
-  <div id="d-k-liste" class="reihe" style="margin:8px 0"></div>
-  <label>oder neue Kiste</label><input id="d-k-neu" placeholder="z. B. Feuerinsel Donnerstag">
-  <div class="reihe" style="margin-top:14px; justify-content:space-between">
-    <button class="gefahr" id="d-k-weg" hidden>🗑 Diese Kiste löschen</button>
-    <span><button id="d-k-ab">Abbrechen</button> <button class="haupt" id="d-k-ok">Neue Kiste anlegen</button></span>
+<dialog id="d-pl">
+  <h2>In eine Playlist</h2>
+  <p class="klein">Playlists sammeln Titel für ein Set – in Mixxx links unter „Playlisten“. ▶ Abspielen startet sie im DJ-Pult (Auto-DJ).</p>
+  <div id="d-pl-liste" class="reihe" style="margin:8px 0"></div>
+  <label>oder neue Playlist</label><input id="d-pl-neu" placeholder="z. B. Feuerinsel Donnerstag" maxlength="48">
+  <div class="reihe" style="margin-top:14px; justify-content:flex-end">
+    <button id="d-pl-ab">Abbrechen</button> <button class="haupt" id="d-pl-ok">Neue Playlist anlegen</button>
   </div>
 </dialog>
 <dialog id="d-pin">
@@ -422,10 +440,10 @@ $$("[data-modus]").forEach(b => b.onclick = async () => {
 $$("[data-dj]").forEach(b => b.onclick = () => tu("/api/dj", { befehl: b.dataset.dj }));
 
 // ---- Musik
-let TITEL = [], GESAMT = 0, WAHL = new Map(), SORT = "az", KISTEN = [];
+let TITEL = [], GESAMT = 0, WAHL = new Map(), SORT = "az", PLAYLISTS = [];
 async function musikLaden(mehr) {
   const start = mehr ? TITEL.length : 0;
-  const q = new URLSearchParams({ q: $("#suche").value, sort: SORT, ordner: $("#ordner").value, kiste: $("#kiste").value, start, limit: 300 });
+  const q = new URLSearchParams({ q: $("#suche").value, sort: SORT, ordner: $("#ordner").value, playlist: $("#playlist").value, start, limit: 300 });
   let j;
   try { j = await api("/api/musik?" + q); } catch (e) { toast(e.message, true); return; }
   TITEL = mehr ? TITEL.concat(j.titel) : j.titel; GESAMT = j.gesamt;
@@ -434,10 +452,12 @@ async function musikLaden(mehr) {
     o.innerHTML = `<option value="">Alle Ordner</option>` + j.ordner.map(x => `<option>${esc(x)}</option>`).join("");
     o.value = alt;
     $("#ordnerliste").innerHTML = j.ordner.map(x => `<option value="${esc(x)}">`).join("");
-    KISTEN = j.kisten || [];
-    const k = $("#kiste"), kalt = k.value;
-    k.innerHTML = `<option value="">Alle Titel</option>` + KISTEN.filter(x => x.id).map(x => `<option value="${x.id}">📦 ${esc(x.name)} (${x.anzahl})</option>`).join("");
-    k.value = kalt;
+    PLAYLISTS = j.playlists || [];
+    const k = $("#playlist"), kalt = k.value;
+    k.innerHTML = `<option value="">Alle Titel</option>` + PLAYLISTS.map(x => `<option value="${x.id}">📃 ${esc(x.name)} (${x.anzahl})</option>`).join("");
+    k.value = PLAYLISTS.some(x => String(x.id) === kalt) ? kalt : "";
+    const pl = PLAYLISTS.find(x => String(x.id) === k.value);
+    $("#pl-leiste").hidden = !pl; if (pl) $("#pl-name").textContent = "📃 " + pl.name;
     $("#genres").innerHTML = [...new Set(TITEL.map(t => t.genre).filter(Boolean))].sort().map(x => `<option value="${esc(x)}">`).join("");
   }
   $("#mixxx-hinweis").hidden = !j.mixxx;
@@ -452,8 +472,9 @@ function zeichnen() {
     <td><button class="spielen" title="Anhören">▶</button></td>
     <td title="${esc(t.pfad)}">${esc(t.title)}${t.neu ? '<span class="marke neu">NEU</span>' : ""}${t.stems ? '<span class="marke stems">STEMS</span>' : ""}</td>
     <td>${esc(t.artist)}</td><td class="ausblendbar">${esc(t.album)}</td><td class="ausblendbar">${esc(t.genre)}</td>
-    <td class="zahl">${t.bpm ? t.bpm.toFixed(1) : ""}</td><td>${esc(t.key)}</td><td>${t.id ? sterne(t) : ""}</td><td class="zahl">${t.dauer ? zeit(t.dauer) : ""}</td></tr>`).join("") ||
-    `<tr><td colspan="10" class="klein" style="padding:30px; text-align:center">Keine Titel gefunden. Musik hochladen: ⇪ Hochladen.</td></tr>`;
+    <td class="zahl">${t.bpm ? t.bpm.toFixed(1) : ""}</td><td>${esc(t.key)}</td><td>${t.id ? sterne(t) : ""}</td><td class="zahl">${t.dauer ? zeit(t.dauer) : ""}</td>
+    <td class="zahl ausblendbar">${gr(t.groesse)}</td></tr>`).join("") ||
+    `<tr><td colspan="11" class="klein" style="padding:30px; text-align:center">Keine Titel gefunden. Musik hochladen: ⇪ Hochladen.</td></tr>`;
   auswahlLeiste();
 }
 $("#liste").addEventListener("click", e => {
@@ -474,29 +495,44 @@ $("#alle").onchange = e => { if (e.target.checked) TITEL.forEach(t => WAHL.set(t
 $$("th[data-sort]").forEach(th => th.onclick = () => { SORT = th.dataset.sort; $("#sortierung").value = SORT; musikLaden(); });
 $("#sortierung").onchange = e => { SORT = e.target.value; musikLaden(); };
 $("#ordner").onchange = () => musikLaden();
-$("#kiste").onchange = () => { WAHL.clear(); musikLaden(); };
-$("#a-kiste").onclick = () => {
-  const ids = [...WAHL.values()].filter(t => t.id).map(t => t.id);
-  if (!ids.length) return toast("Nur Titel, die schon in Mixxx sind (ohne NEU), können in eine Kiste", true);
-  $("#d-k-liste").innerHTML = KISTEN.filter(x => x.id).map(x => `<button data-k="${x.id}">📦 ${esc(x.name)}</button>`).join("") || `<span class="klein">Noch keine Kisten.</span>`;
-  $("#d-k-weg").hidden = !$("#kiste").value; $("#d-k-neu").value = ""; $("#d-kiste").showModal();
+$("#playlist").onchange = () => { WAHL.clear(); if ($("#playlist").value) { SORT = "az"; } musikLaden(); };
+const gewaehlteIds = () => [...WAHL.values()].filter(t => t.id).map(t => t.id);
+$("#a-pl").onclick = () => {
+  if (!gewaehlteIds().length) return toast("Nur Titel, die schon in Mixxx sind (ohne NEU), können in eine Playlist", true);
+  $("#d-pl-liste").innerHTML = PLAYLISTS.map(x => `<button data-pl="${x.id}">📃 ${esc(x.name)}</button>`).join("") || `<span class="klein">Noch keine Playlists.</span>`;
+  $("#d-pl-neu").value = ""; $("#d-pl").showModal();
 };
-$("#d-k-liste").onclick = async e => {
-  const b = e.target.closest("[data-k]"); if (!b) return; $("#d-kiste").close();
-  await tu("/api/kiste", { was: "hinzu", kiste: +b.dataset.k, ids: [...WAHL.values()].filter(t => t.id).map(t => t.id) }); musikLaden();
+$("#d-pl-liste").onclick = async e => {
+  const b = e.target.closest("[data-pl]"); if (!b) return; $("#d-pl").close();
+  await tu("/api/playlist", { was: "hinzu", playlist: +b.dataset.pl, ids: gewaehlteIds() }); musikLaden();
 };
-$("#d-k-ok").onclick = async () => {
-  const name = $("#d-k-neu").value.trim(); if (!name) return toast("Name für die neue Kiste fehlt", true);
-  $("#d-kiste").close(); await tu("/api/kiste", { was: "neu", name, ids: [...WAHL.values()].filter(t => t.id).map(t => t.id) }); musikLaden();
+$("#d-pl-ok").onclick = async () => {
+  const name = $("#d-pl-neu").value.trim(); if (!name) return toast("Name für die neue Playlist fehlt", true);
+  $("#d-pl").close(); await tu("/api/playlist", { was: "neu", name, ids: gewaehlteIds() }); musikLaden();
 };
-$("#d-k-ab").onclick = () => $("#d-kiste").close();
-$("#d-k-weg").onclick = async e => {
+$("#d-pl-ab").onclick = () => $("#d-pl").close();
+$("#a-raus").onclick = async () => { await tu("/api/playlist", { was: "entfernen", playlist: +$("#playlist").value, ids: gewaehlteIds() }); WAHL.clear(); musikLaden(); };
+async function verschiebenPl(r) {
+  const gew = new Set(gewaehlteIds()), ids = TITEL.map(t => t.id);
+  if (r < 0) { for (let i = 1; i < ids.length; i++) if (gew.has(ids[i]) && !gew.has(ids[i - 1])) [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; }
+  else { for (let i = ids.length - 2; i >= 0; i--) if (gew.has(ids[i]) && !gew.has(ids[i + 1])) [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]]; }
+  await api("/api/playlist", { was: "reihenfolge", playlist: +$("#playlist").value, ids }).catch(e => toast(e.message, true));
+  musikLaden();
+}
+$("#a-hoch").onclick = () => verschiebenPl(-1);
+$("#a-runter").onclick = () => verschiebenPl(1);
+$("#pl-spielen").onclick = () => tu("/api/playlist/abspielen", { playlist: +$("#playlist").value });
+$("#pl-zufall").onclick = () => tu("/api/playlist/abspielen", { playlist: +$("#playlist").value, zufall: true });
+$("#pl-umbenennen").onclick = async () => {
+  const pl = PLAYLISTS.find(x => String(x.id) === $("#playlist").value); const name = prompt("Neuer Name", pl ? pl.name : "");
+  if (name && name.trim()) { await tu("/api/playlist", { was: "umbenennen", playlist: +$("#playlist").value, name: name.trim() }); musikLaden(); }
+};
+$("#pl-weg").onclick = async e => {
   const b = e.target;
-  if (!b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = "Wirklich löschen?"; return; }
-  b.classList.remove("frage"); b.textContent = "🗑 Diese Kiste löschen"; $("#d-kiste").close();
-  await tu("/api/kiste", { was: "loeschen", kiste: +$("#kiste").value }); $("#kiste").value = ""; musikLaden();
+  if (!b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = "Wirklich löschen?"; setTimeout(() => { b.classList.remove("frage"); b.textContent = "🗑 Playlist löschen"; }, 4000); return; }
+  b.classList.remove("frage"); b.textContent = "🗑 Playlist löschen";
+  await tu("/api/playlist", { was: "loeschen", playlist: +$("#playlist").value }); $("#playlist").value = ""; musikLaden();
 };
-$("#a-raus").onclick = async () => { await tu("/api/kiste", { was: "entfernen", kiste: +$("#kiste").value, ids: [...WAHL.values()].filter(t => t.id).map(t => t.id) }); WAHL.clear(); musikLaden(); };
 let suchT; $("#suche").oninput = () => { clearTimeout(suchT); suchT = setTimeout(() => musikLaden(), 250); };
 $("#mehr").onclick = () => musikLaden(true);
 
@@ -508,7 +544,8 @@ function auswahlLeiste() {
   $("#a-analyse").disabled = !mitId.length || ST.mixxx;
   $("#a-tags").disabled = !n;
   $("#a-laden").hidden = n !== 1;
-  $("#a-raus").hidden = !$("#kiste").value;
+  const inPl = !!$("#playlist").value;
+  $("#a-raus").hidden = $("#a-hoch").hidden = $("#a-runter").hidden = !inPl;
 }
 $("#a-nichts").onclick = () => { WAHL.clear(); $("#alle").checked = false; zeichnen(); };
 $("#a-stems").onclick = async () => { await tu("/api/musik/stems", { pfade: [...WAHL.keys()] }); };
@@ -653,6 +690,8 @@ async function systemLaden(frisch) {
     $("#wache").textContent = d.wache || "–";
   } catch (e) { }
 }
+$("#sp-gross").onclick = () => { SORT = "groesse"; $("#sortierung").value = SORT; geh("musik"); };
+$("#sp-selten").onclick = () => { SORT = "selten"; $("#sortierung").value = SORT; geh("musik"); };
 $("#upd-pruefen").onclick = () => systemLaden(true);
 $("#upd-zs").onclick = async () => { await tu("/api/update", { was: "zynsimple" }); };
 $("#upd-bb").onclick = async () => { await tu("/api/update", { was: "barden" }); };
