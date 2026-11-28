@@ -277,6 +277,8 @@ class Menue:
             return self.zeichnen_hilfe()
         if self.seite == "regler":
             return self.zeichnen_regler()
+        if self.seite == "programme":
+            return self.zeichnen_programme()
         if self.seite == "updates":
             return self.zeichnen_updates()
         if self.seite == "tasten":
@@ -325,7 +327,7 @@ class Menue:
                        ("importieren", "⇩  Musik auf den Zynthian", "alle Musik vom Stick, egal welcher Ordner · nur Neues wird kopiert", None, False)]),
             ("HILFE", [("ton", "⚠  Kein Ton?", self.ton_sub(), ROT if ton_problem() else None, False),
                        ("hilfe", "?  So geht's", "Tasten und Regler auf einen Blick", GOLD, False),
-                       ("zynthian", "◼  Zum Mischpult", "Instrumente · auch: CTRL 1,5 s halten", None, False)]),
+                       ("programme", "⇄  Programme", "Mischpult · Barden Beats · Bard Hero · Tekk-Maschine", GOLD, False)]),
             ("SYSTEM", [("updates", "⬇  Updates", "ZynSimple · Zynthian · Barden Beats", None, False),
                         ("neustart", "↻  Neu starten", "speichert vorher", None, False),
                         ("aus", "⏻  Ausschalten", "speichert vorher", ROT, False)]),
@@ -445,6 +447,26 @@ class Menue:
                 self.kachel(x0 + 3, y0 + 3, x0 + cw - 3, y0 + ch - 3, "tz:" + phys, tb.ANZEIGE.get(phys, phys), sub,
                             GOLD if phys == jetzt else None, phys == jetzt)
 
+    def zeichnen_programme(self):
+        """Zu den anderen Programmen auf dem Zynthian wechseln."""
+        cv, W, H = self.cv, self.W, self.H
+        cv.create_text(18, 26, anchor="w", text="⇄ Programme", font=(SCHRIFT, 18, "bold"), fill=GOLD)
+        self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
+        da = lambda b: os.path.exists(b)  # noqa: E731
+        items = [("zynthian", "🎛  Mischpult", "Instrumente, Effekte, Looper · auch: CTRL 1,5 s halten")]
+        if os.path.exists(IMRES):
+            items.append(("imres", "♫  Barden Beats", "Bühne & Klangwelten"))
+        items.append(("bardhero", "🎸  Bard Hero", "Rhythmusspiel mit der Keytar"
+                      + ("" if da("/usr/local/bin/bard-hero") else " · wird beim ersten Mal geladen (Internet)")))
+        items.append(("tekk", "♬  Tekk-Maschine", "Groovebox: Tekk, Techno, Psy"
+                      + ("" if da("/usr/local/bin/tekk-maschine") else " · wird beim ersten Mal geladen (Internet)")))
+        cols = 2
+        rows = (len(items) + 1) // 2
+        kw, kh = (W - 24) / cols, (H - 70) / rows
+        for j, (key, t, sub) in enumerate(items):
+            x0, y0 = 12 + (j % cols) * kw, 58 + (j // cols) * kh
+            self.kachel(x0 + 4, y0 + 4, x0 + kw - 4, y0 + kh - 8, key, t, sub, GOLD if j == 0 else None)
+
     def zeichnen_updates(self):
         cv, W, H = self.cv, self.W, self.H
         cv.create_text(18, 26, anchor="w", text="⬇ Updates", font=(SCHRIFT, 18, "bold"), fill=GOLD)
@@ -495,7 +517,7 @@ class Menue:
                                 if ok else "DJ-Pult antwortet nicht – läuft Mixxx?")
             self.root.update()
             self.root.after(1600, self.schliessen)
-        elif key in ("hilfe", "updates", "regler"):
+        elif key in ("hilfe", "updates", "regler", "programme"):
             self.seite = key
             self.fokus = 0
             self.zeichnen()

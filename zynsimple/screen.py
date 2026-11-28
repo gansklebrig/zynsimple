@@ -100,8 +100,10 @@ class zynsimple_screen(zynthian_gui_base):
         try:
             from . import spiel
             self.spiel_installed = spiel.eingerichtet()
+            self.tekk_installed = spiel.eingerichtet("tekk")
         except Exception:
             self.spiel_installed = False
+            self.tekk_installed = False
         self.help_anchors = []
         self.help_page = 0
         self.warn = None
@@ -184,6 +186,8 @@ class zynsimple_screen(zynthian_gui_base):
     def _fokus_zeichnen(self):
         if not getattr(self, "fokus_aktiv", False) or self.mode not in self.FOKUS_MODES:
             return
+        if self.mode == "stick":                 # eigener Cursor über die Zeilen (rollt mit)
+            return self._stick_rahmen()
         z = self._fokus_ziele()
         if not z:
             return
@@ -217,6 +221,8 @@ class zynsimple_screen(zynthian_gui_base):
         return False
 
     def fokus_linear(self, schritt):
+        if self.mode == "stick":
+            return self.stick_nav(1 if schritt > 0 else -1)
         z = self._fokus_ziele()
         if not z:
             return
@@ -232,6 +238,8 @@ class zynsimple_screen(zynthian_gui_base):
         self._fokus_neu()
 
     def fokus_richtung(self, richtung):
+        if self.mode == "stick":
+            return self.stick_nav({"UP": -1, "DOWN": 1}.get(richtung, richtung))
         z = self._fokus_ziele()
         if not z:
             return
@@ -259,6 +267,8 @@ class zynsimple_screen(zynthian_gui_base):
         self._fokus_neu()
 
     def fokus_ausloesen(self):
+        if self.mode == "stick":
+            return self.stick_nav("SEL")
         z = self._fokus_ziele()
         if not z:
             return
@@ -689,7 +699,7 @@ class zynsimple_screen(zynthian_gui_base):
     def open_stick(self, pfad=None, bereich=None):
         """Stick durchblättern (Musik übernehmen) – oder mit bereich („musik“/„aufnahmen“) Eigenes zum Löschen."""
         self.stick = {"pfad": pfad, "daten": None, "wahl": set(), "seite": 0, "fehler": None, "neu": False,
-                      "summe": None, "erst": pfad is None, "bereich": bereich, "frage": None}
+                      "summe": None, "erst": pfad is None, "bereich": bereich, "frage": None, "cur": 0, "start": 0}
         self.mode = "stick"
         self.fokus_i = 0
         self._stick_laden(pfad)
@@ -698,6 +708,7 @@ class zynsimple_screen(zynthian_gui_base):
     def _stick_laden(self, pfad):
         st = self.stick
         st["daten"], st["fehler"], st["pfad"], st["seite"] = None, None, pfad, 0
+        st["cur"], st["start"] = 0, 0
 
         def lauf():
             try:
@@ -720,15 +731,29 @@ class zynsimple_screen(zynthian_gui_base):
         threading.Thread(target=lauf, daemon=True).start()
 
     def _stick_summe(self):
+        """Größe der Auswahl – im Hintergrund (große Ordner zu zählen dauert, die Bedienung soll nicht hängen)."""
         st = self.stick
-        try:
-            from . import dj
-            if st.get("bereich"):
-                st["summe"] = dj.speicher_modul().summe(st["bereich"], st["wahl"]) if st["wahl"] else None
-            else:
-                st["summe"] = dj.stick_modul().summe(st["wahl"]) if st["wahl"] else None
-        except Exception:
+        wahl = set(st["wahl"])
+        if not wahl:
             st["summe"] = None
+            return
+        st["summe"] = {"rechnet": True}
+        st["summe_nr"] = st.get("summe_nr", 0) + 1
+        nr = st["summe_nr"]
+
+        def lauf():
+            try:
+                from . import dj
+                if st.get("bereich"):
+                    r = dj.speicher_modul().summe(st["bereich"], wahl)
+                else:
+                    r = dj.stick_modul().summe(wahl)
+            except Exception:
+                r = None
+            if st.get("summe_nr") == nr:           # nur das Neueste zeigen
+                st["summe"] = r
+                st["neu"] = True
+        threading.Thread(target=lauf, daemon=True).start()
 
     def _stick_gewaehlt(self, pfad):
         """Gewählt – selbst oder weil ein Ordner darüber gewählt ist."""
@@ -767,7 +792,25 @@ class zynsimple_screen(zynthian_gui_base):
         rh = max(46, int(H / 9.5))
         pro = max(1, int((y1 - y0) // rh))
         seiten = max(1, math.ceil(len(zeilen) / pro))
-        st["seite"] = min(st["seite"], seiten - 1)
+        # Liste rollt zeilenweise mit dem Cursor mit (statt seitenweise umzuschalten)
+        st["n_zeilen"], st["pro"] = len(zeilen), pro
+        ziel = st.pop("ziel_pfad", None)        # nach „hoch“: der Cursor steht wieder auf dem Ordner, aus dem man kam
+        if ziel:
+            for i, (a_, e_) in enumerate(zeilen):
+                if a_ == "eintrag" and e_["pfad"] == ziel:
+                    st["cur"] = i
+                    break
+        cur = st.get("cur", 0)
+        start = min(st.get("start", 0), max(0, len(zeilen) - pro))
+        if cur < len(zeilen):
+            if cur < start:
+                start = cur
+            elif cur >= start + pro:
+                start = cur - pro + 1
+        st["start"] = max(0, start)
+        st["seite"] = st["start"] // pro
+        st["zeilen_rect"] = {}
+        st["zeilen_art"] = [(a, e) for a, e in zeilen]
         if not d["eintraege"] and loesch:
             cv.create_text(W / 2, (y0 + y1) / 2, text="Hier ist nichts (mehr).", font=self.f_mid, fill=P["tx2"])
         elif not d["eintraege"]:
@@ -777,8 +820,9 @@ class zynsimple_screen(zynthian_gui_base):
             cv.create_text(W / 2, (y0 + y1) / 2 + 10, text="\n\n".join(diag), font=self.f_small, fill=P["champ"],
                            width=W - 80, justify="center")
             self._tbtn(W / 2 - 110, y1 - 52, W / 2 + 110, y1 - 4, "⟳ Nochmal suchen", "k_neu", font=self.f_small)
-        for k, (art, e) in enumerate(zeilen[st["seite"] * pro:(st["seite"] + 1) * pro]):
+        for k, (art, e) in enumerate(zeilen[st["start"]:st["start"] + pro]):
             ya, yb = y0 + k * rh + 2, y0 + (k + 1) * rh - 2
+            st["zeilen_rect"][st["start"] + k] = (14, ya, W - 14, yb)
             if art == "hoch":
                 self._tbtn(14, ya, W - 14, yb, "⟵  zurück zum Speicher" if loesch and d.get("eltern") is None
                            else "⟵  eine Ebene hoch", "k_hoch", font=self.f_small)
@@ -814,9 +858,12 @@ class zynsimple_screen(zynthian_gui_base):
         bx = 14
         if seiten > 1:
             self._tbtn(bx, by0, bx + 56, by1, "▲", "k_seite", -1, font=self.f_small)
-            cv.create_text(bx + 92, (by0 + by1) / 2, text=f"{st['seite'] + 1}/{seiten}", font=self.f_tiny, fill=P["tx2"])
+            bis = min(len(zeilen), st["start"] + pro)
+            cv.create_text(bx + 92, (by0 + by1) / 2, text=f"{st['start'] + 1}–{bis}\nvon {len(zeilen)}", font=self.f_tiny,
+                           fill=P["tx2"], justify="center")
             self._tbtn(bx + 128, by0, bx + 184, by1, "▼", "k_seite", 1, font=self.f_small)
             bx += 196
+        leiste_ab = len(self.trk_hits)
         self._tbtn(bx, by0, bx + 130, by1, "Alle hier", "k_alle", font=self.f_small)
         bx += 138
         su = st.get("summe")
@@ -824,7 +871,9 @@ class zynsimple_screen(zynthian_gui_base):
             self._tbtn(bx, by0, bx + 100, by1, "Nichts", "k_nichts", font=self.f_small)
             bx += 108
         lw = 230
-        if su:
+        if su and su.get("rechnet"):
+            cv.create_text((bx + W - lw - 20) / 2, (by0 + by1) / 2, text="zähle …", font=self.f_tiny, fill=P["tx2"])
+        elif su:
             txt = f"{su['titel']} Titel · {gr(su['bytes'])}" + (f"\n{su['neu']} neu" if su["da"] else "")
             cv.create_text((bx + W - lw - 20) / 2, (by0 + by1) / 2, text=txt, font=self.f_tiny, fill=P["champ"],
                            justify="center")
@@ -841,6 +890,74 @@ class zynsimple_screen(zynthian_gui_base):
         else:
             self.rrect(W - lw - 14, by0, W - 14, by1, 14, fill=P["card"], outline=P["line"])
             cv.create_text(W - lw / 2 - 14, (by0 + by1) / 2, text=knopf, font=self.f_mid, fill=P["tx2"])
+        # Knöpfe unten (ohne ▲ ▼ – das macht der Cursor selbst) für die Bedienung mit Regler/Pfeilen
+        st["leiste"] = [h for h in self.trk_hits[leiste_ab:] if h[4] != "k_seite"]
+        self._stick_rahmen()
+
+    # ---- Bedienung mit Regler/Pfeilen: Cursor über die Zeilen, dann die Knöpfe unten; nur der Rahmen wandert
+    def _stick_rahmen(self):
+        st = self.stick
+        self.canvas.delete("fokusrahmen")
+        if not getattr(self, "fokus_aktiv", False) or not st.get("daten"):
+            return
+        cur, n = st.get("cur", 0), st.get("n_zeilen", 0)
+        if cur < n:
+            r = st.get("zeilen_rect", {}).get(cur)
+        else:
+            leiste = st.get("leiste") or []
+            r = leiste[min(cur - n, len(leiste) - 1)][:4] if leiste else None
+        if r:
+            x0, y0, x1, y1 = r
+            self.rrect(x0 - 3, y0 - 3, x1 + 3, y1 + 3, 12, fill="", outline=P["gold2"], width=4, tags="fokusrahmen")
+
+    def stick_nav(self, was):
+        """was: +1/-1 (Regler, ▲▼), "LEFT", "RIGHT", "SEL"."""
+        st = self.stick
+        if not st.get("daten"):
+            return
+        if not getattr(self, "fokus_aktiv", False):
+            self.fokus_aktiv = True
+            return self._stick_rahmen()
+        n, leiste = st.get("n_zeilen", 0), st.get("leiste") or []
+        gesamt = n + len(leiste)
+        cur = min(st.get("cur", 0), max(0, gesamt - 1))
+        zeile = st["zeilen_art"][cur] if cur < n else None
+        if was in (1, -1):
+            neu = max(0, min(gesamt - 1, cur + was))
+            if neu == cur:
+                return
+            st["cur"] = neu
+            alt_start = st.get("start", 0)
+            if neu < n and not (alt_start <= neu < alt_start + st.get("pro", 1)):
+                return self.draw_stick()            # Liste rollt um eine Zeile
+            return self._stick_rahmen()             # sonst wandert nur der Rahmen
+        if was == "LEFT":
+            if cur >= n and cur > n:
+                st["cur"] = cur - 1
+                return self._stick_rahmen()
+            return self._stick_hoch()
+        if was == "RIGHT":
+            if cur >= n:
+                st["cur"] = min(gesamt - 1, cur + 1)
+                return self._stick_rahmen()
+            if zeile and zeile[0] == "eintrag" and zeile[1]["ordner"]:
+                return self._stick_tippen("k_auf", zeile[1]["pfad"])
+            return
+        if was == "SEL":
+            if cur >= n:
+                h = leiste[cur - n]
+                return self._stick_tippen(h[4], h[5])
+            if zeile[0] == "hoch":
+                return self._stick_hoch()
+            return self._stick_tippen("k_wahl", zeile[1]["pfad"])
+
+    def _stick_tippen(self, art, extra):
+        class E:
+            pass
+        e = E()
+        self.trk_hits = [(0, 0, 10, 10, art, extra)]
+        e.x, e.y = 5, 5
+        self.stick_press(e)
 
     def stick_press(self, ev):
         h = None
@@ -862,8 +979,9 @@ class zynsimple_screen(zynthian_gui_base):
             self.fokus_i = 0
             self._stick_laden(extra)
         elif art == "k_seite":
-            st["seite"] = max(0, st["seite"] + extra)
-            self.fokus_i = 0
+            pro = st.get("pro", 1)
+            st["start"] = max(0, min(st.get("n_zeilen", 0) - pro, st.get("start", 0) + extra * pro))
+            st["cur"] = st["start"]
         elif art == "k_wahl":
             from . import dj
             st["frage"] = None
@@ -922,7 +1040,9 @@ class zynsimple_screen(zynthian_gui_base):
         if self.stick.get("bereich"):
             if d.get("eltern"):
                 self.fokus_i = 0
+                von = self.stick.get("pfad")
                 self._stick_laden(d["eltern"])
+                self.stick["ziel_pfad"] = von
                 return self.draw_stick()
             return self.open_speicher()
         if d.get("eltern") is None:
@@ -935,7 +1055,9 @@ class zynsimple_screen(zynthian_gui_base):
             except Exception:
                 return self.close_stick()
         self.fokus_i = 0
+        von = self.stick.get("pfad")
         self._stick_laden(d["eltern"] or None)
+        self.stick["ziel_pfad"] = von
         self.draw_stick()
 
     # ------------------------------------------------------------------
@@ -2398,6 +2520,8 @@ class zynsimple_screen(zynthian_gui_base):
                  ("idle", "Bühnenbild", "Animation jetzt zeigen"),
                  ("settings", "⚙ Einstellungen", "Tonart, Takt, Geräte, DJ-Pult, Tasten belegen …"),
                  ("close", "Zurück", "")]
+        items.insert(0, ("tekk", "♬ Tekk-Maschine", "Groovebox: Beats, Psy, Tekk"
+                         + ("" if getattr(self, "tekk_installed", False) else " · wird beim ersten Mal geladen")))
         items.insert(0, ("bardhero", "🎸 Bard Hero", "Rhythmusspiel mit der Keytar"
                          + ("" if getattr(self, "spiel_installed", False) else " · wird beim ersten Mal geladen")))
         if self.dj_installed:
@@ -2417,6 +2541,8 @@ class zynsimple_screen(zynthian_gui_base):
                 items.append(("imres", "♫ Barden Beats", "Bühne & Klangwelten im Vollbild"))
             items.append(("bardhero", "🎸 Bard Hero", "Rhythmusspiel mit der Keytar"
                           + ("" if getattr(self, "spiel_installed", False) else " · wird beim ersten Mal geladen")))
+            items.append(("tekk", "♬ Tekk-Maschine", "Groovebox: Beats, Tekk, Psy"
+                          + ("" if getattr(self, "tekk_installed", False) else " · wird beim ersten Mal geladen")))
             items.append(("update", f"⬇ Update {upd}" if upd else "⬇ ZynSimple aktualisieren",
                           f"du hast {self._version()} · holt die neueste Version, startet danach neu"))
         cols = 3 if (apps and len(items) > 4) else 2 if apps else (4 if len(items) > 6 else 3)
@@ -2424,7 +2550,7 @@ class zynsimple_screen(zynthian_gui_base):
         gw, gh = (W - 40) / cols, (H - 70) / rows
         for k, (art, title, sub) in enumerate(items):
             cx, cy = 20 + (k % cols) * gw, 52 + (k // cols) * gh
-            gold = art in ("imres", "djpult", "djimport", "bardhero", "mischpult") or (art in ("settings", "update") and upd)
+            gold = art in ("imres", "djpult", "djimport", "bardhero", "tekk", "mischpult") or (art in ("settings", "update") and upd)
             self.rrect(cx + 5, cy + 5, cx + gw - 5, cy + gh - 5, 14, fill=P["card2"] if not gold else "#2a2014",
                        outline=P["gold"] if gold else P["line"], width=2 if gold else 1)
             cv.create_text(cx + gw / 2, cy + gh * 0.42, text=title, font=self.f_big if apps else self.f_mid, fill=P["champ"],
@@ -2560,6 +2686,9 @@ class zynsimple_screen(zynthian_gui_base):
                 elif art == "bardhero":
                     from . import start_spiel
                     return start_spiel(self.zyngui)
+                elif art == "tekk":
+                    from . import start_spiel
+                    return start_spiel(self.zyngui, wer="tekk")
                 elif art == "newtrack":
                     self.open_newtrack()
                 elif art == "idle":

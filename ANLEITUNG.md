@@ -73,6 +73,20 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.37 – Versionsanzeige stimmt, Tekk-Maschine überall, Speicher flüssig
+
+- **Die Versionsnummer stimmt wieder.** Seit 6.30 stand im Mischpult immer „6.29“, obwohl die neuen Versionen
+  installiert waren – deshalb sah es so aus, als würde das Update zurückspringen. Die Nummer kommt jetzt aus einer Stelle.
+- **♬ Tekk-Maschine** startet aus allen Programmen: Mischpult (⋯ und ⇄ Apps), DJ-Pult (☰ → ⇄ Programme),
+  Barden Beats (System-Menü) und der Zentrale. Beim ersten Mal wird sie von GitHub geladen und eingerichtet (mit Anzeige).
+  Auch als „Nach dem Einschalten“ wählbar.
+- **DJ-Menü:** neue Seite ⇄ Programme (Mischpult, Barden Beats, Bard Hero, Tekk-Maschine).
+- **Speicher → Durchsehen / Musik übernehmen:** Mit Regler oder ▲▼ wandert nur noch der Rahmen, die Liste rollt
+  zeilenweise mit (kein Neuaufbau der ganzen Seite). ▶ öffnet einen Ordner, ◀ geht zurück – der Cursor steht dann
+  wieder auf dem Ordner, aus dem man kam. SEL oder Regler drücken = an-/abwählen. Die Größe der Auswahl wird im
+  Hintergrund gezählt, die Bedienung hängt dabei nicht mehr.
+- **Handy-Seite → Extras:** „🖥 Zentrale öffnen“ und „⇩ Für Windows (Starter)“.
+
 ## Neu in Version 6.36 – Zentrale überall auffindbar
 
 - Die Adresse der Zynthian-Zentrale steht jetzt auch im DJ-Menü oben („Am PC: …:8091“) und am Zynthian unter ⋯ → ? Hilfe.

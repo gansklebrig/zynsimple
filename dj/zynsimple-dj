@@ -5,6 +5,7 @@
 #   zynsimple-dj dj             DJ-Pult starten (Zynthian-Oberfläche und JACK pausieren)
 #   zynsimple-dj zynthian       zurück zur Zynthian-Oberfläche (Mixxx wird sauber beendet)
 #   zynsimple-dj imres          weiter zu Barden Beats (wenn installiert)
+#   zynsimple-dj bardhero|tekk  weiter zu Bard Hero / Tekk-Maschine (beim ersten Mal übers Mischpult geladen)
 #   zynsimple-dj aus            Mixxx sauber beenden und ausschalten
 #   zynsimple-dj neustart       Mixxx sauber beenden und neu starten
 #   zynsimple-dj update-zynsimple|update-zynthian|update-barden   Updates aus dem System-Menü (BACK 3 s)
@@ -128,6 +129,17 @@ case "$1" in
     mixxx_beenden
     exec "$IMRES_MODUS" imres
     ;;
+  bardhero|tekk)
+    # andere App: ist sie fertig eingerichtet, direkt starten – sonst übers Mischpult (dort wird sie mit Anzeige geladen)
+    B=/usr/local/bin/bard-hero; [ "$1" = tekk ] && B=/usr/local/bin/tekk-maschine
+    if [ -x "$B" ] && "$B" bereit >/dev/null 2>&1; then
+      echo "$1" > "$ZIEL"
+      mixxx_beenden
+      exec "$B" start
+    fi
+    echo "$1" > /run/zynsimple-start-aktion
+    exec "$0" zynthian
+    ;;
   aus)
     echo aus > "$ZIEL"
     mixxx_beenden
@@ -164,8 +176,8 @@ case "$1" in
     fi
     sleep 3
     Z=$(cat "$ZIEL" 2>/dev/null); rm -f "$ZIEL"
-    case "$Z" in imres|aus) exit 0 ;; esac
-    for D in zynthian imres-buehne zynsimple-dj; do
+    case "$Z" in imres|aus|bardhero|tekk) exit 0 ;; esac
+    for D in zynthian imres-buehne zynsimple-dj bard-hero tekk-maschine; do
       case "$(systemctl is-active "$D" 2>/dev/null)" in active|activating|reloading) exit 0 ;; esac
     done
     systemctl list-jobs --no-legend 2>/dev/null | grep -q -E "zynthian.service|imres-buehne.service|zynsimple-dj.service|poweroff" && exit 0

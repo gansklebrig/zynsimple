@@ -381,7 +381,9 @@
     <h2>🖥 Zynthian-Zentrale</h2>
     <p>Das Programm für den Computer: Musik hochladen, sortieren, Tags und Sterne ändern, Stems erzeugen, Aufnahmen holen,
       Updates – und Fernbedienung. Läuft immer, auch im DJ-Pult und in Barden Beats.</p>
-    <div class="line"><a class="btn sec" id="zentrale-link" href="#">🖥 Zentrale öffnen</a></div>
+    <div class="line"><a class="btn sec" id="zentrale-link" href="#">🖥 Zentrale öffnen</a>
+      <a class="btn sec" id="zentrale-win" href="#">⇩ Für Windows (Starter)</a></div>
+    <p class="hint">Am PC im Browser öffnen und oben in der Adressleiste „App installieren“ wählen – dann ist es ein eigenes Programm.</p>
   </div>
   <div class="card">
     <h2>💾 Speicher</h2>
@@ -1028,7 +1030,9 @@
   }
 
   // ---- Extras ----
-  { const z = document.getElementById("zentrale-link"); if (z) z.href = location.protocol + "//" + location.hostname + ":8091/"; }
+  { const z = document.getElementById("zentrale-link"), w = document.getElementById("zentrale-win");
+    if (z) z.href = location.protocol + "//" + location.hostname + ":8091/";
+    if (w) w.href = location.protocol + "//" + location.hostname + ":8091/starter/windows"; }
   let lastStrips = [], extrasTimer = null;
   async function extrasLoad() {
     clearInterval(extrasTimer);

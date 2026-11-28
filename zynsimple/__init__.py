@@ -11,9 +11,23 @@ import os
 
 log = logging.getLogger("zynsimple")
 
-VERSION = "6.29"
-
 HOME_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _version_lesen():
+    """Die Version steht in der Datei VERSION (eine Stelle für alles – Update-Prüfung, Anzeige, Handy-Seite)."""
+    for pfad in (os.path.join(HOME_DIR, "VERSION"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION")):
+        try:
+            with open(pfad, encoding="utf-8") as f:
+                v = f.read().strip()
+            if v:
+                return v
+        except OSError:
+            pass
+    return "6.37"
+
+
+VERSION = _version_lesen()
 CONFIG_FILE = os.path.join(HOME_DIR, "zynsimple.json")
 
 DEFAULTS = {
@@ -253,6 +267,15 @@ def _buehne(zyngui, bridge, settings):
             except Exception as e:
                 log.warning(f"ZynSimple: Bard Hero beim Start: {e}")
         top.after(9000, bh_los)
+    elif modus == "tekk":
+        def tk_los():
+            try:
+                from . import spiel
+                if spiel.eingerichtet("tekk"):
+                    start_spiel(zyngui, wer="tekk")
+            except Exception as e:
+                log.warning(f"ZynSimple: Tekk-Maschine beim Start: {e}")
+        top.after(9000, tk_los)
 
 
 def system_menue(zyngui):
@@ -386,6 +409,8 @@ def _start_aktion(zyngui):
                 adm.update_software()
         elif aktion == "menue":
             system_menue(zyngui)
+        elif aktion in ("bardhero", "tekk"):          # aus DJ-Pult/Barden Beats: App laden/einrichten, dann starten
+            start_spiel(zyngui, wer=aktion)
     try:
         from zyngui import zynthian_gui_config
         zynthian_gui_config.top.after(6000, los)
@@ -551,9 +576,13 @@ def start_dj(zyngui, *a, **k):
     threading.Thread(target=run, daemon=True).start()
 
 
-def start_spiel(zyngui, *a, **k):
-    """Bard Hero starten – beim ersten Mal werden die Pakete installiert (mit Anzeige)."""
+def start_spiel(zyngui, *a, wer="bardhero", **k):
+    """Bard Hero oder die Tekk-Maschine starten – beim ersten Mal werden sie geladen und eingerichtet (mit Anzeige)."""
     scr = zyngui.screens.get(SCREEN_NAME)
+    from . import spiel as _sp
+    name = _sp.APPS[wer]["name"]
+    zurueck = ("im Spiel „Zum Mischpult“ oder BACK 3 s halten" if wer == "bardhero"
+               else "in der Tekk-Maschine ⋯ → Mischpult")
 
     def show(text, sub="", done=False, error=False):
         if scr is not None:
@@ -563,20 +592,20 @@ def start_spiel(zyngui, *a, **k):
 
     def run():
         from . import spiel
-        if not spiel.eingerichtet():
-            show("Bard Hero wird geladen …", "einmalig von GitHub · braucht Internet")
-            ok, msg = spiel.app_laden()
+        if not spiel.eingerichtet(wer):
+            show(f"{name} wird geladen …", "einmalig von GitHub · braucht Internet")
+            ok, msg = spiel.app_laden(wer)
             if not ok:
-                show("Bard Hero ließ sich nicht laden", f"{msg} Antippen zum Schließen.", error=True)
+                show(f"{name} ließ sich nicht laden", f"{msg} Antippen zum Schließen.", error=True)
                 return
-        if not spiel.bereit():
-            show("Bard Hero wird eingerichtet …", "einmalig · braucht Internet · einige Minuten")
-            ok, msg = spiel.installieren()
+        if not spiel.bereit(wer):
+            show(f"{name} wird eingerichtet …", "einmalig · braucht Internet · einige Minuten")
+            ok, msg = spiel.installieren(wer)
             if not ok:
-                show("Bard Hero fehlt noch", f"{msg} Antippen zum Schließen.", error=True)
+                show(f"{name} fehlt noch", f"{msg} Antippen zum Schließen.", error=True)
                 return
-        show("Bard Hero startet …", "Zurück: im Spiel „Zum Mischpult“ oder BACK 3 s halten")
-        spiel.system("start")
+        show(f"{name} startet …", "Zurück: " + zurueck)
+        spiel.system("start", wer)
 
     if scr is not None:
         try:

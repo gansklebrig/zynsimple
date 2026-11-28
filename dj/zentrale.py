@@ -94,6 +94,10 @@ def modus():
         return "dj"
     if _aktiv("imres-buehne"):
         return "barden"
+    if _aktiv("bard-hero"):
+        return "bardhero"
+    if _aktiv("tekk-maschine"):
+        return "tekk"
     if _aktiv("zynthian"):
         return "mischpult"
     return "wechselt"
@@ -560,7 +564,8 @@ def an_mixxx(cc, wert):
         s.close()
 
 
-MODI = {"dj": "DJ-Pult", "zynthian": "Mischpult", "imres": "Barden Beats", "neustart": "Neustart", "aus": "Ausschalten"}
+MODI = {"dj": "DJ-Pult", "zynthian": "Mischpult", "imres": "Barden Beats", "bardhero": "Bard Hero", "tekk": "Tekk-Maschine",
+        "neustart": "Neustart", "aus": "Ausschalten"}
 
 
 def modus_wechseln(ziel):
@@ -568,6 +573,11 @@ def modus_wechseln(ziel):
         raise ValueError("Unbekanntes Ziel")
     if ziel == "imres" and not os.path.exists("/usr/local/bin/imres-modus"):
         raise ValueError("Barden Beats ist nicht installiert")
+    if ziel in ("bardhero", "tekk"):
+        b = "/usr/local/bin/" + ("bard-hero" if ziel == "bardhero" else "tekk-maschine")
+        if not os.path.exists(b) and modus() == "mischpult":
+            raise ValueError(f"{MODI[ziel]} ist noch nicht installiert – am Zynthian unter ⇄ Apps antippen, "
+                             "dann wird sie einmalig geladen")
     _befehl(ziel)
     return f"→ {MODI[ziel]} …"
 
