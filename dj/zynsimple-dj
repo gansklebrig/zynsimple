@@ -104,6 +104,13 @@ EOF
 
 case "$1" in
   dj)
+    # Nur ein Start zur Zeit: kommen zwei Aufrufe fast gleichzeitig (♪-Knopf, Start nach dem Einschalten, Handy),
+    # startet das DJ-Pult genau einmal – läuft es schon oder startet es gerade, ist nichts zu tun.
+    exec 9>/run/zynsimple-dj-start.lock
+    flock -w 20 9 || exit 0
+    case "$(systemctl is-active zynsimple-dj.service 2>/dev/null)" in
+      active|activating|reloading) echo "DJ-Pult läuft schon."; exit 0 ;;
+    esac
     if ! mixxx_da; then
       "$0" installieren || { echo "Mixxx fehlt und ließ sich nicht installieren (Internet?)."; exit 1; }
     fi
@@ -252,7 +259,7 @@ case "$1" in
     rm -f /usr/local/bin/zynsimple-dj; install -m 755 "$SRC/zynsimple-dj" /usr/local/bin/zynsimple-dj
     cp "$SRC/zynsimple-dj.service" /etc/systemd/system/zynsimple-dj.service
     mkdir -p "$DATEN" "$MUSIK"
-    rm -f "$DATEN/.skin-kaputt"      # neue Version der eigenen Ansicht – nochmal versuchen
+    rm -f "$DATEN/.skin-kaputt" /run/zynsimple-dj-skin-ersatz   # neue Version der eigenen Ansicht – nochmal versuchen
     if [ -x /opt/zynsimple-stems/venv/bin/python ]; then
       cp "$SRC/zynsimple-stems.service" /etc/systemd/system/zynsimple-stems.service
       systemctl enable zynsimple-stems.service >/dev/null 2>&1

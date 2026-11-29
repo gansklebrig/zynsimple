@@ -657,9 +657,9 @@ def skin(data, s):
                 shutil.rmtree(ziel, ignore_errors=True)
                 shutil.copytree(quelle, ziel)
                 break
-        if os.path.exists(os.path.join(DATEN, ".skin-kaputt")):
+        if os.path.exists("/run/zynsimple-dj-skin-ersatz"):      # setzt dj-sitzung.sh, nur für diese Sitzung
             wahl = SKIN_ERSATZ
-            log("eigene Ansicht ist beim letzten Mal nicht gestartet → LateNight")
+            log("eigene Ansicht ging in dieser Sitzung zweimal nicht → LateNight")
     data.setdefault("[Config]", {})["ResizableSkin"] = wahl
     data["[Config]"]["Skin"] = wahl
 

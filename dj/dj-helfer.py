@@ -355,11 +355,21 @@ def ddj_da():
     return bool(re.search(r"DDJ", out, re.I))
 
 
+def ddj_beim_start():
+    """War der DDJ da, als Mixxx (zuletzt) gestartet ist? Das schreibt dj-sitzung.sh. Nur dann zählt ein „neu
+    erkannter“ DDJ wirklich als neu – ein DDJ, den Mixxx schon beim Start hatte, löst nie einen Neustart aus."""
+    try:
+        with open("/run/zynsimple-dj-ddj-start", encoding="utf-8") as f:
+            return f.read().strip() == "1"
+    except OSError:
+        return ddj_da()
+
+
 def ddj_waechter(clock):
     """Mixxx erkennt Controller nur beim Start. Wird der DDJ erst danach (oder neu) eingesteckt,
     startet das DJ-Pult Mixxx kurz neu, damit er wieder steuert – außer es läuft gerade Musik."""
     time.sleep(25)                               # Mixxx erst fertig starten lassen
-    vorher = ddj_da()
+    vorher = ddj_beim_start()
     gemeldet = False
     while True:
         time.sleep(3)
@@ -379,7 +389,7 @@ def ddj_waechter(clock):
             subprocess.Popen([BEFEHL, "neu-einlesen"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
             time.sleep(30)                       # Mixxx neu starten lassen
-            vorher = ddj_da()
+            vorher = ddj_beim_start()
             continue
         vorher = jetzt
         gemeldet = False

@@ -166,6 +166,8 @@ def setup(zyngui):
 
 
 START_AKTION = "/run/zynsimple-start-aktion"
+VORNE = "/run/zynsimple-vorne"            # Lebenszeichen: Mischpult steht vorne und ist bedienbar (für den ♪-Knopf)
+STARTZIEL_OFFEN = "/run/zynsimple-start-wartet"   # gleich startet das zuletzt offene Programm
 GESTARTET = "/run/zynsimple-gestartet"
 STARTZIEL = "/run/zynsimple-startziel"   # wohin der Start gerade führt (die Wache merkt sich vorher nichts)
 
@@ -199,6 +201,20 @@ def _buehne(zyngui, bridge, settings):
         dauertest.einhaengen(zyngui, top, SCREEN_NAME)
     except Exception as e:
         log.debug(f"ZynSimple: Dauertest: {e}")
+    def vorne():
+        """Lebenszeichen für den ♪-Knopf (dj/zs-knopf.py): nur solange das Mischpult vorne steht und bedienbar ist,
+        zeigt er sich. Hängt die Oberfläche, startet sie gerade oder wird gleich gewechselt, bleibt er weg."""
+        try:
+            scr = zyngui.screens.get(SCREEN_NAME)
+            if scr is not None and getattr(zyngui, "current_screen", None) == SCREEN_NAME \
+                    and getattr(scr, "mode", "") not in ("update", "splash") and not os.path.exists(STARTZIEL_OFFEN):
+                with open(VORNE, "w"):
+                    pass
+        except Exception:
+            pass
+        top.after(2000, vorne)
+
+    top.after(3000, vorne)
     zustand = {"n": 0, "gesichert": 0.0}
 
     def schleife():
@@ -295,36 +311,78 @@ def _buehne(zyngui, bridge, settings):
             f.write({"zynthian": "mischpult"}.get(modus, modus) + "\n")
     except OSError:
         pass
-    if modus == "imres":
-        def bb_los():
+    if modus in ("imres", "bardhero", "dj", "tekk"):
+        _start_ankuendigen(zyngui, top, modus)
+        return
+
+
+PROGRAMM_DIENSTE = ("zynsimple-dj", "imres-buehne", "bard-hero", "tekk-maschine")
+START_NAMEN = {"dj": "DJ-Pult", "imres": "Barden Beats", "bardhero": "Bard Hero", "tekk": "Tekk-Maschine"}
+
+
+def _programm_laeuft():
+    """Läuft oder startet gerade schon ein Vollbild-Programm? (dann nicht noch eins hinterher starten)"""
+    import subprocess
+    try:
+        r = subprocess.run(["systemctl", "is-active"] + list(PROGRAMM_DIENSTE), capture_output=True, text=True, timeout=4)
+        return any(z.strip() in ("active", "activating", "reloading") for z in r.stdout.splitlines())
+    except Exception:
+        return False
+
+
+def _start_ankuendigen(zyngui, top, modus):
+    """Nach dem Einschalten ins zuletzt offene Programm: 6 s sichtbar ankündigen – antippen oder eine Taste = im
+    Mischpult bleiben. Gestartet wird nur, wenn bis dahin nichts anderes gestartet wurde (z. B. über ⇄ Apps)."""
+    name = START_NAMEN.get(modus, modus)
+    text = f"Gleich: {name}"
+    scr = zyngui.screens.get(SCREEN_NAME)
+    try:
+        open(STARTZIEL_OFFEN, "w").close()
+    except OSError:
+        pass
+
+    def anzeigen():
+        if scr is not None:
             try:
-                from . import imres
-                if imres.installed():
-                    import threading
-                    threading.Thread(target=imres.system, args=("imres",), daemon=True).start()
-            except Exception as e:
-                log.warning(f"ZynSimple: Barden Beats beim Start: {e}")
-        top.after(9000, bb_los)
-    elif modus == "bardhero":
-        def bh_los():
+                scr.show_update(text, "zuletzt offen · antippen oder eine Taste = im Mischpult bleiben", abbrechbar=True)
+            except Exception:
+                pass
+
+    def los():
+        try:
+            os.remove(STARTZIEL_OFFEN)
+        except OSError:
+            pass
+        if scr is not None and (getattr(scr, "mode", "") != "update" or getattr(scr, "upd", {}).get("text") != text):
+            log.info(f"ZynSimple: Start von {name} abgebrochen – bleibt im Mischpult")
             try:
-                from . import spiel
-                if spiel.eingerichtet():
-                    start_spiel(zyngui)
-            except Exception as e:
-                log.warning(f"ZynSimple: Bard Hero beim Start: {e}")
-        top.after(9000, bh_los)
-    elif modus == "dj":                      # nur über den Auftritts-Modus (zuletzt im DJ-Pult gewesen)
-        top.after(9000, lambda: start_dj(zyngui))
-    elif modus == "tekk":
-        def tk_los():
+                with open(STARTZIEL, "w", encoding="utf-8") as f:
+                    f.write("mischpult\n")
+            except OSError:
+                pass
+            return
+        def starten():                      # im eigenen Faden – die Abfrage bei systemd darf das Bild nicht anhalten
+            if _programm_laeuft():
+                log.info(f"ZynSimple: {name} nicht gestartet – es läuft schon ein anderes Programm")
+                return
             try:
-                from . import spiel
-                if spiel.eingerichtet("tekk"):
-                    start_spiel(zyngui, wer="tekk")
+                if modus == "imres":
+                    from . import imres
+                    if imres.installed():
+                        imres.system("imres")
+                elif modus == "dj":
+                    start_dj(zyngui)
+                else:
+                    from . import spiel
+                    if spiel.eingerichtet(modus if modus == "tekk" else "bardhero"):
+                        start_spiel(zyngui, wer=modus)
             except Exception as e:
-                log.warning(f"ZynSimple: Tekk-Maschine beim Start: {e}")
-        top.after(9000, tk_los)
+                log.warning(f"ZynSimple: {name} beim Start: {e}")
+        import threading
+        threading.Thread(target=starten, name="zynsimple-start-letztes", daemon=True).start()
+
+    top.after(3000, anzeigen)
+    top.after(9000, los)
 
 
 def system_menue(zyngui):

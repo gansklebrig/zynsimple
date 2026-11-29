@@ -39,5 +39,77 @@ pruef("Notausgang-Skript da und ausführbar", os.access(notfall, os.X_OK))
 pruef("Notausgang-Skript: Syntax", subprocess.call(["bash", "-n", notfall]) == 0)
 with open(os.path.join(HIER, "dj", "dj-helfer.py"), encoding="utf-8") as f:
     pruef("DJ-Pult: BACK 10 s ruft den Notausgang", "notausgang(\"dj\"" in f.read())
+# Start im zuletzt offenen Programm: sichtbar angekündigt, antippen bricht ab, nie doppelt
+import threading  # noqa: E402
+z.STARTZIEL = os.path.join(tmp, "startziel")
+z.STARTZIEL_OFFEN = os.path.join(tmp, "start-wartet")
+
+
+class Top:
+    def __init__(self):
+        self.jobs = []
+
+    def after(self, ms, fn):
+        self.jobs.append((ms, fn))
+
+    def alle(self):
+        for _, fn in sorted(self.jobs, key=lambda j: j[0]):
+            fn()
+
+
+class Scr:
+    mode = "mix"
+    upd = {}
+
+    def show_update(self, text, sub="", done=False, error=False, abbrechbar=False):
+        self.mode, self.upd = "update", {"text": text, "abbrechbar": abbrechbar}
+
+
+class Gui:
+    def __init__(self):
+        self.screens = {z.SCREEN_NAME: Scr()}
+
+
+gestartet = []
+z.start_dj = lambda gui: gestartet.append("dj")
+echt_threading = threading.Thread
+
+
+class SofortFaden:
+    def __init__(self, target=None, **k):
+        self.t = target
+
+    def start(self):
+        self.t()
+
+
+threading.Thread = SofortFaden
+# a) niemand greift ein → genau ein Start, Ankündigung war abbrechbar
+z._programm_laeuft = lambda: False
+gui, top = Gui(), Top()
+z._start_ankuendigen(gui, top, "dj")
+pruef("Ankündigung markiert „Start wartet“ (♪-Knopf bleibt weg)", os.path.exists(z.STARTZIEL_OFFEN))
+top.jobs[0][1]()
+pruef("Ankündigung: „Gleich: DJ-Pult“, antippen bricht ab", gui.screens[z.SCREEN_NAME].upd == {"text": "Gleich: DJ-Pult", "abbrechbar": True})
+top.jobs[1][1]()
+pruef("ohne Eingriff: DJ-Pult startet genau einmal", gestartet == ["dj"] and not os.path.exists(z.STARTZIEL_OFFEN))
+# b) angetippt (Anzeige zu) → kein Start, Mischpult wird gemerkt
+gestartet.clear()
+gui, top = Gui(), Top()
+z._start_ankuendigen(gui, top, "dj")
+top.jobs[0][1]()
+gui.screens[z.SCREEN_NAME].mode = "mix"
+top.jobs[1][1]()
+pruef("angetippt: kein Start, bleibt im Mischpult", gestartet == [] and open(z.STARTZIEL).read().strip() == "mischpult")
+# c) inzwischen läuft schon ein Programm (z. B. über ⇄ Apps gestartet) → nicht noch einmal
+z._programm_laeuft = lambda: True
+gui, top = Gui(), Top()
+z._start_ankuendigen(gui, top, "dj")
+top.alle()
+pruef("läuft schon ein Programm: kein zweiter Start", gestartet == [])
+threading.Thread = echt_threading
+with open(os.path.join(HIER, "dj", "zs-knopf.py"), encoding="utf-8") as f:
+    k = f.read()
+pruef("♪-Knopf startet nie am Mischpult vorbei", "setsid /usr/local/bin/zynsimple-dj" not in k and "mischpult_vorne()" in k)
 print("Start-Test:", "alles gut" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

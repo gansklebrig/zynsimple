@@ -73,6 +73,24 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.59 – Sauberer Start: keine doppelten Starts, kein „anderes DJ-Pult“
+
+- **♪-Knopf nur, wenn das Mischpult wirklich bereit ist.** Bisher erschien er schon beim Hochfahren über dem Startbild –
+  auch wenn das Gerät gleich in ein anderes Programm wollte oder die Oberfläche noch hing. Wer ihn dann hielt, startete
+  das DJ-Pult an allem vorbei, und kurz darauf kam der zweite Start hinterher. Jetzt zeigt er sich erst, wenn das
+  Mischpult vorne steht und bedienbar ist, und verschwindet, sobald ein Wechsel ansteht oder die Oberfläche hängt.
+- **Start ins zuletzt offene Programm wird angekündigt:** „Gleich: DJ-Pult“ (o. ä.) – **antippen oder eine Taste =
+  im Mischpult bleiben.** Läuft schon ein anderes Programm (z. B. über ⇄ Apps gestartet), wird nichts mehr hinterher
+  gestartet. Das DJ-Pult selbst startet auch bei mehreren Aufrufen zugleich genau einmal.
+- **Kein dauerhafter Wechsel auf die Standard-Ansicht mehr:** Ging Mixxx in den ersten 20 Sekunden zu (z. B. ein Absturz
+  beim ersten Tastendruck), schaltete das DJ-Pult bis zum nächsten Update fest auf die Mixxx-Ansicht „LateNight“ um –
+  das sah aus wie ein ganz anderes DJ-Pult. Jetzt: das erste Mal normal neu starten; nur wenn es gleich nochmal passiert,
+  für diese eine Sitzung LateNight. Die alte Merkdatei wird beim Update gelöscht.
+- **DDJ beim Einschalten:** Das DJ-Pult wartet kurz nach dem Hochfahren auf den DDJ, wenn er beim letzten Mal dran war.
+  Mixxx wird nur noch neu gestartet („DJ-Pult lädt neu …“), wenn der DDJ beim Start wirklich fehlte und später dazukommt.
+- **Alter ♫-Knopf von Barden Beats entfernt:** Er konnte noch unter dem ♪-Knopf liegen (zwei Knöpfe, zwei Starts).
+  Ihn räumen jetzt ZynSimple und Barden Beats beim Update ganz weg.
+
 ## Neu in Version 6.58 – Zentrale: alle Programme auf einen Blick aktualisieren, zurückholen, aufräumen
 
 **Zentrale → ⚙ System & Updates:**

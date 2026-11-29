@@ -27,6 +27,19 @@ for f in "$DJ"/.mixxx/controllers/*ZynSimple-Hybrid* "$DJ"/.mixxx/controllers/*-
 weg "$DJ/.mixxx/.soundconfig.hybrid"
 weg "$DJ/.asoundrc.hybrid"
 
+# 2b) DJ-Pult: alte Merkdatei „eigene Ansicht kaputt“ – sie schaltete bis zum nächsten Update dauerhaft auf die
+#     Standard-Ansicht LateNight um (seit 6.59 gilt der Ersatz nur noch für die laufende Sitzung)
+weg "$DJ/.skin-kaputt"
+
+# 2c) Barden Beats' eigener ♫-Knopf (früher: halten → Bühne). Mit ZynSimple gibt es genau einen ♪-Knopf (→ DJ-Pult);
+#     liefen beide, lagen zwei Knöpfe übereinander und lösten zwei Starts zugleich aus.
+if [ -f "$W/etc/systemd/system/zynsimple-knopf.service" ] && [ -f "$W/etc/systemd/system/imres-knopf.service" ]; then
+  [ -z "$W" ] && systemctl disable --now imres-knopf.service >/dev/null 2>&1
+  weg "$W/etc/systemd/system/imres-knopf.service"
+  weg "$W/etc/systemd/system/zynthian.service.wants/imres-knopf.service"
+  NEU_LADEN=1
+fi
+
 # 3) abgebrochene Updates: halb kopierte Sicherung der vorigen Version, liegengebliebene Entpack-Ordner
 weg "$DEST/.vorher.neu"
 for d in "$W"/tmp/zs "$W"/tmp/zynsimple-update-* "$W"/tmp/zs-update-*; do

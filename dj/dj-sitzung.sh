@@ -87,10 +87,26 @@ absturz_sichern() {
   ls -1t "$DIAG"/mixxx-absturz-*.txt 2>/dev/null | tail -n +11 | while read -r ALT; do rm -f "$ALT"; done
 }
 VERSUCH=0
+SCHNELL=0
+SKIN_ERSATZ=/run/zynsimple-dj-skin-ersatz
 TITEL=()
 while [ $VERSUCH -lt 8 ]; do
   VERSUCH=$((VERSUCH + 1))
   START=$(date +%s)
+  # Kurz nach dem Einschalten melden sich USB-Geräte noch an. War beim letzten Mal ein DDJ dran, kurz auf ihn warten –
+  # sonst startet Mixxx ohne ihn und der DDJ-Wächter müsste Mixxx gleich wieder neu starten („lädt neu“).
+  if [ "$VERSUCH" -eq 1 ] && [ "$(cut -d. -f1 /proc/uptime)" -lt 150 ]; then
+    command -v udevadm >/dev/null && udevadm settle -t 10 2>/dev/null
+    if [ -f "$DATEN/.ddj-zuletzt" ]; then
+      for _ in $(seq 1 20); do amidi -l 2>/dev/null | grep -qi DDJ && break; sleep 0.5; done
+    fi
+  fi
+  # Merken, ob der DDJ beim Start von Mixxx da ist – nur wenn nicht, darf der DDJ-Wächter später neu starten
+  if amidi -l 2>/dev/null | grep -qi DDJ; then
+    echo 1 > /run/zynsimple-dj-ddj-start; touch "$DATEN/.ddj-zuletzt"
+  else
+    echo 0 > /run/zynsimple-dj-ddj-start
+  fi
   echo "DJ-Pult: starte Mixxx (Versuch $VERSUCH)"
   # LV2-Effekte des Zynthian aus: manche bringen Mixxx beim Durchschalten der Effekte zum Absturz
   # (Mixxx bekommt nur seine eigenen, erprobten Effekte – Filter, Echo, Hall …)
@@ -98,12 +114,19 @@ while [ $VERSUCH -lt 8 ]; do
   RC=$?
   TITEL=()
   echo "DJ-Pult: Mixxx beendet ($RC)"
-  # Sofort wieder zu (unter 20 s, ohne dass jemand beendet hat)? Dann lag es meist an der eigenen Ansicht:
-  # einmal mit der Standard-Ansicht LateNight neu starten.
-  if [ $(( $(date +%s) - START )) -lt 20 ] && [ ! -f /run/zynsimple-dj.ziel ] && [ ! -f "$DATEN/.skin-kaputt" ] \
-     && grep -q "ZynSimple-Glut" "$DATEN/.mixxx/mixxx.cfg" 2>/dev/null; then
-    echo "DJ-Pult: eigene Ansicht ging nicht – nehme LateNight"
-    touch "$DATEN/.skin-kaputt"
+  # Sofort wieder zu (unter 20 s, ohne dass jemand beendet hat)? Das kann an der eigenen Ansicht liegen – oder ein
+  # ganz gewöhnlicher Absturz sein (beim Hochfahren, beim ersten Tastendruck). Darum: das erste Mal wie einen Absturz
+  # behandeln (unten: mit derselben Ansicht neu starten). Erst wenn es GLEICH NOCHMAL passiert, für diese Sitzung die
+  # Standard-Ansicht LateNight nehmen – nie dauerhaft (Merkdatei in /run, nach dem nächsten Einschalten weg).
+  if [ $(( $(date +%s) - START )) -lt 20 ] && [ ! -f /run/zynsimple-dj.ziel ] && [ ! -f /run/zynsimple-dj-neu ]; then
+    SCHNELL=$((SCHNELL + 1))
+  else
+    SCHNELL=0
+  fi
+  if [ "$SCHNELL" -ge 2 ] && [ ! -f "$SKIN_ERSATZ" ] && grep -q "ZynSimple-Glut" "$DATEN/.mixxx/mixxx.cfg" 2>/dev/null; then
+    echo "DJ-Pult: Mixxx ging zweimal sofort zu – nehme für diese Sitzung die Standard-Ansicht LateNight"
+    absturz_sichern "$RC"
+    touch "$SKIN_ERSATZ"
     /usr/bin/python3 "$HIER/dj-einrichten.py"
     continue
   fi

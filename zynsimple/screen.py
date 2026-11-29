@@ -2186,8 +2186,8 @@ class zynsimple_screen(zynthian_gui_base):
         if self.mode == "update":
             u = getattr(self, "upd", {})
             from . import fortschritt as fs
-            if u.get("done") or u.get("error") or fs.STAND.get("fertig") or fs.STAND.get("fehler") \
-                    or fs.STAND.get("hintergrund"):
+            if u.get("done") or u.get("error") or u.get("abbrechbar") or fs.STAND.get("fertig") \
+                    or fs.STAND.get("fehler") or fs.STAND.get("hintergrund"):
                 fs.ende()
                 self.mode = "mix"
                 self.sig = None
@@ -4442,12 +4442,12 @@ class zynsimple_screen(zynthian_gui_base):
     # Update-Anzeige
     # ------------------------------------------------------------------
 
-    def show_update(self, text, sub="", done=False, error=False):
-        """Zeigt groß und animiert an, dass gerade ein Update läuft."""
+    def show_update(self, text, sub="", done=False, error=False, abbrechbar=False):
+        """Zeigt groß und animiert an, dass gerade ein Update läuft (abbrechbar: antippen schließt die Anzeige)."""
         if self.mode != "update":
             self.upd_t0 = time.monotonic()
         self.mode = "update"
-        self.upd = {"text": text, "sub": sub, "done": done, "error": error}
+        self.upd = {"text": text, "sub": sub, "done": done, "error": error, "abbrechbar": abbrechbar}
 
     def draw_update(self):
         from . import fortschritt as fs

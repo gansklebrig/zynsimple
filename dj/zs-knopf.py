@@ -6,7 +6,10 @@ ZynSimple ♪-Knopf: kleiner Knopf oben rechts über dem Mischpult.
 (Früher kam dieser Knopf aus Barden Beats und startete Barden Beats – das gibt es nur noch unter
 Einstellungen → System.)
 
-Läuft nur, solange die Zynthian-Oberfläche läuft (zynsimple-knopf.service, PartOf=zynthian.service).
+Läuft nur, solange die Zynthian-Oberfläche läuft (zynsimple-knopf.service, PartOf=zynthian.service), und zeigt sich
+nur, wenn das Mischpult wirklich vorne steht und bedienbar ist (Lebenszeichen /run/zynsimple-vorne, alle 2 s von
+ZynSimple erneuert). Beim Hochfahren, bei einem Hänger oder während ein anderes Programm startet, bleibt er weg –
+dann kann er auch keinen zweiten Start auslösen.
 Ecke: IMRES_KNOPF=ro|lo|ru|lu|aus in /zynthian/zynthian-my-data/imres/einstellungen.sh (wie bisher).
 """
 import json
@@ -18,6 +21,15 @@ import urllib.request
 
 EINST = "/zynthian/zynthian-my-data/imres/einstellungen.sh"
 HALTEN_MS = 1000
+VORNE = os.environ.get("ZS_VORNE", "/run/zynsimple-vorne")
+VORNE_FRISCH = 6.0          # Sekunden: so alt darf das Lebenszeichen höchstens sein
+
+
+def mischpult_vorne():
+    try:
+        return time.time() - os.path.getmtime(VORNE) < VORNE_FRISCH
+    except OSError:
+        return False
 GROESSE = 60
 
 
@@ -139,8 +151,9 @@ def ziel_starten():
                                      headers={"Content-Type": "application/json"}, method="POST")
         urllib.request.urlopen(req, timeout=3).read()
     except Exception as e:
-        print("ZynSimple nicht erreichbar:", e, flush=True)
-        os.system("setsid /usr/local/bin/zynsimple-dj dj >/dev/null 2>&1 &")
+        # Nicht am Mischpult vorbei starten: antwortet ZynSimple nicht, hängt die Oberfläche oder sie startet
+        # gerade – ein zweiter, eigener Start würde sich mit dem dortigen überschneiden.
+        print("ZynSimple nicht erreichbar – nichts gestartet:", e, flush=True)
 
 
 def main():
@@ -176,13 +189,14 @@ def main():
     rand = c.create_rectangle(1, 1, GROESSE - 2, GROESSE - 2, outline="#e0a046", width=2)
     fuell = c.create_rectangle(2, GROESSE - 2, GROESSE - 2, GROESSE - 2, outline="", fill="#7a5418")
     c.create_text(GROESSE // 2, GROESSE // 2 - 1, text="♪", font=("DejaVu Sans", 28, "bold"), fill="#e0a046")
+    root.withdraw()                          # erst zeigen, wenn das Mischpult bereit ist
     zustand = {"seit": None, "ausgeloest": False, "letzter_tipp": 0, "roh_seit": None}
     for pfad, name in touch_geraete():
         print("Touchscreen:", name, pfad, flush=True)
         threading.Thread(target=touch_lesen, args=(pfad, ecke, zustand, lambda: None), daemon=True).start()
 
     def ausloesen(wie):
-        if zustand["ausgeloest"]:
+        if zustand["ausgeloest"] or not zustand.get("sichtbar"):
             return
         zustand["ausgeloest"] = True
         print("♪-Knopf ausgelöst (%s)" % wie, flush=True)
@@ -221,12 +235,22 @@ def main():
             c.itemconfigure(rand, outline="#e0a046")
 
     def obenhalten():
+        """zeigen, solange das Mischpult vorne und bedienbar ist – sonst verstecken"""
         try:
-            root.lift()
-            root.attributes("-topmost", True)
+            if mischpult_vorne():
+                if not zustand.get("sichtbar"):
+                    zustand.update(sichtbar=True, ausgeloest=False, seit=None, roh_seit=None)
+                    c.itemconfigure(rand, outline="#e0a046")
+                    c.coords(fuell, 2, GROESSE - 2, GROESSE - 2, GROESSE - 2)
+                    root.deiconify()
+                root.lift()
+                root.attributes("-topmost", True)
+            elif zustand.get("sichtbar"):
+                zustand.update(sichtbar=False, seit=None, roh_seit=None)
+                root.withdraw()
         except Exception:
             pass
-        root.after(1500, obenhalten)
+        root.after(1000, obenhalten)
 
     for w in (c, root):
         w.bind("<ButtonPress-1>", druck)
