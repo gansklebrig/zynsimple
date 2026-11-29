@@ -35,6 +35,9 @@ def status():
 
 def system_update():
     """Barden Beats im Hintergrund aktualisieren (die Bühne bleibt, wie sie ist)."""
+    from . import dauertest
+    if dauertest.gesperrt("Barden Beats aktualisieren"):
+        return
     modus = MODUS if os.path.isfile(MODUS) else os.path.join(DATEN, "seite", "zynthian", "imres-modus")
     cmd = ["systemd-run", "--no-block", "--collect", modus, "aktualisieren"] if shutil.which("systemd-run") \
         else ["setsid", modus, "aktualisieren"]
@@ -45,6 +48,9 @@ def system(aktion):
     """Schaltet den Modus: imres (Bühne im Vollbild) oder zynthian (Mischpult)."""
     if aktion not in ERLAUBT:
         raise ValueError(f"Unbekannte Aktion {aktion}")
+    from . import dauertest
+    if dauertest.gesperrt("Barden Beats starten"):
+        return
     if not installed():
         raise RuntimeError("Imres ist auf diesem Zynthian nicht installiert")
     # 1. Über die Imres-Brücke (macht das sauber und losgelöst)

@@ -28,6 +28,7 @@ jobs:
           set -e
           python3 tests/abgang_test.py
           python3 tests/arbeiter_test.py
+          python3 tests/dauertest_test.py
           bash tests/dienst_test.sh
           bash tests/altlasten_test.sh
           node tests/mapping_test.js

@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Prüft den Dauertest (dj/dauertest.py) mit Attrappen: Wechsel messen, Absturz und Hänger erkennen,
+Stand sichern und zurückspielen, mit BACK beenden, Bericht schreiben."""
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import time
+
+HIER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+tmp = tempfile.mkdtemp()
+os.environ.update(ZS_DT_DATEN=os.path.join(tmp, "daten"), ZS_DIAG_ORDNER=os.path.join(tmp, "diag"),
+                  ZS_DT_STOPP=os.path.join(tmp, "stopp"), ZS_DT_MARKE=os.path.join(tmp, "marke"),
+                  ZS_SPIELT=os.path.join(tmp, "spielt"))
+spec = importlib.util.spec_from_file_location("dauertest", os.path.join(HIER, "dj", "dauertest.py"))
+dt = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dt)
+fehler = 0
+
+
+def pruef(text, ok):
+    global fehler
+    print(("ok   " if ok else "FEHLER ") + text)
+    fehler += 0 if ok else 1
+
+
+# ---- Attrappen: eine kleine Welt mit Diensten, Uhr und Befehlen ----
+class Welt:
+    def __init__(self):
+        self.t = 1_800_000_000.0
+        self.an = {"zynthian"}
+        self.start_dauer = {"zynthian": 6, "zynsimple-dj": 9, "imres-buehne": 4}
+        self.kommt = {}                 # Dienst → Zeitpunkt, ab dem er läuft
+        self.absturz = {}               # Dienst → Sekunden nach Start
+        self.gestartet = {}
+        self.befehle, self.http, self.helfer = [], [], []
+        self.haengt = set()
+
+    def uhr(self):
+        return self.t
+
+    def schlaf(self, s):
+        self.t += s
+        for d, ab in list(self.kommt.items()):
+            if self.t >= ab:
+                self.an = {d}
+                self.gestartet[d] = self.t
+                del self.kommt[d]
+        for d, nach in self.absturz.items():
+            if d in self.an and self.t - self.gestartet.get(d, self.t) >= nach:
+                self.an = {"zynthian"} if d != "zynthian" else set()
+                self.result = "exit-code"
+
+    def wechseln(self, ziel):
+        self.befehle.append(ziel)
+        d = {p[0]: p[1] for p in dt.PROGRAMME}[ziel]
+        self.an = set()
+        if d not in self.haengt:
+            self.kommt[d] = self.t + self.start_dauer.get(d, 5)
+
+
+w = Welt()
+w.result = "success"
+dt.aktiv = lambda d: d in w.an
+dt.wechseln = w.wechseln
+dt.bereit = lambda ziel: True
+dt.ergebnis = lambda d: w.result
+dt.messen = lambda: {"last": 1.5, "temp": 55.0, "frei": 6000}
+dt.http = lambda url, daten=None, zeit=6: (w.http.append((url, daten)) or
+                                             ({"titel": [{"id": 7, "title": "Lied"}]} if "/api/bib?" in url else
+                                              {"liste": [{"t": w.t, "art": "bild"}, {"t": 5.0}]} if "haenger" in url else {}))
+dt.an_helfer = lambda text: w.helfer.append(text)
+dt.Noten = lambda: type("N", (), {"zahl": 0, "naechster": lambda s: setattr(s, "zahl", s.zahl + 1), "aus": lambda s: None})()
+dt.time.sleep = lambda s: None
+os.makedirs(dt.DATEN)
+with open(dt.WACHE, "w", encoding="utf-8") as f:
+    f.write("=== Start ===\n")
+    for i in range(0, 400, 10):
+        f.write(time.strftime("%F %T", time.localtime(w.t + i)) + f" strom=0x0 last=1 aussetzer={2 if i == 100 else 0} aktiv=[x]\n")
+        if i == 110:
+            f.write("KERNEL [So Nov 29] Undervoltage detected!\n")
+
+# 1) normaler Abschnitt: DJ-Pult
+e = dt.abschnitt(dt.PROGRAMME[1], 120, schlaf=w.schlaf, uhr=w.uhr)
+pruef("Wechsel ins DJ-Pult gemessen (9 s)", w.befehle == ["dj"] and 8 <= e["wechsel"] <= 11)
+pruef("Titel geladen und gestartet", "Deck A spielt" in e["aktion"] and "Deck B spielt" in e["aktion"] and "CC 114 1" in w.helfer)
+pruef("wahllose Tasten im DJ-Pult, nie MENU/REC/BACK", e.get("tasten", 0) > 5 and any(t.startswith("T ") for t in w.helfer)
+      and not any(t.split()[1] in ("1", "9", "13") for t in w.helfer if t.startswith("T ")))
+pruef("Ton-Aussetzer und Kernel-Meldung aus der Wache", e["aussetzer"] == 2 and len(e["kernel"]) == 1)
+pruef("Marke wird erneuert", os.path.exists(dt.MARKE))
+pruef("kein Fehler gemeldet", not e.get("fehler") and not e.get("abbruch"))
+
+# 2) Bühne: PLAY, Zufallstasten ohne REC und ohne MENU/BACK lang, Ruckler gezählt
+w.http.clear()
+e = dt.abschnitt(dt.PROGRAMME[2], 120, schlaf=w.schlaf, uhr=w.uhr)
+tasten = [d for u, d in w.http if u.endswith("/zyn/taste")]
+pruef("Bühne: PLAY gedrückt, Tasten gedrückt", "PLAY" in e["aktion"] and len(tasten) > 5)
+pruef("Bühne: nie REC, MENU/BACK nur kurz", not any(d["name"] == "REC" or (d["name"] in ("MENU", "BACK") and d["art"] != "kurz") for d in tasten))
+pruef("Bühne: Ruckler seit Beginn gezählt (1 von 2)", e.get("ruckler") == 1)
+
+# 3) Absturz mitten im Abschnitt
+w.absturz = {"zynsimple-dj": 40}
+e = dt.abschnitt(dt.PROGRAMME[1], 120, schlaf=w.schlaf, uhr=w.uhr)
+pruef("Absturz erkannt", e.get("fehler") and "ABSTURZ" in e["meldung"] and not e.get("abbruch"))
+w.absturz = {}
+
+# 4) Programm startet nie
+w.haengt = {"imres-buehne"}
+e = dt.abschnitt(dt.PROGRAMME[2], 60, schlaf=w.schlaf, uhr=w.uhr)
+pruef("Hänger beim Start erkannt", e.get("fehler") and "HÄNGT" in e["meldung"] and e["wechsel"] >= dt.WECHSEL_GRENZE)
+w.haengt = set()
+
+# 5) BACK gehalten (Stopp-Datei) beendet den Abschnitt sofort
+open(dt.STOPP, "w").close()
+e = dt.abschnitt(dt.PROGRAMME[0], 600, schlaf=w.schlaf, uhr=w.uhr)
+pruef("Stopp-Datei beendet den Abschnitt", e.get("abbruch"))
+os.remove(dt.STOPP)
+
+# 6) sichern und zurückspielen
+a, b, c = os.path.join(tmp, "stand.zss"), os.path.join(tmp, "einst.json"), os.path.join(tmp, "speicher")
+os.makedirs(c)
+for p, t in ((a, "SPUREN"), (b, "EINST"), (os.path.join(c, "x.ldb"), "FAV")):
+    open(p, "w").write(t)
+dt.SICHERN = [a, b, c, os.path.join(tmp, "gibt-es-nicht")]
+dt.sichern()
+open(a, "w").write("KAPUTT")
+os.remove(b)
+open(os.path.join(c, "neu.ldb"), "w").write("MÜLL")
+dt.sichern()                                            # zweites Sichern darf die echte Sicherung nicht überschreiben
+dt.zurueckspielen(behalten=True)
+pruef("zwischendurch zurückgespielt, Sicherung bleibt", open(a).read() == "SPUREN" and os.path.isdir(dt.SICHERUNG))
+open(a, "w").write("WIEDER KAPUTT")
+dt.zurueckspielen()
+pruef("Spuren, Einstellungen, Favoriten wie vorher", open(a).read() == "SPUREN" and open(b).read() == "EINST"
+      and os.listdir(c) == ["x.ldb"])
+pruef("Sicherung danach weg", not os.path.exists(dt.SICHERUNG))
+
+# 7) ganzer Lauf: Mischpult zuletzt, Bericht, Marke weg, zurück ins Mischpult
+w = Welt()
+w.result = "success"
+dt.wechseln = w.wechseln
+dt.vorhanden = lambda: dt.PROGRAMME[:3]
+dt._lauf = lambda cmd, zeit=8: (w.befehle.append(" ".join(cmd[:3])), setattr(w, "an", w.an - {cmd[2]}) if cmd[1] == "stop" else None)[0]
+dt.SICHERN = [a]
+echt_abschnitt = dt.abschnitt
+reihenfolge = []
+
+
+def abschnitt(prog, sek):
+    reihenfolge.append(prog[2])
+    if len(reihenfolge) == 4:
+        open(dt.STOPP, "w").close()
+    return echt_abschnitt(prog, 30, schlaf=w.schlaf, uhr=w.uhr)
+
+
+dt.abschnitt = abschnitt
+open(dt.FEHLER_LOG, "w").write("alt")
+dt.lauf(1, 1)
+with open(dt.FEHLER_LOG, "w") as f:
+    pass
+pruef("Reihenfolge: DJ-Pult, Bühne, Mischpult, dann von vorn", reihenfolge == ["DJ-Pult", "Barden Beats", "Mischpult", "DJ-Pult"])
+pruef("zuerst Mischpult beendet (Stand sichern)", w.befehle[0] == "systemctl stop zynthian")
+pruef("am Ende zurück ins Mischpult", w.befehle[-1] == "zynthian")
+pruef("Marke und Stopp-Datei weg", not os.path.exists(dt.MARKE) and not os.path.exists(dt.STOPP))
+st = json.load(open(dt.STAND, encoding="utf-8"))
+ber = open(os.path.join(dt.DIAG, st["datei"]), encoding="utf-8").read()
+pruef("Stand: fertig, mit Ergebnis", st["laeuft"] is False and "Wechsel" in st["ergebnis"] and "BACK" in st["grund"])
+pruef("Bericht nennt alle drei Programme", all(n in ber for n in ("Mischpult", "DJ-Pult", "Barden Beats")) and "Verlauf:" in ber)
+pruef("Sicherung zurückgespielt und entfernt", not os.path.exists(dt.SICHERUNG) and open(a).read() == "SPUREN")
+
+print("Dauertest-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
+sys.exit(1 if fehler else 0)

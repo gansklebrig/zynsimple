@@ -191,6 +191,11 @@ def _buehne(zyngui, bridge, settings):
         top = zynthian_gui_config.top
     except Exception:
         return
+    try:
+        from . import dauertest
+        dauertest.einhaengen(zyngui, top, SCREEN_NAME)
+    except Exception as e:
+        log.debug(f"ZynSimple: Dauertest: {e}")
     zustand = {"n": 0, "gesichert": 0.0}
 
     def schleife():
@@ -306,6 +311,9 @@ def _buehne(zyngui, bridge, settings):
 def system_menue(zyngui):
     """Das Zynthian-Power-Menü (Abbrechen · Ausschalten · Neu starten), erweitert um Updates und die Apps."""
     import threading
+    from . import dauertest
+    if dauertest.gesperrt("System-Menü"):
+        return
     adm = zyngui.screens.get("admin")
     items = [
         {"icon": "cancel.png", "title": "Abbrechen", "action": lambda *a, **k: zyngui.close_screen()},
@@ -363,6 +371,13 @@ def _hook_power(zyngui):
             def custom_switch_ui_action(i, t, *a, **k):
                 try:
                     if t == "L" and _ist_back(cfg.custom_switch_ui_actions[i]):
+                        from . import dauertest
+                        if dauertest.aktiv():           # BACK lange halten beendet den Dauertest
+                            dauertest.stoppen()
+                            scr = zyngui.screens.get(SCREEN_NAME)
+                            if scr is not None:
+                                scr._flash("Dauertest wird beendet – der Bericht kommt gleich")
+                            return True
                         system_menue(zyngui)
                         return True
                 except Exception as e:
@@ -551,6 +566,9 @@ def _add_menu_entry(zyngui):
 
 def start_update(zyngui, *a, **k):
     """Update suchen und installieren – GitHub zuerst, sonst USB-Stick, mit Animation."""
+    from . import dauertest as _dt
+    if _dt.gesperrt("Update"):
+        return
     scr = zyngui.screens.get(SCREEN_NAME)
 
     def show(text, sub="", done=False, error=False):
@@ -600,6 +618,9 @@ def start_update(zyngui, *a, **k):
 
 def start_dj(zyngui, *a, **k):
     """DJ-Pult starten – beim ersten Mal wird Mixxx installiert (mit Anzeige)."""
+    from . import dauertest as _dt
+    if _dt.gesperrt("DJ-Pult starten"):
+        return
     scr = zyngui.screens.get(SCREEN_NAME)
 
     def show(text, sub="", done=False, error=False):
@@ -635,6 +656,9 @@ def start_dj(zyngui, *a, **k):
 
 def start_spiel(zyngui, *a, wer="bardhero", **k):
     """Bard Hero oder die Tekk-Maschine starten – beim ersten Mal werden sie geladen und eingerichtet (mit Anzeige)."""
+    from . import dauertest as _dt
+    if _dt.gesperrt("anderes Programm starten"):
+        return
     scr = zyngui.screens.get(SCREEN_NAME)
     from . import spiel as _sp
     name = _sp.APPS[wer]["name"]

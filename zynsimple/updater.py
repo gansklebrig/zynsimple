@@ -49,6 +49,9 @@ def vorher_version():
 
 def zurueck():
     """Die vorherige Version wieder einspielen (sie liegt seit dem letzten Update in .vorher)."""
+    from . import dauertest
+    if dauertest.gesperrt("zurueck"):
+        return "Dauertest läuft"
     import shutil
     import tempfile
     from .web import install_aus_ordner
@@ -90,6 +93,9 @@ GROESSE_DATEI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 
 def install(settings=None, timeout=60):
     """Lädt den aktuellen Stand von GitHub und installiert ihn – mit echtem Fortschritt (Bytes, Tempo)."""
+    from . import dauertest
+    if dauertest.gesperrt("install"):
+        return "Dauertest läuft"
     from . import fortschritt as fs
     from .web import install_update
     repo, branch = _repo(settings)

@@ -266,6 +266,14 @@ class ClockEin:
 BEFEHL_SOCK = "/tmp/zynsimple-dj-befehl.sock"
 
 
+def dauertest_laeuft():
+    """Marke des Dauertests (dj/dauertest.py), alle 10 s erneuert – zählt 90 s."""
+    try:
+        return time.time() - os.path.getmtime("/run/zynsimple-dauertest.laeuft") < 90
+    except OSError:
+        return False
+
+
 def befehle_empfangen(v):
     """Befehle von der Handy-Bibliothek (dj-web.py): „CC <nr> <wert>“ → an Mixxx."""
     import socket
@@ -281,6 +289,11 @@ def befehle_empfangen(v):
             teile = s.recv(256).decode("utf-8", "replace").split()
             if len(teile) == 3 and teile[0] == "CC":
                 v.send(0xB0, max(0, min(127, int(teile[1]))), max(0, min(127, int(teile[2]))))
+            elif len(teile) == 3 and teile[0] == "T" and dauertest_laeuft():
+                # Dauertest: Taste wie am Gerät gedrückt/losgelassen (BACK, MENU und REC nie – kein Menü, keine Aufnahme)
+                nr = int(teile[1])
+                if TASTEN.get(nr) and TASTEN[nr] not in SELBST and TASTEN[nr] != "REC":
+                    v.send(0x90 if teile[2] == "1" else 0x80, nr, 127 if teile[2] == "1" else 0)
         except Exception as e:
             log("Befehl:", e)
 
@@ -690,6 +703,13 @@ def main():
                     and jetzt - t0 >= HALTEN[name][0]:
                 erledigt.add(idx)
                 ziel = HALTEN[name][1]
+                if dauertest_laeuft():              # BACK lange halten beendet den Dauertest (statt das Menü zu öffnen)
+                    try:
+                        open("/run/zynsimple-dauertest.stopp", "w").close()
+                    except OSError:
+                        pass
+                    an_hud("T|Dauertest wird beendet – der Bericht kommt gleich")
+                    continue
                 musik = getattr(clock, "musik", False)
                 if ziel in ("imres", "zynthian") and musik and scharf.get(ziel, 0) < jetzt:
                     # Musik läuft: ein Wechsel würde sie abbrechen → erst nachfragen (noch einmal halten = ja)

@@ -5,6 +5,11 @@
 # bricht sie ab („Cannot activate client“, Fehler 1) – und Zynthians Startskript LÖSCHT daraufhin den letzten
 # Stand (alle Spuren weg), zeigt 10 s ein Fehlerbild und versucht es erst dann wieder.
 # Darum: JACK anstoßen und warten, bis er wirklich bereit ist (höchstens 12 s).
+# Dauertest hart unterbrochen (Strom weg, Wachhund)? Dann liegt der Stand von vor dem Test noch in der Sicherung –
+# zurückholen, bevor die Oberfläche ihn lädt. (Läuft ein Test, tut der Befehl nichts.)
+HIER_DT="$(cd "$(dirname "$0")" && pwd)"
+[ -d "$HIER_DT/../.dauertest-sicherung" ] && /usr/bin/python3 "$HIER_DT/dauertest.py" wiederherstellen 2>/dev/null
+
 [ -f /zynthian/config/zynthian_envars.sh ] && source /zynthian/config/zynthian_envars.sh 2>/dev/null
 command -v jack_lsp >/dev/null 2>&1 || exit 0          # nicht prüfbar → nicht aufhalten
 [ -d /run/systemd/system ] && ! systemctl is-active -q jack2.service \

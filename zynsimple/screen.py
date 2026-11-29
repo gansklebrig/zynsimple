@@ -2695,6 +2695,23 @@ class zynsimple_screen(zynthian_gui_base):
                 self._flash("Der Wechsel hat nicht geklappt – noch einmal versuchen")
         self.canvas.after(90000, zurueck)
 
+    def _dauertest(self, was):
+        """Dauertest (dj/dauertest.py): „stand“ liefert ein Wörterbuch, „start“/„stopp“ einen Satz für die Anzeige."""
+        import json
+        import subprocess
+        skript = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dj", "dauertest.py")
+        if was == "stand":                      # nur die Datei lesen – das Bild darf nie auf einen Befehl warten
+            try:
+                with open(os.path.join(os.path.dirname(os.path.dirname(skript)), "dauertest.json"), encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                return {}
+        try:
+            r = subprocess.run(["/usr/bin/python3", skript, was], capture_output=True, text=True, timeout=20)
+            return (r.stdout.strip().splitlines() or ["Dauertest: keine Antwort"])[-1]
+        except Exception as e:
+            return f"Dauertest: {e}"
+
     def _zentrale_adresse(self):
         """Adresse der Zynthian-Zentrale (Programm für den Computer, Port 8091)."""
         try:
@@ -3805,7 +3822,7 @@ class zynsimple_screen(zynthian_gui_base):
         ("anzeige", "Anzeige", [("set", "idle_seconds", "◐"), ("act", "s_theme", "◑"), ("set", "splash", "✦"),
                                 ("set", "boot_gans", "🪿")]),
         ("system", "System", [("act", "s_imres", "♫"), ("act", "s_bardhero", "🎸"), ("set", "update_kanal", "⟳"), ("act", "s_vorher", "↶"), ("act", "s_sichern", "⇩"),
-                              ("act", "s_zurueck", "⇧"), ("act", "s_handy", "▤"), ("act", "s_strom", "⚡")]),
+                              ("act", "s_zurueck", "⇧"), ("act", "s_handy", "▤"), ("act", "s_strom", "⚡"), ("act", "s_dauertest", "∞")]),
         ("mehr", "Erweitert", [("set", "autosave", "↺"), ("act", "s_save", "✓"), ("set", "master_limiter", "▣"),
                                ("set", "xy_spring", "✥"), ("set", "synth_midi_chan", "♪"), ("set", "strip_min_width", "▥"),
                                ("set", "boot_animation", "✺"), ("set", "update_check", "⟳"),
@@ -3924,6 +3941,18 @@ class zynsimple_screen(zynthian_gui_base):
                 return ("Vorherige Version", "gibt es erst nach dem nächsten Update", None, True, False)
             return ("Vorherige Version wiederherstellen", f"zurück zu Version {v} – falls ein Update etwas verschlechtert hat",
                     "Sicher? Nochmal" if armed else f"Zurück zu {v}", True, False)
+        if art == "s_dauertest":
+            from . import dauertest as _dt
+            d = self._dauertest("stand")
+            if d.get("laeuft") and _dt.aktiv():
+                return ("Dauertest läuft", f"gerade: {d.get('jetzt', '…')} · Abschnitt {d.get('nr', '?')} · "
+                        f"{d.get('bisher') or 'noch keine Zahlen'} · Ende: BACK lange halten", "Stoppen", True, False)
+            armed = self.set_armed.get("dauertest", 0) > now
+            letzt = d.get("ergebnis")
+            return ("Dauertest (z. B. über Nacht)", f"letzter: {letzt}" if letzt else
+                    "6 Stunden: wechselt alle 5 Minuten das Programm, drückt wahllos Tasten, schreibt Abstürze und "
+                    "Ton-Aussetzer mit · Boxen leise! · Ende: BACK lange halten", "Sicher? Nochmal" if armed else "Starten",
+                    True, False)
         if art == "s_bsp":
             g = getattr(self.bridge, "geraete", None)
             da = g.bsp_da() if g is not None else None
@@ -4172,6 +4201,16 @@ class zynsimple_screen(zynthian_gui_base):
                         self._flash(str(e))
                 else:
                     self.set_armed["vorher"] = time.monotonic() + 3
+            elif art == "s_dauertest":
+                from . import dauertest as _dt
+                if _dt.aktiv():
+                    _dt.stoppen()
+                    self._flash("Dauertest wird beendet – der Bericht kommt gleich")
+                elif self.set_armed.get("dauertest", 0) > time.monotonic():
+                    self.set_armed.pop("dauertest", None)
+                    self._flash(self._dauertest("start"))
+                else:
+                    self.set_armed["dauertest"] = time.monotonic() + 3
             elif art == "s_admin":
                 self.mode = "mix"
                 self.zyngui.show_screen("admin")

@@ -347,6 +347,9 @@ def aufnahme_laeuft(bridge):
 
 
 def aufnahme_umschalten(bridge):
+    from . import dauertest
+    if dauertest.gesperrt("Aufnahme"):
+        return "Dauertest läuft – keine Aufnahme"
     r = _recorder(bridge)
     if r is None:
         raise RuntimeError("Der Zynthian-Recorder ist auf diesem System nicht verfügbar")

@@ -416,6 +416,34 @@ for n in range(SCHRITTE):
         if o.mode != "mix":
             SACKGASSE[(m0, o.mode)] += 1
 
+# Dauertest am Gerät (zynsimple/dauertest.py): drückt dieselben Dinge, bleibt aber in den erlaubten Ansichten und
+# darf nichts Gefährliches auslösen (Programmwechsel, Update, Aufnahme, System-Menü)
+import zynsimple.dauertest as dt_  # noqa: E402
+dt_.MARKE = os.path.join(tempfile.mkdtemp(), "marke")
+dt_.FEHLER_LOG = dt_.MARKE + ".log"
+open(dt_.MARKE, "w").close()
+o.zyngui.current_screen = "zynsimple"
+o.mode = "mix"
+VERLAUF.clear()
+for n in range(600):
+    if n == 300:
+        o.open_settings()                       # verbotene Ansicht → der nächste Schritt muss sie verlassen
+    dt_.schritt(o, o.zyngui)
+    if n == 300 and o.mode == "settings":
+        FEHLER.setdefault("Dauertest: verlässt die Einstellungen nicht", ("", []))
+    if n % 20 == 0:
+        zeit(1.0)
+verboten = [v for v in VERLAUF if v[0] == "zyngui.show_screen" and v[1][:1] in (("admin",), ("main_menu",))]
+if verboten:
+    FEHLER.setdefault("Dauertest: öffnet Zynthian-Seiten " + str(verboten[:3]), ("", []))
+if os.path.exists(dt_.FEHLER_LOG):
+    FEHLER.setdefault("Dauertest: Ausnahme beim Drücken", (open(dt_.FEHLER_LOG, encoding="utf-8").read(), []))
+if not dt_.gesperrt("Probe") or dt_._zustand["schritte"] < 600:
+    FEHLER.setdefault("Dauertest: Sperre/Schritte stimmen nicht", ("", []))
+os.remove(dt_.MARKE)
+if dt_.gesperrt("Probe"):
+    FEHLER.setdefault("Dauertest: Sperre bleibt ohne Marke", ("", []))
+
 print("Modi besucht:", dict(MODI))
 print("Sackgassen (Modus nach 6× BACK nicht Mischer):", dict(SACKGASSE))
 print(f"{len(FEHLER)} verschiedene Fehler")

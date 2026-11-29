@@ -73,6 +73,28 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.53 – Dauertest (das Gerät probt allein)
+
+**Einstellungen → System → Dauertest → zweimal tippen.** Vorher die **Boxen leise oder aus** – es wird wahllos gedrückt,
+auch an Lautstärken.
+
+- **Was er tut:** 6 Stunden lang wechselt er alle 5 Minuten das Programm (DJ-Pult → Barden Beats → Tekk-Maschine →
+  Bard Hero → Mischpult → von vorn; nur was eingerichtet ist). Im DJ-Pult lädt und startet er Titel, in Barden Beats
+  drückt er PLAY, im Mischpult spielt er Töne über einen virtuellen MIDI-Anschluss.
+- **Wahllose Tasten:** Im Mischpult, im DJ-Pult und in Barden Beats drückt er dazu zufällig Tasten, dreht Regler und
+  tippt aufs Bild – um Kombinationen zu finden, die einen Fehler auslösen. In Tekk-Maschine und Bard Hero läuft das
+  Programm nur (dort drückt er noch nichts).
+- **Beenden:** **BACK lange halten** (wie sonst fürs System-Menü). In Tekk-Maschine und Bard Hero: dort von Hand das
+  Programm wechseln. Danach landet man im Mischpult.
+- **Nichts geht kaputt:** Solange der Test läuft, sind Programmwechsel per Taste, Ausschalten, Updates, Aufnahmen,
+  Löschen und Ton-/Netz-Einstellungen gesperrt; Einstellungen, Speicher, USB-Stick und „Tasten belegen“ betritt er
+  nicht. Spuren, Szenen, Einstellungen, Tastenbelegung und die Favoriten von Barden Beats werden vorher gesichert und
+  am Ende zurückgespielt – auch wenn das Gerät mittendrin ausgeht (dann beim nächsten Start).
+- **Ergebnis:** Kurzfassung in derselben Zeile der Einstellungen („letzter: …“), der ganze Bericht als
+  `dauertest-….txt` im Ordner „MUSIK gekauft/_Diagnose“ (wird mit hochgeladen, falls eingerichtet): Wechselzeiten,
+  Abstürze und Hänger, Ton-Aussetzer, Last, Wärme, Speicher, Kernel-Meldungen, Ruckler der Bühne und jeder Fehler,
+  den das Mischpult beim Drücken gemeldet hat.
+
 ## Neu in Version 6.52 – Ton-Aussetzer zählen, Wachhund
 
 - **Ton-Aussetzer werden mitgeschrieben:** Die Wache zählt alle 10 s, wie oft der Ton-Server gemeldet hat, dass die
