@@ -167,7 +167,7 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     soll(w.werte["[Channel1],pfl"] === 1, "mit Kopfhörer: CTRL kurz = Vorhören A");
     w.ebene();
     soll(w.letzte("B").startsWith("DECK A"), "mit DDJ: MIXER → Deck A (Höhen, Mitten, Tiefen)");
-    soll(w.letzte("B").includes("Tiefen") && w.letzte("B").includes("Höhen"), "Deck A: Regler = Tiefen, Mitten, Höhen");
+    soll(w.letzte("B").includes("Bass A (Spur)") && w.letzte("B").includes("Gesang A (Spur)"), "Deck A mit Stem-Titel: Regler = Spuren Bass, Melodie, Gesang");
     w.ebene();
     soll(w.letzte("B").startsWith("DECK B"), "MIXER: Deck B");
     w.ebene();
@@ -181,13 +181,36 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     soll(!w.fehler.length, "keine Skriptfehler (Szenario 2)" + (w.fehler.length ? "\n" + w.fehler.join("\n") : ""));
 }
 
+// ---- 1b2. Stem-Titel: Höhen/Mitten/Tiefen regeln die Spuren (Gesang, Melodie, Bass), nicht den Equalizer
+{
+    const w = neueWelt({ ddj: false, kopfhoerer: false }, true);
+    Object.assign(w.werte, { "[Channel1],stem_count": 4, "[Channel1],track_loaded": 1 });
+    w.ebene();                                           // Ebene Deck A: R1 Tiefen, R2 Mitten, R3 Höhen
+    for (let s = 1; s <= 4; s++) { w.werte["[Channel1_Stem" + s + "],volume"] = 1; }
+    for (let i = 0; i < 5; i++) { w.dreh(1, -1); }
+    soll(w.werte["[Channel1_Stem2],volume"] < 0.85 && w.werte["[EqualizerRack1_[Channel1]_Effect1],parameter1"] === 1, "Stem-Titel: Tiefen-Regler = Bass-Spur (Equalizer bleibt)");
+    soll(w.letzte("T").includes("Spur Bass"), "Leiste sagt „Spur Bass“");
+    soll(w.letzte("B").includes("Bass A (Spur)") && w.letzte("B").includes("Gesang A (Spur)"), "Reglernamen zeigen die Spuren");
+    w.dreh(3, -2);
+    soll(w.werte["[Channel1_Stem4],volume"] < 1 && w.werte["[EqualizerRack1_[Channel1]_Effect1],parameter3"] === 1, "Höhen-Regler = Gesang-Spur");
+    w.werte["[Channel1],stem_count"] = 0;
+    w.dreh(1, -1);
+    soll(w.werte["[EqualizerRack1_[Channel1]_Effect1],parameter1"] < 1, "ohne Stems: wieder Equalizer");
+    soll(!w.fehler.length, "keine Skriptfehler (Stems)" + (w.fehler.length ? "\n" + w.fehler.join("\n") : ""));
+}
+
 // ---- 1c. Handpan-Eingang aus: keine Handpan-Ebene, keine Handpan-Regler, PAD erklärt; ◀ ▶ laden mit Rückfrage
 {
     const w = neueWelt({ ddj: false, kopfhoerer: false, handpanFx: false }, true);
     w.ebene(); w.ebene(); w.ebene();
     soll(w.letzte("B").startsWith("MISCHEN"), "Handpan aus: drei Ebenen, keine Handpan-Ebene");
     w.tippe(N.PAD);
-    soll(w.letzte("T").includes("Handpan-Eingang ist aus"), "Handpan aus: PAD sagt, wo man ihn einschaltet");
+    soll(w.letzte("T").includes("Seite 2/3") && w.letzte("B").includes("Klang"), "PAD: Pad-Seite 2 (Klang)");
+    w.taste(N.F1, true);
+    soll(w.werte["[EffectRack1_EffectUnit4_Effect2],loaded_effect"] === 2, "Seite 2: F1 = Strudel (Flanger)");
+    w.taste(N.F1, false);
+    w.tippe(N.PAD); w.tippe(N.PAD);
+    soll(w.letzte("T").includes("Seite 1/3"), "PAD dreimal: wieder Seite 1");
     w.werte["[Channel2],play"] = 1;
     w.tippe(N.LEFT);
     soll(w.werte["[Channel1],track_loaded"] === 1, "◀ lädt in Deck A");

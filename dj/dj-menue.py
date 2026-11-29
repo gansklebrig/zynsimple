@@ -507,26 +507,31 @@ class Menue:
         """Die 8 Pad-Effekte so angeordnet wie die Tasten: oben F1–F4, unten ALT + F1–F4. Antippen = Effekt wählen."""
         import pads
         cv, W, H = self.cv, self.W, self.H
-        cv.create_text(18, 26, anchor="w", text="◉ Pad-Effekte", font=(SCHRIFT, 18, "bold"), fill=GOLD)
-        self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
-        self.kachel(W - 360, 8, W - 180, 46, "preset", "↺ Standard", None, ROT)
+        cv.create_text(18, 26, anchor="w", text="◉ Pads", font=(SCHRIFT, 18, "bold"), fill=GOLD)
+        self.kachel(W - 150, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
+        self.kachel(W - 300, 8, W - 158, 46, "preset", "↺ Standard", None, ROT)
+        seite = getattr(self, "pad_seite", 0)
+        for k, name in enumerate(pads.SEITEN):          # Seiten 1–3 (am Gerät: PAD blättert)
+            self.kachel(128 + k * 114, 8, 128 + k * 114 + 108, 46, f"pseite:{k}", f"{k + 1} {name}", None,
+                        GOLD if k == seite else None, k == seite)
         bel = pads.laden()
         cw, y0 = (W - 24) / 4, 58
         rh = (H - y0 - 54) / 2
-        for i in range(8):
-            x0, yy = 12 + (i % 4) * cw, y0 + (i // 4) * rh
-            self.kachel(x0 + 4, yy + 4, x0 + cw - 4, yy + rh - 4, f"pad:{i}", pads.TASTEN[i],
-                        pads.NAMEN.get(bel[i], bel[i]) if bel[i] else "frei", GOLD if bel[i] else None, bool(bel[i]))
+        for j in range(8):
+            i = seite * 8 + j
+            x0, yy = 12 + (j % 4) * cw, y0 + (j // 4) * rh
+            self.kachel(x0 + 4, yy + 4, x0 + cw - 4, yy + rh - 4, f"pad:{i}",
+                        pads.NAMEN.get(bel[i], bel[i]) if bel[i] else "frei", pads.TASTEN[j], GOLD if bel[i] else None, bool(bel[i]))
         cv.create_text(18, H - 26, anchor="w", font=(SCHRIFT, 9), fill=TX2, width=W - 36,
-                       text="Im DJ-Pult (Ebene Mischen): Pad halten = Effekt an, loslassen = aus. "
-                            "Schneller umbelegen: Pad halten und einen Drehregler drehen – loslassen = gespeichert.")
+                       text="Ebene Mischen: Pad halten = Effekt an, loslassen = aus · PAD = nächste Seite. "
+                            "Umbelegen am Gerät: Pad halten und einen Drehregler drehen – loslassen = gespeichert.")
 
     def zeichnen_padwahl(self):
         import pads
         cv, W, H = self.cv, self.W, self.H
         i = self.pad_wahl
         jetzt = pads.laden()[i]
-        cv.create_text(18, 26, anchor="w", text=f"{pads.TASTEN[i]}: welcher Effekt?", font=(SCHRIFT, 16, "bold"), fill=GOLD)
+        cv.create_text(18, 26, anchor="w", text=f"{pads.tastenname(i)}: welcher Effekt?", font=(SCHRIFT, 16, "bold"), fill=GOLD)
         self.kachel(W - 170, 8, W - 12, 46, "pads", "← Zurück", None, GOLD)
         n = len(pads.EFFEKTE)
         sp = 4
@@ -761,6 +766,9 @@ class Menue:
         elif key == "pads":
             self.seite = "pads"
             self.fokus = 0
+            self.zeichnen()
+        elif key.startswith("pseite:"):
+            self.pad_seite = int(key[7:])
             self.zeichnen()
         elif key.startswith("pad:"):
             self.pad_wahl = int(key[4:])

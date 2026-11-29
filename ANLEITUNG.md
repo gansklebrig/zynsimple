@@ -73,6 +73,30 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.65 – DJ-Pult: Fenster füllt den Bildschirm, Pad-Seiten, Stems auf den Reglern, bessere Analyse
+
+- **Leerer Rand rechts und unten behoben:** Ohne Fensterverwaltung öffnete Mixxx sein Fenster manchmal kleiner als
+  der Bildschirm. Der DJ-Helfer zieht es jetzt alle paar Sekunden auf die volle Größe (nur das Hauptfenster, nie
+  einen Dialog).
+- **PAD = Pad-Seite.** Drei Seiten zu je 8 Pads (F1–F4, ALT + F1–F4): **1 Live** (Stotter, Echo, Hall, Bandbremse,
+  Wirbel, Tauchen, Steigen, Bass weg) · **2 Klang** (Strudel, Phaser, Zerre, Bitcrusher, Tremolo, Autopan, Stotter
+  schnell, Schleife 1 Schlag) · **3 Band** (Rückwärts, Spinback, Break, Schleife, Stotter schnell, Wirbel, Tauchen,
+  Bass weg). Die PAD-Taste leuchtet in der Farbe der Seite (rot · gold · gelb), die Leiste zeigt die Belegung.
+  ALT + PAD bleibt Auto-DJ; „Handpan im Mix“ liegt in der Ebene Handpan auf F1.
+- **Alle 24 Pads frei belegbar:** ☰ → „◉ Pads“ → Seite wählen → Pad antippen → Effekt antippen. Oder direkt am Gerät:
+  Pad halten und einen Regler drehen. Eine alte Belegung (8 Pads) wird zu Seite 1.
+- **Stem-Titel: Höhen, Mitten, Tiefen regeln die Spuren.** Ist ein Titel in Spuren zerlegt, steuern die Regler
+  Höhen → **Gesang**, Mitten → **Melodie**, Tiefen → **Bass** (drücken: Spur voll bzw. Bass aus/an), statt dem Gesang
+  die Höhen oder dem Bass die Tiefen wegzunehmen. Für die Drums gibt es den Regler „Drums“ (Regler halten + drehen,
+  um ihn auf einen Drehregler zu legen). Im Bild zeigen die Regler-Spalten dann Gesang · Melodie · Bass · Drums.
+  Ohne Spuren bleibt alles beim Equalizer. (Stems gibt es nur mit Mixxx 2.6.)
+- **Analyse von Tempo und Tonart:**
+  - Ein offener Eingang im Mischpult (leises Rauschen) zählte schon als „es wird gespielt“ und hielt die Analyse an –
+    jetzt erst ab -42 dB statt -50 dB.
+  - Titel, bei denen früher nichts herauskam, werden mit dieser Fassung noch einmal versucht.
+  - Der Status nennt den Grund, wenn sie ruht (DJ-Pult offen, Auftritts-Modus, im Mischpult wird gespielt …).
+  - Am schnellsten geht es über Nacht: ☰ → „🌙 Nacht-Analyse“.
+
 ## Neu in Version 6.64 – „Alle gespeicherten Meldungen senden“ räumt danach auf
 
 - Ist **alles** auf GitHub angekommen, werden die gesendeten Meldungen auf dem Gerät gelöscht: Berichte und alte Protokolle

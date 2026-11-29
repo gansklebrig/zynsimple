@@ -176,8 +176,9 @@ STARTZIEL = "/run/zynsimple-startziel"   # wohin der Start gerade führt (die Wa
 SPIELT = "/run/zynsimple-spielt"      # „im Mischpult klingt gerade etwas“ – lesen analyse-/stems-arbeiter.py
 
 
-def _wird_gespielt(bridge, schwelle=-50.0):
-    """Liegt an einem Kanal Ton an (Pegel über -50 dB) oder kam in den letzten 15 s eine MIDI-Note?"""
+def _wird_gespielt(bridge, schwelle=-42.0):
+    """Liegt an einem Kanal Ton an (Pegel über -42 dB) oder kam in den letzten 15 s eine MIDI-Note?
+    (-42 statt früher -50 dB: das Grundrauschen eines offenen Eingangs hielt sonst die Titel-Analyse für immer an)"""
     g = getattr(bridge, "geraete", None)
     if g is not None and getattr(g, "zuletzt", None):
         import time

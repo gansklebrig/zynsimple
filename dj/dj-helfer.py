@@ -308,6 +308,46 @@ def _xdo(*args, timeout=3):
         return 1, ""
 
 
+def fenster_einpassen(xdo=None):
+    """Mixxx-Hauptfenster auf den ganzen Bildschirm ziehen. Ohne Fenstermanager öffnet Mixxx sein Fenster in der
+    zuletzt gespeicherten oder einer Standardgröße (z. B. 667 × 440) – dann bleibt rechts und unten ein leerer Rand.
+    Nur das Hauptfenster (Name beginnt mit „Mixxx“, größtes Fenster), nie ein Dialog. Gibt True zurück, wenn es
+    verschoben/vergrößert wurde."""
+    xdo = xdo or _xdo
+    rc, dg = xdo("getdisplaygeometry")
+    try:
+        sw, sh = (int(v) for v in dg.split())
+    except (ValueError, AttributeError):
+        return False
+    beste, flaeche, geo = None, 0, None
+    for w in xdo("search", "--onlyvisible", "--name", "^Mixxx")[1].split():
+        g = xdo("getwindowgeometry", w)[1]
+        m = re.search(r"Position:\s*(-?\d+),(-?\d+).*?Geometry:\s*(\d+)x(\d+)", g, re.S)
+        if m and int(m.group(3)) * int(m.group(4)) > flaeche:
+            beste, flaeche, geo = w, int(m.group(3)) * int(m.group(4)), tuple(int(v) for v in m.groups())
+    if not beste or flaeche < 300 * 200:
+        return False
+    x, y, w, h = geo
+    if (x, y, w, h) == (0, 0, sw, sh):
+        return False
+    xdo("windowmove", beste, "0", "0")
+    xdo("windowsize", beste, str(sw), str(sh))
+    return True
+
+
+def fenster_waechter():
+    if subprocess.call(["which", "xdotool"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
+        return
+    while True:
+        time.sleep(2.0)
+        try:
+            if fenster_einpassen():
+                log("Mixxx-Fenster auf ganzen Bildschirm gezogen")
+        except Exception as e:
+            log("Fenster-Wächter:", e)
+            time.sleep(10)
+
+
 def fokus_waechter():
     """Ohne Fenstermanager folgt die Tastatur-/Bibliotheks-Eingabe dem Mauszeiger. Liegt er nach einem Tipp
     auf dem ☰-Knopf, der Leiste oder dem Menü, verliert Mixxx den Fokus – dann scrollt der BROWSE-Knopf am DDJ
@@ -684,6 +724,7 @@ def main():
     threading.Thread(target=befehle_empfangen, args=(v,), daemon=True).start()
     threading.Thread(target=strom_waechter, daemon=True).start()
     threading.Thread(target=fokus_waechter, daemon=True).start()
+    threading.Thread(target=fenster_waechter, daemon=True).start()
     threading.Thread(target=ddj_waechter, args=(clock,), daemon=True).start()
     try:
         lib = ctypes.cdll.LoadLibrary(LIB)

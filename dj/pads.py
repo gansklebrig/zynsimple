@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Pad-Effekte im DJ-Pult: F1–F4 und ALT + F1–F4 (Ebene „Mischen“) sind acht Live-Effekte wie die PAD-FX-Tasten
 eines DJ-Controllers oder die Live-Tasten der Tekk-Maschine – halten = an, loslassen = aus.
+PAD blättert durch drei Seiten zu je acht Pads (24 Effekte ohne Menü); jede Seite ist frei belegbar.
 
 Eine Quelle für die Liste: dieses Modul. dj-einrichten.py schreibt sie zusammen mit der Belegung in die
 Mixxx-Einstellungen (ZynV5Config.pads / .padListe); die Ausführung je Effekt steht in Zynthian-V5-ZynSimple.js
 (ZynV5.PAD_ART) – tests/pads_test.py prüft, dass beide Listen zusammenpassen.
 
 Umbelegen: im DJ-Pult Pad halten + Drehregler drehen (loslassen = gespeichert) oder ☰ → „Pad-Effekte“.
-Gespeichert wird in /zynthian/zynthian-my-data/dj/pads.json (eine Liste mit 8 Kennungen).
+Gespeichert wird in /zynthian/zynthian-my-data/dj/pads.json (eine Liste mit 24 Kennungen: Seite 1, 2, 3 zu je 8;
+eine alte Liste mit 8 Kennungen gilt als Seite 1).
 """
 import json
 import os
@@ -39,15 +41,24 @@ EFFEKTE = [
 ]
 IDS = [e[0] for e in EFFEKTE]
 NAMEN = {e[0]: e[1] for e in EFFEKTE}
-STANDARD = ["stotter", "echo", "hall", "bremse", "wirbel", "tauchen", "steigen", "bassweg"]
+SEITEN = ["Live", "Klang", "Band"]
+STANDARD = ["stotter", "echo", "hall", "bremse", "wirbel", "tauchen", "steigen", "bassweg",          # Seite 1 Live
+            "flanger", "phaser", "zerre", "bitcrusher", "tremolo", "autopan", "stotter16", "roll1",   # Seite 2 Klang
+            "rueck", "spinback", "break", "roll1", "stotter16", "wirbel", "tauchen", "bassweg"]       # Seite 3 Band
+ANZAHL = len(STANDARD)
 TASTEN = ["F1", "F2", "F3", "F4", "ALT + F1", "ALT + F2", "ALT + F3", "ALT + F4"]
 
 
+def tastenname(nr):
+    """„Seite 2 · ALT + F3“"""
+    return f"Seite {nr // 8 + 1} · {TASTEN[nr % 8]}"
+
+
 def pruefen(liste):
-    """Gültige Belegung aus irgendwas machen: 8 bekannte Kennungen, sonst Standard an der Stelle."""
+    """Gültige Belegung aus irgendwas machen: 24 bekannte Kennungen, sonst Standard an der Stelle."""
     erg = list(STANDARD)
     if isinstance(liste, list):
-        for i, k in enumerate(liste[:8]):
+        for i, k in enumerate(liste[:ANZAHL]):
             if isinstance(k, str) and k in IDS:
                 erg[i] = k
     return erg
@@ -75,4 +86,4 @@ def speichern(liste):
 
 def fuer_mixxx():
     """Was dj-einrichten.py in ZynV5Config schreibt."""
-    return {"pads": laden(), "padListe": [[k, n] for k, n, _ in EFFEKTE]}
+    return {"pads": laden(), "padListe": [[k, n] for k, n, _ in EFFEKTE], "padSeiten": SEITEN}

@@ -87,17 +87,40 @@ def wird_gespielt():
         return False
 
 
+def warum_pause():
+    """Kurzer Grund, warum gerade nicht analysiert wird (für die Anzeige) – leer = es darf gerechnet werden."""
+    if os.path.exists(AUFTRITT):
+        return "Auftritts-Modus"
+    try:
+        if subprocess.call(["pgrep", "-x", "mixxx"], stdout=subprocess.DEVNULL) == 0:
+            return "DJ-Pult ist offen"
+    except OSError:
+        pass
+    try:
+        if subprocess.call(["systemctl", "is-active", "-q"] + list(SPIEL_DIENSTE),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+            return "ein anderes Programm läuft"
+    except OSError:
+        pass
+    return "im Mischpult wird gespielt"
+
+
 def besetzt():
     """Mixxx läuft (dann gehört ihm die Bibliothek) oder es wird gerade gespielt → warten."""
     return wird_gespielt()
 
 
+GEMERKT_FASSUNG = 2      # erhöhen, wenn sich das Verfahren ändert: dann wird alles Gescheiterte noch einmal versucht
+
+
 def gemerkt():
+    """Titel, bei denen nichts Brauchbares herauskam (Pfad → Größe|Zeit). Aus einer älteren Fassung: verwerfen."""
     try:
         with open(GEMERKT, encoding="utf-8") as f:
-            return json.load(f)
+            d = json.load(f)
+        return d if d.get("_fassung") == GEMERKT_FASSUNG else {"_fassung": GEMERKT_FASSUNG}
     except Exception:
-        return {}
+        return {"_fassung": GEMERKT_FASSUNG}
 
 
 def merken(d):
@@ -231,7 +254,7 @@ def main():
             time.sleep(60)
             continue
         if not os.path.exists(DB) or besetzt():
-            schreiben(aktiv=True, pause=True, aktuell="")
+            schreiben(aktiv=True, pause=True, aktuell="", grund=warum_pause() if os.path.exists(DB) else "keine Bibliothek")
             time.sleep(30)
             continue
         try:
@@ -242,7 +265,7 @@ def main():
             schreiben(fehler=str(e))
             time.sleep(120)
             continue
-        schreiben(aktiv=True, pause=False, offen=len(liste), fertig=fertig, aktuell="", nacht=os.path.exists(NACHT))
+        schreiben(aktiv=True, pause=False, grund="", offen=len(liste), fertig=fertig, aktuell="", nacht=os.path.exists(NACHT))
         if not liste:
             if os.path.exists(NACHT):             # über Nacht: alles erledigt
                 try:

@@ -58,7 +58,7 @@ FUNKTIONEN = {
         "ZS3": ("Titelliste groß / klein", "", ""),
         "ALT": ("zweite Belegung (halten): Regler, F-Tasten, PLAY", "", ""),
         "TEMPO": ("Tempo tippen", "Sync", ""),
-        "PAD": ("Handpan im Mix an/aus", "Auto-DJ an/aus", ""),
+        "PAD": ("Pad-Seite weiter (Live · Klang · Band)", "Auto-DJ an/aus", ""),
         "F1": ("Pad-Effekt 1 (halten) / Spur Drums", "Pad 5", ""), "F2": ("Pad-Effekt 2 (halten) / Spur Bass", "Pad 6", ""),
         "F3": ("Pad-Effekt 3 (halten) / Spur Melodie", "Pad 7", ""), "F4": ("Pad-Effekt 4 (halten) / Spur Vocals", "Pad 8", ""),
         "REC": ("Set aufnehmen", "", ""),
