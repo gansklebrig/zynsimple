@@ -103,6 +103,37 @@ def sammeln():
     return gefunden
 
 
+def aufraeumen(gesendet):
+    """Nach einem vollständig geglückten „Alles senden“: was jetzt auf GitHub liegt, verschwindet vom Gerät.
+    Berichte und alte (rotierte) Protokolle werden gelöscht; laufende Protokolle (*.log) nur geleert – ein Programm, das gerade
+    hineinschreibt, schreibt einfach weiter. Was sich seit dem Lesen verändert hat, bleibt liegen (es kommt beim nächsten Mal mit).
+    → (gelöscht, geleert, frei gewordene Bytes)"""
+    weg = leer = frei = 0
+    for pfad, zeit, gr in gesendet:
+        try:
+            st = os.stat(pfad)
+            if int(st.st_mtime) != zeit or st.st_size != gr:
+                continue
+            if pfad.endswith(".log"):
+                os.truncate(pfad, 0)
+                leer += 1
+            else:
+                os.remove(pfad)
+                weg += 1
+            frei += gr
+        except OSError:
+            pass
+    try:                                                # der Merkzettel der Einzel-Uploads kennt nur noch, was es gibt
+        with open(MERKER, encoding="utf-8") as f:
+            merk = json.load(f)
+        merk = {n: z for n, z in merk.items() if os.path.exists(os.path.join(ORDNER, n))}
+        with open(MERKER, "w", encoding="utf-8") as f:
+            json.dump(merk, f)
+    except Exception:
+        pass
+    return weg, leer, frei
+
+
 def _alles(k):
     """Sämtliche gespeicherten Meldungen gebündelt hochladen. Gibt Fortschritt als „SCHRITT n/m Text“ aus."""
     dateien = sammeln()
@@ -111,13 +142,14 @@ def _alles(k):
         return 0
     geraet = socket.gethostname() or "zynthian"
     ziel = f"{geraet}/alles-{time.strftime('%Y-%m-%d_%H%M%S')}"
-    teile, jetzt, inhalt = [], [], []
+    teile, jetzt, inhalt, gelesen = [], [], [], []
     groesse = 0
     for name, pfad, zeit, gr in dateien:
         try:
             roh = lesen(pfad)
         except OSError:
             continue
+        gelesen.append((pfad, zeit, gr))
         if len(roh) > JE_DATEI_BYTES:
             roh = b"[gekuerzt - nur das Ende]\n" + roh[-JE_DATEI_BYTES:]
         kopf = f"\n\n===== {name} · {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(zeit))} · {gr} Bytes =====\n".encode()
@@ -151,7 +183,9 @@ def _alles(k):
                     return 1
             time.sleep(3 * versuch)
         print(f"SCHRITT {i + 1}/{n} {name} gesendet", flush=True)
-    print(f"Fertig! {len(inhalt)} Dateien in {len(teile)} Teilen gesendet – liegen in {k['repo']} unter {ziel}/")
+    weg, leer, frei = aufraeumen(gelesen)                # erst jetzt, wo wirklich jeder Teil auf GitHub liegt
+    print(f"Fertig! {len(inhalt)} Dateien in {len(teile)} Teilen gesendet – liegen in {k['repo']} unter {ziel}/ · "
+          f"auf dem Gerät aufgeräumt: {weg} gelöscht, {leer} Protokolle geleert ({frei // 1024} kB frei)")
     return 0
 
 

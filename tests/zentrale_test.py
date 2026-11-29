@@ -334,11 +334,17 @@ soll(all(k.startswith("/repos/x/diagnose/contents/") and "/alles-" in k for k in
 soll(all(t in alles for t in (b"ALTER-ABSTURZ", b"TEKK-HAENGER", b"TEKK-TON-WEG", b"WACHE-ZEILE", b"ENDE-TON")), "Alles senden: alte, offene und schon gesendete Meldungen sind dabei")
 soll(b"TON-PROTOKOLL" not in alles and all(len(v) <= 900 * 1024 for v in empfangen.values()), "Alles senden: riesige Protokolle gekürzt, kein Teil zu groß")
 soll("Diagnose/absturz-alt.txt" in inhalt and "Tekk-Maschine/berichte/gesendet/haenger.txt" in inhalt, "Alles senden: inhalt.txt nennt jede Datei")
-soll(os.path.exists(os.path.join(z.DIAG, "absturz-alt.txt")) and os.path.exists(os.path.join(W, "tekkmaschine", "berichte", "offen", "ton.txt")),
-     "Alles senden: auf dem Gerät bleibt alles liegen")
+soll(not os.path.exists(os.path.join(z.DIAG, "absturz-alt.txt")) and not os.path.exists(os.path.join(W, "tekkmaschine", "berichte", "offen", "ton.txt"))
+     and not os.path.exists(os.path.join(W, "tekkmaschine", "berichte", "gesendet", "haenger.txt")), "Alles senden: die gesendeten Berichte sind vom Gerät gelöscht")
+soll(os.path.exists(os.path.join(W, "tekkmaschine", "ton.log")) and os.path.getsize(os.path.join(W, "tekkmaschine", "ton.log")) == 0
+     and os.path.getsize(os.path.join(W, "zynsimple", "wache.log")) == 0, "Alles senden: laufende Protokolle bleiben als Datei, sind aber geleert")
+soll("aufgeräumt: 3 gelöscht, 2 Protokolle geleert" in st["ergebnis"] and os.path.exists(z.DIAG_KONF) and json.load(open(os.path.join(z.DIAG, ".hochgeladen.json"))) == {},
+     f"Alles senden: meldet, was aufgeräumt wurde – Einstellungen bleiben ({st['ergebnis'][-70:]})")
 gh.shutdown()
 gh.server_close()
 empfangen.clear()
+with open(os.path.join(z.DIAG, "absturz-neu.txt"), "w") as f:
+    f.write("NEUER-ABSTURZ\n")
 post("/api/diagnose/alles", {})
 for _ in range(400):
     st = get("/api/diagnose")["alles"]
@@ -346,6 +352,7 @@ for _ in range(400):
         break
     time.sleep(0.1)
 soll(st["fehler"] and "Abgebrochen" in st["ergebnis"], f"Alles senden: ohne Verbindung sauber abgebrochen ({st['ergebnis'][:50]})")
+soll(os.path.exists(os.path.join(z.DIAG, "absturz-neu.txt")), "Alles senden: bricht es ab, wird nichts gelöscht")
 
 # ---- Klang-Pack vom Rechner (ohne GitHub): Plan → Stücke hochladen → einlesen; Vermessen: Liste → ganze Dateien ----
 PD = os.path.join(T, "tekkmaschine")

@@ -73,6 +73,14 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.64 – „Alle gespeicherten Meldungen senden“ räumt danach auf
+
+- Ist **alles** auf GitHub angekommen, werden die gesendeten Meldungen auf dem Gerät gelöscht: Berichte und alte Protokolle
+  verschwinden, laufende Protokolle (`*.log`) werden nur geleert, damit die Programme weiter hineinschreiben können.
+- Bricht das Senden ab (kein Internet, Schlüssel falsch), bleibt alles liegen. Was sich während des Sendens verändert hat,
+  bleibt ebenfalls – es kommt beim nächsten Mal mit.
+- Die Meldung am Knopf sagt, was aufgeräumt wurde und wie viel Platz frei geworden ist. Einstellungen und Schlüssel bleiben.
+
 ## Neu in Version 6.63 – DJ-Pult: neue Ansicht, Übergang auf MIXER, Tonart in der Liste, Nacht-Analyse
 
 **Ansicht:** Höhen, Mitten, Tiefen und Filter stehen jetzt immer außen – Deck A links, Deck B rechts, untereinander.
@@ -299,7 +307,7 @@ einzelnen Klängen zusammen (für Dark Psy und Psycore). Der Fortschritt steht a
   Barden Beats, Wache, Update-Protokolle).
 - Gebündelt in wenige große Textdateien in einem eigenen Ordner `alles-<Datum>_<Zeit>` (mit `inhalt.txt`, das jede
   Datei nennt) – so lässt sich alles auf einmal durchsuchen. Von riesigen Protokollen zählt das Ende.
-- Läuft im Hintergrund mit Fortschritt; neben dem Knopf steht, wie viel gespeichert ist. Auf dem Gerät bleibt alles liegen.
+- Läuft im Hintergrund mit Fortschritt; neben dem Knopf steht, wie viel gespeichert ist. (Ab 6.64 wird danach aufgeräumt, siehe oben.)
 
 ## Neu in Version 6.44 – CTRL wechselt nie mehr das Programm
 
