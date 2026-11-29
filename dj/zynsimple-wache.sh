@@ -1,7 +1,7 @@
 #!/bin/bash
 # ZynSimple Wache: schreibt alle 10 s auf, wie es dem Zynthian geht (Strom, Wärme, Last, Speicher,
 # wer am meisten Rechenzeit braucht) und was der Kernel Auffälliges meldet (I2C/Tasten, Unterspannung,
-# Speicher voll, hängende Prozesse). Friert das Gerät ein, steht nach dem Neustart hier, was davor los war.
+# Speicher voll, hängende Prozesse) und wie oft der Ton ausgesetzt hat. Friert das Gerät ein, steht nach dem Neustart hier, was davor los war.
 # Kopie fürs Weitergeben: Ordner „MUSIK gekauft/_Diagnose“ (per WLAN am PC sichtbar).
 DIR=/zynthian/zynthian-my-data/zynsimple
 LOG="$DIR/wache.log"
@@ -15,6 +15,15 @@ if [ -s "$LOG" ]; then
   mv "$LOG" "$LOG.vorher"
 fi
 echo "=== Start $(date '+%F %T') · $(uname -r) ===" > "$LOG"
+# Wachhund (Neustart, falls das ganze Gerät einfriert) – steht hier, ob er wirklich scharf ist
+echo "WACHHUND $(systemctl show -p RuntimeWatchdogUSec --value 2>/dev/null || echo '?') · /dev/watchdog $([ -e /dev/watchdog ] && echo da || echo fehlt)" >> "$LOG"
+# Ton-Aussetzer: der Ton-Server (JACK) meldet jeden Moment, in dem die Rechenzeit nicht gereicht hat (XRUN).
+# Jede Meldung = eine Zeile in dieser Datei; die Schleife unten zählt sie alle 10 s und leert sie.
+# (Im DJ-Pult spielt Mixxx ohne JACK – dort gibt es diese Zählung nicht.)
+AUSSETZER="${ZS_AUSSETZER:-/run/zynsimple-aussetzer}"
+: > "$AUSSETZER" 2>/dev/null
+journalctl -u jack2 -f -n 0 -o cat 2>/dev/null | grep --line-buffered -i "xrun" >> "$AUSSETZER" 2>/dev/null &
+AUS_SUMME=0
 dmesg -w -T 2>/dev/null | grep --line-buffered -iE "i2c|mcp23|gpio|under-?voltage|throttl|oom|out of memory|hung_task|blocked for more|soft lockup|mmc|usb .*disconnect|ext4.*error|fat.*error" \
   | while read -r z; do echo "KERNEL $z" >> "$LOG"; done &
 HIER="$(cd "$(dirname "$0")" && pwd)"
@@ -44,6 +53,12 @@ while true; do
   top=$(ps -eo pcpu,rss,comm --sort=-pcpu --no-headers 2>/dev/null | head -3 | awk '{printf "%s %s%% %dMB | ", $3, $1, $2/1024}')
   dienste=$(for d in zynthian zynsimple-dj imres-buehne tekk-maschine bard-hero zynsimple-stems; do
       systemctl is-active --quiet "$d" 2>/dev/null && printf "%s " "$d"; done)
+  aus=$(wc -l < "$AUSSETZER" 2>/dev/null); aus=${aus:-0}
+  if [ "$aus" -gt 0 ]; then
+    AUS_SUMME=$((AUS_SUMME + aus))
+    echo "$(date '+%F %T') AUSSETZER $aus (seit Start $AUS_SUMME) · $(tail -n 1 "$AUSSETZER" | cut -c1-120)" >> "$LOG"
+    : > "$AUSSETZER"
+  fi
   # DJ-Pult beendet, ohne dass ein Wechsel bestellt war (/run/zynsimple-dj.ziel schreibt das Menü)?
   case " $VORHER " in *" zynsimple-dj "*)
     case " $dienste " in *" zynsimple-dj "*) ;; *)
@@ -55,7 +70,7 @@ while true; do
   if [ $((N % 6)) -eq 1 ] && [ -s "$KONF" ] && [ -f "$HIER/diagnose-hochladen.py" ]; then
     nice -n 15 timeout 300 /usr/bin/python3 "$HIER/diagnose-hochladen.py" >> /tmp/zynsimple-diagnose.log 2>&1 &
   fi
-  echo "$(date '+%F %T') strom=$thr temp=$temp last=$last frei=${frei}MB swap=${swap}MB aktiv=[${dienste% }] top: ${top% | }" >> "$LOG"
+  echo "$(date '+%F %T') strom=$thr temp=$temp last=$last frei=${frei}MB swap=${swap}MB aussetzer=$aus aktiv=[${dienste% }] top: ${top% | }" >> "$LOG"
   if [ "$(wc -l < "$LOG")" -gt 6000 ]; then tail -n 4000 "$LOG" > "$LOG.k" && mv "$LOG.k" "$LOG"; fi
   sleep 10
 done

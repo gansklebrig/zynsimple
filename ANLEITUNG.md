@@ -73,6 +73,16 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.52 – Ton-Aussetzer zählen, Wachhund
+
+- **Ton-Aussetzer werden mitgeschrieben:** Die Wache zählt alle 10 s, wie oft der Ton-Server gemeldet hat, dass die
+  Rechenzeit nicht gereicht hat (im Protokoll `aussetzer=…` und eine Zeile `AUSSETZER`). So steht nach jeder Probe fest,
+  wann es geruckelt hat und was das Gerät in dem Moment tat. Gilt für Mischpult, Barden Beats, Tekk-Maschine und Bard Hero;
+  im DJ-Pult spielt Mixxx ohne diesen Ton-Server, dort gibt es die Zählung nicht.
+- **Wachhund:** Friert das ganze Gerät ein, startet es nach etwa 15 s von selbst neu (bisher half nur Strom ziehen).
+  Das macht ein Zähler im Chip des Raspberry Pi – es kostet keine Rechenzeit. Gilt ab dem nächsten Aus- und Einschalten;
+  das Wache-Protokoll zeigt in der Zeile `WACHHUND`, ob er scharf ist.
+
 ## Neu in Version 6.51 – Bühne und Mischpult ganz getrennt
 
 - Die alte Betriebsart „Barden Beats im Hintergrund neben dem Mischpult“ ist entfernt (Dienst, Befehle, Verweise). Bühne und

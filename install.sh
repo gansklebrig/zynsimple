@@ -148,6 +148,14 @@ if [ -d /etc/NetworkManager/conf.d ] && [ ! -f /etc/NetworkManager/conf.d/zynsim
     printf '[connection]\nwifi.powersave = 2\n' > /etc/NetworkManager/conf.d/zynsimple-wlan.conf 2>/dev/null
 fi
 
+# 2e) Wachhund des Raspberry Pi: friert das ganze Gerät ein, startet es nach 15 s von selbst neu.
+#     Kostet keine Rechenzeit – systemd tippt nur alle paar Sekunden einen Zähler im Chip an. Gilt ab dem nächsten Einschalten.
+if [ -d /run/systemd/system ] && [ ! -f /etc/systemd/system.conf.d/zynsimple-wachhund.conf ]; then
+    mkdir -p /etc/systemd/system.conf.d
+    printf '# ZynSimple: Gerät eingefroren → nach 15 s Neustart\n[Manager]\nRuntimeWatchdogSec=15s\nRebootWatchdogSec=2min\n' \
+        > /etc/systemd/system.conf.d/zynsimple-wachhund.conf 2>/dev/null && echo "Wachhund: eingerichtet (gilt ab dem nächsten Einschalten)"
+fi
+
 # 2f) Altlasten früherer Versionen wegräumen (siehe dj/altlasten.sh) – ändert nichts, wenn nichts da ist
 [ -f "$DEST/dj/altlasten.sh" ] && ZS_PTH="$SITE/zynsimple.pth" bash "$DEST/dj/altlasten.sh" "$DEST" 2>/dev/null
 
