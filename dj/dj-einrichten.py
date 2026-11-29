@@ -38,7 +38,7 @@ def log(*a):
 
 
 def einstellungen():
-    s = {"tonart": "", "dj_auto_rec": False, "dj_clock": True, "dj_handpan_fx": True}
+    s = {"tonart": "", "dj_auto_rec": False, "dj_clock": True, "dj_handpan_fx": False}
     try:
         with open(ZS_JSON, encoding="utf-8") as f:
             s.update(json.load(f))
@@ -282,7 +282,7 @@ def soundconfig(s, kh, ver):
     teile = [f'  <output type="{main}" index="0" channel="0" channel_count="2"/>']
     if kh:
         teile.append('  <output type="Headphones" index="0" channel="2" channel_count="2"/>')
-    if s.get("dj_handpan_fx", True):
+    if s.get("dj_handpan_fx", False):
         teile.append('  <input type="Auxiliary" index="0" channel="0" channel_count="2"/>')
     xml = ('<!DOCTYPE SoundManagerConfig>\n'
            '<SoundManagerConfig api="ALSA" samplerate="48000" latency="5" sync_buffers="2" deck_count="4" '
@@ -682,7 +682,7 @@ def config_js(s):
             "autoRec": bool(s.get("dj_auto_rec")),
             "clock": s.get("takt") == "senden",
             "folgen": s.get("takt") == "folgen",
-            "handpanFx": bool(s.get("dj_handpan_fx", True)),
+            "handpanFx": bool(s.get("dj_handpan_fx", False)),
             "lautstaerke": int(s.get("dj_lautstaerke", 100) or 100),
             "kopfhoerer": bool(s.get("_kopfhoerer", True)),
             "ddj": bool(s.get("_ddj", True)),

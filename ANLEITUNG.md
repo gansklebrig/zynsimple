@@ -73,6 +73,16 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.61 – DJ-Pult: Titel mit ◀ ▶ laden, Handpan-Eingang schaltbar
+
+- **◀ = gewählten Titel in Deck A, ▶ = in Deck B.** Spielt das Deck gerade, kommt erst ein Hinweis – **nochmal dieselbe
+  Richtung (innerhalb von 3 s) = trotzdem laden.** So brauchst du keinen Drehregler mehr zum Laden: ZS3 öffnet die
+  Titelliste, ▲ ▼ wählen, ◀ / ▶ laden. SEL lädt weiter ins freie Deck. (Seitenleiste und Liste wechseln geht per Antippen.)
+- **Handpan-Eingang ist jetzt aus, bis du ihn brauchst:** ☰ → „◎ Handpan-Eingang“ schaltet ihn an/aus (dieselbe
+  Einstellung wie im Mischpult unter Einstellungen → DJ-Pult). Aus = Mixxx rechnet den Eingang gar nicht erst mit, die
+  Handpan-Ebene und die Handpan-Regler verschwinden, PAD sagt, wo man ihn einschaltet. Umschalten startet Mixxx kurz
+  neu – läuft gerade Musik, gilt es erst beim nächsten Start (nichts wird unterbrochen).
+
 ## Neu in Version 6.60 – Pad-Effekte im DJ-Pult (F1–F4, ALT + F1–F4)
 
 In der Ebene **Mischen** sind F1–F4 und ALT + F1–F4 jetzt **acht Live-Effekte** – wie die PAD-FX-Tasten eines

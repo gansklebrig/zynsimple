@@ -26,18 +26,20 @@
 //             R3/R4 dasselbe für Effekt 2 · F1–F4 Loop 4 · 8 · 16 Schläge · Loop aus
 //             CTRL kurz tippen: Vorhören A → B → aus (nur mit Kopfhörer am DDJ)
 // IMMER
-//   SEL Titel ins freie Deck · ▲ ▼ Titel · ◀ ▶ Bereich · PLAY Deck A ▶/❚❚ (ALT: B) · REC Aufnahme
+//   SEL Titel ins freie Deck · ▲ ▼ Titel · ◀ in Deck A · ▶ in Deck B (spielt das Deck: nochmal drücken) · PLAY Deck A ▶/❚❚ (ALT: B) · REC Aufnahme
 //   PAD Handpan im Mix (ALT: Auto-DJ) · TEMPO tippen (ALT: Sync) · ZS3 große Liste · ALT + ▲ ▼ Sterne
 //   STOP Panik: Effekte, Filter, Loops aus, alle Spuren wieder an
 
 var ZynV5 = {};
-ZynV5.cfg = (typeof ZynV5Config !== "undefined") ? ZynV5Config : { autoRec: false, clock: true, handpanFx: true, folgen: false };
+ZynV5.cfg = (typeof ZynV5Config !== "undefined") ? ZynV5Config : { autoRec: false, clock: true, handpanFx: false, folgen: false };
 ZynV5.N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8, REC: 9, STOP: 10, PLAY: 11, F2: 12,
     BACK: 13, UP: 14, SEL: 15, F3: 16, LEFT: 17, DOWN: 18, RIGHT: 19, F4: 20, DREH1: 21, DREH2: 22, DREH3: 23, DREH4: 24 };
 ZynV5.F = [8, 12, 16, 20];
 // Mit DDJ: Mischen und Handpan. Ohne DDJ zusätzlich je Deck eine Ebene mit Höhen/Mitten/Tiefen und Lautstärke.
 // Höhen/Mitten/Tiefen von Deck A und B auch mit DDJ an den Zynthian-Reglern (MIXER schaltet durch)
-ZynV5.ebenen = function() { return ["MISCHEN", "DECK A", "DECK B", "HANDPAN"]; };
+// Handpan-Ebene nur, wenn der Handpan-Eingang eingeschaltet ist (☰ → Handpan-Eingang)
+ZynV5.ebenen = function() { return ZynV5.hpAn() ? ["MISCHEN", "DECK A", "DECK B", "HANDPAN"] : ["MISCHEN", "DECK A", "DECK B"]; };
+ZynV5.hpAn = function() { return !!ZynV5.cfg.handpanFx && ZynV5.auxDa(); };
 ZynV5.EBENE_FARBE = { "MISCHEN": 2, "DECK A": 5, "DECK B": 5, "HANDPAN": 3 };   // MIXER-LED (Effekte: grün, solange CTRL)
 ZynV5.EBENE_TEXT = { "MISCHEN": "Mischen", "DECK A": "Deck A (Höhen, Mitten, Tiefen)", "DECK B": "Deck B (Höhen, Mitten, Tiefen)", "HANDPAN": "Handpan" };
 ZynV5.EQ_NAME = ["Tiefen", "Mitten", "Höhen"];
@@ -56,7 +58,7 @@ ZynV5.kh = function() { return ZynV5.cfg.kopfhoerer !== false; };
 ZynV5.reiheOk = function() { return typeof ZynSimpleFxReihe !== "undefined" && ZynSimpleFxReihe === true; };
 ZynV5.auxDa = function() { return ZynV5.hole("[Auxiliary1]", "input_configured") > 0; };
 ZynV5.auxUm = function(key, text) {
-    if (!ZynV5.auxDa()) { ZynV5.zeige("Handpan: kein Eingang in Mixxx eingerichtet (im Mischpult läuft die Handpan über den Zynthian)"); return 0; }
+    if (!ZynV5.hpAn()) { ZynV5.zeige("Handpan-Eingang ist aus – einschalten: ☰ → „Handpan-Eingang“"); return 0; }
     var v = ZynV5.umschalten("[Auxiliary1]", key); ZynV5.zeige(text + (v ? " an" : " aus")); return v;
 };
 ZynV5.ebene = 0;
@@ -615,15 +617,15 @@ ZynV5.def("kopfhoerer", { name: "Kopfhörer", druck: "normal", nur: function() {
         drueck: function() { ZynV5.setze(ZynV5.unit(e), "super1", 0.5); ZynV5.zeige(n + " Charakter: Mitte"); } });
 });
 
-ZynV5.def("handpan", { name: "Handpan laut", druck: "normal", wert: function() { return ZynV5.hole("[Auxiliary1]", "pregain") / 4; },
+ZynV5.def("handpan", { nur: function() { return ZynV5.hpAn(); }, name: "Handpan laut", druck: "normal", wert: function() { return ZynV5.hole("[Auxiliary1]", "pregain") / 4; },
     dreh: function(d) { ZynV5.drehen("[Auxiliary1]", "pregain", d, 0, 4, 0.05, "Handpan-Lautstärke"); },
     drueck: function() { ZynV5.setze("[Auxiliary1]", "pregain", 1); ZynV5.zeige("Handpan-Lautstärke: normal"); } });
-ZynV5.def("hpfx", { name: "Handpan-Effekt", druck: "an/aus",
+ZynV5.def("hpfx", { nur: function() { return ZynV5.hpAn(); }, name: "Handpan-Effekt", druck: "an/aus",
     wert: function() { return ZynV5.hole(ZynV5.HANDPAN_FX, "enabled") ? ZynV5.hole(ZynV5.HANDPAN_FX, "mix") : 0; },
     dreh: function(d) { ZynV5.fxStaerke(2, d, 1); }, drueck: function() { ZynV5.fxAnAus(2); } });
-ZynV5.def("hpfxwahl", { name: function() { return "Handpan: " + ZynV5.fxName(2); }, druck: "an/aus", wert: function() { return -1; },
+ZynV5.def("hpfxwahl", { nur: function() { return ZynV5.hpAn(); }, name: function() { return "Handpan: " + ZynV5.fxName(2); }, druck: "an/aus", wert: function() { return -1; },
     dreh: function(d) { ZynV5.fxDrehen(2, d); }, drueck: function() { ZynV5.fxAnAus(2); } });
-ZynV5.def("hpart", { name: "Handpan-Effekt Charakter", druck: "Mitte", mitte: 1, wert: function() { return ZynV5.hole(ZynV5.HANDPAN_FX, "super1"); },
+ZynV5.def("hpart", { nur: function() { return ZynV5.hpAn(); }, name: "Handpan-Effekt Charakter", druck: "Mitte", mitte: 1, wert: function() { return ZynV5.hole(ZynV5.HANDPAN_FX, "super1"); },
     dreh: function(d) { ZynV5.drehen(ZynV5.HANDPAN_FX, "super1", d, 0, 1, 0.02, "Handpan-Effekt Charakter", 0.5); },
     drueck: function() { ZynV5.setze(ZynV5.HANDPAN_FX, "super1", 0.5); ZynV5.zeige("Handpan-Effekt Charakter: Mitte"); } });
 
@@ -754,6 +756,20 @@ ZynV5.pultPruefen = function(sofort) {
     }
 };
 
+ZynV5.ladenFrage = { deck: 0, bis: 0 };
+ZynV5.ladenIn = function(deck) {
+    var g = "[Channel" + deck + "]", pfeil = deck === 1 ? "◀" : "▶";
+    if (ZynV5.hole(g, "play") && !(ZynV5.ladenFrage.deck === deck && Date.now() < ZynV5.ladenFrage.bis)) {
+        ZynV5.ladenFrage = { deck: deck, bis: Date.now() + 3000 };
+        ZynV5.zeige("Deck " + ZynV5.deckName(deck) + " spielt gerade – nochmal " + pfeil + " = trotzdem diesen Titel laden");
+        return;
+    }
+    ZynV5.ladenFrage = { deck: 0, bis: 0 };
+    ZynV5.setze(g, "LoadSelectedTrack", 1);
+    if (ZynV5.pultZurueck) { ZynV5.timer(700, function() { ZynV5.pultPruefen(true); }, true); }
+    ZynV5.zeige("Titel → Deck " + ZynV5.deckName(deck) + "  ·  PLAY" + (deck === 2 ? " mit ALT" : "") + " startet");
+};
+
 ZynV5.laden = function() {
     var f = ZynV5.freiesDeck();
     if (!f) { ZynV5.zeige("Beide Decks spielen – erst eins stoppen (PLAY / ALT + PLAY), dann laden"); return; }
@@ -803,8 +819,9 @@ ZynV5._taste = function(control, an) {
     switch (control) {
     // ---- immer gleich
     case N.MIXER: ZynV5.ebeneWechseln(ZynV5.alt ? -1 : 1); return;
-    case N.LEFT: if (ZynV5.alt) { ZynV5.ebeneWechseln(-1); } else { ZynV5.setze("[Library]", "MoveFocusBackward", 1); } return;
-    case N.RIGHT: if (ZynV5.alt) { ZynV5.ebeneWechseln(1); } else { ZynV5.setze("[Library]", "MoveFocusForward", 1); } return;
+    // ◀ = gewählten Titel in Deck A, ▶ = in Deck B. Läuft das Deck, erst nachfragen: nochmal dieselbe Richtung = trotzdem
+    case N.LEFT: if (ZynV5.alt) { ZynV5.ebeneWechseln(-1); } else { ZynV5.ladenIn(1); } return;
+    case N.RIGHT: if (ZynV5.alt) { ZynV5.ebeneWechseln(1); } else { ZynV5.ladenIn(2); } return;
     case N.UP:
     case N.DOWN:
         if (ZynV5.alt) {

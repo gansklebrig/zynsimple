@@ -90,6 +90,40 @@ def ton_problem():
 AUFTRITT = "/zynthian/zynthian-my-data/auftritt-modus"
 
 
+ZS_EINST = os.environ.get("ZS_EINST", "/zynthian/zynthian-my-data/zynsimple/zynsimple.json")
+DECKS = "/run/zynsimple-decks.json"
+
+
+def handpan_an():
+    try:
+        with open(ZS_EINST, encoding="utf-8") as f:
+            return bool(json.load(f).get("dj_handpan_fx", False))
+    except Exception:
+        return False
+
+
+def handpan_setzen(an):
+    """Handpan-Eingang (dieselbe Einstellung wie im Mischpult: Einstellungen → DJ-Pult)."""
+    try:
+        with open(ZS_EINST, encoding="utf-8") as f:
+            d = json.load(f)
+    except Exception:
+        d = {}
+    d["dj_handpan_fx"] = bool(an)
+    with open(ZS_EINST + ".neu", "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=1)
+    os.replace(ZS_EINST + ".neu", ZS_EINST)
+
+
+def musik_laeuft():
+    try:
+        with open(DECKS, encoding="utf-8") as f:
+            d = json.load(f)
+        return time.time() - d.get("zeit", 0) < 30 and any(d.get(k, {}).get("play") for k in ("d1", "d2"))
+    except Exception:
+        return False
+
+
 def ausfuehren(aktion):
     cmd = [BEFEHL, aktion]
     if subprocess.call(["which", "systemd-run"], stdout=subprocess.DEVNULL) == 0:
@@ -342,6 +376,9 @@ class Menue:
             ("SYSTEM", [("auftritt-aus", "🎤  Auftritts-Modus ist an", "keine Updates · tippen = ausschalten", GOLD, False)
                         if os.path.exists(AUFTRITT) else
                         ("updates", "⬇  Updates", "ZynSimple · Zynthian · Barden Beats", None, False),
+                        ("handpan", "◎  Handpan-Eingang: " + ("AN" if handpan_an() else "aus"),
+                         "Eingänge 1+2 im Mix, mit Handpan-Reglern" if handpan_an() else "einschalten, wenn die Handpan dran ist",
+                         GRUEN if handpan_an() else None, False),
                         ("neustart", "↻  Neu starten", "speichert vorher", None, False),
                         ("aus", "⏻  Ausschalten", "speichert vorher", ROT, False)]),
         ]
@@ -620,6 +657,26 @@ class Menue:
             self.seite = key
             self.fokus = 0
             self.zeichnen()
+        elif key == "handpan":
+            an = not handpan_an()
+            try:
+                handpan_setzen(an)
+            except OSError as e:
+                print("DJ-Menü: Handpan:", e, file=sys.stderr)
+            self.cv.delete("all")
+            if musik_laeuft():
+                text = (f"◎ Handpan-Eingang {'an' if an else 'aus'}\n"
+                        "gilt beim nächsten Start des DJ-Pults – gerade läuft Musik, die wird nicht unterbrochen")
+                self.cv.create_text(self.W / 2, self.H / 2, text=text, font=(SCHRIFT, 15, "bold"), fill=GOLD, justify="center",
+                                    width=self.W - 60)
+                self.root.update()
+                self.root.after(2500, self.zeichnen)
+            else:
+                self.cv.create_text(self.W / 2, self.H / 2, font=(SCHRIFT, 16, "bold"), fill=GOLD, justify="center",
+                                    text=f"◎ Handpan-Eingang {'an' if an else 'aus'}\nMixxx startet kurz neu")
+                self.root.update()
+                ausfuehren("neu-einlesen")
+                self.root.after(1500, self.schliessen)
         elif key == "pads":
             self.seite = "pads"
             self.fokus = 0

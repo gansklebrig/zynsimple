@@ -46,6 +46,7 @@ const GRENZEN = {
 
 const BENUTZT = new Set();
 function neueWelt(cfg, fxReihe) {
+    if (cfg && cfg.handpanFx === undefined) { cfg = Object.assign({ handpanFx: true }, cfg); }   // ohne Angabe: Handpan-Eingang an (alle vier Ebenen)
     const werte = Object.assign({}, START), fehler = [], texte = [], unbekannt = new Set(), timer = [];
     let jetzt = 1000000, tid = 0;
     const pruefe = (g, k) => { const s = g + "," + k; BENUTZT.add(s); if (!BEKANNT.some(r => r.test(s))) { unbekannt.add(s); } return s; };
@@ -176,6 +177,24 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     w.tippe(N.SEL);
     soll(w.letzte("T").includes("Beide Decks spielen"), "SEL bei zwei laufenden Decks lädt nichts (keine Musik weg)");
     soll(!w.fehler.length, "keine Skriptfehler (Szenario 2)" + (w.fehler.length ? "\n" + w.fehler.join("\n") : ""));
+}
+
+// ---- 1c. Handpan-Eingang aus: keine Handpan-Ebene, keine Handpan-Regler, PAD erklärt; ◀ ▶ laden mit Rückfrage
+{
+    const w = neueWelt({ ddj: false, kopfhoerer: false, handpanFx: false }, true);
+    w.tippe(N.MIXER); w.tippe(N.MIXER); w.tippe(N.MIXER);
+    soll(w.letzte("B").startsWith("MISCHEN"), "Handpan aus: drei Ebenen, keine Handpan-Ebene");
+    w.tippe(N.PAD);
+    soll(w.letzte("T").includes("Handpan-Eingang ist aus"), "Handpan aus: PAD sagt, wo man ihn einschaltet");
+    w.werte["[Channel2],play"] = 1;
+    w.tippe(N.LEFT);
+    soll(w.werte["[Channel1],track_loaded"] === 1, "◀ lädt in Deck A");
+    w.werte["[Channel2],track_loaded"] = 0;
+    w.tippe(N.RIGHT);
+    soll(!w.werte["[Channel2],track_loaded"] && w.letzte("T").includes("nochmal ▶"), "▶ bei laufendem Deck B: erst Rückfrage");
+    w.tippe(N.RIGHT);
+    soll(w.werte["[Channel2],track_loaded"] === 1, "▶ nochmal: lädt trotzdem in Deck B");
+    soll(!w.fehler.length, "keine Skriptfehler (Handpan aus)" + (w.fehler.length ? "\n" + w.fehler.join("\n") : ""));
 }
 
 // ---- 2b. Ohne DDJ: Ebenen Deck A/B mit Höhen/Mitten/Tiefen, ALT-Funktionen, Regler umbelegen

@@ -65,7 +65,7 @@ FUNKTIONEN = {
         "STOP": ("Panik: Effekte, Filter, Loops aus · Spuren an", "", ""),
         "PLAY": ("Deck A ▶ / ❚❚", "Deck B ▶ / ❚❚", ""),
         "UP": ("Titel hoch", "★ +1", ""), "DOWN": ("Titel runter", "★ −1", ""),
-        "LEFT": ("Bereich links", "Ebene zurück", ""), "RIGHT": ("Bereich rechts", "Ebene vor", ""),
+        "LEFT": ("Titel in Deck A (spielt A: nochmal)", "Ebene zurück", ""), "RIGHT": ("Titel in Deck B (spielt B: nochmal)", "Ebene vor", ""),
         "SEL": ("Titel ins freie Deck laden", "", ""),
     },
     "barden": {
