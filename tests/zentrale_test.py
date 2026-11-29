@@ -7,6 +7,8 @@ import sqlite3
 import sys
 import tempfile
 import threading
+import time
+import urllib.parse
 import urllib.request
 from http.server import ThreadingHTTPServer
 
@@ -240,6 +242,60 @@ for _ in range(400):
         break
     time.sleep(0.1)
 soll(st["fehler"] and "Abgebrochen" in st["ergebnis"], f"Alles senden: ohne Verbindung sauber abgebrochen ({st['ergebnis'][:50]})")
+
+# ---- Klang-Pack vom Rechner (ohne GitHub): Plan → Stücke hochladen → einlesen; Vermessen: Liste → ganze Dateien ----
+PD = os.path.join(T, "tekkmaschine")
+EIN = os.path.join(PD, "samples", "pack", "eingang")
+os.makedirs(os.path.join(PD, "samples", "pack"))
+falsch = os.path.join(T, "pack.py")                          # steht für das Werkzeug der Tekk-Maschine (dort eigens getestet)
+with open(falsch, "w", encoding="utf-8") as f:
+    f.write("""import json, os, sys
+E = os.path.join(os.environ["TM_DATEN"], "samples", "pack", "eingang")
+was = sys.argv[1]
+if was == "--stand":
+    print(json.dumps({"gesamt": 2, "fertig": len([n for n in os.listdir(os.path.dirname(E)) if n.endswith(".wav")]), "eingerichtet": False, "laeuft": False,
+                      "text": "", "fehler": "", "wartet": len(os.listdir(E)) if os.path.isdir(E) else 0}))
+elif was == "--plan":
+    print(json.dumps({"gesamt": 2, "klaenge": [{"name": "perc Zen 1", "quelle": "Pack/a.wav", "ab": 44, "bytes": 100}, {"name": "hat Zen 1", "quelle": "Pack/b.wav", "ab": 10, "bytes": 50}]}))
+elif was == "--stueck":
+    print(os.path.join(E, sys.argv[2] + ".roh") if sys.argv[2] in ("perc Zen 1", "hat Zen 1") else "")
+elif was == "--einlesen":
+    n = 0
+    for x in sorted(os.listdir(E)):
+        os.replace(os.path.join(E, x), os.path.join(os.path.dirname(E), x[:-4] + ".wav")); n += 1
+    os.rmdir(E)
+    print(f"{n} Klänge neu")
+elif was == "--liste":
+    d = json.load(sys.stdin)
+    os.makedirs(E, exist_ok=True)
+    open(os.path.join(E, "liste.json"), "w").write("{}")
+    print(json.dumps({"brauche": [x["pfad"] for x in d if x["pfad"].endswith(".wav")], "bytes": 1, "andere": 0}))
+elif was == "--vermessen":
+    open(os.path.join(os.path.dirname(E), "vermessen-lief"), "w").write("ja")
+""")
+z.PACK_SKRIPT, z.PACK_DATEN = falsch, PD
+pl = post("/api/klangpack", {"was": "plan"})
+soll(pl.get("ok") and len(pl["klaenge"]) == 2 and pl["klaenge"][0]["bytes"] == 100, "Klang-Pack: der Plan kommt beim Browser an")
+r1 = post("/api/klangpack/hoch?name=" + urllib.parse.quote("perc Zen 1"), None, "PUT", bytes(range(100)))
+r2 = post("/api/klangpack/hoch?name=" + urllib.parse.quote("../../boese"), None, "PUT", b"x" * 10)
+r3 = post("/api/klangpack/hoch?name=" + urllib.parse.quote("hat Zen 1"), None, "PUT", b"y" * 50)
+soll(r1.get("ok") and r3.get("ok") and "fehler" in r2 and sorted(os.listdir(EIN)) == ["hat Zen 1.roh", "perc Zen 1.roh"], "Klang-Pack: Stücke landen im Eingang, fremde Namen werden abgewiesen")
+soll(open(os.path.join(EIN, "perc Zen 1.roh"), "rb").read() == bytes(range(100)) and get("/api/diagnose")["klangpack"]["wartet"] == 2, "Klang-Pack: die Bytes kommen unverändert an")
+r = post("/api/klangpack", {"was": "einlesen"})
+soll(r.get("ok") and "2 Klänge" in r["text"] and not os.path.exists(EIN), f"Klang-Pack: einlesen ({r.get('text')})")
+r = post("/api/klangpack/hoch?nr=0", None, "PUT", b"z" * 20)
+soll("fehler" in r, "Vermessen: ohne Liste wird keine ganze Datei angenommen")
+r = post("/api/klangpack", {"was": "liste", "dateien": [{"pfad": "Pack/a.wav", "bytes": 2000}, {"pfad": "Pack/lies.txt", "bytes": 5}]})
+soll(r.get("ok") and r["brauche"] == ["Pack/a.wav"], "Vermessen: das Gerät sagt, welche Dateien es ganz braucht")
+r = post("/api/klangpack/hoch?nr=0", None, "PUT", b"RIFF" + bytes(1996))
+for _ in range(50):
+    if os.path.exists(os.path.join(PD, "samples", "pack", "vermessen-lief")):
+        break
+    time.sleep(0.1)
+soll(r.get("ok") and os.path.getsize(os.path.join(EIN, "0.wav")) == 2000 and os.path.exists(os.path.join(PD, "samples", "pack", "vermessen-lief")),
+     "Vermessen: die Datei kommt an und das Vermessen wurde gestartet")
+seite = urllib.request.urlopen(BASIS + "/").read().decode()
+soll("kp-ordner" in seite and "webkitdirectory" in seite and "Pack neu vermessen" in seite, "Klang-Pack: die Seite hat Ordner-Wahl und Vermessen")
 
 z.subprocess.call = subprocess_call
 print("\nalles gut" if not probleme else f"\n{probleme} Problem(e)")

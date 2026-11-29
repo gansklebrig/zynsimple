@@ -1092,8 +1092,59 @@ def klangpack_stand():
     return s
 
 
+def _pack(*args, eingabe=None, zeit=60):
+    """Das Pack-Werkzeug der Tekk-Maschine aufrufen. → (ok, letzte Zeile)"""
+    r = subprocess.run([sys.executable, PACK_SKRIPT, *args], capture_output=True, text=True, timeout=zeit, input=eingabe, env=dict(os.environ, TM_DATEN=PACK_DATEN))
+    return r.returncode == 0, ((r.stdout or r.stderr or "").strip().splitlines()[-1:] or [""])[0]
+
+
+def klangpack_ordner(d):
+    """Ohne GitHub: der Browser liest den Pack-Ordner am Rechner und schickt nur, was das Gerät braucht (im eigenen WLAN)."""
+    was = d.get("was", "")
+    if not os.path.exists(PACK_SKRIPT):
+        raise ValueError("Die Tekk-Maschine ist nicht installiert")
+    if "--plan" not in _lesen(PACK_SKRIPT):
+        raise ValueError("Die Tekk-Maschine ist zu alt dafür – bitte erst aktualisieren (ab Version 0.38)")
+    if was == "plan":                                           # was fehlt? (Datei und Bytes je Klang)
+        ok, zeile = _pack("--plan")
+        return json.loads(zeile)
+    if was == "einlesen":                                       # die hochgeladenen Stücke prüfen und zuschneiden
+        ok, zeile = _pack("--einlesen", zeit=600)
+        return {"ok": ok, "text": zeile}
+    if was == "liste":                                          # zum Vermessen: welche Dateien braucht das Gerät ganz?
+        dateien = [{"pfad": str(x.get("pfad", ""))[:400], "bytes": int(x.get("bytes", 0))} for x in (d.get("dateien") or [])[:20000]]
+        frei = shutil.disk_usage(PACK_DATEN).free
+        ok, zeile = _pack("--liste", eingabe=json.dumps(dateien))
+        if not ok:
+            raise ValueError(zeile or "Die Liste konnte nicht gelesen werden")
+        j = json.loads(zeile)
+        groesste = max([x["bytes"] for x in dateien] or [0])
+        if frei < 3 * groesste + 300 * 1024 * 1024:
+            raise ValueError("Zu wenig Platz auf dem Zynthian für das Vermessen – erst unter „Speicher“ etwas löschen")
+        subprocess.Popen([sys.executable, PACK_SKRIPT, "--vermessen"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         env=dict(os.environ, TM_DATEN=PACK_DATEN), start_new_session=True)
+        return j
+    raise ValueError("unbekannt")
+
+
+def klangpack_ziel(q):
+    """Wohin gehört, was der Browser gerade hochlädt? ?name=<Klang> (ein Stück) oder ?nr=<Nummer> (ganze Datei zum Vermessen)"""
+    eingang = os.path.join(PACK_DATEN, "samples", "pack", "eingang")
+    if q.get("nr"):
+        nr = int(q["nr"][0])
+        if not os.path.exists(os.path.join(eingang, "liste.json")) or not 0 <= nr < 100000:
+            raise ValueError("Erst den Ordner wählen")
+        return os.path.join(eingang, f"{nr}.wav"), 600 * 1024 * 1024
+    ok, pfad = _pack("--stueck", q.get("name", [""])[0])
+    if not pfad or os.path.dirname(pfad) != eingang:
+        raise ValueError("Diesen Klang kennt das Rezept nicht")
+    return pfad, 64 * 1024 * 1024
+
+
 def klangpack(d):
     was = d.get("was", "")
+    if was in ("plan", "einlesen", "liste"):
+        return klangpack_ordner(d)
     if not os.path.exists(PACK_SKRIPT):
         raise ValueError("Die Tekk-Maschine ist nicht installiert oder zu alt (ab Version 0.27)")
     if was == "aus":
@@ -1440,7 +1491,8 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/diagnose/upload":
                 return self.antwort(200, {"ok": True, "text": diagnose_upload(d)})
             if p == "/api/klangpack":
-                return self.antwort(200, {"ok": True, "text": klangpack(d)})
+                r = klangpack(d)
+                return self.antwort(200, dict(r, ok=r.get("ok", True)) if isinstance(r, dict) else {"ok": True, "text": r})
             if p.startswith("/api/speicher/"):
                 was, bereich = p.rsplit("/", 1)[-1], str(d.get("bereich", ""))
                 try:                         # wie die Handy-Seite: Fehler als {"fehler"} mit 200
@@ -1464,6 +1516,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         """Hochladen: PUT /api/upload?pfad=Ordner/Datei.mp3 – der Inhalt ist die Datei."""
         u = urlparse(self.path)
+        if u.path == "/api/klangpack/hoch":
+            return self.klangpack_hoch(u)
         if u.path != "/api/upload":
             return self.antwort(404, {"fehler": "nicht gefunden"})
         if not self.erlaubt():
@@ -1498,6 +1552,40 @@ class Handler(BaseHTTPRequestHandler):
             teil = None
             _dateien_cache["t"] = 0
             return self.antwort(200, {"ok": True, "text": "✓", "pfad": _rel(ziel)})
+        except (ValueError, OSError) as e:
+            return self.antwort(400, {"fehler": str(e)})
+        finally:
+            if teil and os.path.exists(teil):
+                try:
+                    os.remove(teil)
+                except OSError:
+                    pass
+
+    def klangpack_hoch(self, u):
+        """Ein Stück (oder zum Vermessen eine ganze Datei) aus dem Pack-Ordner am Rechner – landet nur kurz im Eingang der Tekk-Maschine."""
+        if not self.erlaubt():
+            return self.antwort(401, {"fehler": "pin"})
+        teil = None
+        try:
+            n = int(self.headers.get("Content-Length") or -1)
+            ziel, hoechstens = klangpack_ziel(parse_qs(u.query))
+            if n <= 0 or n > hoechstens:
+                raise ValueError("Größe fehlt oder zu groß")
+            if n > shutil.disk_usage(PACK_DATEN).free - 200 * 1024 * 1024:
+                raise ValueError("Zu wenig Platz auf dem Zynthian")
+            os.makedirs(os.path.dirname(ziel), exist_ok=True)
+            teil = ziel + ".teil"
+            rest = n
+            with open(teil, "wb") as f:
+                while rest > 0:
+                    stueck = self.rfile.read(min(1024 * 1024, rest))
+                    if not stueck:
+                        raise ValueError("Verbindung abgebrochen")
+                    f.write(stueck)
+                    rest -= len(stueck)
+            os.replace(teil, ziel)
+            teil = None
+            return self.antwort(200, {"ok": True})
         except (ValueError, OSError) as e:
             return self.antwort(400, {"fehler": str(e)})
         finally:

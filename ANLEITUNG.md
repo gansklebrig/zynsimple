@@ -73,6 +73,20 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.57 – Klang-Pack vom Rechner, ohne GitHub
+
+In der Zentrale (am Rechner öffnen → System & Updates → **Klang-Pack der Tekk-Maschine**):
+
+- **Pack-Ordner wählen und Klänge holen** – wähle den Ordner mit deinen gekauften Packs. Die Seite liest nur die Stellen,
+  die die Tekk-Maschine braucht (rund 115 MB), und schickt sie im eigenen WLAN an den Zynthian. Die Packs bleiben auf
+  deinem Rechner, nichts geht ins Internet.
+- **Pack neu vermessen** – schickt die Dateien nacheinander ganz zum Zynthian; der schneidet daraus Klänge, schreibt auf,
+  was er gefunden hat (ohne Ton, in den Diagnose-Ordner), und löscht jede Datei sofort wieder. Für neue Packs oder neue Regeln.
+- Der alte Weg über ein privates GitHub-Repository steht zugeklappt darunter und wird nicht mehr gebraucht.
+  Braucht die Tekk-Maschine ab 0.38.
+
+---
+
 ## Neu in Version 6.56 – Startet im zuletzt offenen Programm, Notausgang BACK 10 s
 
 - **Nach dem Einschalten** kommt der Zynthian jetzt in dem Programm hoch, das zuletzt offen war – Mischpult, DJ-Pult,

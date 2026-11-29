@@ -313,9 +313,16 @@
         <div class="karte" id="kp-karte">
           <h2>Klang-Pack der Tekk-Maschine</h2>
           <p class="klein" id="kp-stand"></p>
-          <p class="klein">Eigene gekaufte Klänge (Dark Psy, Psycore) liegen in deinem <b>privaten</b> GitHub-Repository. Die Tekk-Maschine holt sich daraus nur die
-            Stücke, die sie braucht, und baut sie auf dem Gerät zusammen – nichts davon wird weitergegeben.
-            Schlüssel: GitHub → Settings → Developer settings → Fine-grained tokens → nur dieses Repository, Recht „Contents: Read-only“.</p>
+          <p class="klein"><b>Vom Rechner, ohne Umweg übers Internet:</b> Wähle hier den Ordner, in dem deine gekauften Packs liegen. Diese Seite liest daraus
+            nur die Stellen, die die Tekk-Maschine braucht, und schickt sie im eigenen WLAN an den Zynthian. Die Packs selbst bleiben auf deinem Rechner.</p>
+          <div class="reihe">
+            <input type="file" id="kp-ordner" webkitdirectory multiple style="display:none">
+            <button id="kp-waehlen" class="haupt">Pack-Ordner wählen und Klänge holen</button>
+            <button id="kp-messen" title="Schickt die Dateien, für die es Regeln gibt, nacheinander zum Zynthian. Der schneidet daraus Klänge und schreibt auf, was er gefunden hat – z. B. für ein neues Pack oder nach neuen Regeln.">Pack neu vermessen</button>
+          </div>
+          <div id="kp-lauf" class="klein" style="margin-top:6px"></div>
+          <details style="margin-top:10px"><summary class="klein">Alter Weg: aus einem privaten GitHub-Repository holen</summary>
+          <p class="klein">Die Packs liegen dann zusätzlich bei GitHub. Schlüssel: GitHub → Settings → Developer settings → Fine-grained tokens → nur dieses Repository, Recht „Contents: Read-only“.</p>
           <div class="reihe">
             <input id="kp-repo" value="gansklebrig/tekk-soundpacks" placeholder="gansklebrig/tekk-soundpacks" style="flex:1; min-width:180px">
             <input id="kp-token" type="password" placeholder="github_pat_…" autocomplete="off" style="flex:2; min-width:220px">
@@ -325,6 +332,7 @@
             <button id="kp-holen">Fehlendes holen</button>
             <button id="kp-aus">Schlüssel entfernen</button>
           </div>
+          </details>
         </div>
       </div>
     </section>
@@ -745,8 +753,9 @@ async function systemLaden(frisch) {
     $("#kp-karte").style.display = kp.da ? "" : "none";
     $("#kp-stand").innerHTML = (kp.laeuft ? `<span style="color:var(--gold)">Wird geholt …</span> ${kp.fertig} von ${kp.gesamt}` :
       kp.gesamt && kp.fertig === kp.gesamt ? `<span style="color:var(--gruen)">Vollständig</span> – ${kp.gesamt} Klänge auf dem Gerät` :
-      kp.eingerichtet ? `${kp.fertig} von ${kp.gesamt} Klängen da` + (kp.fehler ? ` · <span style="color:var(--rot)">${esc(kp.fehler)}</span>` : "") : "Noch nicht eingerichtet.") +
-      (kp.repo ? ` · Quelle <b>${esc(kp.repo)}</b>` : "");
+      `${kp.fertig || 0} von ${kp.gesamt || 0} Klängen auf dem Gerät`) + (kp.text ? ` · ${esc(kp.text)}` : "") +
+      (kp.fehler ? ` · <span style="color:var(--rot)">${esc(kp.fehler)}</span>` : "");
+    window.kpStand = kp;
     clearTimeout(window.kpUhr); if (kp.laeuft) window.kpUhr = setTimeout(() => systemLaden(false), 2500);
     $("#dgu-stand").innerHTML = up.an ? `<span style="color:var(--gruen)">Eingerichtet</span> – Berichte gehen an <b>${esc(up.repo)}</b>` : "Noch nicht eingerichtet.";
     if (up.repo && !$("#dgu-repo").value) $("#dgu-repo").value = up.repo;
@@ -766,6 +775,87 @@ $("#upd-pruefen").onclick = () => systemLaden(true);
 $("#dgu-speichern").onclick = async () => { const j = await tu("/api/diagnose/upload", { was: "einrichten", repo: $("#dgu-repo").value, token: $("#dgu-token").value }); if (j) { $("#dgu-token").value = ""; systemLaden(false); } };
 $("#dgu-test").onclick = () => tu("/api/diagnose/upload", { was: "test" });
 $("#kp-speichern").onclick = async () => { const j = await tu("/api/klangpack", { was: "einrichten", repo: $("#kp-repo").value, token: $("#kp-token").value }); if (j) { $("#kp-token").value = ""; setTimeout(() => systemLaden(false), 800); } };
+// ---- Klang-Pack vom Rechner: der Browser liest den gewählten Ordner und schickt nur das Nötige zum Zynthian ----
+const kpEinfach = (s) => s.normalize("NFKD").toLowerCase().replace(/[^a-z0-9/]+/g, "");      // Namen vergleichbar machen (Sonderzeichen, unsichtbare Zeichen)
+function kpFinden(dateien, quelle) {
+  // die Datei im gewählten Ordner, die zum Pfad im Rezept passt: gleicher Dateiname, möglichst viele gleiche Ordner davor
+  const soll = kpEinfach(quelle).split("/").reverse();
+  let beste = null, punkte = 0;
+  for (const d of dateien) {
+    if (d.teile[0] !== soll[0]) continue;
+    let p = 1;
+    while (p < soll.length && p < d.teile.length && d.teile[p] === soll[p]) p++;
+    if (p > punkte) { punkte = p; beste = d; }
+  }
+  return beste;
+}
+function kpHoch(ziel, blob, fortschritt) {
+  return new Promise((gut, schlecht) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", "/api/klangpack/hoch?" + ziel);
+    if (PIN) x.setRequestHeader("X-Zynsimple-Pin", PIN);
+    if (fortschritt) x.upload.onprogress = (e) => fortschritt(e.loaded);
+    x.onload = () => { if (x.status === 200) gut(); else { let t = "Fehler " + x.status; try { t = JSON.parse(x.responseText).fehler || t; } catch (e) { /* bleibt */ } schlecht(new Error(t)); } };
+    x.onerror = () => schlecht(new Error("Verbindung zum Zynthian abgebrochen"));
+    x.send(blob);
+  });
+}
+let kpModus = "holen", kpBeschaeftigt = false;
+const kpZeile = (t, farbe) => { $("#kp-lauf").innerHTML = `<span style="color:var(--${farbe || "gold"})">${esc(t)}</span>`; };
+$("#kp-waehlen").onclick = () => { if (kpBeschaeftigt) return; kpModus = "holen"; $("#kp-ordner").value = ""; $("#kp-ordner").click(); };
+$("#kp-messen").onclick = () => { if (kpBeschaeftigt) return; kpModus = "messen"; $("#kp-ordner").value = ""; $("#kp-ordner").click(); };
+$("#kp-ordner").onchange = async (ev) => {
+  const dateien = [...ev.target.files].filter((f) => /\.wav$/i.test(f.name)).map((f) => ({ f, pfad: f.webkitRelativePath || f.name, teile: kpEinfach(f.webkitRelativePath || f.name).split("/").reverse() }));
+  if (!dateien.length) return kpZeile("In diesem Ordner liegen keine WAV-Dateien.", "rot");
+  kpBeschaeftigt = true;
+  try { await (kpModus === "holen" ? kpHolen(dateien) : kpMessen(dateien)); } catch (e) { kpZeile(e.message, "rot"); }
+  kpBeschaeftigt = false;
+  systemLaden(false);
+};
+async function kpHolen(dateien) {
+  kpZeile("Frage den Zynthian, was fehlt …");
+  const plan = await api("/api/klangpack", { was: "plan" });
+  if (!plan.klaenge.length) return kpZeile(`Es fehlt nichts – alle ${plan.gesamt} Klänge sind schon auf dem Gerät.`, "gruen");
+  let gesendet = 0, ohne = 0, bytes = 0;
+  const gesamt = plan.klaenge.reduce((s, k) => s + k.bytes, 0);
+  for (const k of plan.klaenge) {
+    const d = kpFinden(dateien, k.quelle);
+    if (!d || d.f.size < k.ab + k.bytes) { ohne++; continue; }
+    await kpHoch("name=" + encodeURIComponent(k.name), d.f.slice(k.ab, k.ab + k.bytes));
+    gesendet++; bytes += k.bytes;
+    if (gesendet % 5 === 0) kpZeile(`Schicke Ausschnitte … ${gesendet} von ${plan.klaenge.length} (${gr(bytes)} von ${gr(gesamt)})`);
+  }
+  if (!gesendet) return kpZeile(`In diesem Ordner habe ich keine der ${plan.klaenge.length} gesuchten Stellen gefunden. Ist es der Ordner mit den Packs (z. B. der, in dem „Dark Zenonesque …“ liegt)?`, "rot");
+  kpZeile("Der Zynthian schneidet zu …");
+  const j = await api("/api/klangpack", { was: "einlesen" });
+  kpZeile(j.text + (ohne ? ` · ${ohne} Stellen lagen nicht in diesem Ordner` : ""), j.ok && !ohne ? "gruen" : "gold");
+}
+async function kpMessen(dateien) {
+  kpZeile("Frage den Zynthian, welche Dateien er sehen will …");
+  const j = await api("/api/klangpack", { was: "liste", dateien: dateien.map((d) => ({ pfad: d.pfad, bytes: d.f.size })) });
+  if (!j.brauche.length) return kpZeile(`Für keine der ${dateien.length} Dateien gibt es eine Regel (${j.andere} ohne Regel). Die Liste der Dateinamen braucht Claude, um Regeln zu schreiben.`, "rot");
+  const nach = new Map(dateien.map((d) => [d.pfad, d.f]));
+  let bytes = 0;
+  for (let i = 0; i < j.brauche.length; i++) {
+    for (;;) {                                       // nicht schneller schicken, als der Zynthian vermisst (höchstens zwei Dateien warten dort)
+      const s = (await api("/api/diagnose")).klangpack || {};
+      if (s.fehler) throw new Error(s.fehler);
+      if ((s.wartet || 0) < 2) break;
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    const f = nach.get(j.brauche[i]);
+    await kpHoch("nr=" + i, f, (n) => kpZeile(`Vermessen: Datei ${i + 1} von ${j.brauche.length} · ${gr(bytes + n)} von ${gr(j.bytes)}`));
+    bytes += f.size;
+  }
+  kpZeile("Alle Dateien sind beim Zynthian – er vermisst die letzten …");
+  for (let n = 0; n < 900; n++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const s = (await api("/api/diagnose")).klangpack || {};
+    if (s.fehler) throw new Error(s.fehler);
+    if (!s.laeuft && !s.wartet) return kpZeile(`Vermessen fertig: ${s.fertig} von ${s.gesamt} Klängen auf dem Gerät. Was gefunden wurde, liegt (ohne Ton) im Diagnose-Ordner.`, "gruen");
+    if (s.text) kpZeile(s.text);
+  }
+}
 $("#kp-holen").onclick = async () => { await tu("/api/klangpack", { was: "holen" }); setTimeout(() => systemLaden(false), 800); };
 $("#kp-aus").onclick = async () => { await tu("/api/klangpack", { was: "aus" }); systemLaden(false); };
 $("#ber-senden").onclick = async () => {
