@@ -73,6 +73,37 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.63 – DJ-Pult: neue Ansicht, Übergang auf MIXER, Tonart in der Liste, Nacht-Analyse
+
+**Ansicht:** Höhen, Mitten, Tiefen und Filter stehen jetzt immer außen – Deck A links, Deck B rechts, untereinander.
+Dazwischen wahlweise:
+- **Pult** – große Decks (Titel, Restzeit, Tempo, Tonart, SYNC, Übersicht), dazwischen Lautstärken und Überblender;
+- **Liste** – schmale Deckzeilen mit Überblender, darunter die Übersicht beider Titel und viel Platz für die Titelliste;
+  die Lautstärken stehen dann unten in den Regler-Spalten.
+
+Umschalten: **☰ → „▦ Pult / Liste“** (sofort, ohne Neustart) oder Einstellungen → DJ-Pult → „DJ-Pult: Ansicht“.
+**ZS3** macht die Titelliste groß (die Regler bleiben stehen) und wieder klein. Die frühere Umschaltung „≡ Liste / ▦ Pult“
+gibt es nicht mehr – die Liste ist immer zu sehen.
+
+**Titelliste:** Das DJ-Pult stellt die Spalten einmal ein: **Interpret · Titel · Bewertung · Tonart · BPM · Dauer**
+(vorher lagen Titel und Tonart rechts außerhalb des Bildes). Was du danach in Mixxx selbst umstellst, bleibt.
+
+**MIXER = Übergang.** Antippen: Das andere Deck startet genau auf dem Schlag und im Tempo des laufenden (Sync), kommt
+über **8 Takte** herein, in der Mitte werden die **Bässe getauscht** (nie zwei Bassläufe übereinander), das alte Deck wird
+in der zweiten Hälfte leicht ausgedünnt und hält am Ende an – Bass, Filter und Lautstärke stehen dann wieder auf normal
+für den nächsten Titel. Läuft der Überblender gerade auf der Seite des alten Decks, fährt er hinüber; steht er in der
+Mitte, geht es über die Lautstärken.
+- **MIXER nochmal** während des Übergangs = zurück, das alte Deck spielt weiter wie vorher. STOP nimmt ihn auch zurück.
+- **MIXER halten + Regler drehen** = Länge: 4 · 8 · 16 · 32 Takte (wird gemerkt).
+- Passen die Tonarten nicht zusammen (Camelot-Rad) oder liegen die Tempi weit auseinander, steht das als Hinweis in
+  der Leiste – der Übergang läuft trotzdem.
+- Ebene wechseln: jetzt **ALT + MIXER** (oder ALT + ◀ ▶).
+
+**Nacht-Analyse:** Tonart und Tempo ermittelt der Zynthian ohnehin im Hintergrund, sobald nichts gespielt wird und das
+DJ-Pult zu ist. Neu: **☰ → „🌙 Nacht-Analyse“** zeigt, wie viele Titel noch fehlen, schließt das DJ-Pult und lässt den
+Zynthian im Mischpult rechnen (etwa 1–2 Minuten je Titel) – dabei stört auch ein offener Eingang im Mischpult nicht mehr.
+Ist alles erledigt, endet die Nacht-Analyse von selbst. Mixxx verfeinert das Tempo beim Laden ins Deck noch.
+
 ## Neu in Version 6.62 – Dauertest drückt auch in der Tekk-Maschine
 
 - Der **Dauertest** drückt jetzt auch in der **Tekk-Maschine** wahllos Tasten und dreht an den Reglern (braucht die

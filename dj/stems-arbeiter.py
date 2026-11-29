@@ -70,6 +70,7 @@ SPIEL_DIENSTE = ("zynsimple-dj", "imres-buehne", "tekk-maschine", "bard-hero")
 # Das Mischpult meldet hier alle 10 s, wenn Ton anliegt oder MIDI gespielt wird (zynsimple/__init__.py)
 SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")
 AUFTRITT = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus")
+NACHT = os.environ.get("ZS_NACHT", "/zynthian/zynthian-my-data/dj/.nacht-analyse")   # „Über Nacht analysieren“
 SPIELT_RUHE = 180            # so viele Sekunden nach dem letzten Ton gilt das Mischpult noch als „es wird gespielt“
 
 
@@ -84,7 +85,7 @@ def wird_gespielt():
     except OSError:
         pass
     try:
-        if time.time() - os.path.getmtime(SPIELT) < SPIELT_RUHE:
+        if not os.path.exists(NACHT) and time.time() - os.path.getmtime(SPIELT) < SPIELT_RUHE:
             return True
     except OSError:
         pass

@@ -115,6 +115,42 @@ def handpan_setzen(an):
     os.replace(ZS_EINST + ".neu", ZS_EINST)
 
 
+def ansicht():
+    try:
+        with open(ZS_EINST, encoding="utf-8") as f:
+            return json.load(f).get("dj_ansicht", "pult")
+    except Exception:
+        return "pult"
+
+
+def einstellung_setzen(key, wert):
+    try:
+        with open(ZS_EINST, encoding="utf-8") as f:
+            d = json.load(f)
+    except Exception:
+        d = {}
+    d[key] = wert
+    with open(ZS_EINST + ".neu", "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=1)
+    os.replace(ZS_EINST + ".neu", ZS_EINST)
+
+
+NACHT = "/zynthian/zynthian-my-data/dj/.nacht-analyse"
+DB = "/zynthian/zynthian-my-data/dj/.mixxx/mixxxdb.sqlite"
+
+
+def analyse_offen():
+    """Wie viele Titel haben noch keine Tonart oder kein Tempo? (nur lesen – Mixxx läuft ja gerade)"""
+    try:
+        import sqlite3
+        con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=2)
+        n = con.execute("SELECT COUNT(*) FROM library WHERE mixxx_deleted = 0 AND (IFNULL(bpm, 0) < 1 OR IFNULL(key_id, 0) = 0)").fetchone()[0]
+        con.close()
+        return n
+    except Exception:
+        return None
+
+
 def musik_laeuft():
     try:
         with open(DECKS, encoding="utf-8") as f:
@@ -288,11 +324,12 @@ class Menue:
         scharf = self.scharf.get(key, 0) > time.monotonic()
         fill = ROT if scharf else (CARD2 if haupt else CARD)
         self.rrect(x0, y0, x1, y1, 14, fill=fill, outline=farbe or LINIE, width=3 if haupt else (2 if farbe else 1))
+        schmal = (x1 - x0) < 170
         cv.create_text((x0 + x1) / 2, y0 + (y1 - y0) * 0.40, text="Wirklich? Nochmal tippen" if scharf else titel,
-                       font=(SCHRIFT, 15 if haupt else 13, "bold"), fill="#ffffff" if scharf else (farbe if haupt else CHAMP),
+                       font=(SCHRIFT, (13 if schmal else 15) if haupt else (11 if schmal else 13), "bold"), fill="#ffffff" if scharf else (farbe if haupt else CHAMP),
                        width=x1 - x0 - 16, justify="center")
         if sub:
-            cv.create_text((x0 + x1) / 2, y0 + (y1 - y0) * 0.74, text=sub, font=(SCHRIFT, 9), fill=TX2,
+            cv.create_text((x0 + x1) / 2, y0 + (y1 - y0) * 0.74, text=sub, font=(SCHRIFT, 8 if schmal else 9), fill=TX2,
                            width=x1 - x0 - 16, justify="center")
         self.hits.append((x0, y0, x1, y1, key))
 
@@ -367,17 +404,20 @@ class Menue:
         reihen = [
             ("MUSIK", [("auflegen", "▶  Auflegen", "Menü schließen, zurück zu Mixxx", GOLD, True),
                        ("einlesen", "⟳  USB-Stick neu einlesen", "nach dem Einstecken – Mixxx startet kurz neu", GRUEN, False),
-                       ("importieren", "⇩  Musik auf den Zynthian", "alle Musik vom Stick, egal welcher Ordner · nur Neues wird kopiert", None, False),
-                       ("playlists", "♫  Playlist abspielen", "Auto-DJ spielt eine Playlist", None, False)]),
+                       ("importieren", "⇩  Musik kopieren", "vom Stick auf den Zynthian · nur Neues", None, False),
+                       ("playlists", "♫  Playlist abspielen", "Auto-DJ spielt eine Playlist", None, False),
+                       ("nacht", "🌙  Nacht-Analyse", self.nacht_sub(), None, False)]),
             ("HILFE", [("ton", "⚠  Kein Ton?", self.ton_sub(), ROT if ton_problem() else None, False),
                        ("hilfe", "?  So geht's", "Tasten und Regler auf einen Blick", GOLD, False),
-                       ("pads", "◉  Pad-Effekte", "F1–F4 · ALT + F1–F4: Stotter, Echo, Hall … belegen", GOLD, False),
-                       ("programme", "⇄  Programme", "Mischpult · Barden Beats · Bard Hero · Tekk-Maschine", GOLD, False)]),
+                       ("ansicht", "▦  " + ("Liste" if ansicht() == "liste" else "Pult"),
+                        "Ansicht · tippen: " + ("Pult (große Decks)" if ansicht() == "liste" else "Liste (mehr Titel)"), None, False),
+                       ("pads", "◉  Pads", "F1–F4 · ALT: Stotter, Echo …", GOLD, False),
+                       ("programme", "⇄  Apps", "Mischpult · Barden Beats · …", GOLD, False)]),
             ("SYSTEM", [("auftritt-aus", "🎤  Auftritts-Modus ist an", "keine Updates · tippen = ausschalten", GOLD, False)
                         if os.path.exists(AUFTRITT) else
                         ("updates", "⬇  Updates", "ZynSimple · Zynthian · Barden Beats", None, False),
-                        ("handpan", "◎  Handpan-Eingang: " + ("AN" if handpan_an() else "aus"),
-                         "Eingänge 1+2 im Mix, mit Handpan-Reglern" if handpan_an() else "einschalten, wenn die Handpan dran ist",
+                        ("handpan", "◎  Handpan: " + ("AN" if handpan_an() else "aus"),
+                         "Eingang 1+2 im Mix" if handpan_an() else "einschalten, wenn sie dran ist",
                          GRUEN if handpan_an() else None, False),
                         ("neustart", "↻  Neu starten", "speichert vorher", None, False),
                         ("aus", "⏻  Ausschalten", "speichert vorher", ROT, False)]),
@@ -391,6 +431,14 @@ class Menue:
             for j, (key, t, sub, farbe, haupt) in enumerate(kacheln):
                 x0 = 12 + j * kw
                 self.kachel(x0 + 4, yy + 18, x0 + kw - 4, yy + rh - 4, key, t, sub, farbe, haupt)
+
+    def nacht_sub(self):
+        n = analyse_offen()
+        if n is None:
+            return "Tonart und Tempo ermitteln"
+        if n == 0:
+            return "alle Titel haben Tonart und Tempo ✓"
+        return f"{n} Titel ohne Tonart/Tempo"
 
     def ton_sub(self):
         p = ton_problem()
@@ -677,6 +725,39 @@ class Menue:
                 self.root.update()
                 ausfuehren("neu-einlesen")
                 self.root.after(1500, self.schliessen)
+        elif key == "nacht":
+            n = analyse_offen()
+            self.cv.delete("all")
+            if n == 0:
+                self.cv.create_text(self.W / 2, self.H / 2, font=(SCHRIFT, 15, "bold"), fill=GOLD, justify="center",
+                                    text="🌙 Alle Titel haben schon Tonart und Tempo – nichts zu tun")
+                self.root.update()
+                self.root.after(2000, self.zeichnen)
+            elif musik_laeuft():
+                self.cv.create_text(self.W / 2, self.H / 2, font=(SCHRIFT, 15, "bold"), fill=GOLD, justify="center",
+                                    width=self.W - 60, text="🌙 Gerade läuft Musik – erst anhalten, dann nochmal tippen")
+                self.root.update()
+                self.root.after(2200, self.zeichnen)
+            else:
+                try:
+                    open(NACHT, "w").close()
+                except OSError:
+                    pass
+                self.cv.create_text(self.W / 2, self.H / 2, font=(SCHRIFT, 15, "bold"), fill=GOLD, justify="center",
+                                    width=self.W - 60,
+                                    text=f"🌙 Über Nacht: {n or 'alle'} Titel werden analysiert\nDas DJ-Pult geht zu, der Zynthian rechnet im "
+                                         "Mischpult weiter (etwa 1–2 Minuten je Titel). Einfach anlassen.")
+                self.root.update()
+                ausfuehren("zynthian")
+                self.root.after(3000, self.schliessen)
+        elif key == "ansicht":                  # Pult ⇄ Liste – gilt sofort (Mixxx schaltet um) und bleibt gespeichert
+            neu = "pult" if ansicht() == "liste" else "liste"
+            try:
+                einstellung_setzen("dj_ansicht", neu)
+            except OSError as e:
+                print("DJ-Menü: Ansicht:", e, file=sys.stderr)
+            an_mixxx(118, 1 if neu == "pult" else 0)
+            self.zeichnen()
         elif key == "pads":
             self.seite = "pads"
             self.fokus = 0

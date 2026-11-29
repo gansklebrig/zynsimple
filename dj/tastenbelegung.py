@@ -53,7 +53,7 @@ FUNKTIONEN = {
     },
     "dj": {
         "MENU": ("☰ DJ-Menü (Kein Ton? · Hilfe · Mischpult)", "", ""),
-        "MIXER": ("Ebene weiter: Mischen → Deck A → Deck B → Handpan", "Ebene zurück", ""),
+        "MIXER": ("Übergang zum anderen Deck (nochmal = zurück)", "Ebene weiter", "Länge: halten + Regler"),
         "CTRL": ("halten: Regler = Effekte", "", ""),
         "ZS3": ("Titelliste groß / klein", "", ""),
         "ALT": ("zweite Belegung (halten): Regler, F-Tasten, PLAY", "", ""),

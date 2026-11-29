@@ -48,6 +48,7 @@ SELBST = {"BACK", "MENU"}          # diese Tasten wertet der Helfer selbst aus (
 # CTRL geht auch an Mixxx (gehalten = Effekte). Der Wechsel ins Mischpult zählt nur, wenn dabei nichts
 # gedreht oder gedrückt wurde.
 REGLER_DATEI = "/zynthian/zynthian-my-data/dj/regler.json"
+UEBERGANG_DATEI = "/zynthian/zynthian-my-data/dj/uebergang.json"
 TON_DATEI = "/run/zynsimple-dj-ton.txt"
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
@@ -532,6 +533,18 @@ def regler_merken(text):
         log("Regler-Belegung:", e)
 
 
+def uebergang_merken(text):
+    """Länge des Übergangs (MIXER halten + Regler drehen) – beim nächsten Start von Mixxx wieder dieselbe."""
+    try:
+        takte = int(text)
+        if takte in (4, 8, 16, 32):
+            with open(UEBERGANG_DATEI + ".neu", "w", encoding="utf-8") as f:
+                json.dump({"takte": takte}, f)
+            os.replace(UEBERGANG_DATEI + ".neu", UEBERGANG_DATEI)
+    except Exception as e:
+        log("Übergang:", e)
+
+
 def pads_merken(text):
     """Belegung der Pad-Effekte (Pad halten + Regler drehen) – dj/pads.py prüft und speichert sie."""
     try:
@@ -599,6 +612,8 @@ def mixxx_lesen(v, clock, leds):
                             regler_merken(text[2:])
                         elif text.startswith("P|"):
                             pads_merken(text[2:])
+                        elif text.startswith("U|"):
+                            uebergang_merken(text[2:])
                         else:
                             if text.startswith("W|"):
                                 ton_merken(text[2:])

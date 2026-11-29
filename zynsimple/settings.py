@@ -52,6 +52,8 @@ SPEC = [
     ("start_modus", "Nach dem Einschalten", "choice",
      [("letztes", "zuletzt offenes Programm"), ("zynthian", "Mischpult"), ("imres", "Barden Beats"), ("bardhero", "Bard Hero"), ("tekk", "Tekk-Maschine")],
      "womit der Zynthian startet · Notausgang: in jeder App BACK 10 s halten = zurück ins Mischpult"),
+    ("dj_ansicht", "DJ-Pult: Ansicht", "choice", [("pult", "Pult – große Decks"), ("liste", "Liste – schmale Decks, mehr Titel")],
+     "beide mit Höhen/Mitten/Tiefen/Filter links (A) und rechts (B) · umschalten auch im DJ-Pult: ☰ → Ansicht"),
     ("dj_handpan_fx", "Handpan-Eingang im DJ-Pult", "bool", None,
      "an: Zynthian-Eingänge 1+2 laufen mit in den Mix, mit Handpan-Reglern · aus: spart Rechenzeit, keine Handpan-Regler"),
     ("update_check", "Updates selbst suchen", "bool", None, "beim Start und alle 6 Stunden · braucht Internet"),

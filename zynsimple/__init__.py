@@ -70,6 +70,7 @@ DEFAULTS = {
     "handpan_geraet": None,
     "handpan_kanal": None,
     "thru_ziel": "",
+    "dj_ansicht": "pult",             # DJ-Pult: „pult“ = große Decks (Variante C) · „liste“ = schmale Decks, mehr Titel (B)
     "dj_handpan_fx": False,          # Handpan-Eingang im DJ-Pult: aus spart Rechenzeit (seit 6.61 Standard aus)
     "dj_stems": True,
     "geraet_melden": True,

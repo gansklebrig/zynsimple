@@ -60,6 +60,9 @@ SPIEL_DIENSTE = ("zynsimple-dj", "imres-buehne", "tekk-maschine", "bard-hero")
 # Das Mischpult meldet hier alle 10 s, wenn Ton anliegt oder MIDI gespielt wird (zynsimple/__init__.py)
 SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")
 AUFTRITT = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus")
+# „Über Nacht analysieren“ (☰ im DJ-Pult): dann zählt Ton/MIDI im Mischpult nicht als Spielen (ein offener
+# Eingang würde sonst die ganze Nacht blockieren). Die Datei verschwindet von selbst, wenn alles fertig ist.
+NACHT = os.environ.get("ZS_NACHT", "/zynthian/zynthian-my-data/dj/.nacht-analyse")
 SPIELT_RUHE = 180            # so viele Sekunden nach dem letzten Ton gilt das Mischpult noch als „es wird gespielt“
 
 
@@ -74,7 +77,7 @@ def wird_gespielt():
     except OSError:
         pass
     try:
-        if time.time() - os.path.getmtime(SPIELT) < SPIELT_RUHE:
+        if not os.path.exists(NACHT) and time.time() - os.path.getmtime(SPIELT) < SPIELT_RUHE:
             return True
     except OSError:
         pass
@@ -239,8 +242,13 @@ def main():
             schreiben(fehler=str(e))
             time.sleep(120)
             continue
-        schreiben(aktiv=True, pause=False, offen=len(liste), fertig=fertig, aktuell="")
+        schreiben(aktiv=True, pause=False, offen=len(liste), fertig=fertig, aktuell="", nacht=os.path.exists(NACHT))
         if not liste:
+            if os.path.exists(NACHT):             # über Nacht: alles erledigt
+                try:
+                    os.remove(NACHT)
+                except OSError:
+                    pass
             time.sleep(300)
             continue
         tid, pfad, dauer, bpm, key_id, sig = liste[0]

@@ -690,7 +690,18 @@ def config_js(s):
             "autoDjStart": bool(s.get("_autodj")),
             "schutz": bool(s.get("dj_schutz", True)),
             **pad_belegung(),
+            "uebergangTakte": uebergang_takte(),
         }) + ";\n")
+
+
+def uebergang_takte():
+    """Länge des Übergangs auf MIXER (4/8/16/32 Takte), vom DJ-Helfer gespeichert"""
+    try:
+        with open(os.path.join(DATEN, "uebergang.json"), encoding="utf-8") as f:
+            t = int(json.load(f).get("takte", 8))
+        return t if t in (4, 8, 16, 32) else 8
+    except Exception:
+        return 8
 
 
 def pad_belegung():
@@ -776,6 +787,9 @@ def main():
         lib["RowHeight"] = "34"         # etwas mehr Luft zwischen den Zeilen – gleiche Schriftgröße
     # Mixxx 2.5+/2.6: nie mehr fragen „Darf Mixxx die Menüleiste ausblenden?“ – ausgeblendet, ohne Rückfrage
     data.setdefault("[Config]", {})["hide_menubar"] = "1"
+    # Ansicht: Pult (große Decks) oder Liste (schmale Decks, mehr Titel) – Einstellungen → DJ-Pult / ☰ → Ansicht
+    data.setdefault("[Skin]", {})["zs_pult"] = "0" if s.get("dj_ansicht") == "liste" else "1"
+    data["[Skin]"]["show_maximized_library"] = "0"
     data["[Config]"]["show_menubar_hint"] = "0"
     # Zeit wie am CDJ: Restzeit (passt groß in die Pult-Ansicht)
     data.setdefault("[Controls]", {}).setdefault("PositionDisplay", "1")
@@ -803,12 +817,172 @@ def main():
         log("Auto-DJ:", e)
     for schritt in (lambda: config_js(s), wiederauf_leeren, lambda: bibliothek(ordner), zentrale_aenderungen,
                     lambda: passende_kiste(s),
-                    stem_kiste, favoriten_kiste, stick_status):
+                    stem_kiste, favoriten_kiste, stick_status, spalten_einrichten):
         try:
             schritt()
         except Exception as e:
             log("Fehler (übersprungen):", e)
     log("fertig")
+
+
+# ---------------------------------------------------------------------------------------------
+# Spalten der Titelliste: auf 800 px passen nur wenige. Mixxx zeigt ab Werk „Vorhören, Cover, Zuletzt gespielt,
+# Album, Interpret, Titel …“ – Titel und Tonart lagen rechts außerhalb des Bildes. Einmal je Ansicht (Bibliothek,
+# Kisten, Playlists, Auto-DJ …) stellen wir ein: Titel · Interpret · Tonart · BPM · Dauer · Bewertung.
+# Mixxx speichert das als „header_state_pb“ (Protobuf, base64) in der Tabelle settings, mit Spaltennamen.
+# Danach gilt, was man in Mixxx selbst umstellt (wir fassen eine Ansicht nur einmal an).
+# ---------------------------------------------------------------------------------------------
+SPALTEN = [("title", 230), ("artist", 150), ("key", 58), ("bpm", 54), ("duration", 54), ("rating", 64)]
+SPALTEN_VORNE_LASSEN = ("position",)          # Playlists/Auto-DJ: die Reihenfolge-Nummer bleibt vorne sichtbar
+SPALTEN_ERLEDIGT = os.path.join(DATEN, ".spalten-eingerichtet.json")
+
+
+def _varint(b, i):
+    r = s = 0
+    while True:
+        x = b[i]
+        i += 1
+        r |= (x & 0x7F) << s
+        s += 7
+        if x < 0x80:
+            return r, i
+
+
+def _pb_lesen(b):
+    """Protobuf-Felder als Liste (nummer, art, wert) – nur Varint (0) und Länge (2), mehr nutzt Mixxx hier nicht."""
+    i, aus = 0, []
+    while i < len(b):
+        k, i = _varint(b, i)
+        f, t = k >> 3, k & 7
+        if t == 0:
+            v, i = _varint(b, i)
+        elif t == 2:
+            n, i = _varint(b, i)
+            v, i = b[i:i + n], i + n
+        else:
+            raise ValueError(f"unerwartete Protobuf-Art {t}")
+        aus.append((f, t, v))
+    return aus
+
+
+def _vi(n):
+    out = bytearray()
+    n &= (1 << 64) - 1
+    while True:
+        x = n & 0x7F
+        n >>= 7
+        out.append(x | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def _pb_schreiben(felder):
+    out = bytearray()
+    for f, t, v in felder:
+        out += _vi((f << 3) | t)
+        if t == 0:
+            out += _vi(int(v))
+        else:
+            out += _vi(len(v)) + v
+    return bytes(out)
+
+
+def spalten_umbauen(wert):
+    """header_state_pb (base64) → neu geordnet/ausgeblendet (base64), oder None, wenn die Ansicht nicht passt."""
+    import base64
+    oben = _pb_lesen(base64.b64decode(wert))
+    spalten = []
+    for f, t, v in oben:
+        if f == 1 and t == 2:
+            d = {ff: vv for ff, tt, vv in _pb_lesen(v)}
+            d["name"] = d.get(5, b"").decode("utf-8", "replace") if isinstance(d.get(5), bytes) else ""
+            spalten.append(d)
+    namen = [c["name"] for c in spalten]
+    if not any(n == "title" for n in namen):
+        return None
+    vorne = [n for n in SPALTEN_VORNE_LASSEN if n in namen] + [n for n, _ in SPALTEN if n in namen]
+    breite = dict(SPALTEN)
+    rest = sorted((c for c in spalten if c["name"] not in vorne), key=lambda c: c.get(4, 0))
+    reihe = sorted((c for c in spalten if c["name"] in vorne), key=lambda c: vorne.index(c["name"])) + rest
+    for pos, c in enumerate(reihe):
+        c[4] = pos
+        if c["name"] in vorne:
+            c[1] = 0
+            c[2] = breite.get(c["name"], 40)
+        else:
+            c[1] = 1
+    neu = []
+    for c in spalten:                        # Reihenfolge der Einträge (= logische Spalten) bleibt
+        felder = [(1, 0, c.get(1, 0)), (2, 0, c.get(2, 0)), (3, 0, c.get(3, 0)), (4, 0, c.get(4, 0))]
+        if c["name"]:
+            felder.append((5, 2, c["name"].encode("utf-8")))
+        neu.append((1, 2, _pb_schreiben(felder)))
+    neu += [(f, t, v) for f, t, v in oben if f != 1]
+    return base64.b64encode(_pb_schreiben(neu)).decode("ascii")
+
+
+# Spalten, wie Mixxx 2.4 sie in der Bibliothek führt (Namen sind das, worauf es ankommt: Mixxx ordnet beim Laden
+# nach Namen zu). Damit legen wir den Zustand für Ansichten an, die noch keinen gespeicherten haben – Mixxx
+# speichert ihn erst, wenn jemand selbst Spalten umstellt.
+SPALTEN_VORLAGE = ["", "preview", "coverart", "", "timesplayed", "last_played_at", "album_artist", "album", "artist",
+                   "title", "year", "rating", "genre", "composer", "grouping", "tracknumber", "key", "", "bpm", "",
+                   "duration", "bitrate", "replaygain", "filetype", "datetime_added", "location", "", "comment", "",
+                   "color", "", "", "", "", "", ""]
+SPALTEN_ANSICHTEN = {"mixxx.db.model.library": [], "mixxx.db.model.crate": [],
+                     "mixxx.db.model.playlist": ["position", "pl_datetime_added"],
+                     "mixxx.db.model.autodj": ["position", "pl_datetime_added"]}
+
+
+def spalten_vorlage(vorne):
+    """header_state_pb aus der Vorlage (alle Spalten sichtbar, Mixxx-Reihenfolge) – wird danach umgebaut."""
+    import base64
+    namen = list(vorne) + SPALTEN_VORLAGE
+    eintraege = []
+    for i, n in enumerate(namen):
+        felder = [(1, 0, 0), (2, 0, 80), (3, 0, i), (4, 0, i)]
+        if n:
+            felder.append((5, 2, n.encode("utf-8")))
+        eintraege.append((1, 2, _pb_schreiben(felder)))
+    eintraege += [(2, 0, 1), (3, 0, len(vorne) + 8), (4, 0, 0)]      # sortiert nach Interpret, aufsteigend
+    return base64.b64encode(_pb_schreiben(eintraege)).decode("ascii")
+
+
+def spalten_einrichten():
+    db = os.path.join(MIXXX, "mixxxdb.sqlite")
+    if not os.path.exists(db):
+        return
+    try:
+        with open(SPALTEN_ERLEDIGT, encoding="utf-8") as f:
+            erledigt = set(json.load(f))
+    except Exception:
+        erledigt = set()
+    con = sqlite3.connect(db, timeout=5)
+    neu_erledigt = set(erledigt)
+    try:
+        da = {n for (n,) in con.execute("SELECT name FROM settings WHERE name LIKE '%header_state_pb'")}
+        for ansicht, vorne in SPALTEN_ANSICHTEN.items():           # noch nie gespeichert: aus der Vorlage anlegen
+            schluessel = ansicht + ".header_state_pb"
+            if schluessel not in da and schluessel not in erledigt:
+                con.execute("INSERT INTO settings (name, value) VALUES (?, ?)", (schluessel, spalten_vorlage(vorne)))
+        for name, wert in con.execute("SELECT name, value FROM settings WHERE name LIKE '%header_state_pb'").fetchall():
+            if name in erledigt:
+                continue
+            try:
+                umgebaut = spalten_umbauen(wert)
+            except Exception as e:
+                log("Spalten:", name, e)
+                continue
+            if umgebaut:
+                con.execute("UPDATE settings SET value = ? WHERE name = ?", (umgebaut, name))
+                log("Spalten eingerichtet:", name)
+            neu_erledigt.add(name)
+        con.commit()
+    finally:
+        con.close()
+    if neu_erledigt != erledigt:
+        with open(SPALTEN_ERLEDIGT + ".neu", "w", encoding="utf-8") as f:
+            json.dump(sorted(neu_erledigt), f)
+        os.replace(SPALTEN_ERLEDIGT + ".neu", SPALTEN_ERLEDIGT)
 
 
 if __name__ == "__main__":

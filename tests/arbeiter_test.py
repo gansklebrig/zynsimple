@@ -51,6 +51,15 @@ for name in ("analyse-arbeiter", "stems-arbeiter"):
     alt = time.time() - m.SPIELT_RUHE - 5
     os.utime(os.environ["ZS_SPIELT"], (alt, alt))
     pruef(f"{name}: seit {m.SPIELT_RUHE} s still → arbeiten", m.wird_gespielt() is False)
+    open(os.environ["ZS_SPIELT"], "w").close()
+    nacht = os.path.join(tmp, "nacht")
+    m.NACHT = nacht
+    open(nacht, "w").close()
+    pruef(f"{name}: über Nacht zählt Ton im Mischpult nicht", m.wird_gespielt() is False)
+    call.dienst = True
+    pruef(f"{name}: über Nacht ruht er trotzdem, wenn ein Programm läuft", m.wird_gespielt() is True)
+    call.dienst = False
+    os.remove(nacht)
     os.remove(os.environ["ZS_SPIELT"])
 
 print("Arbeiter-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")

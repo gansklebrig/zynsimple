@@ -13,6 +13,7 @@ const BEKANNT = [
     /^\[Master\],(gain|headGain|balance|crossfader|num_decks)$/, /^\[Main\],peak_indicator$/,
     /^\[Channel[12]\],(play|pfl|volume|mute|pregain|orientation|track_loaded|LoadSelectedTrack|stem_count|loop_enabled|beatloop_size|beatloop_(4|8|16)_toggle|reloop_toggle|beatsync|bpm_tap|bpm|sync_enabled|beat_active|stars_up|stars_down|rate|jog|duration|playposition|file_bpm|CloneFromDeck|eject)$/,
     /^\[Channel[34]\],(play|beat_active|volume|orientation|bpm)$/,
+    /^\[Channel[12]\],(quantize|key)$/,
     /^\[Channel[12]_Stem[1-4]\],(mute|volume)$/,
     /^\[QuickEffectRack1_\[Channel[12]\]\],super1$/,
     /^\[EqualizerRack1_\[Channel[12]\]_Effect1\],(parameter[123]|button_parameter[123])$/,
@@ -97,6 +98,7 @@ function neueWelt(cfg, fxReihe) {
         },
         taste(nr, an) { try { Z.taste(0, nr, an ? 127 : 0, an ? 0x90 : 0x80, "[Master]"); } catch (e) { fehler.push("taste: " + e.stack); } },
         tippe(nr) { welt.taste(nr, true); welt.zeit(30); welt.taste(nr, false); welt.zeit(30); },
+        ebene() { welt.taste(5, true); welt.tippe(2); welt.taste(5, false); },   // ALT + MIXER = Ebene weiter (MIXER allein = Übergang)
         dreh(nr, d) { try { Z.regler(0, nr, 64 + d, 0xB0, "[Master]"); } catch (e) { fehler.push("regler: " + e.stack); } },
         befehl(cc, v) { try { Z.befehl(0, cc, v, 0xB0, "[Master]"); } catch (e) { fehler.push("befehl: " + e.stack); } },
         letzte(art) { for (let i = texte.length - 1; i >= 0; i--) { if (texte[i].startsWith(art + "|")) { return texte[i].slice(2); } } return null; },
@@ -151,26 +153,26 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
 {
     const w = neueWelt({ ddj: true, kopfhoerer: true }, true);
     w.werte["[Channel1],stem_count"] = 4; w.werte["[Channel1],track_loaded"] = 1; w.werte["[Channel1],play"] = 1;
-    w.tippe(N.MIXER);                                  // Spuren schalten jetzt in der Ebene DECK A (Mischen = Pad-Effekte)
+    w.ebene();                                  // Spuren schalten jetzt in der Ebene DECK A (Mischen = Pad-Effekte)
     [N.F1, N.F2, N.F3, N.F4].forEach(f => w.tippe(f));
     w.zeit(1100);
     soll((w.letzte("W") || "").includes("alle Spuren stumm"), "Ton-Wächter: alle Spuren stumm");
     w.tippe(N.STOP); w.zeit(1100);
     soll(w.letzte("W") === "" && !w.werte["[Channel1_Stem1],mute"], "STOP: Spuren wieder an, Warnung weg");
-    w.tippe(N.MIXER); w.tippe(N.MIXER); w.tippe(N.MIXER);   // zurück zu Mischen
+    w.ebene(); w.ebene(); w.ebene();   // zurück zu Mischen
     for (let i = 0; i < 60; i++) { w.dreh(3, -1); }
     w.zeit(1100);
     soll((w.letzte("W") || "").includes("Filter ganz zu"), "Ton-Wächter: Filter ganz zu");
     w.tippe(N.CTRL);
     soll(w.werte["[Channel1],pfl"] === 1, "mit Kopfhörer: CTRL kurz = Vorhören A");
-    w.tippe(N.MIXER);
+    w.ebene();
     soll(w.letzte("B").startsWith("DECK A"), "mit DDJ: MIXER → Deck A (Höhen, Mitten, Tiefen)");
     soll(w.letzte("B").includes("Tiefen") && w.letzte("B").includes("Höhen"), "Deck A: Regler = Tiefen, Mitten, Höhen");
-    w.tippe(N.MIXER);
+    w.ebene();
     soll(w.letzte("B").startsWith("DECK B"), "MIXER: Deck B");
-    w.tippe(N.MIXER);
+    w.ebene();
     soll(w.letzte("B").startsWith("HANDPAN"), "MIXER: Handpan-Ebene");
-    w.tippe(N.MIXER);
+    w.ebene();
     soll(w.letzte("B").startsWith("MISCHEN"), "MIXER nochmal: zurück zu Mischen");
     w.werte["[Channel2],track_loaded"] = 1; w.werte["[Channel2],play"] = 1;
     const vorher = w.werte["[Channel1],track_loaded"];
@@ -182,7 +184,7 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
 // ---- 1c. Handpan-Eingang aus: keine Handpan-Ebene, keine Handpan-Regler, PAD erklärt; ◀ ▶ laden mit Rückfrage
 {
     const w = neueWelt({ ddj: false, kopfhoerer: false, handpanFx: false }, true);
-    w.tippe(N.MIXER); w.tippe(N.MIXER); w.tippe(N.MIXER);
+    w.ebene(); w.ebene(); w.ebene();
     soll(w.letzte("B").startsWith("MISCHEN"), "Handpan aus: drei Ebenen, keine Handpan-Ebene");
     w.tippe(N.PAD);
     soll(w.letzte("T").includes("Handpan-Eingang ist aus"), "Handpan aus: PAD sagt, wo man ihn einschaltet");
@@ -197,10 +199,61 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     soll(!w.fehler.length, "keine Skriptfehler (Handpan aus)" + (w.fehler.length ? "\n" + w.fehler.join("\n") : ""));
 }
 
+// ---- 1d. Übergang (MIXER): im Takt starten, überblenden, Bässe tauschen, altes Deck aufräumen; zurücknehmen; Länge
+{
+    const w = neueWelt({ ddj: false, kopfhoerer: false }, true);
+    const eq = (d) => w.werte["[EqualizerRack1_[Channel" + d + "]_Effect1],parameter1"];
+    w.tippe(N.MIXER);
+    soll(w.letzte("T").includes("erst ein Deck starten"), "Übergang ohne laufendes Deck: erklärt");
+    Object.assign(w.werte, { "[Channel1],play": 1, "[Channel1],track_loaded": 1, "[Channel1],bpm": 120, "[Master],crossfader": -1,
+        "[Channel1],key": 1, "[Channel2],key": 2 });   // C-Dur (8B) → Des-Dur (3B)
+    w.tippe(N.MIXER);
+    soll(w.letzte("T").includes("Deck B ist leer"), "Übergang: leeres Ziel-Deck wird gemeldet");
+    w.werte["[Channel2],track_loaded"] = 1; w.werte["[Channel2],bpm"] = 122;
+    w.tippe(N.MIXER);
+    soll(w.werte["[Channel2],play"] === 1 && w.werte["[Channel2],quantize"] === 1, "Übergang: Deck B startet quantisiert");
+    soll(eq(2) === 0, "Übergang: Deck B startet ohne Bass");
+    soll(w.letzte("T").includes("A → B") && w.letzte("T").includes("8 Takte"), "Übergang angekündigt (A → B, 8 Takte)");
+    soll(w.letzte("T").includes("Tonarten beißen sich"), "Übergang warnt bei unpassender Tonart");
+    w.zeit(200);
+    soll(w.werte["[Channel2],beatsync"] === 1, "Übergang: Beat-Sync auf Deck B");
+    w.zeit(16000 * 0.45 - 200);
+    soll(eq(2) < 0.05 && eq(1) > 0.95, "vor der Mitte: Bass noch bei A");
+    soll(w.werte["[Master],crossfader"] > -0.4 && w.werte["[Master],crossfader"] < 0, "erste Hälfte: Überblender kommt zur Mitte");
+    w.zeit(16000 * 0.12);
+    soll(eq(2) > 0.95 && eq(1) < 0.05, "nach der Mitte: Bässe getauscht");
+    w.zeit(16000 * 0.3);
+    soll(w.werte["[QuickEffectRack1_[Channel1]],super1"] > 0.55, "zweite Hälfte: altes Deck wird ausgedünnt");
+    w.zeit(16000 * 0.2 + 600);
+    soll(Math.abs(w.werte["[Master],crossfader"] - 1) < 1e-6, "Ende: Überblender ganz bei B");
+    soll(w.werte["[Channel1],play"] === 0, "Ende: Deck A hält an");
+    soll(eq(1) === 1 && Math.abs(w.werte["[QuickEffectRack1_[Channel1]],super1"] - 0.5) < 1e-6, "Ende: Deck A wieder normal (Bass, Filter)");
+    soll(w.letzte("T").includes("Übergang fertig"), "Ende gemeldet");
+    // zurücknehmen: B → A starten, nach 3 s MIXER
+    w.werte["[Channel1],track_loaded"] = 1;
+    w.tippe(N.MIXER);
+    soll(w.werte["[Channel1],play"] === 1, "zweiter Übergang B → A startet");
+    w.zeit(3000);
+    w.tippe(N.MIXER);
+    soll(w.werte["[Channel1],play"] === 0 && Math.abs(w.werte["[Master],crossfader"] - 1) < 1e-6 && eq(2) === 1, "MIXER nochmal: zurückgenommen, B spielt wie vorher");
+    soll(w.letzte("T").includes("zurückgenommen"), "Zurücknehmen gemeldet");
+    // Länge: MIXER halten + Regler drehen
+    w.taste(N.MIXER, true); w.dreh(1, 1); w.taste(N.MIXER, false);
+    soll(w.texte.some(t => t === "U|16"), "MIXER halten + drehen: 16 Takte, gespeichert");
+    soll(w.werte["[Channel1],play"] === 0, "Länge einstellen startet keinen Übergang");
+    // ohne Überblender (steht in der Mitte): über die Lautstärken
+    Object.assign(w.werte, { "[Master],crossfader": 0, "[Channel1],play": 0 });
+    w.tippe(N.MIXER);
+    soll(w.werte["[Channel1],volume"] === 0, "Überblender in der Mitte: neues Deck startet leise (Lautstärke)");
+    w.tippe(N.STOP);
+    soll(w.werte["[Channel1],play"] === 0 && w.werte["[Channel1],volume"] === 1, "STOP nimmt einen laufenden Übergang zurück");
+    soll(!w.fehler.length, "keine Skriptfehler (Übergang)" + (w.fehler.length ? "\n" + w.fehler.join("\n") : ""));
+}
+
 // ---- 2b. Ohne DDJ: Ebenen Deck A/B mit Höhen/Mitten/Tiefen, ALT-Funktionen, Regler umbelegen
 {
     const w = neueWelt({ ddj: false, kopfhoerer: false }, true);
-    w.tippe(N.MIXER);
+    w.ebene();
     soll(w.letzte("B").startsWith("DECK A") && w.letzte("B").includes("Tiefen A"), "MIXER: Ebene Deck A mit Tiefen/Mitten/Höhen");
     soll(w.letzte("B").includes("ALT: Tempo A"), "Leiste zeigt die ALT-Funktion an");
     for (let i = 0; i < 50; i++) { w.dreh(1, -1); }
@@ -226,24 +279,26 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     soll(id !== "lautA", "R4 hat jetzt einen anderen Inhalt: " + id);
     w.taste(N.DREH4, true); w.dreh(4, -1); w.dreh(4, -1); w.taste(N.DREH4, false);
     soll(w.Z.reglerIds("DECK A", false)[3] === "lautA", "zurückdrehen: wieder Standard");
-    w.tippe(N.MIXER); w.tippe(N.MIXER); w.tippe(N.MIXER);
+    w.ebene(); w.ebene(); w.ebene();
     soll(w.letzte("B").startsWith("MISCHEN"), "vier Ebenen ohne DDJ, dann wieder Mischen");
     soll(!w.fehler.length, "keine Skriptfehler (Szenario 2b)" + (w.fehler.length ? "\n" + w.fehler.join("\n") : ""));
 }
 
-// ---- 2c. Ansicht Pult ⇄ Liste
+// ---- 2c. Eine Ansicht: ZS3 macht die Liste groß/klein, Titel wählen schaltet nichts um
 {
     const w = neueWelt({ ddj: false, kopfhoerer: false }, true);
-    w.dreh(1, 1);
-    soll(w.werte["[Skin],zs_pult"] === 0, "Titel wählen im Pult: Liste erscheint");
-    w.zeit(9500);
-    soll(w.werte["[Skin],zs_pult"] === 1, "nach 8 s Ruhe: zurück ins Pult");
-    w.dreh(1, 1); w.tippe(N.SEL); w.zeit(1000);
-    soll(w.werte["[Skin],zs_pult"] === 1 && w.werte["[Channel1],track_loaded"] === 1, "Laden: Titel im Deck, zurück ins Pult");
-    w.tippe(N.ZS3);
-    soll(w.werte["[Skin],zs_pult"] === 0, "ZS3: Titelliste");
     w.dreh(1, 1); w.zeit(9500);
-    soll(w.werte["[Skin],zs_pult"] === 0, "in der Liste bleibt die Liste");
+    soll(!w.werte["[Skin],show_maximized_library"] && w.werte["[Skin],zs_pult"] === 1, "Titel wählen: Ansicht bleibt (Liste ist immer da)");
+    w.tippe(N.SEL); w.zeit(1000);
+    soll(w.werte["[Channel1],track_loaded"] === 1, "SEL lädt ins freie Deck");
+    w.tippe(N.ZS3);
+    soll(w.werte["[Skin],show_maximized_library"] === 1 && w.letzte("T").includes("groß"), "ZS3: Liste groß");
+    w.tippe(N.ZS3);
+    soll(w.werte["[Skin],show_maximized_library"] === 0, "ZS3 nochmal: Liste klein");
+    w.befehl(118, 0);
+    soll(w.werte["[Skin],zs_pult"] === 0, "Menü: Ansicht Liste (Variante B)");
+    w.befehl(118, 1);
+    soll(w.werte["[Skin],zs_pult"] === 1, "Menü: Ansicht Pult (Variante C)");
     soll(!w.fehler.length, "keine Skriptfehler (Szenario 2c)");
 }
 
