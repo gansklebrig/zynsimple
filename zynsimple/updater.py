@@ -96,6 +96,9 @@ def install(settings=None, timeout=60):
     from . import dauertest
     if dauertest.gesperrt("install"):
         return "Dauertest läuft"
+    from . import auftritt
+    if auftritt.an():
+        return "Auftritts-Modus ist an – keine Updates (ausschalten: ⇄ Apps → 🎤)"
     from . import fortschritt as fs
     from .web import install_update
     repo, branch = _repo(settings)
@@ -152,6 +155,9 @@ def start_background_check(settings):
     def run():
         time.sleep(45)   # erst wenn WLAN und Oberfläche sicher laufen
         while True:
+            from . import auftritt
+            while auftritt.an():            # Auftritts-Modus: keine Update-Suche
+                time.sleep(600)
             check(settings)
             if status["available"]:
                 log.info(f"ZynSimple: Update {status['latest']} verfügbar")

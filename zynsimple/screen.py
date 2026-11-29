@@ -2588,6 +2588,10 @@ class zynsimple_screen(zynthian_gui_base):
                 items.insert(0, ("djimport", "⇩ Musik übernehmen", f"„{stick_}“: Alben/Titel auswählen"))
         if apps:
             items = [("mischpult", "🎛 Mischpult", "Instrumente, Effekte, Looper · hier bist du gerade")]
+            from . import auftritt as _au
+            items.append(("auftritt", "🎤 Auftritts-Modus: AN" if _au.an() else "🎤 Auftritts-Modus",
+                          (_au.kurz() + " · tippen: Check und ausschalten") if _au.an() else
+                          "für den Abend: keine Updates, nichts im Hintergrund · mit Check"))
             if self.dj_installed:
                 items.append(("djpult", "🎧 DJ-Pult", "Mixxx mit dem DDJ"))
             if getattr(self, "imres_installed", False):
@@ -2735,6 +2739,9 @@ class zynsimple_screen(zynthian_gui_base):
                     from . import start_update
                     start_update(self.zyngui)
                     return
+                elif art == "auftritt":
+                    self.set_page = "auftritt"
+                    return self.open_settings()
                 elif art == "imres":
                     from . import imres
                     threading.Thread(target=imres.system, args=("imres",), daemon=True).start()
@@ -3815,6 +3822,8 @@ class zynsimple_screen(zynthian_gui_base):
     SET_PAGES = [
         ("buehne", "Spielen", [("set", "tonart", "♯"), ("set", "takt", "⏱"), ("set", "start_modus", "⏻"),
                                ("set", "auftritt_auto_rec", "●"), ("act", "s_gig_merken", "✓"), ("act", "s_gig_laden", "↺"), ("act", "s_tasten", "⌨")]),
+        ("auftritt", "Auftritt", [("act", "s_auftritt", "🎤"), ("act", "s_a_strom", "⚡"), ("act", "s_a_waerme", "♨"), ("act", "s_a_platz", "💾"),
+                                  ("act", "s_a_ton", "♪"), ("act", "s_a_geraete", "🎹"), ("act", "s_a_wachhund", "↻")]),
         ("geraete", "Geräte", [("set", "geraet_melden", "🎹"), ("act", "s_keytar", "🎸"), ("act", "s_handpan", "◎"), ("act", "s_thru", "⇢"), ("act", "s_bsp", "🎛"),
                                ("set", "bsp_drums", "🥁"), ("set", "ton_anzeige", "♪")]),
         ("dj", "DJ-Pult", [("act", "s_dj", "♪"), ("set", "dj_lautstaerke", "🔊"), ("set", "dj_schutz", "▣"), ("act", "s_djimport", "⇩"),
@@ -3941,6 +3950,18 @@ class zynsimple_screen(zynthian_gui_base):
                 return ("Vorherige Version", "gibt es erst nach dem nächsten Update", None, True, False)
             return ("Vorherige Version wiederherstellen", f"zurück zu Version {v} – falls ein Update etwas verschlechtert hat",
                     "Sicher? Nochmal" if armed else f"Zurück zu {v}", True, False)
+        if art == "s_auftritt":
+            from . import auftritt
+            if auftritt.an():
+                return ("Auftritts-Modus ist AN", "keine Updates, keine Hintergrund-Arbeit · nach einem Neustart zurück ins "
+                        "letzte Programm · gilt in allen Programmen", "Ausschalten", True, False)
+            return ("Auftritts-Modus", "für den Abend: keine Updates, keine Hintergrund-Arbeit, nach einem Neustart zurück "
+                    "ins letzte Programm · darunter: ist alles bereit?", "Einschalten", True, False)
+        if art.startswith("s_a_"):
+            from . import auftritt
+            name = {k: n for k, n, _ in auftritt.PUNKTE}.get(art[4:], art[4:])
+            z, text = auftritt.check().get(art[4:], ("…", "wird geprüft"))
+            return (f"{z} {name}", text, None, True, False)
         if art == "s_dauertest":
             from . import dauertest as _dt
             d = self._dauertest("stand")
@@ -4201,6 +4222,11 @@ class zynsimple_screen(zynthian_gui_base):
                         self._flash(str(e))
                 else:
                     self.set_armed["vorher"] = time.monotonic() + 3
+            elif art == "s_auftritt":
+                from . import auftritt
+                an = auftritt.setzen(not auftritt.an())
+                self._flash("🎤 Auftritts-Modus an – viel Spaß heute Abend" if an else
+                            "Auftritts-Modus aus – Updates und Hintergrund-Arbeit laufen wieder")
             elif art == "s_dauertest":
                 from . import dauertest as _dt
                 if _dt.aktiv():

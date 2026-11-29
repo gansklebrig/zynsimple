@@ -73,6 +73,22 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.54 – Auftritts-Modus; der Dauertest gilt jetzt für alle Programme
+
+**Auftritts-Modus: ⇄ Apps → 🎤 Auftritts-Modus → Einschalten.** Ein Schalter für das ganze Gerät, er übersteht Neustarts:
+
+- **keine Update-Suche, keine Updates** – in ZynSimple, DJ-Pult, Zentrale, Barden Beats und Bard Hero,
+- **nichts im Hintergrund:** Titel-Analyse, Stems und Diagnose-Upload ruhen (die Wache schreibt weiter mit),
+- **nach einem Neustart** – auch durch den Wachhund – kommt das Gerät **im zuletzt benutzten Programm** zurück.
+- **Check auf derselben Seite:** Strom (Unterspannung?), Wärme, Speicher, Ton (Aussetzer in den letzten 10 Minuten),
+  angesteckte USB-Geräte, Wachhund – mit ✓ / ⚠ / ✗ und einem Satz, was zu tun ist. Er sperrt nichts.
+- **Ausschalten geht in jedem Programm:** Mischpult ⇄ Apps → 🎤 · DJ-Pult ☰ → „Auftritts-Modus ist an“ ·
+  Barden Beats System-Menü (ganz oben) · Bard Hero Titelmenü. In der Tekk-Maschine folgt der Eintrag.
+
+**Dauertest:** drückt jetzt auch in **Bard Hero** wahllos Tasten (ab Bard Hero 1.4), und BACK lange halten beendet
+ihn auch dort. Für die anderen Programme gilt ein gemeinsamer Vertrag (Marke `/run/zynsimple-dauertest.laeuft`):
+Wahllos gedrückt wird nur in Programmen, die ihn kennen – eine ältere Fassung wird nur gestartet und beobachtet.
+
 ## Neu in Version 6.53 – Dauertest (das Gerät probt allein)
 
 **Einstellungen → System → Dauertest → zweimal tippen.** Vorher die **Boxen leise oder aus** – es wird wahllos gedrückt,

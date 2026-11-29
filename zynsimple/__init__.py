@@ -278,6 +278,12 @@ def _buehne(zyngui, bridge, settings):
     except OSError:
         return
     modus = settings.get("start_modus", "zynthian")
+    try:                                   # Auftritts-Modus: zurück in das Programm, in dem man zuletzt war
+        from . import auftritt
+        if auftritt.an() and auftritt.letztes_programm() in ("mischpult", "dj", "imres", "bardhero", "tekk"):
+            modus = {"mischpult": "zynthian"}.get(auftritt.letztes_programm(), auftritt.letztes_programm())
+    except Exception as e:
+        log.debug(f"ZynSimple: Auftritts-Modus beim Start: {e}")
     if modus == "imres":
         def bb_los():
             try:
@@ -297,6 +303,8 @@ def _buehne(zyngui, bridge, settings):
             except Exception as e:
                 log.warning(f"ZynSimple: Bard Hero beim Start: {e}")
         top.after(9000, bh_los)
+    elif modus == "dj":                      # nur über den Auftritts-Modus (zuletzt im DJ-Pult gewesen)
+        top.after(9000, lambda: start_dj(zyngui))
     elif modus == "tekk":
         def tk_los():
             try:
@@ -566,6 +574,12 @@ def _add_menu_entry(zyngui):
 
 def start_update(zyngui, *a, **k):
     """Update suchen und installieren – GitHub zuerst, sonst USB-Stick, mit Animation."""
+    from . import auftritt as _au
+    if _au.an():
+        _scr = zyngui.screens.get(SCREEN_NAME)
+        if _scr is not None:
+            _scr._flash("Auftritts-Modus ist an – keine Updates. Ausschalten: ⇄ Apps → 🎤")
+        return
     from . import dauertest as _dt
     if _dt.gesperrt("Update"):
         return

@@ -71,6 +71,7 @@ dt.http = lambda url, daten=None, zeit=6: (w.http.append((url, daten)) or
                                              ({"titel": [{"id": 7, "title": "Lied"}]} if "/api/bib?" in url else
                                               {"liste": [{"t": w.t, "art": "bild"}, {"t": 5.0}]} if "haenger" in url else {}))
 dt.an_helfer = lambda text: w.helfer.append(text)
+dt.kennt_dauertest = lambda ziel: ziel in ("dj", "imres")
 dt.Noten = lambda: type("N", (), {"zahl": 0, "naechster": lambda s: setattr(s, "zahl", s.zahl + 1), "aus": lambda s: None})()
 dt.time.sleep = lambda s: None
 os.makedirs(dt.DATEN)

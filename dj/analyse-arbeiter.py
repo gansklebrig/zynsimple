@@ -59,11 +59,14 @@ def einstellung_an():
 SPIEL_DIENSTE = ("zynsimple-dj", "imres-buehne", "tekk-maschine", "bard-hero")
 # Das Mischpult meldet hier alle 10 s, wenn Ton anliegt oder MIDI gespielt wird (zynsimple/__init__.py)
 SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")
+AUFTRITT = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus")
 SPIELT_RUHE = 180            # so viele Sekunden nach dem letzten Ton gilt das Mischpult noch als „es wird gespielt“
 
 
 def wird_gespielt():
     """DJ-Pult, Barden Beats, Tekk-Maschine oder Bard Hero laufen – oder im Mischpult klingt gerade etwas."""
+    if os.path.exists(AUFTRITT):              # Auftritts-Modus: den ganzen Abend Ruhe
+        return True
     try:
         if subprocess.call(["systemctl", "is-active", "-q"] + list(SPIEL_DIENSTE),
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:

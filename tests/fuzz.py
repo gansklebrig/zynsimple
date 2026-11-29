@@ -20,6 +20,7 @@ sys.path[:0] = [REPO, os.path.join(HIER, "stub"), os.path.join(REPO, "dj"), HIER
 SCHRITTE = int(sys.argv[1]) if len(sys.argv) > 1 else 3000
 SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 random.seed(SEED)
+os.environ["ZS_AUFTRITT"] = os.path.join(tempfile.mkdtemp(), "auftritt-modus")   # nie die echte Datei anfassen
 os.environ.setdefault("HOME", tempfile.mkdtemp())
 
 # ---------- Canvas-Ersatz ----------

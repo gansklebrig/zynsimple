@@ -87,6 +87,9 @@ def ton_problem():
         return ""
 
 
+AUFTRITT = "/zynthian/zynthian-my-data/auftritt-modus"
+
+
 def ausfuehren(aktion):
     cmd = [BEFEHL, aktion]
     if subprocess.call(["which", "systemd-run"], stdout=subprocess.DEVNULL) == 0:
@@ -331,7 +334,9 @@ class Menue:
             ("HILFE", [("ton", "⚠  Kein Ton?", self.ton_sub(), ROT if ton_problem() else None, False),
                        ("hilfe", "?  So geht's", "Tasten und Regler auf einen Blick", GOLD, False),
                        ("programme", "⇄  Programme", "Mischpult · Barden Beats · Bard Hero · Tekk-Maschine", GOLD, False)]),
-            ("SYSTEM", [("updates", "⬇  Updates", "ZynSimple · Zynthian · Barden Beats", None, False),
+            ("SYSTEM", [("auftritt-aus", "🎤  Auftritts-Modus ist an", "keine Updates · tippen = ausschalten", GOLD, False)
+                        if os.path.exists(AUFTRITT) else
+                        ("updates", "⬇  Updates", "ZynSimple · Zynthian · Barden Beats", None, False),
                         ("neustart", "↻  Neu starten", "speichert vorher", None, False),
                         ("aus", "⏻  Ausschalten", "speichert vorher", ROT, False)]),
         ]
@@ -548,6 +553,12 @@ class Menue:
                                 if ok else "DJ-Pult antwortet nicht – läuft Mixxx?")
             self.root.update()
             self.root.after(1600, self.schliessen)
+        elif key == "auftritt-aus":             # Auftritts-Modus (gilt für alle Programme) wieder ausschalten
+            try:
+                os.remove(AUFTRITT)
+            except OSError:
+                pass
+            self.zeichnen()
         elif key == "pl-zufall":
             self.pl_zufall = not getattr(self, "pl_zufall", False)
             self.zeichnen()

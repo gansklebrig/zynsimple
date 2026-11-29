@@ -816,6 +816,8 @@ def _apps_stand(d):
 
 def app_update(wer):
     """Programm von GitHub laden und installieren; läuft es gerade, wird es danach neu gestartet."""
+    if os.path.exists("/zynthian/zynthian-my-data/auftritt-modus"):
+        raise ValueError("Auftritts-Modus ist an – keine Updates. Ausschalten: am Zynthian in jedem Programm im Menü")
     import tempfile
     import zipfile
     a = APPS[wer]
@@ -942,7 +944,16 @@ def updates(frisch=False):
     return _apps_stand(d)
 
 
+AUFTRITT = "/zynthian/zynthian-my-data/auftritt-modus"
+
+
+def _kein_auftritt():
+    if os.path.exists(AUFTRITT):
+        raise ValueError("Auftritts-Modus ist an – keine Updates. Ausschalten: am Zynthian in jedem Programm im Menü")
+
+
 def update_starten(was):
+    _kein_auftritt()
     if was == "zynsimple":
         if modus() == "mischpult":
             # die Mischpult-Oberfläche lädt und installiert selbst (mit Fortschrittsanzeige am Gerät)

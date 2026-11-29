@@ -3,14 +3,15 @@
 
 Es wechselt reihum durch alle eingerichteten Programme (Mischpult, DJ-Pult, Barden Beats, Tekk-Maschine,
 Bard Hero), bleibt in jedem ein paar Minuten, lässt dort etwas klingen und drückt wahllos Tasten und Regler
-(Mischpult, DJ-Pult, Barden Beats – in Tekk-Maschine und Bard Hero läuft das Programm nur), und schreibt mit: wie lange jeder Wechsel dauerte, ob ein Programm abgestürzt ist oder hing, Ton-Aussetzer,
+(Mischpult, DJ-Pult, Barden Beats, Bard Hero – in der Tekk-Maschine läuft das Programm nur, bis sie den
+Dauertest kennt), und schreibt mit: wie lange jeder Wechsel dauerte, ob ein Programm abgestürzt ist oder hing, Ton-Aussetzer,
 Last, Wärme, freier Speicher, Meldungen des Kernels (Unterspannung …).
 
 Am Ende steht ein Bericht im Ordner „MUSIK gekauft/_Diagnose“ (wird wie alle Diagnosen hochgeladen,
 falls eingerichtet), und das Mischpult zeigt die Kurzfassung unter Einstellungen → System → Dauertest.
 
-Abbrechen: BACK lange halten (wie sonst fürs System-Menü). In Tekk-Maschine und Bard Hero: dort von Hand das
-Programm wechseln.
+Abbrechen: BACK lange halten (wie sonst fürs System-Menü). In der Tekk-Maschine, solange sie den Dauertest
+nicht kennt: dort von Hand das Programm wechseln.
 
 Sicherheit: Solange der Test läuft, erneuert er alle 10 s die Marke /run/zynsimple-dauertest.laeuft. Mischpult,
 DJ-Helfer und die Brücke von Barden Beats übergehen dann alles Gefährliche (Programmwechsel, Ausschalten, Update,
@@ -46,7 +47,8 @@ SICHERN = ["/zynthian/zynthian-my-data/snapshots/last_state.zss",
            os.path.join(DATEN, "settings.json"), os.path.join(DATEN, "zynsimple_state.json"),
            "/zynthian/zynthian-my-data/tasten.json", os.path.join(DATEN, "auftritt.zss"),
            "/zynthian/zynthian-my-data/imres/optionen.json",
-           "/zynthian/zynthian-my-data/imres/profil/Default/Local Storage"]
+           "/zynthian/zynthian-my-data/imres/profil/Default/Local Storage",
+           "/zynthian/zynthian-my-data/bardhero/einstellungen.json", "/zynthian/zynthian-my-data/bardhero/rekorde.json"]
 WACHE = os.path.join(DATEN, "wache.log")
 SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")
 BEFEHL = "/usr/local/bin/zynsimple-dj"
@@ -283,6 +285,54 @@ def bb_zufall():
         http("http://127.0.0.1:8790/zyn/dreh", {"nr": random.randrange(4), "d": random.choice([-5, -1, 1, 1, 3, 12])}, zeit=3)
 
 
+# Programme mit eigenem Tasten-Helfer (tasten.py → Socket): dieselben Meldungen, die der Helfer schickt.
+# Nur für Programme, die den Dauertest kennen (Marke beachten: kein System-Menü, keine Einstellungen, kein Update) –
+# die Tekk-Maschine kommt hier dazu, sobald sie das kann (dann: "tekk": "/tmp/tekk-ui.sock").
+APP_SOCK = {"bardhero": "/tmp/bardhero-spiel.sock"}
+APP_TASTEN = ["MENU", "MIXER", "CTRL", "ZS3", "ALT", "TEMPO", "PAD", "F1", "STOP", "PLAY", "F2", "BACK", "UP", "SEL",
+              "F3", "LEFT", "DOWN", "RIGHT", "F4", "DREH1", "DREH2", "DREH3", "DREH4"]      # ohne REC; nie BACK_LANG
+
+
+APP_AB = {"bardhero": ("/zynthian/zynthian-my-data/bard-hero/VERSION", (1, 4))}
+
+
+def kennt_dauertest(ziel):
+    """Wahllos gedrückt wird nur in Programmen, die die Sperre des Dauertests kennen – eine ältere Fassung
+    würde auf Zufallstasten hin auch ausschalten, aktualisieren oder Einstellungen ändern."""
+    if ziel in ("zynthian", "dj"):
+        return True
+    if ziel == "imres":
+        return bool((http("http://127.0.0.1:8790/zyn/status", zeit=3) or {}).get("kennt_dauertest"))
+    if ziel in APP_AB and ziel in APP_SOCK:
+        try:
+            with open(APP_AB[ziel][0], encoding="utf-8") as f:
+                v = tuple(int(x) for x in re.findall(r"\d+", f.read())[:2])
+            return v >= APP_AB[ziel][1]
+        except Exception:
+            return False
+    return False
+
+
+def an_app(ziel, text):
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        s.setblocking(False)
+        s.sendto(text.encode(), APP_SOCK[ziel])
+        s.close()
+    except OSError:
+        pass
+
+
+def app_zufall(ziel):
+    if random.random() < 0.75:
+        name = random.choice(APP_TASTEN)
+        an_app(ziel, f"T {name} 1 {time.monotonic():.6f}")
+        time.sleep(random.choice([0.05, 0.05, 0.3, 1.0]))
+        an_app(ziel, f"T {name} 0 {time.monotonic():.6f}")
+    else:
+        an_app(ziel, f"D {random.randrange(4)} {random.choice([-5, -1, 1, 1, 3, 12])}")
+
+
 def dj_zufall():
     """Tasten 1–20 und die vier Regler, so wie der DJ-Helfer sie an Mixxx gibt (BACK und MENU lässt der Helfer aus)."""
     if random.random() < 0.7:
@@ -412,7 +462,7 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
         e["fehler"] = True
     # 2) bleiben, etwas klingen lassen, messen
     noten = Noten() if ziel == "zynthian" else None
-    tasten = TASTEN_AN and ziel in ("dj", "imres")
+    tasten = TASTEN_AN and ziel != "zynthian" and kennt_dauertest(ziel)
     lasten, temps, freie = [], [], []
     ton = False
     getan = 0
@@ -443,7 +493,12 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
             if tasten and vergangen >= 30:
                 for _ in range(random.randint(1, 5)):
                     try:
-                        (dj_zufall if ziel == "dj" else bb_zufall)()
+                        if ziel == "dj":
+                            dj_zufall()
+                        elif ziel == "imres":
+                            bb_zufall()
+                        else:
+                            app_zufall(ziel)
                     except Exception:
                         pass
                     e["tasten"] = e.get("tasten", 0) + 1
