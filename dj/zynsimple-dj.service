@@ -2,7 +2,7 @@
 Description=ZynSimple DJ-Pult (Mixxx im Vollbild statt der Zynthian-Oberfläche)
 # Schließt sich gegenseitig aus mit Zynthian-Oberfläche, Barden-Beats-Bühne und JACK
 # (Mixxx braucht die Soundkarten für sich allein)
-Conflicts=zynthian.service imres-buehne.service imres-hintergrund.service bard-hero.service tekk-maschine.service jack2.service
+Conflicts=zynthian.service imres-buehne.service bard-hero.service tekk-maschine.service jack2.service
 After=zynthian.service imres-buehne.service bard-hero.service tekk-maschine.service jack2.service
 
 [Service]

@@ -56,7 +56,7 @@ def einstellung_an():
 
 
 # Programme, in denen gespielt wird – solange eines läuft, ruht die Hintergrund-Arbeit
-SPIEL_DIENSTE = ("zynsimple-dj", "imres-buehne", "imres-hintergrund", "tekk-maschine", "bard-hero")
+SPIEL_DIENSTE = ("zynsimple-dj", "imres-buehne", "tekk-maschine", "bard-hero")
 # Das Mischpult meldet hier alle 10 s, wenn Ton anliegt oder MIDI gespielt wird (zynsimple/__init__.py)
 SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")
 SPIELT_RUHE = 180            # so viele Sekunden nach dem letzten Ton gilt das Mischpult noch als „es wird gespielt“

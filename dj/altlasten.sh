@@ -15,6 +15,13 @@ if [ ! -d "$DEST/spiel" ] && [ -f "$W/etc/systemd/system/zynsimple-spiel.service
   NEU_LADEN=1
 fi
 
+# 1b) „Bühne im Hintergrund neben dem Mischpult“ (Barden Beats): gibt es nicht mehr – Bühne und Mischpult spielen nie zusammen
+if [ -f "$W/etc/systemd/system/imres-hintergrund.service" ]; then
+  [ -z "$W" ] && systemctl disable --now imres-hintergrund.service >/dev/null 2>&1
+  weg "$W/etc/systemd/system/imres-hintergrund.service"
+  NEU_LADEN=1
+fi
+
 # 2) „DJ + Instrumente“ (Hybrid, bis 6.10): eigene Controller-Belegungen und Protokolle für Mixxx im Mischpult
 for f in "$DJ"/.mixxx/controllers/*ZynSimple-Hybrid* "$DJ"/.mixxx/controllers/*-Hybrid.midi.xml; do weg "$f"; done
 weg "$DJ/.mixxx/.soundconfig.hybrid"

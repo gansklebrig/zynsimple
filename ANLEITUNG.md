@@ -73,6 +73,13 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.51 – Bühne und Mischpult ganz getrennt
+
+- Die alte Betriebsart „Barden Beats im Hintergrund neben dem Mischpult“ ist entfernt (Dienst, Befehle, Verweise). Bühne und
+  Mischpult spielen nie zusammen – also tauschen sie auch keine MIDI-Befehle mehr.
+- Barden Beats hört MIDI nur noch mit, solange die Bühne läuft. Bisher las seine Brücke auch im Mischpult und im DJ-Pult
+  jede MIDI-Clock der TR-8S mit – das kostete dort dauerhaft Rechenzeit. (Kommt mit dem Update von Barden Beats.)
+
 ## Neu in Version 6.50 – Schneller wechseln, alte Reste entfernt
 
 Grundlage waren die Diagnose-Meldungen vom Gerät – dort stand, warum der Wechsel zwischen den Programmen so lange dauert.

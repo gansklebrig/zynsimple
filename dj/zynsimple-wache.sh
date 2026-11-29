@@ -42,7 +42,7 @@ while true; do
   frei=$(awk '/MemAvailable/{printf "%d", $2/1024}' /proc/meminfo)
   swap=$(awk '/SwapTotal/{t=$2} /SwapFree/{f=$2} END{printf "%d", (t-f)/1024}' /proc/meminfo)
   top=$(ps -eo pcpu,rss,comm --sort=-pcpu --no-headers 2>/dev/null | head -3 | awk '{printf "%s %s%% %dMB | ", $3, $1, $2/1024}')
-  dienste=$(for d in zynthian zynsimple-dj imres-buehne imres-hintergrund tekk-maschine bard-hero zynsimple-stems; do
+  dienste=$(for d in zynthian zynsimple-dj imres-buehne tekk-maschine bard-hero zynsimple-stems; do
       systemctl is-active --quiet "$d" 2>/dev/null && printf "%s " "$d"; done)
   # DJ-Pult beendet, ohne dass ein Wechsel bestellt war (/run/zynsimple-dj.ziel schreibt das Menü)?
   case " $VORHER " in *" zynsimple-dj "*)

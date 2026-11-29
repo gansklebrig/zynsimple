@@ -13,7 +13,7 @@ log = logging.getLogger("zynsimple")
 BRUECKE = os.environ.get("IMRES_BRUECKE", "http://127.0.0.1:8790")
 DATEN = os.environ.get("IMRES_DATEN", "/zynthian/zynthian-my-data/imres")
 MODUS = os.environ.get("IMRES_MODUS", "/usr/local/bin/imres-modus")
-ERLAUBT = ("imres", "hintergrund", "zynthian")
+ERLAUBT = ("imres", "zynthian")
 
 
 def installed():
@@ -42,7 +42,7 @@ def system_update():
 
 
 def system(aktion):
-    """Schaltet den Modus: imres (Bühne im Vollbild), hintergrund (zusammen), zynthian (nur Zynthian)."""
+    """Schaltet den Modus: imres (Bühne im Vollbild) oder zynthian (Mischpult)."""
     if aktion not in ERLAUBT:
         raise ValueError(f"Unbekannte Aktion {aktion}")
     if not installed():

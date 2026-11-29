@@ -7,7 +7,7 @@ pruef() { if eval "$2"; then echo "ok   $1"; else echo "FEHLER $1"; FEHLER=1; fi
 D="$W/zynthian/zynthian-my-data/zynsimple"; DJ="$W/zynthian/zynthian-my-data/dj"
 mkdir -p "$D/dj" "$D/.vorher" "$D/.vorher.neu" "$DJ/.mixxx/controllers" "$W/etc/systemd/system" "$W/tmp/zs" "$W/tmp/zs-update-neu" \
          "$W/usr/lib/python3.11/site-packages" "$W/venv/site-packages"
-touch "$W/etc/systemd/system/zynsimple-spiel.service" "$W/etc/systemd/system/zynsimple-dj.service" \
+touch "$W/etc/systemd/system/imres-hintergrund.service" "$W/etc/systemd/system/imres-buehne.service" "$W/etc/systemd/system/zynsimple-spiel.service" "$W/etc/systemd/system/zynsimple-dj.service" \
       "$DJ/.mixxx/controllers/Zynthian-V5-ZynSimple-Hybrid.midi.xml" "$DJ/.mixxx/controllers/Zynthian-V5-ZynSimple.midi.xml" \
       "$DJ/.mixxx/controllers/ZynSimple-DDJ-PadFX.js" "$DJ/.mixxx/.soundconfig.hybrid" "$DJ/.asoundrc.hybrid" "$DJ/.asoundrc" \
       "$DJ/.mixxx/soundconfig.xml" "$W/usr/lib/python3.11/site-packages/zynsimple.pth" "$W/venv/site-packages/zynsimple.pth"
@@ -15,6 +15,7 @@ touch -d "3 hours ago" "$W/tmp/zs"
 ZS_WURZEL="$W" ZS_PTH="$W/venv/site-packages/zynsimple.pth" bash "$HIER/dj/altlasten.sh" "$D" > "$W/aus.txt" 2>&1
 pruef "läuft ohne Fehler durch" "[ $? -eq 0 ]"
 pruef "alter Bard-Hero-Dienst weg" "[ ! -e '$W/etc/systemd/system/zynsimple-spiel.service' ]"
+pruef "Bühne-im-Hintergrund-Dienst weg, Bühne bleibt" "[ ! -e '$W/etc/systemd/system/imres-hintergrund.service' ] && [ -e '$W/etc/systemd/system/imres-buehne.service' ]"
 pruef "DJ-Dienst bleibt" "[ -e '$W/etc/systemd/system/zynsimple-dj.service' ]"
 pruef "Hybrid-Belegung weg" "[ ! -e '$DJ/.mixxx/controllers/Zynthian-V5-ZynSimple-Hybrid.midi.xml' ]"
 pruef "aktuelle Belegung bleibt" "[ -e '$DJ/.mixxx/controllers/Zynthian-V5-ZynSimple.midi.xml' ] && [ -e '$DJ/.mixxx/controllers/ZynSimple-DDJ-PadFX.js' ]"
