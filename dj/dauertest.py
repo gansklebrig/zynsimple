@@ -3,15 +3,15 @@
 
 Es wechselt reihum durch alle eingerichteten Programme (Mischpult, DJ-Pult, Barden Beats, Tekk-Maschine,
 Bard Hero), bleibt in jedem ein paar Minuten, lässt dort etwas klingen und drückt wahllos Tasten und Regler
-(Mischpult, DJ-Pult, Barden Beats, Bard Hero – in der Tekk-Maschine läuft das Programm nur, bis sie den
-Dauertest kennt), und schreibt mit: wie lange jeder Wechsel dauerte, ob ein Programm abgestürzt ist oder hing, Ton-Aussetzer,
+(Mischpult, DJ-Pult, Barden Beats, Bard Hero ab 1.4, Tekk-Maschine ab 0.45 – eine ältere Fassung wird nur
+gestartet und beobachtet), und schreibt mit: wie lange jeder Wechsel dauerte, ob ein Programm abgestürzt ist oder hing, Ton-Aussetzer,
 Last, Wärme, freier Speicher, Meldungen des Kernels (Unterspannung …).
 
 Am Ende steht ein Bericht im Ordner „MUSIK gekauft/_Diagnose“ (wird wie alle Diagnosen hochgeladen,
 falls eingerichtet), und das Mischpult zeigt die Kurzfassung unter Einstellungen → System → Dauertest.
 
-Abbrechen: BACK lange halten (wie sonst fürs System-Menü). In der Tekk-Maschine, solange sie den Dauertest
-nicht kennt: dort von Hand das Programm wechseln.
+Abbrechen: BACK lange halten (wie sonst fürs System-Menü) – in jedem Programm, das den Dauertest kennt.
+In einer älteren Fassung: dort von Hand das Programm wechseln.
 
 Sicherheit: Solange der Test läuft, erneuert er alle 10 s die Marke /run/zynsimple-dauertest.laeuft. Mischpult,
 DJ-Helfer und die Brücke von Barden Beats übergehen dann alles Gefährliche (Programmwechsel, Ausschalten, Update,
@@ -48,7 +48,10 @@ SICHERN = ["/zynthian/zynthian-my-data/snapshots/last_state.zss",
            "/zynthian/zynthian-my-data/tasten.json", os.path.join(DATEN, "auftritt.zss"),
            "/zynthian/zynthian-my-data/imres/optionen.json",
            "/zynthian/zynthian-my-data/imres/profil/Default/Local Storage",
-           "/zynthian/zynthian-my-data/bardhero/einstellungen.json", "/zynthian/zynthian-my-data/bardhero/rekorde.json"]
+           "/zynthian/zynthian-my-data/bardhero/einstellungen.json", "/zynthian/zynthian-my-data/bardhero/rekorde.json",
+           # Tekk-Maschine: Einstellungen (auch die gemerkte Regler-Wahl), der laufende Track, die Set-Liste
+           "/zynthian/zynthian-my-data/tekkmaschine/einstellungen.json", "/zynthian/zynthian-my-data/tekkmaschine/aktuell.json",
+           "/zynthian/zynthian-my-data/tekkmaschine/setliste.json"]
 WACHE = os.path.join(DATEN, "wache.log")
 SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")
 BEFEHL = "/usr/local/bin/zynsimple-dj"
@@ -287,13 +290,14 @@ def bb_zufall():
 
 # Programme mit eigenem Tasten-Helfer (tasten.py → Socket): dieselben Meldungen, die der Helfer schickt.
 # Nur für Programme, die den Dauertest kennen (Marke beachten: kein System-Menü, keine Einstellungen, kein Update) –
-# die Tekk-Maschine kommt hier dazu, sobald sie das kann (dann: "tekk": "/tmp/tekk-ui.sock").
-APP_SOCK = {"bardhero": "/tmp/bardhero-spiel.sock"}
+# die Tekk-Maschine kann das ab 0.45.
+APP_SOCK = {"bardhero": "/tmp/bardhero-spiel.sock", "tekk": "/tmp/tekk-ui.sock"}
 APP_TASTEN = ["MENU", "MIXER", "CTRL", "ZS3", "ALT", "TEMPO", "PAD", "F1", "STOP", "PLAY", "F2", "BACK", "UP", "SEL",
               "F3", "LEFT", "DOWN", "RIGHT", "F4", "DREH1", "DREH2", "DREH3", "DREH4"]      # ohne REC; nie BACK_LANG
 
 
-APP_AB = {"bardhero": ("/zynthian/zynthian-my-data/bard-hero/VERSION", (1, 4))}
+APP_AB = {"bardhero": ("/zynthian/zynthian-my-data/bard-hero/VERSION", (1, 4)),
+          "tekk": ("/zynthian/zynthian-my-data/tekk-maschine/VERSION", (0, 45))}
 
 
 def kennt_dauertest(ziel):

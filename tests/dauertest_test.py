@@ -71,6 +71,18 @@ dt.http = lambda url, daten=None, zeit=6: (w.http.append((url, daten)) or
                                              ({"titel": [{"id": 7, "title": "Lied"}]} if "/api/bib?" in url else
                                               {"liste": [{"t": w.t, "art": "bild"}, {"t": 5.0}]} if "haenger" in url else {}))
 dt.an_helfer = lambda text: w.helfer.append(text)
+# die Tekk-Maschine kennt den Dauertest ab 0.45 – darunter wird nur gestartet und beobachtet, nichts gedrückt
+_v = os.path.join(tempfile.mkdtemp(prefix="zs-dt-ab-"), "VERSION")
+dt.APP_AB["tekk"] = (_v, dt.APP_AB["tekk"][1])
+_kennt = []
+for _stand in ("0.44", "0.45", "1.2"):
+    with open(_v, "w") as _f:
+        _f.write(_stand + "\n")
+    _kennt.append(dt.kennt_dauertest("tekk"))
+os.remove(_v)
+_kennt.append(dt.kennt_dauertest("tekk"))
+pruef("Tekk-Maschine: wahllose Tasten erst ab Version 0.45, über ihren Tasten-Socket",
+      _kennt == [False, True, True, False] and dt.APP_SOCK.get("tekk") == "/tmp/tekk-ui.sock")
 dt.kennt_dauertest = lambda ziel: ziel in ("dj", "imres")
 dt.Noten = lambda: type("N", (), {"zahl": 0, "naechster": lambda s: setattr(s, "zahl", s.zahl + 1), "aus": lambda s: None})()
 dt.time.sleep = lambda s: None

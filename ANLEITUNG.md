@@ -73,6 +73,17 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.62 – Dauertest drückt auch in der Tekk-Maschine
+
+- Der **Dauertest** drückt jetzt auch in der **Tekk-Maschine** wahllos Tasten und dreht an den Reglern (braucht die
+  Tekk-Maschine ab 0.45; eine ältere Fassung wird wie bisher nur gestartet und beobachtet). **BACK lange halten** beendet
+  ihn auch dort.
+- Vorher gesichert und danach zurückgespielt werden jetzt auch ihre Einstellungen, der laufende Track und die Set-Liste.
+- Der **Auftritts-Modus** gilt ab Tekk-Maschine 0.45 auch dort (keine Updates, nichts von selbst ins Netz) und lässt sich
+  in ihrem Menü ganz oben ausschalten.
+
+---
+
 ## Neu in Version 6.61 – DJ-Pult: Titel mit ◀ ▶ laden, Handpan-Eingang schaltbar
 
 - **◀ = gewählten Titel in Deck A, ▶ = in Deck B.** Spielt das Deck gerade, kommt erst ein Hinweis – **nochmal dieselbe
