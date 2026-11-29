@@ -310,6 +310,22 @@
             <button id="dgu-aus">Ausschalten</button>
           </div>
         </div>
+        <div class="karte" id="kp-karte">
+          <h2>Klang-Pack der Tekk-Maschine</h2>
+          <p class="klein" id="kp-stand"></p>
+          <p class="klein">Eigene gekaufte Klänge (Dark Psy, Psycore) liegen in deinem <b>privaten</b> GitHub-Repository. Die Tekk-Maschine holt sich daraus nur die
+            Stücke, die sie braucht, und baut sie auf dem Gerät zusammen – nichts davon wird weitergegeben.
+            Schlüssel: GitHub → Settings → Developer settings → Fine-grained tokens → nur dieses Repository, Recht „Contents: Read-only“.</p>
+          <div class="reihe">
+            <input id="kp-repo" placeholder="gansklebrig/tekk-soundpacks" style="flex:1; min-width:180px">
+            <input id="kp-token" type="password" placeholder="github_pat_…" autocomplete="off" style="flex:2; min-width:220px">
+          </div>
+          <div class="reihe" style="margin-top:8px">
+            <button id="kp-speichern" class="haupt">Speichern und holen</button>
+            <button id="kp-holen">Fehlendes holen</button>
+            <button id="kp-aus">Schlüssel entfernen</button>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -725,6 +741,13 @@ async function systemLaden(frisch) {
       <a href="/api/diagnose/datei?download=1&name=${encodeURIComponent(f.name)}${PIN ? "&pin=" + PIN : ""}">⇩</a></span></div>`).join("") || `<p class="klein">Keine Protokolle – alles ruhig.</p>`;
     $("#wache").textContent = d.wache || "–";
     const up = d.upload || {};
+    const kp = d.klangpack || {};
+    $("#kp-karte").style.display = kp.da ? "" : "none";
+    $("#kp-stand").innerHTML = (kp.laeuft ? `<span style="color:var(--gold)">Wird geholt …</span> ${kp.fertig} von ${kp.gesamt}` :
+      kp.gesamt && kp.fertig === kp.gesamt ? `<span style="color:var(--gruen)">Vollständig</span> – ${kp.gesamt} Klänge auf dem Gerät` :
+      kp.eingerichtet ? `${kp.fertig} von ${kp.gesamt} Klängen da` + (kp.fehler ? ` · <span style="color:var(--rot)">${esc(kp.fehler)}</span>` : "") : "Noch nicht eingerichtet.") +
+      (kp.repo ? ` · Quelle <b>${esc(kp.repo)}</b>` : "");
+    clearTimeout(window.kpUhr); if (kp.laeuft) window.kpUhr = setTimeout(() => systemLaden(false), 2500);
     $("#dgu-stand").innerHTML = up.an ? `<span style="color:var(--gruen)">Eingerichtet</span> – Berichte gehen an <b>${esc(up.repo)}</b>` : "Noch nicht eingerichtet.";
     if (up.repo && !$("#dgu-repo").value) $("#dgu-repo").value = up.repo;
     $("#dgu-test").hidden = $("#dgu-aus").hidden = !up.an;
@@ -742,6 +765,9 @@ $("#sp-selten").onclick = () => { SORT = "selten"; $("#sortierung").value = SORT
 $("#upd-pruefen").onclick = () => systemLaden(true);
 $("#dgu-speichern").onclick = async () => { const j = await tu("/api/diagnose/upload", { was: "einrichten", repo: $("#dgu-repo").value, token: $("#dgu-token").value }); if (j) { $("#dgu-token").value = ""; systemLaden(false); } };
 $("#dgu-test").onclick = () => tu("/api/diagnose/upload", { was: "test" });
+$("#kp-speichern").onclick = async () => { const j = await tu("/api/klangpack", { was: "einrichten", repo: $("#kp-repo").value, token: $("#kp-token").value }); if (j) { $("#kp-token").value = ""; setTimeout(() => systemLaden(false), 800); } };
+$("#kp-holen").onclick = async () => { await tu("/api/klangpack", { was: "holen" }); setTimeout(() => systemLaden(false), 800); };
+$("#kp-aus").onclick = async () => { await tu("/api/klangpack", { was: "aus" }); systemLaden(false); };
 $("#ber-senden").onclick = async () => {
   const b = $("#ber-senden"); b.disabled = true; b.textContent = "wird gesendet …";
   const j = await tu("/api/diagnose/bericht", { notiz: $("#ber-notiz").value });

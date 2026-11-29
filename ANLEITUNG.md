@@ -73,6 +73,12 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.49 – Klang-Pack der Tekk-Maschine
+
+Zentrale → System & Updates → **Klang-Pack der Tekk-Maschine**: Repository und Schlüssel deines privaten GitHub-Repositorys mit
+den gekauften Soundpacks eintragen. Die Tekk-Maschine holt daraus nur die benötigten Stücke und baut sie auf dem Gerät zu
+einzelnen Klängen zusammen (für Dark Psy und Psycore). Der Fortschritt steht auf der Karte; abgebrochenes Holen wird fortgesetzt.
+
 ## Neu in Version 6.48 – Alle gespeicherten Meldungen auf einmal senden
 
 - **Zentrale → System & Updates → Diagnose → „Alle gespeicherten Meldungen senden“:** schickt alles, was auf dem

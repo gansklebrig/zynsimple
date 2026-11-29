@@ -1058,6 +1058,64 @@ def diagnose_upload(d):
     return ((r.stdout or r.stderr or "").strip().splitlines()[-1:] or ["fertig"])[0]
 
 
+PACK_KONF = "/zynthian/zynthian-my-data/zynsimple/klaenge.json"
+PACK_SKRIPT = "/zynthian/zynthian-my-data/tekk-maschine/pack.py"
+PACK_DATEN = "/zynthian/zynthian-my-data/tekkmaschine"
+
+
+def klangpack_stand():
+    """Klang-Pack der Tekk-Maschine: eigene gekaufte Klänge, die sie sich aus einem privaten Repository holt."""
+    s = {"gesamt": 0, "fertig": 0, "eingerichtet": False, "laeuft": False, "text": "", "fehler": "", "da": os.path.exists(PACK_SKRIPT), "repo": ""}
+    try:
+        with open(PACK_KONF, encoding="utf-8") as f:
+            s["repo"] = json.load(f).get("repo", "")
+    except Exception:
+        pass
+    if s["da"]:
+        try:
+            r = subprocess.run([sys.executable, PACK_SKRIPT, "--stand"], capture_output=True, text=True, timeout=20, env=dict(os.environ, TM_DATEN=PACK_DATEN))
+            s.update(json.loads(r.stdout.strip().splitlines()[-1]))
+        except Exception:
+            pass
+    return s
+
+
+def klangpack(d):
+    was = d.get("was", "")
+    if not os.path.exists(PACK_SKRIPT):
+        raise ValueError("Die Tekk-Maschine ist nicht installiert oder zu alt (ab Version 0.27)")
+    if was == "aus":
+        try:
+            os.remove(PACK_KONF)
+        except OSError:
+            pass
+        return "Schlüssel entfernt – die schon geholten Klänge bleiben"
+    if was == "einrichten":
+        repo = re.sub(r"^https?://github\.com/", "", str(d.get("repo", "")).strip()).strip("/")
+        repo = re.sub(r"\.git$", "", repo)
+        token = str(d.get("token", "")).strip()
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+            raise ValueError("Repository bitte als name/repository angeben, z. B. gansklebrig/tekk-soundpacks")
+        if not re.fullmatch(r"(github_pat_|ghp_)\w{20,}", token):
+            raise ValueError("Das sieht nicht wie ein GitHub-Schlüssel aus (beginnt mit github_pat_)")
+        os.makedirs(os.path.dirname(PACK_KONF), exist_ok=True)
+        alt = os.umask(0o077)
+        try:
+            with open(PACK_KONF, "w", encoding="utf-8") as f:
+                json.dump({"repo": repo, "token": token}, f)
+        finally:
+            os.umask(alt)
+    umg = dict(os.environ, TM_DATEN=PACK_DATEN)
+    r = subprocess.run([sys.executable, PACK_SKRIPT, "--pruefen"], capture_output=True, text=True, timeout=90, env=umg)
+    text = ((r.stdout or r.stderr or "").strip().splitlines()[-1:] or ["?"])[0]
+    if r.returncode != 0:
+        raise ValueError(text)
+    if was in ("einrichten", "holen"):                         # im Hintergrund holen; den Fortschritt zeigt die Seite
+        subprocess.Popen([sys.executable, PACK_SKRIPT, "--holen"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=umg, start_new_session=True)
+        return text + " – wird jetzt geholt"
+    return text
+
+
 def _aus(cmd, zeit=6):
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=zeit).stdout.strip()
@@ -1160,7 +1218,7 @@ def diagnose():
     out = []
     for p in sorted(glob.glob(os.path.join(DIAG, "*.txt")), key=os.path.getmtime, reverse=True)[:40]:
         out.append({"name": os.path.basename(p), "t": int(os.path.getmtime(p)), "groesse": os.path.getsize(p)})
-    return {"dateien": out, "wache": "\n".join(_lesen(WACHE_LOG).splitlines()[-60:]), "upload": diagnose_upload_stand(), "alles": alles_stand()}
+    return {"dateien": out, "wache": "\n".join(_lesen(WACHE_LOG).splitlines()[-60:]), "upload": diagnose_upload_stand(), "alles": alles_stand(), "klangpack": klangpack_stand()}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1369,6 +1427,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": alles_senden()})
             if p == "/api/diagnose/upload":
                 return self.antwort(200, {"ok": True, "text": diagnose_upload(d)})
+            if p == "/api/klangpack":
+                return self.antwort(200, {"ok": True, "text": klangpack(d)})
             if p.startswith("/api/speicher/"):
                 was, bereich = p.rsplit("/", 1)[-1], str(d.get("bereich", ""))
                 try:                         # wie die Handy-Seite: Fehler als {"fehler"} mit 200
