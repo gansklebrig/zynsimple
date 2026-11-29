@@ -7,12 +7,6 @@ import sys
 import tempfile
 import time
 
-try:                                # numpy braucht dieser Test nicht – fehlt es (Prüfung bei GitHub), genügt eine Attrappe
-    import numpy  # noqa: F401
-except ImportError:
-    import types
-    sys.modules["numpy"] = types.ModuleType("numpy")
-
 HIER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 tmp = tempfile.mkdtemp()
 os.environ["ZS_SPIELT"] = os.path.join(tmp, "spielt")
