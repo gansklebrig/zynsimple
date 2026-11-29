@@ -445,6 +445,78 @@ os.remove(dt_.MARKE)
 if dt_.gesperrt("Probe"):
     FEHLER.setdefault("Dauertest: Sperre bleibt ohne Marke", ("", []))
 
+# Der Mischer baut sich bei einem Tastendruck nicht komplett neu auf: wandert die Kanal-Wahl auf derselben Seite, werden nur die
+# beiden Kanäle und die LIVE-Spalte neu gezeichnet – und das Bild ist danach dasselbe wie nach einem vollständigen Neuaufbau.
+try:
+    for _ in range(8):
+        if o.mode == "mix":
+            break
+        o.switch(16, "P"); o.switch(16, "S")
+    import copy
+    fest = copy.deepcopy(o.bridge.snapshot())
+    vorlage = next((s_ for s_ in fest["strips"] if s_["kind"] != "main"), fest["strips"][0])
+    haupt = [s_ for s_ in fest["strips"] if s_["kind"] == "main"]
+    fest["strips"] = [dict(copy.deepcopy(vorlage), name=f"Spur {i_ + 1}") for i_ in range(3)] + haupt      # ein fester Stand: drei Spuren + Summe
+    fest["undo"] = fest["szene_undo"] = None
+    echt_snapshot = o.bridge.snapshot
+    o.bridge.snapshot = lambda *a, **k: copy.deepcopy(fest)
+    o.mode, o.sig, o.last_input = "mix", None, time.monotonic()
+    o.settings["idle_seconds"] = 0
+    o.settings["help_seen_v6"] = True
+    o.selected = 0
+    o.tick()
+    if len(o.strips) >= 2 and getattr(o, "per_page", 1) >= 2 and o._gez:
+        voll = [0]
+        echt_draw = o.draw
+
+        def gezaehlt():
+            voll[0] += 1
+            return echt_draw()
+        o.draw = gezaehlt
+        vorher = len(o.canvas.find_all())
+        o.selected = 1
+        o.tick()
+        teil = sorted(repr(o.canvas.items[i]) for i in o.canvas.find_all())
+        if voll[0]:
+            FEHLER.setdefault("Mischer: Kanal-Wahl auf derselben Seite baut das ganze Bild neu auf", ("", []))
+        o.sig = None
+        o.tick()
+        if voll[0]:
+            FEHLER.setdefault("Mischer: ein Tastendruck ohne Änderung baut das ganze Bild neu auf", ("", []))
+        o.draw = echt_draw
+        o.draw()
+        o.update_dynamic()
+        ganz = sorted(repr(o.canvas.items[i]) for i in o.canvas.find_all())
+        fest_ = lambda liste: [x for x in liste if " dB'" not in x and ", ''," not in x]   # noqa: E731 – (Pegel-Zahlen füllt erst der nächste Takt)
+        teil, ganz = fest_(teil), fest_(ganz)
+        if teil != ganz:
+            unter = [x for x in teil if x not in ganz][:2] + [x for x in ganz if x not in teil][:2]
+            FEHLER.setdefault(f"Mischer: Teil-Neuzeichnen weicht vom vollen Bild ab ({len(teil)} gegen {len(ganz)} Teile, vorher {vorher})", ("\n".join(unter), []))
+        print("Mischer: Kanal-Wahl zeichnet nur die betroffenen Kanäle und die LIVE-Spalte neu – Bild gleich dem vollen Neuaufbau:", teil == ganz)
+    else:
+        print("Mischer: Teil-Neuzeichnen nicht geprüft (zu wenige Kanäle)", len(o.strips), getattr(o, "per_page", None), bool(o._gez))
+    o.bridge.snapshot = echt_snapshot
+    # Menü: der Fokus-Rahmen wandert, ohne dass die Seite neu aufgebaut wird
+    o.mode = "more"
+    o.draw_more()
+    n_more = [0]
+    echt_more = o.draw_more
+
+    def more_gezaehlt():
+        n_more[0] += 1
+        return echt_more()
+    o.draw_more = more_gezaehlt
+    for _ in range(5):
+        o.fokus_linear(1)
+    o.fokus_richtung("DOWN")
+    o.draw_more = echt_more
+    if n_more[0]:
+        FEHLER.setdefault(f"Menü: der Fokus baut die Seite bei jedem Schritt neu auf ({n_more[0]}×)", ("", []))
+    print("Menü: sechs Schritte mit dem Fokus, Seite neu aufgebaut:", n_more[0], "×")
+    o.mode, o.sig = "mix", None
+except Exception:
+    FEHLER.setdefault("Teil-Neuzeichnen: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+
 print("Modi besucht:", dict(MODI))
 print("Sackgassen (Modus nach 6× BACK nicht Mischer):", dict(SACKGASSE))
 print(f"{len(FEHLER)} verschiedene Fehler")

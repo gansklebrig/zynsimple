@@ -198,7 +198,10 @@ class zynsimple_screen(zynthian_gui_base):
         self.rrect(x0 - 3, y0 - 3, x1 + 3, y1 + 3, 12, fill="", outline=P["gold2"], width=4, tags="fokusrahmen")
 
     def _fokus_neu(self):
-        self._redraw()
+        # Nur der Rahmen wandert – die Seite selbst hat sich durch einen Tastendruck nicht geändert und wird nicht neu aufgebaut.
+        # (Wer blättert oder etwas auslöst, zeichnet seine Seite selbst neu; jedes draw_… setzt den Rahmen wieder.)
+        if not getattr(self, "more_hits", None) and not getattr(self, "trk_hits", None):
+            self._redraw()
         self._fokus_zeichnen()
 
     def _blaettern(self, schritt):
@@ -550,9 +553,10 @@ class zynsimple_screen(zynthian_gui_base):
         W, H = self._geom()
         d = self.data
         pp = max(1, getattr(self, "per_page", 1) or 1)
-        glob = (self.rec_on, tuple(s["id"] for s in self.strips), self.selected, pp, W, H,
+        # (der gewählte Kanal und die LIVE-Spalte stehen hinten: ändern sich nur sie, wird nur dort neu gezeichnet)
+        glob = (self.rec_on, tuple(s["id"] for s in self.strips), pp, W, H,
                 repr(d.get("scenes")), d.get("last_scene"), repr(d.get("morph")), d.get("morph_beats"),
-                self.locked, repr(d.get("undo")), repr(d.get("szene_undo")), self.mode, self._live_sig())
+                self.locked, repr(d.get("undo")), repr(d.get("szene_undo")), self.mode, self.selected, self._live_sig())
         teile = [repr((s["name"], s["mute"], s["solo"], s["preset"] and s["preset"]["name"], s.get("gain"),
                        s.get("freeze"), s.get("throw"), s.get("kind"),
                        [(f["name"], f["on"], f.get("sync")) for f in s["fx"]]))
@@ -575,13 +579,23 @@ class zynsimple_screen(zynthian_gui_base):
             return False
         try:
             glob, teile = self._sig_teile()
-            if glob != alt[0] or len(teile) != len(alt[1]):
+            if glob[:-2] != alt[0][:-2] or len(teile) != len(alt[1]):
                 return False
             cv = self.canvas
             if cv.type(self._bg_id) != "rectangle":       # inzwischen etwas anderes gezeichnet
                 return False
             neu = [i for i, (a, b) in enumerate(zip(alt[1], teile)) if a != b]
-            if len(neu) > 2:
+            wahl_alt, wahl_neu = alt[0][-2], glob[-2]
+            pp = max(1, getattr(self, "per_page", 1) or 1)
+            if wahl_alt != wahl_neu:                       # ein anderer Kanal ist gewählt: nur die beiden Kanäle und die LIVE-Spalte
+                if wahl_alt // pp != wahl_neu // pp:       # … außer er liegt auf einer anderen Seite
+                    return False
+                neu = sorted(set(neu) | {wahl_alt, wahl_neu})
+            if len(neu) > 3:
+                return False
+            live_neu = glob[-2:] != alt[0][-2:] or bool(neu)
+            lg = getattr(self, "_live_geo", None)
+            if live_neu and not lg:
                 return False
             for i in neu:
                 g = self._strip_geo.get(i)
@@ -593,6 +607,12 @@ class zynsimple_screen(zynthian_gui_base):
                 self.hits = [h for h in self.hits if not any(h is x for x in hits)]
                 self.help_anchors = [a for a in self.help_anchors if not any(a is x for x in anker)]
                 self._strip_zeichnen(self.strips[i], i, *g["xywh"])
+            if live_neu:
+                for it in lg["ids"]:
+                    cv.delete(it)
+                self.hits = [h for h in self.hits if not any(h is x for x in lg["hits"])]
+                self.help_anchors = [a for a in self.help_anchors if not any(a is x for x in lg["anker"])]
+                self._live_zeichnen(*lg["xywh"])
             for it in tuple(getattr(self, "warn_items", ())) + tuple(self.tip_items):
                 cv.tag_raise(it)
             self._gez = (glob, teile)
@@ -611,6 +631,17 @@ class zynsimple_screen(zynthian_gui_base):
         self._strip_geo[index] = {"xywh": (x, y, w, h), "ids": [i for i in cv.find_all() if i > letzte],
                                   "hits": self.hits[nh:], "anker": self.help_anchors[na:]}
 
+    def _live_zeichnen(self, x, y, w, h):
+        """Die LIVE-Spalte zeichnen und sich merken, was dazugehört (für _teil_neu)."""
+        cv = self.canvas
+        alle = cv.find_all()
+        letzte = alle[-1] if alle else 0
+        nh, na = len(self.hits), len(self.help_anchors)
+        self.live_items = []
+        self._draw_live(x, y, w, h)
+        self._live_geo = {"xywh": (x, y, w, h), "ids": [i for i in cv.find_all() if i > letzte],
+                          "hits": self.hits[nh:], "anker": self.help_anchors[na:]}
+
     # ------------------------------------------------------------------
     # Hauptansicht
     # ------------------------------------------------------------------
@@ -626,6 +657,7 @@ class zynsimple_screen(zynthian_gui_base):
         W, H = self._geom()
         self._gez = None
         self._strip_geo = {}
+        self._live_geo = None
         self._bg_id = cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
         bar_h = max(40, H // 10)
         live_w = int(max(170, W * 0.24))
@@ -682,7 +714,7 @@ class zynsimple_screen(zynthian_gui_base):
         else:
             mix_w += add_w
 
-        self._draw_live(mix_w + 2, 4, live_w - 6, strip_h - 6)
+        self._live_zeichnen(mix_w + 2, 4, live_w - 6, strip_h - 6)
         self._draw_bar(0, strip_h, W, bar_h, pages)
         # Warn-Banner (Klartext, wird in update_dynamic ein-/ausgeblendet)
         bx1 = mix_w - 6

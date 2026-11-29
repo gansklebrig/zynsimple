@@ -73,6 +73,13 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.66 – Mischpult baut sich bei Tastendrücken nicht mehr komplett neu auf
+
+- **Menüs und Einstellungen:** wandert die Auswahl mit Pfeilen oder Drehregler, bewegt sich nur noch der goldene Rahmen.
+  Bisher wurde bei jedem Schritt die ganze Seite neu gezeichnet.
+- **Mischer:** wechselt der gewählte Kanal (◀ ▶ oder Antippen) auf derselben Seite, werden nur die beiden betroffenen Kanäle und
+  die LIVE-Spalte neu gezeichnet. Mute, Solo und Effekt an/aus zeichnen wie bisher nur den einen Kanal.
+- Komplett neu aufgebaut wird nur noch, wenn sich wirklich das ganze Bild ändert: andere Seite, Spur dazu oder weg, Szene.
 ## Neu in Version 6.65 – DJ-Pult: Fenster füllt den Bildschirm, Pad-Seiten, Stems auf den Reglern, bessere Analyse
 
 - **Leerer Rand rechts und unten behoben:** Ohne Fensterverwaltung öffnete Mixxx sein Fenster manchmal kleiner als
