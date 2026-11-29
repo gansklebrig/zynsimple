@@ -59,7 +59,7 @@ DEFAULTS = {
     "auftritt_auto_rec": False,
     "dj_clock": True,
     "takt": "senden",
-    "start_modus": "zynthian",
+    "start_modus": "letztes",
     "ton_anzeige": "keytar",
     "boot_gans": True,
     "boot_animation": False,
@@ -86,6 +86,8 @@ def load_settings():
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
             gespeichert = json.load(f)
         s.update(gespeichert)
+        if not gespeichert.get("start_modus_v2"):
+            s["start_modus"] = "letztes"           # seit 6.56: Standard = das zuletzt offene Programm
         if "takt" not in gespeichert and gespeichert.get("dj_clock") is False:
             s["takt"] = "aus"
     except FileNotFoundError:
@@ -165,6 +167,7 @@ def setup(zyngui):
 
 START_AKTION = "/run/zynsimple-start-aktion"
 GESTARTET = "/run/zynsimple-gestartet"
+STARTZIEL = "/run/zynsimple-startziel"   # wohin der Start gerade führt (die Wache merkt sich vorher nichts)
 
 
 SPIELT = "/run/zynsimple-spielt"      # „im Mischpult klingt gerade etwas“ – lesen analyse-/stems-arbeiter.py
@@ -277,13 +280,21 @@ def _buehne(zyngui, bridge, settings):
         open(GESTARTET, "w").close()
     except OSError:
         return
-    modus = settings.get("start_modus", "zynthian")
-    try:                                   # Auftritts-Modus: zurück in das Programm, in dem man zuletzt war
+    modus = settings.get("start_modus", "letztes")
+    try:                                   # „zuletzt offen“ (Standard) oder Auftritts-Modus: zurück in das Programm, in dem man zuletzt war
         from . import auftritt
-        if auftritt.an() and auftritt.letztes_programm() in ("mischpult", "dj", "imres", "bardhero", "tekk"):
-            modus = {"mischpult": "zynthian"}.get(auftritt.letztes_programm(), auftritt.letztes_programm())
+        letztes = auftritt.letztes_programm()
+        if (modus == "letztes" or auftritt.an()) and letztes in ("mischpult", "dj", "imres", "bardhero", "tekk"):
+            modus = {"mischpult": "zynthian"}.get(letztes, letztes)
     except Exception as e:
-        log.debug(f"ZynSimple: Auftritts-Modus beim Start: {e}")
+        log.debug(f"ZynSimple: zuletzt offenes Programm beim Start: {e}")
+    if modus == "letztes":
+        modus = "zynthian"
+    try:                                   # der Wache sagen, wohin es gleich geht – bis dahin merkt sie sich nichts
+        with open(STARTZIEL, "w", encoding="utf-8") as f:
+            f.write({"zynthian": "mischpult"}.get(modus, modus) + "\n")
+    except OSError:
+        pass
     if modus == "imres":
         def bb_los():
             try:

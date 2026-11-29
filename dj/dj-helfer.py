@@ -618,6 +618,23 @@ def mixxx_lesen(v, clock, leds):
                             clock.je_musik = True
 
 
+NOTAUSGANG_S = 10.0                  # BACK so lange halten = zurück ins Mischpult, auch wenn etwas hängt
+
+
+def notausgang(wer, dienst):
+    """BACK 10 s: losgelöst ins Mischpult wechseln – dieser Helfer wird dabei mit seiner App beendet."""
+    befehl = "/usr/local/bin/zynsimple-notfall"
+    cmd = [befehl, wer] if os.path.exists(befehl) else ["/bin/sh", "-c", f"systemctl stop {dienst}; systemctl start zynthian"]
+    try:
+        subprocess.Popen(["systemd-run", "--no-block", "--collect", "--quiet", f"--unit=zynsimple-notfall-{os.getpid()}"] + cmd,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        try:
+            subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+
+
 def main():
     scharf = {}                     # Wechsel, die nach einer Nachfrage bestätigt werden dürfen (Ziel → bis wann)
     s = einstellungen()
@@ -659,6 +676,7 @@ def main():
     log("bereit:", letzter + 1, "Schalter,", npots, "Drehregler")
     seit = {}
     erledigt = set()
+    notaus = set()
     gesperrt = set()
     benutzt = set()                 # gehaltene Tasten, während derer etwas anderes bedient wurde
     while True:
@@ -699,6 +717,12 @@ def main():
                     if not an_menue("BACK"):            # MENU kurz: Menü auf (oder wieder zu)
                         menue_zeigen()
             t0 = seit.get(idx)
+            if t0 is None:
+                notaus.discard(idx)
+            elif name == "BACK" and idx not in notaus and jetzt - t0 >= NOTAUSGANG_S:
+                notaus.add(idx)
+                an_hud("T|⏏ Notausgang: zurück ins Mischpult …")
+                notausgang("dj", "zynsimple-dj")
             if t0 is not None and name in HALTEN and idx not in erledigt and idx not in benutzt \
                     and jetzt - t0 >= HALTEN[name][0]:
                 erledigt.add(idx)

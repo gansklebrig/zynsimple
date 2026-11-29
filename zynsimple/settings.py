@@ -50,8 +50,8 @@ SPEC = [
     ("bsp_drums", "BeatStep-Drums im Zynthian", "bool", None,
      "an: die Drum-Spur (Kanal 10) spielt ein Drumkit im Zynthian · aus: Drums macht die TR-8S"),
     ("start_modus", "Nach dem Einschalten", "choice",
-     [("zynthian", "Mischpult"), ("imres", "Barden Beats"), ("bardhero", "Bard Hero"), ("tekk", "Tekk-Maschine")],
-     "womit der Zynthian startet – praktisch für den Auftritt"),
+     [("letztes", "zuletzt offenes Programm"), ("zynthian", "Mischpult"), ("imres", "Barden Beats"), ("bardhero", "Bard Hero"), ("tekk", "Tekk-Maschine")],
+     "womit der Zynthian startet · Notausgang: in jeder App BACK 10 s halten = zurück ins Mischpult"),
     ("dj_handpan_fx", "Handpan im DJ-Mix", "bool", None, "Zynthian-Eingänge 1+2 laufen mit in den Mix"),
     ("update_check", "Updates selbst suchen", "bool", None, "beim Start und alle 6 Stunden · braucht Internet"),
     ("update_kanal", "Update-Kanal", "choice", [("stabil", "Stabil"), ("test", "Test")],
@@ -108,6 +108,8 @@ def save(settings, changes):
             val = match
         settings[key] = val
         stored[key] = val
+        if key == "start_modus":
+            stored["start_modus_v2"] = True      # bewusst gewählt – nicht mehr auf „zuletzt offen“ umstellen
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(stored, f, indent=2, ensure_ascii=False)

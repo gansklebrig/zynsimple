@@ -29,7 +29,8 @@ dmesg -w -T 2>/dev/null | grep --line-buffered -iE "i2c|mcp23|gpio|under-?voltag
 HIER="$(cd "$(dirname "$0")" && pwd)"
 KONF=/zynthian/zynthian-my-data/zynsimple/diagnose.json
 VORHER=""
-LETZT_PROG=""
+LETZT_PROG="$(cat "$DIR/letztes-programm" 2>/dev/null)"
+PROG_KANDIDAT=""; PROG_STABIL=0
 AUFTRITT="${ZS_AUFTRITT:-/zynthian/zynthian-my-data/auftritt-modus}"
 N=0
 # Unerwarteter Wechsel (DJ-Pult plötzlich weg, ohne dass jemand im Menü gewechselt hat): Bericht schreiben
@@ -73,8 +74,15 @@ while true; do
     *" zynsimple-dj "*) jetzt_prog=dj ;; *" imres-buehne "*) jetzt_prog=imres ;; *" tekk-maschine "*) jetzt_prog=tekk ;;
     *" bard-hero "*) jetzt_prog=bardhero ;; *" zynthian "*) jetzt_prog=mischpult ;;
   esac
-  if [ -n "$jetzt_prog" ] && [ "$jetzt_prog" != "$LETZT_PROG" ] && [ "$N" -gt 18 ]; then
-    echo "$jetzt_prog" > "$DIR/letztes-programm" 2>/dev/null; LETZT_PROG="$jetzt_prog"
+  # Nach dem Einschalten erst merken, wenn das Start-Ziel wirklich läuft (sonst gewinnt das kurz sichtbare Mischpult).
+  # Gemerkt wird nur, was 20 s stabil läuft – kurze Zwischenstationen beim Wechseln oder Ausschalten zählen nicht.
+  if [ -f /run/zynsimple-startziel ]; then
+    if [ "$jetzt_prog" = "$(cat /run/zynsimple-startziel 2>/dev/null)" ] || [ "$N" -gt 18 ]; then rm -f /run/zynsimple-startziel; else jetzt_prog=""; fi
+  elif [ "$N" -lt 4 ]; then jetzt_prog=""
+  fi
+  if [ -n "$jetzt_prog" ] && [ "$jetzt_prog" = "$PROG_KANDIDAT" ]; then PROG_STABIL=$((PROG_STABIL + 1)); else PROG_KANDIDAT="$jetzt_prog"; PROG_STABIL=0; fi
+  if [ -n "$jetzt_prog" ] && [ "$jetzt_prog" != "$LETZT_PROG" ] && [ "$PROG_STABIL" -ge 2 ]; then
+    echo "$jetzt_prog" > "$DIR/letztes-programm.tmp" 2>/dev/null && mv -f "$DIR/letztes-programm.tmp" "$DIR/letztes-programm" 2>/dev/null; LETZT_PROG="$jetzt_prog"
   fi
   VORHER="$dienste"
   # Neue Diagnose-Dateien hochladen (falls eingerichtet) – jede Minute, im Hintergrund

@@ -1,0 +1,19 @@
+#!/bin/bash
+# Notausgang: in jeder App BACK 10 s halten → zurück ins Mischpult (ZynSimple), auch wenn die App hängt.
+# Die Tasten-Helfer der Apps rufen das losgelöst auf (systemd-run), weil sie selbst mit ihrer App beendet werden.
+# Das Mischpult wird als „zuletzt offen“ gemerkt – sonst käme man nach dem nächsten Einschalten wieder in die hängende App.
+DIR=/zynthian/zynthian-my-data/zynsimple
+WER="${1:-?}"
+echo mischpult > "$DIR/letztes-programm.tmp" 2>/dev/null && mv -f "$DIR/letztes-programm.tmp" "$DIR/letztes-programm" 2>/dev/null
+rm -f /run/zynsimple-startziel
+echo "$(date '+%F %T') NOTAUSGANG: BACK 10 s in $WER → Mischpult" >> "$DIR/wache.log" 2>/dev/null
+# Ziel-Dateien: die Apps sollen nach dem Ende nichts eigenes mehr starten – das Mischpult kommt von hier
+for z in zynsimple-dj tekkmaschine tekk-maschine bardhero bard-hero imres; do echo zynthian > "/run/$z.ziel" 2>/dev/null; done
+for d in zynsimple-dj imres-buehne tekk-maschine bard-hero; do
+  if systemctl is-active --quiet "$d" 2>/dev/null; then
+    timeout 8 systemctl stop "$d" 2>/dev/null || { systemctl kill -s KILL "$d" 2>/dev/null; sleep 1; systemctl stop "$d" 2>/dev/null; }
+  fi
+  systemctl reset-failed "$d" 2>/dev/null
+done
+systemctl start zynthian 2>/dev/null
+exit 0

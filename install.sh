@@ -124,6 +124,11 @@ fi
 #   Zentrale  das Programm für den Computer (http://zynthian.local:8091) – läuft in jedem Modus
 #   Leistung  CPU immer voll, WLAN ohne Stromsparen
 #   Knopf     ♪ oben rechts im Mischpult → DJ-Pult (ersetzt den alten ♫-Knopf von Barden Beats)
+# Notausgang für alle Apps: BACK 10 s halten → Mischpult (die Tasten-Helfer der Apps rufen diesen Befehl)
+if [ -f "$DEST/dj/zynsimple-notfall" ] && [ -w /usr/local/bin ]; then
+    rm -f /usr/local/bin/zynsimple-notfall; install -m 755 "$DEST/dj/zynsimple-notfall" /usr/local/bin/zynsimple-notfall 2>/dev/null \
+        && echo "Notausgang: BACK 10 s in jeder App → Mischpult"
+fi
 if [ -d /run/systemd/system ]; then
     for D in analyse wache zentrale leistung knopf; do
         [ -f "$DEST/dj/zynsimple-$D.service" ] && cp "$DEST/dj/zynsimple-$D.service" /etc/systemd/system/ 2>/dev/null

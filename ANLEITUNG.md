@@ -73,6 +73,18 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.56 – Startet im zuletzt offenen Programm, Notausgang BACK 10 s
+
+- **Nach dem Einschalten** kommt der Zynthian jetzt in dem Programm hoch, das zuletzt offen war – Mischpult, DJ-Pult,
+  Barden Beats, Bard Hero oder Tekk-Maschine. Gemerkt wird ein Programm, sobald es etwa 20 Sekunden läuft; kurze
+  Zwischenstationen beim Wechseln oder Ausschalten zählen nicht. Wer lieber immer mit demselben Programm startet:
+  Einstellungen → Spielen → ⏻ „Nach dem Einschalten“ (dort steht jetzt zuerst „zuletzt offenes Programm“).
+- **Notausgang:** In jeder App **BACK 10 Sekunden am Stück halten** → zurück ins Mischpult – auch wenn die App hängt.
+  (Nach 3 Sekunden geht wie immer das System-Menü auf; einfach weiter halten.) Das Mischpult gilt danach als zuletzt
+  offen, damit der nächste Start nicht wieder in der hängenden App landet. Das steht auch im Protokoll der Wache.
+
+---
+
 ## Neu in Version 6.55 – Klang-Pack: das Repository ist schon eingetragen
 
 In der Zentrale (System & Updates → Klang-Pack der Tekk-Maschine) steht `gansklebrig/tekk-soundpacks` jetzt ab Werk im Feld.
@@ -584,7 +596,7 @@ in dem Instrumente und DJ gleichzeitig laufen. Gewechselt wird nur die **Ansicht
   „Zum Mischpult“.
 - BACK im Mischpult fällt nicht mehr ins Zynthian-Menü, sondern zeigt kurz, welche Taste wohin wechselt.
 - Abschalten (spart Rechenleistung): Einstellungen → Bühne → „DJ im Mischpult“.
-- Beim Einschalten startet entweder das Mischpult oder Barden Beats (Einstellungen → Bühne).
+- Beim Einschalten startet das zuletzt offene Programm (oder ein festes: Einstellungen → Spielen → ⏻).
 
 ## Neu in Version 5.12 – DDJ-400 (und FLX4) statt nur DDJ-200
 
