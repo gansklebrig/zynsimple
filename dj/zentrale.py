@@ -1070,16 +1070,17 @@ def diagnose_upload(d):
 
 
 PACK_KONF = "/zynthian/zynthian-my-data/zynsimple/klaenge.json"
+PACK_REPO = "gansklebrig/tekk-soundpacks"       # ab Werk eingetragen – nur der Schlüssel muss noch am Gerät dazu (der darf nie ins Repository)
 PACK_SKRIPT = "/zynthian/zynthian-my-data/tekk-maschine/pack.py"
 PACK_DATEN = "/zynthian/zynthian-my-data/tekkmaschine"
 
 
 def klangpack_stand():
     """Klang-Pack der Tekk-Maschine: eigene gekaufte Klänge, die sie sich aus einem privaten Repository holt."""
-    s = {"gesamt": 0, "fertig": 0, "eingerichtet": False, "laeuft": False, "text": "", "fehler": "", "da": os.path.exists(PACK_SKRIPT), "repo": ""}
+    s = {"gesamt": 0, "fertig": 0, "eingerichtet": False, "laeuft": False, "text": "", "fehler": "", "da": os.path.exists(PACK_SKRIPT), "repo": PACK_REPO}
     try:
         with open(PACK_KONF, encoding="utf-8") as f:
-            s["repo"] = json.load(f).get("repo", "")
+            s["repo"] = json.load(f).get("repo", "") or PACK_REPO
     except Exception:
         pass
     if s["da"]:
@@ -1102,7 +1103,7 @@ def klangpack(d):
             pass
         return "Schlüssel entfernt – die schon geholten Klänge bleiben"
     if was == "einrichten":
-        repo = re.sub(r"^https?://github\.com/", "", str(d.get("repo", "")).strip()).strip("/")
+        repo = re.sub(r"^https?://github\.com/", "", str(d.get("repo", "") or PACK_REPO).strip()).strip("/")
         repo = re.sub(r"\.git$", "", repo)
         token = str(d.get("token", "")).strip()
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):

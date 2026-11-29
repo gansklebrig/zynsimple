@@ -73,6 +73,14 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.55 – Klang-Pack: das Repository ist schon eingetragen
+
+In der Zentrale (System & Updates → Klang-Pack der Tekk-Maschine) steht `gansklebrig/tekk-soundpacks` jetzt ab Werk im Feld.
+Es fehlt nur noch der Schlüssel (`github_pat_…`): einfügen, „Speichern und prüfen“, dann „Klänge holen“. Der Schlüssel
+bleibt auf dem Gerät und steht in keinem Repository.
+
+---
+
 ## Neu in Version 6.54 – Auftritts-Modus; der Dauertest gilt jetzt für alle Programme
 
 **Auftritts-Modus: ⇄ Apps → 🎤 Auftritts-Modus → Einschalten.** Ein Schalter für das ganze Gerät, er übersteht Neustarts:
