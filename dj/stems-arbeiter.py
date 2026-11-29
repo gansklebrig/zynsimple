@@ -10,7 +10,8 @@ Woher die Tracks kommen:
 Was passiert: Demucs trennt jeden Track in Drums, Bass, Melodie (Rest) und Vocals. Daraus wird eine
 NI-Stem-Datei (.stem.mp4) im Ordner „MUSIK gekauft/Stems“, die Mixxx 2.6 mit einzeln schaltbaren Spuren abspielt.
 
-Rücksicht: Läuft mit niedrigster Priorität und pausiert, solange DJ-Pult, DJ + Instrumente oder die Barden-Beats-Bühne laufen.
+Rücksicht: Läuft mit niedrigster Priorität und pausiert, solange gespielt wird – DJ-Pult, Barden Beats,
+Tekk-Maschine, Bard Hero oder Ton/MIDI im Mischpult.
 Status für die Anzeige: /tmp/zynsimple-stems.json
 """
 import glob
@@ -64,12 +65,35 @@ def einstellung_an():
         return True
 
 
-def dj_laeuft():
-    """Wird gerade gespielt? DJ-Pult, Barden-Beats-Bühne oder Mixxx (DJ + Instrumente) → Stems pausieren."""
-    for d in ("zynsimple-dj", "imres-buehne"):
-        if subprocess.call(["systemctl", "is-active", "-q", d]) == 0:
+# Programme, in denen gespielt wird – solange eines läuft, ruht die Hintergrund-Arbeit
+SPIEL_DIENSTE = ("zynsimple-dj", "imres-buehne", "imres-hintergrund", "tekk-maschine", "bard-hero")
+# Das Mischpult meldet hier alle 10 s, wenn Ton anliegt oder MIDI gespielt wird (zynsimple/__init__.py)
+SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")
+SPIELT_RUHE = 180            # so viele Sekunden nach dem letzten Ton gilt das Mischpult noch als „es wird gespielt“
+
+
+def wird_gespielt():
+    """DJ-Pult, Barden Beats, Tekk-Maschine oder Bard Hero laufen – oder im Mischpult klingt gerade etwas."""
+    try:
+        if subprocess.call(["systemctl", "is-active", "-q"] + list(SPIEL_DIENSTE),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
             return True
-    return subprocess.call(["pgrep", "-x", "mixxx"], stdout=subprocess.DEVNULL) == 0
+    except OSError:
+        pass
+    try:
+        if time.time() - os.path.getmtime(SPIELT) < SPIELT_RUHE:
+            return True
+    except OSError:
+        pass
+    try:
+        return subprocess.call(["pgrep", "-x", "mixxx"], stdout=subprocess.DEVNULL) == 0
+    except OSError:
+        return False
+
+
+def dj_laeuft():
+    """Wird gerade gespielt? → Stems pausieren (das Trennen braucht minutenlang alle Rechenkerne)."""
+    return wird_gespielt()
 
 
 def gemerkt():

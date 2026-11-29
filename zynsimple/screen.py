@@ -1494,12 +1494,6 @@ class zynsimple_screen(zynthian_gui_base):
         self.fokus_i = 0 if art in ("u_modus", "u_fkt", "u_ab", "u_ziel") else self.fokus_i
         self.draw_tasten()
 
-    # ------------------------------------------------------------------
-    # ♫ Titel laden (DJ + Instrumente): Bibliothek am Display, A/B = in Deck laden
-    # ------------------------------------------------------------------
-    BIB_REITER = [("neu", "Neu dazu"), ("fav", "★ Favoriten"), ("az", "A – Z")]
-    BIB_BUCHSTABEN = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ") + ["#"]
-
     def open_help(self, willkommen=False):
         self.mode = "help"
         self.help_page = 0
@@ -2338,21 +2332,6 @@ class zynsimple_screen(zynthian_gui_base):
             elif art == "apps":
                 self.open_apps()
                 return
-            elif art == "dj_pult":
-                # aus Versehen angetippt? Der Wechsel lässt alle Instrumente verstummen → zweimal tippen
-                if getattr(self, "_dj_scharf", 0) > time.monotonic():
-                    self._dj_scharf = 0
-                    self._ctrl_lang()
-                else:
-                    self._dj_scharf = time.monotonic() + 3
-                    self._flash("Zum DJ-Pult? Noch einmal tippen – die Instrumente verstummen dabei")
-                    self.sig = None
-
-                    def zurueck():
-                        if self.mode == "mix":
-                            self.sig = None
-                    self.canvas.after(3100, zurueck)
-                return
             elif art == "help":
                 self.open_help()
                 return
@@ -2739,10 +2718,6 @@ class zynsimple_screen(zynthian_gui_base):
                     from . import start_update
                     start_update(self.zyngui)
                     return
-                elif art == "menu":
-                    self.zyngui.show_screen("main_menu")
-                elif art == "expert":
-                    self.open_expert()
                 elif art == "imres":
                     from . import imres
                     threading.Thread(target=imres.system, args=("imres",), daemon=True).start()
@@ -2776,12 +2751,6 @@ class zynsimple_screen(zynthian_gui_base):
                 elif art == "playlists":
                     return self.open_playlists()
                 return
-
-    def open_expert(self):
-        self.zyngui._zs_allow_home = True
-        self.zyngui._zs_modus = "profi"     # bleibt im Profi-Mischer, bis ZynSimple ausdrücklich gewählt wird
-        home = "mixer" if self.bridge.vangelis else "audio_mixer"
-        self.zyngui.show_screen(home)
 
     # ------------------------------------------------------------------
     # XY-Feld
@@ -4987,8 +4956,6 @@ class zynsimple_screen(zynthian_gui_base):
         return True
 
     def _ctrl_lang(self):
-        self._ctrl_timer = None
-        self._ctrl_lang_erledigt = True
         if not getattr(self, "dj_installed", False):
             self._flash("DJ-Pult ist noch nicht eingerichtet · Einstellungen → DJ-Pult")
             return
@@ -5000,16 +4967,6 @@ class zynsimple_screen(zynthian_gui_base):
             self.mode = "mix"
             self.sig = None
             self._flash(f"DJ-Pult: {e}")
-
-    def _ctrl_abbrechen(self):
-        tm = getattr(self, "_ctrl_timer", None)
-        if tm:
-            try:
-                self.canvas.after_cancel(tm)
-            except Exception:
-                pass
-        self._ctrl_timer = None
-        self._ctrl_lang_erledigt = False
 
     ANSICHT_HINWEIS = "CTRL = ⇄ Apps · MIXER = alle Effekte · MENU = ⋯ · Tastenbild: ⋯ → ? Hilfe"
 

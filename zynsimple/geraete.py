@@ -84,6 +84,26 @@ class Geraete:
         except Exception as e:
             log.warning(f"ZynSimple: MIDI mithören geht nicht ({e})")
 
+    def stop(self):
+        """Mithören beenden (beim Beenden der Oberfläche): den JACK-Anschluss sauber schließen, solange Python
+        noch läuft – ein offener Anschluss mit Rückruf kann das Beenden sonst aufhalten. Wartet höchstens 1,5 s."""
+        self.lauf = False
+        jc, self.jc = self.jc, None
+        self.ports, self.thru, self._hp = {}, None, None
+        if jc is None:
+            return
+
+        def zu():
+            try:
+                jc.deactivate()
+                jc.close()
+            except Exception:
+                pass
+
+        t = threading.Thread(target=zu, daemon=True)
+        t.start()
+        t.join(1.5)
+
     def _process(self, frames):
         # Echtzeit: nur kopieren, nichts auswerten
         out, hp = self.thru, self._hp

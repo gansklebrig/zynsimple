@@ -73,6 +73,26 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.50 – Schneller wechseln, alte Reste entfernt
+
+Grundlage waren die Diagnose-Meldungen vom Gerät – dort stand, warum der Wechsel zwischen den Programmen so lange dauert.
+
+- **Wechsel weg vom Mischpult:** Die Zynthian-Oberfläche blieb beim Beenden oft hängen; systemd wartete dann zweimal 20 s,
+  bevor es weiterging (im Schnitt 37 s bis zum DJ-Pult). Jetzt: Stand wird gesichert, 8 s Zeit zum Beenden, dann wird
+  beendet – spätestens nach rund 12 s ist das nächste Programm dran. Der gesicherte Stand geht dabei nicht verloren.
+- **Zurück ins Mischpult:** Die Oberfläche startete manchmal, bevor der Ton-Server bereit war. Zynthian hielt das für einen
+  Absturz, zeigte das Fehlerbild, **verwarf den letzten Stand** und wartete 10 s. Jetzt wartet der Start, bis der Ton-Server
+  antwortet.
+- **Analyse und Stems pausieren überall, wo gespielt wird** – bisher nur im DJ-Pult und in Barden Beats, jetzt auch in der
+  Tekk-Maschine, in Bard Hero und im Mischpult, sobald dort Ton anliegt oder MIDI gespielt wird (bis 3 Minuten danach).
+- **Schnellerer Start:** Der Code wird beim Update vorbereitet (übersetzt) statt beim ersten Start danach; die Dienste werden
+  in einem Zug eingerichtet.
+- **Alte Reste entfernt** – am Gerät bei jedem Update: der Dienst der früher eingebauten Bard-Hero-Fassung, Belegungen und
+  Ton-Einstellungen von „DJ + Instrumente“ (gibt es seit 6.11 nicht mehr), halbe Sicherungen abgebrochener Updates, doppelte
+  Startdateien. Im Code: der Zweit-Tipp-Weg zum DJ-Pult, der Weg in den Zynthian-Profi-Mischer und ins Zynthian-Hauptmenü,
+  Reste der alten „CTRL halten“-Uhr, die Titel-Erkennung für den Hybrid-Modus, der Befehl `hybrid`.
+- Die Wache schreibt jetzt auch mit, wenn Tekk-Maschine oder Bard Hero laufen.
+
 ## Neu in Version 6.49 – Klang-Pack der Tekk-Maschine
 
 Zentrale → System & Updates → **Klang-Pack der Tekk-Maschine**: Repository und Schlüssel deines privaten GitHub-Repositorys mit

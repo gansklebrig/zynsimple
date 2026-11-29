@@ -75,25 +75,6 @@ def suche(q="", favoriten=False, limit=60, sortierung="sterne", buchstabe=None, 
     return {"titel": out, "gesamt": gesamt, "treffer": treffer}
 
 
-def finde(dauer, bpm=0):
-    """Welcher Titel ist das? (Mixxx verrät dem Mapping keine Namen – Länge und Tempo reichen meist.)"""
-    if not dauer:
-        return None
-    con = _db()
-    try:
-        rows = con.execute("SELECT l.id, l.artist, l.title, t.filename, l.bpm FROM library l JOIN track_locations t "
-                           "ON l.location = t.id WHERE l.mixxx_deleted = 0 AND ABS(l.duration - ?) < 0.8",
-                           (float(dauer),)).fetchall()
-    finally:
-        con.close()
-    if not rows:
-        return None
-    if len(rows) > 1 and bpm:
-        rows.sort(key=lambda r: abs((r[4] or 0) - bpm))
-    tid, artist, title, datei, _ = rows[0]
-    return {"id": tid, "artist": artist or "", "title": title or os.path.splitext(datei or "")[0]}
-
-
 def _x_env():
     env = dict(os.environ)
     env.setdefault("DISPLAY", ":0")
@@ -139,7 +120,7 @@ def laden(track_id, deck, senden, fenster_zeigen=True):
         raise RuntimeError("xdotool fehlt – DJ-Pult einmal über die Einstellungen neu einrichten")
     # Ohne Fenstermanager gibt es kein „aktivieren“ – Mixxx-Fenster nach vorne holen und Tastatur-Fokus geben
     for w in _x_fenster():
-        if fenster_zeigen:                 # DJ + Instrumente: der Aufrufer hält das Fenster unsichtbar (außerhalb des Bildes)
+        if fenster_zeigen:                 # False = Fenster nicht nach vorne holen
             _xdo("windowmap", w)
             _xdo("windowraise", w)
         _xdo("windowfocus", w)

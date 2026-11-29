@@ -73,6 +73,8 @@ JSON
 fi
 rm -f "$DEST/zynsimple.disabled"
 find "$DEST" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null || true
+# gleich übersetzen: sonst tut das die Oberfläche beim ersten Start nach jedem Update selbst (kostet dort Sekunden)
+"$PY" -m compileall -q -j 2 "$DEST/zynsimple" "$DEST/zynsimple_boot.py" >/dev/null 2>&1 || true
 
 echo "SCHRITT 3/6 Richte das DJ-Pult und den WLAN-Ordner ein"
 # 2b) DJ-Pult (Mixxx) einrichten – Mixxx selbst wird erst beim ersten Start installiert
@@ -107,53 +109,47 @@ for CMDLINE in /boot/firmware/cmdline.txt /boot/cmdline.txt; do
     break
 done
 
-# 2c2) Mehrere virtuelle MIDI-Anschlüsse (Zynthian-Tasten und DJ-Controller → Mixxx bei „DJ + Instrumente“)
-if [ -d /etc/modprobe.d ] && [ ! -f /etc/modprobe.d/zynsimple-virmidi.conf ]; then
-    printf '# ZynSimple: Zynthian-Tasten und DJ-Controller → Mixxx\noptions snd-virmidi midi_devs=4\n' \
-        > /etc/modprobe.d/zynsimple-virmidi.conf 2>/dev/null
+# 2c2) Virtueller MIDI-Anschluss: darüber gehen die Zynthian-Tasten im DJ-Pult an Mixxx. Einer genügt –
+#      frühere Versionen legten vier an („DJ + Instrumente“), die dann als leere MIDI-Geräte herumstanden.
+if [ -d /etc/modprobe.d ]; then
+    VM=/etc/modprobe.d/zynsimple-virmidi.conf
+    if [ ! -f "$VM" ] || grep -q "midi_devs=4" "$VM"; then
+        printf '# ZynSimple: Zynthian-Tasten → Mixxx (DJ-Pult)\noptions snd-virmidi midi_devs=1\n' > "$VM" 2>/dev/null
+    fi
 fi
 
-# 2c3) Tempo und Tonart aller Titel im Hintergrund ermitteln (abschaltbar in den Einstellungen)
-if [ -f "$DEST/dj/zynsimple-analyse.service" ] && [ -d /run/systemd/system ]; then
-    cp "$DEST/dj/zynsimple-analyse.service" /etc/systemd/system/zynsimple-analyse.service 2>/dev/null \
-        && systemctl daemon-reload && systemctl enable zynsimple-analyse.service >/dev/null 2>&1 \
-        && systemctl restart zynsimple-analyse.service >/dev/null 2>&1 && echo "Titel-Analyse (BPM/Tonart) läuft im Hintergrund"
-fi
-
-# 2d) Wache: schreibt mit, wie es dem Gerät geht – falls es einfriert, sieht man danach warum
-if [ -f "$DEST/dj/zynsimple-wache.service" ] && [ -d /run/systemd/system ]; then
-    cp "$DEST/dj/zynsimple-wache.service" /etc/systemd/system/zynsimple-wache.service 2>/dev/null \
-        && systemctl daemon-reload && systemctl enable zynsimple-wache.service >/dev/null 2>&1 \
-        && systemctl restart zynsimple-wache.service >/dev/null 2>&1 && echo "Wache läuft (Protokoll bei Hängern)"
-fi
-
-# 2d1) Zynthian-Zentrale: das Programm für den Computer (http://zynthian.local:8091) – läuft in jedem Modus
-if [ -f "$DEST/dj/zynsimple-zentrale.service" ] && [ -d /run/systemd/system ]; then
-    cp "$DEST/dj/zynsimple-zentrale.service" /etc/systemd/system/zynsimple-zentrale.service 2>/dev/null \
-        && systemctl daemon-reload && systemctl enable zynsimple-zentrale.service >/dev/null 2>&1 \
-        && systemctl restart zynsimple-zentrale.service >/dev/null 2>&1 \
-        && echo "Zynthian-Zentrale: am Computer http://$(hostname).local:8091"
-fi
-
-# 2d2) Leistung: CPU immer voll, WLAN ohne Stromsparen
-if [ -f "$DEST/dj/zynsimple-leistung.service" ] && [ -d /run/systemd/system ]; then
-    cp "$DEST/dj/zynsimple-leistung.service" /etc/systemd/system/zynsimple-leistung.service 2>/dev/null \
-        && systemctl daemon-reload && systemctl enable zynsimple-leistung.service >/dev/null 2>&1 \
-        && systemctl restart zynsimple-leistung.service >/dev/null 2>&1 &
-    echo "Leistung: CPU voll, WLAN ohne Stromsparen"
+# 2c3) Dienste – alle auf einmal einrichten (ein einziges Neu-Einlesen statt sechs):
+#   Analyse   Tempo und Tonart aller Titel im Hintergrund (abschaltbar; pausiert, solange gespielt wird)
+#   Wache     schreibt mit, wie es dem Gerät geht – falls es einfriert, sieht man danach warum
+#   Zentrale  das Programm für den Computer (http://zynthian.local:8091) – läuft in jedem Modus
+#   Leistung  CPU immer voll, WLAN ohne Stromsparen
+#   Knopf     ♪ oben rechts im Mischpult → DJ-Pult (ersetzt den alten ♫-Knopf von Barden Beats)
+if [ -d /run/systemd/system ]; then
+    for D in analyse wache zentrale leistung knopf; do
+        [ -f "$DEST/dj/zynsimple-$D.service" ] && cp "$DEST/dj/zynsimple-$D.service" /etc/systemd/system/ 2>/dev/null
+    done
+    # Zynthian-Oberfläche: erst starten, wenn der Ton-Server bereit ist; zügig beenden statt bis zu 40 s zu hängen
+    if [ -f "$DEST/dj/zynthian-zynsimple.conf" ]; then
+        mkdir -p /etc/systemd/system/zynthian.service.d
+        cp "$DEST/dj/zynthian-zynsimple.conf" /etc/systemd/system/zynthian.service.d/zynsimple.conf 2>/dev/null \
+            && echo "Zynthian-Oberfläche: startet erst mit bereitem Ton-Server, beendet sich zügig"
+    fi
+    systemctl daemon-reload
+    systemctl disable --now imres-knopf.service >/dev/null 2>&1 || true
+    systemctl enable zynsimple-analyse.service zynsimple-wache.service zynsimple-zentrale.service \
+        zynsimple-leistung.service zynsimple-knopf.service >/dev/null 2>&1
+    # im Hintergrund neu starten – darauf muss die Installation nicht warten
+    systemctl restart --no-block zynsimple-analyse.service zynsimple-wache.service zynsimple-zentrale.service \
+        zynsimple-leistung.service >/dev/null 2>&1
+    echo "Dienste: Wache, Zentrale (http://$(hostname).local:8091), Titel-Analyse, Leistung, ♪-Knopf"
 fi
 # NetworkManager: WLAN-Stromsparen dauerhaft aus (falls NetworkManager benutzt wird)
 if [ -d /etc/NetworkManager/conf.d ] && [ ! -f /etc/NetworkManager/conf.d/zynsimple-wlan.conf ]; then
     printf '[connection]\nwifi.powersave = 2\n' > /etc/NetworkManager/conf.d/zynsimple-wlan.conf 2>/dev/null
 fi
 
-# 2e) ♪-Knopf oben rechts im Mischpult → DJ-Pult (ersetzt den alten ♫-Knopf von Barden Beats)
-if [ -f "$DEST/dj/zynsimple-knopf.service" ] && [ -d /run/systemd/system ]; then
-    systemctl disable --now imres-knopf.service >/dev/null 2>&1 || true
-    cp "$DEST/dj/zynsimple-knopf.service" /etc/systemd/system/zynsimple-knopf.service 2>/dev/null \
-        && systemctl daemon-reload && systemctl enable zynsimple-knopf.service >/dev/null 2>&1 \
-        && echo "♪-Knopf oben rechts: führt zum DJ-Pult"
-fi
+# 2f) Altlasten früherer Versionen wegräumen (siehe dj/altlasten.sh) – ändert nichts, wenn nichts da ist
+[ -f "$DEST/dj/altlasten.sh" ] && ZS_PTH="$SITE/zynsimple.pth" bash "$DEST/dj/altlasten.sh" "$DEST" 2>/dev/null
 
 echo "SCHRITT 4/6 Hänge ZynSimple in die Oberfläche ein"
 # 3) Startdatei (.pth) anlegen – wird bei jedem Python-Start gelesen,

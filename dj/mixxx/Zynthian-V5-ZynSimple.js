@@ -939,7 +939,7 @@ ZynV5._regler = function(control, d) {
 };
 
 // ---------------------------------------------------------------------------------------------
-// Befehle von außen (DJ-Helfer, DJ-Menü, ZynSimple im Hybrid-Modus, Handy-Bibliothek)
+// Befehle von außen (DJ-Helfer, DJ-Menü, Handy-Bibliothek)
 // ---------------------------------------------------------------------------------------------
 ZynV5.befehl = function(channel, control, value, status, group) {
     try { ZynV5._befehl(control, value); } catch (e) { try { print("ZynV5 Befehl: " + e); } catch (e2) { } }

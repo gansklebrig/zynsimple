@@ -7,7 +7,8 @@ Sucht in der Mixxx-Bibliothek Titel ohne BPM oder ohne Tonart, hört sich je Tit
 und trägt die Werte in die Bibliothek ein – nur was fehlt (Werte aus den Dateiangaben bleiben unangetastet).
 Mixxx verfeinert das Tempo beim ersten Laden ins Deck ohnehin noch mit seinem Beatgrid.
 
-Rücksicht: niedrigste Priorität, schreibt nur, solange Mixxx nicht läuft (DJ-Pult / DJ + Instrumente aus),
+Rücksicht: niedrigste Priorität; ruht, solange gespielt wird (DJ-Pult, Barden Beats, Tekk-Maschine, Bard Hero,
+oder Ton/MIDI im Mischpult) – und schreibt nur, solange Mixxx nicht läuft,
 und pausiert auch auf der Barden-Beats-Bühne. Abschaltbar: Einstellungen → DJ-Pult → „Titel automatisch analysieren“.
 Status: /tmp/zynsimple-analyse.json
 """
@@ -54,12 +55,35 @@ def einstellung_an():
         return True
 
 
+# Programme, in denen gespielt wird – solange eines läuft, ruht die Hintergrund-Arbeit
+SPIEL_DIENSTE = ("zynsimple-dj", "imres-buehne", "imres-hintergrund", "tekk-maschine", "bard-hero")
+# Das Mischpult meldet hier alle 10 s, wenn Ton anliegt oder MIDI gespielt wird (zynsimple/__init__.py)
+SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")
+SPIELT_RUHE = 180            # so viele Sekunden nach dem letzten Ton gilt das Mischpult noch als „es wird gespielt“
+
+
+def wird_gespielt():
+    """DJ-Pult, Barden Beats, Tekk-Maschine oder Bard Hero laufen – oder im Mischpult klingt gerade etwas."""
+    try:
+        if subprocess.call(["systemctl", "is-active", "-q"] + list(SPIEL_DIENSTE),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+            return True
+    except OSError:
+        pass
+    try:
+        if time.time() - os.path.getmtime(SPIELT) < SPIELT_RUHE:
+            return True
+    except OSError:
+        pass
+    try:
+        return subprocess.call(["pgrep", "-x", "mixxx"], stdout=subprocess.DEVNULL) == 0
+    except OSError:
+        return False
+
+
 def besetzt():
     """Mixxx läuft (dann gehört ihm die Bibliothek) oder es wird gerade gespielt → warten."""
-    for d in ("zynsimple-dj", "imres-buehne"):
-        if subprocess.call(["systemctl", "is-active", "-q", d]) == 0:
-            return True
-    return subprocess.call(["pgrep", "-x", "mixxx"], stdout=subprocess.DEVNULL) == 0
+    return wird_gespielt()
 
 
 def gemerkt():

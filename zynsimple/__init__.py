@@ -167,6 +167,23 @@ START_AKTION = "/run/zynsimple-start-aktion"
 GESTARTET = "/run/zynsimple-gestartet"
 
 
+SPIELT = "/run/zynsimple-spielt"      # „im Mischpult klingt gerade etwas“ – lesen analyse-/stems-arbeiter.py
+
+
+def _wird_gespielt(bridge, schwelle=-50.0):
+    """Liegt an einem Kanal Ton an (Pegel über -50 dB) oder kam in den letzten 15 s eine MIDI-Note?"""
+    g = getattr(bridge, "geraete", None)
+    if g is not None and getattr(g, "zuletzt", None):
+        import time
+        if time.monotonic() - max(g.zuletzt.values()) < 15:
+            return True
+    for s in (bridge.snapshot().get("strips") or []):
+        m = s.get("meter")
+        if m and max(m[0], m[1]) > schwelle:
+            return True
+    return False
+
+
 def _buehne(zyngui, bridge, settings):
     """Für den Auftritt: Takt (MIDI-Clock) halten, Unterspannung melden und sichern, Startmodus nach dem Einschalten."""
     try:
@@ -199,6 +216,14 @@ def _buehne(zyngui, bridge, settings):
                         scr._flash("● Der Auftritt wird aufgenommen – REC beendet und speichert")
             except Exception as e:
                 log.warning(f"ZynSimple: Auftritt aufnehmen: {e}")
+        # Wird gerade gespielt? Dann ruhen Titel-Analyse und Stem-Trennung (sie lesen diese Datei) –
+        # sonst rechnen sie mitten im Spiel mit und es knackst.
+        try:
+            if _wird_gespielt(bridge):
+                with open(SPIELT, "w"):
+                    pass
+        except Exception as e:
+            log.debug(f"ZynSimple: Spiel-Meldung: {e}")
         # Neues Instrument eingesteckt (USB-MIDI)? → im Mischpult anbieten, eine Spur dafür anzulegen
         try:
             import zynautoconnect as za
@@ -340,18 +365,6 @@ def _hook_power(zyngui):
                     if t == "L" and _ist_back(cfg.custom_switch_ui_actions[i]):
                         system_menue(zyngui)
                         return True
-                    # Im Profi-Mischer: MIXER oder CTRL = zurück ins Mischpult (gleiche Tasten wie hin)
-                    if t == "S" and getattr(zyngui, "_zs_modus", "simple") == "profi" \
-                            and getattr(zyngui, "current_screen", None) != SCREEN_NAME:
-                        akt = str((cfg.custom_switch_ui_actions[i] or {}).get("S") or "").upper()
-                        if "SCREEN_AUDIO_MIXER" in akt or "CHAIN_CONTROL" in akt:
-                            zyngui._zs_modus = "simple"
-                            scr = zyngui.screens.get(SCREEN_NAME)
-                            if scr is not None:
-                                scr.mode = "mix"
-                                scr.sig = None
-                            zyngui.show_screen_reset(SCREEN_NAME)
-                            return True
                 except Exception as e:
                     log.debug(f"ZynSimple: BACK lang: {e}")
                 return orig(i, t, *a, **k)
@@ -418,8 +431,32 @@ def _start_aktion(zyngui):
         pass
 
 
+_NOTBREMSE = {"an": False}
+
+
+def _notbremse(code, nach=7.0):
+    """Hängt das Beenden der Oberfläche (verklemmte Fäden, Ton-Server weg), endet der Prozess nach 7 s trotzdem –
+    mit dem richtigen Rückgabewert, damit Zynthians Startskript weiß, was gemeint war (101 = beenden,
+    102 = neu starten, 0 = ausschalten, 100 = Neustart). Ohne das wartete systemd bis zu 40 s und schoss dann ab."""
+    if _NOTBREMSE["an"]:
+        return
+    _NOTBREMSE["an"] = True
+    import threading
+    import time
+
+    def los():
+        time.sleep(nach)
+        try:
+            log.warning(f"ZynSimple: Beenden hing länger als {nach:.0f} s – Prozess endet jetzt (Stand ist gesichert)")
+        except Exception:
+            pass
+        os._exit(int(code) if isinstance(code, int) else 0)
+
+    threading.Thread(target=los, daemon=True, name="zs-notbremse").start()
+
+
 def _hook_exit(zyngui, extras):
-    """Vor dem Beenden/Herunterfahren noch einmal alles speichern."""
+    """Vor dem Beenden/Herunterfahren noch einmal alles speichern – und dafür sorgen, dass das Beenden nie hängt."""
     orig = getattr(zyngui, "exit", None)
     if not callable(orig) or getattr(zyngui, "_zs_exit_hooked", False):
         return
@@ -431,9 +468,29 @@ def _hook_exit(zyngui, extras):
                 extras.save_now("Beenden")
         except Exception as e:
             log.warning(f"ZynSimple: Speichern beim Beenden fehlgeschlagen ({e})")
+        # eigene Hintergrund-Arbeit anhalten, dann erst die Notbremse scharf schalten (Speichern ist schon durch)
+        try:
+            g = getattr(getattr(zyngui, "_zs_bridge", None), "geraete", None)
+            if g is not None:
+                g.stop()
+        except Exception as e:
+            log.debug(f"ZynSimple: MIDI-Mithören beim Beenden: {e}")
+        code = args[0] if args else kwargs.get("code", 0)
+        _notbremse(code)
         return orig(*args, **kwargs)
 
+    def exit_ui(params=None):
+        """EXIT_UI (damit beendet systemd die Oberfläche bei jedem Programmwechsel) ohne Zynthians „Exiting“-Bild:
+        das nahm aus einem Nebenfaden die Bildschirm-Sperre und zeichnete – verklemmte sich das mit der Oberfläche,
+        hing das Beenden. Hier nur: Stand sichern (wie das Original) und gehen."""
+        try:
+            zyngui.screens["admin"].last_state_action()
+        except Exception as e:
+            log.warning(f"ZynSimple: letzter Stand beim Beenden: {e}")
+        zyngui.exit(101)
+
     zyngui.exit = exit_and_save
+    zyngui.cuia_exit_ui = exit_ui
     zyngui._zs_exit_hooked = True
 
 

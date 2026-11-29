@@ -35,9 +35,29 @@ fi
 # Alte, in ZynSimple eingebaute Bard-Hero-Fassung entfernen (die eigene App hat ihr eigenes uninstall.sh)
 if [ -f /etc/systemd/system/zynsimple-spiel.service ]; then
     systemctl stop zynsimple-spiel 2>/dev/null
-    rm -f /etc/systemd/system/zynsimple-spiel.service /usr/local/bin/bard-hero
+    rm -f /etc/systemd/system/zynsimple-spiel.service
     systemctl daemon-reload 2>/dev/null
-    echo "Bard Hero entfernt"
+    echo "alter Bard-Hero-Dienst entfernt"
+fi
+
+# Übrige Dienste und die Ergänzung an zynthian.service (schneller Stopp, Warten auf den Ton-Server) entfernen –
+# danach gilt wieder Zynthians eigenes Stopp-Skript
+for D in wache zentrale leistung knopf; do
+    systemctl disable --now "zynsimple-$D.service" >/dev/null 2>&1
+    rm -f "/etc/systemd/system/zynsimple-$D.service"
+done
+rm -f /etc/systemd/system/zynthian.service.d/zynsimple.conf /etc/NetworkManager/conf.d/zynsimple-wlan.conf \
+      /etc/modprobe.d/zynsimple-virmidi.conf
+rmdir /etc/systemd/system/zynthian.service.d 2>/dev/null
+systemctl daemon-reload 2>/dev/null
+
+# Startbild des Zynthian zurück (Gans → Original)
+for B in /zynthian/config/img/fb_zynthian_boot.jpg /zynthian/config/img/fb_zynthian_error.jpg; do
+    [ -f "$B.zynthian" ] && mv -f "$B.zynthian" "$B"
+done
+# Lade-Animation zurück (nur wenn sie umgestellt war)
+if [ -d /usr/share/plymouth/themes/zynloganim.zynthian ]; then
+    bash "$(dirname "$0")/zynsimple/plymouth-gans.sh" aus || true
 fi
 
 if [ "$1" == "--alles" ]; then
@@ -50,15 +70,3 @@ if command -v systemctl >/dev/null && systemctl list-units --type=service 2>/dev
     systemctl restart zynthian
 fi
 echo "Fertig."
-systemctl disable --now zynsimple-wache.service >/dev/null 2>&1; rm -f /etc/systemd/system/zynsimple-wache.service
-systemctl disable --now zynsimple-zentrale.service >/dev/null 2>&1; rm -f /etc/systemd/system/zynsimple-zentrale.service
-systemctl disable zynsimple-leistung.service >/dev/null 2>&1; rm -f /etc/systemd/system/zynsimple-leistung.service /etc/NetworkManager/conf.d/zynsimple-wlan.conf
-systemctl disable --now zynsimple-knopf.service >/dev/null 2>&1; rm -f /etc/systemd/system/zynsimple-knopf.service
-# Startbild des Zynthian zurück (Gans → Original)
-for B in /zynthian/config/img/fb_zynthian_boot.jpg /zynthian/config/img/fb_zynthian_error.jpg; do
-    [ -f "$B.zynthian" ] && mv -f "$B.zynthian" "$B"
-done
-# Lade-Animation zurück (nur wenn sie umgestellt war)
-if [ -d /usr/share/plymouth/themes/zynloganim.zynthian ]; then
-    bash "$(dirname "$0")/zynsimple/plymouth-gans.sh" aus || true
-fi
