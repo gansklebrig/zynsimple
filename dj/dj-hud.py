@@ -74,7 +74,7 @@ class Leiste:
         self.ctrl_seit = 0.0
         self.regler = [regler_lesen(t) for t in START]
         self.werte = [None] * 4
-        self.f_text = "F1–F4 Sampler 1–4  ·  bei Stem-Titeln: Spuren an/aus"
+        self.f_text = "F1–F4 Pad-Effekte (halten) · ALT: 4 weitere"
         self.warnung = ""
         self.sichtbar = test
         self.n = 0

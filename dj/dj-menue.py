@@ -39,7 +39,7 @@ SCHRIFT = "DejaVu Sans"
 EBENEN = [
     ("MISCHEN", "gold", False, [("Titel wählen", "laden", "Titel schnell"), ("Überblenden A⇄B¹", "Mitte", "Gesamtlautstärke"),
                                 ("Filter A", "aus", "Tempo A"), ("Filter B", "aus", "Tempo B")],
-     "Spuren Deck A (ALT: B) · sonst Sampler"),
+     "Pad-Effekte halten (ALT: 4 weitere) · Pad halten + Regler = umbelegen"),
     ("DECK A / B", "gelb", True, [("Tiefen", "Bass weg", "Tempo"), ("Mitten", "normal", "Vorverstärkung"),
                                   ("Höhen", "normal", "Filter"), ("Lautstärke", "100 %", "Takt anschieben")],
      "Spuren dieses Decks"),
@@ -195,8 +195,8 @@ class Menue:
                     if not self.root.winfo_exists():
                         return
             elif ev == "BACK":
-                if self.seite == "tastenwahl":
-                    self.seite = "tasten"
+                if self.seite in ("tastenwahl", "padwahl"):
+                    self.seite = "tasten" if self.seite == "tastenwahl" else "pads"
                     self.fokus = 0
                     self.zeichnen()
                 elif self.seite != "start":
@@ -290,6 +290,10 @@ class Menue:
             return self.zeichnen_tasten()
         if self.seite == "tastenwahl":
             return self.zeichnen_tastenwahl()
+        if self.seite == "pads":
+            return self.zeichnen_pads()
+        if self.seite == "padwahl":
+            return self.zeichnen_padwahl()
         # Kopf mit Status
         cv.create_text(18, 24, anchor="w", text="♪ DJ-Pult", font=(SCHRIFT, 18, "bold"), fill=GOLD)
         n = anzahl_titel()
@@ -333,6 +337,7 @@ class Menue:
                        ("playlists", "♫  Playlist abspielen", "Auto-DJ spielt eine Playlist", None, False)]),
             ("HILFE", [("ton", "⚠  Kein Ton?", self.ton_sub(), ROT if ton_problem() else None, False),
                        ("hilfe", "?  So geht's", "Tasten und Regler auf einen Blick", GOLD, False),
+                       ("pads", "◉  Pad-Effekte", "F1–F4 · ALT + F1–F4: Stotter, Echo, Hall … belegen", GOLD, False),
                        ("programme", "⇄  Programme", "Mischpult · Barden Beats · Bard Hero · Tekk-Maschine", GOLD, False)]),
             ("SYSTEM", [("auftritt-aus", "🎤  Auftritts-Modus ist an", "keine Updates · tippen = ausschalten", GOLD, False)
                         if os.path.exists(AUFTRITT) else
@@ -412,6 +417,40 @@ class Menue:
             cv.create_text(12 + lb + 6, y + rh - 11, anchor="w", text="F1–F4: " + ftext, font=(SCHRIFT, 8), fill=GOLD2)
             y += rh
         cv.create_text(18, H - 42, anchor="nw", font=(SCHRIFT, 7), fill=TX2, text=FUSS, width=W - 30)
+
+    def zeichnen_pads(self):
+        """Die 8 Pad-Effekte so angeordnet wie die Tasten: oben F1–F4, unten ALT + F1–F4. Antippen = Effekt wählen."""
+        import pads
+        cv, W, H = self.cv, self.W, self.H
+        cv.create_text(18, 26, anchor="w", text="◉ Pad-Effekte", font=(SCHRIFT, 18, "bold"), fill=GOLD)
+        self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
+        self.kachel(W - 360, 8, W - 180, 46, "preset", "↺ Standard", None, ROT)
+        bel = pads.laden()
+        cw, y0 = (W - 24) / 4, 58
+        rh = (H - y0 - 54) / 2
+        for i in range(8):
+            x0, yy = 12 + (i % 4) * cw, y0 + (i // 4) * rh
+            self.kachel(x0 + 4, yy + 4, x0 + cw - 4, yy + rh - 4, f"pad:{i}", pads.TASTEN[i],
+                        pads.NAMEN.get(bel[i], bel[i]) if bel[i] else "frei", GOLD if bel[i] else None, bool(bel[i]))
+        cv.create_text(18, H - 26, anchor="w", font=(SCHRIFT, 9), fill=TX2, width=W - 36,
+                       text="Im DJ-Pult (Ebene Mischen): Pad halten = Effekt an, loslassen = aus. "
+                            "Schneller umbelegen: Pad halten und einen Drehregler drehen – loslassen = gespeichert.")
+
+    def zeichnen_padwahl(self):
+        import pads
+        cv, W, H = self.cv, self.W, self.H
+        i = self.pad_wahl
+        jetzt = pads.laden()[i]
+        cv.create_text(18, 26, anchor="w", text=f"{pads.TASTEN[i]}: welcher Effekt?", font=(SCHRIFT, 16, "bold"), fill=GOLD)
+        self.kachel(W - 170, 8, W - 12, 46, "pads", "← Zurück", None, GOLD)
+        n = len(pads.EFFEKTE)
+        sp = 4
+        zeilen = (n + sp - 1) // sp
+        cw, rh = (W - 24) / sp, (H - 62) / zeilen
+        for j, (k, name, erkl) in enumerate(pads.EFFEKTE):
+            x0, y0 = 12 + (j % sp) * cw, 56 + (j // sp) * rh
+            self.kachel(x0 + 3, y0 + 2, x0 + cw - 3, y0 + rh - 2, f"pw:{j}", name, erkl if rh > 70 else None,
+                        GOLD if k == jetzt else None, k == jetzt)
 
     def zeichnen_tasten(self):
         """Alle DJ-Tasten mit ihrer Funktion – antippen = auf eine andere Taste legen."""
@@ -579,6 +618,35 @@ class Menue:
             self.root.after(1500, self.schliessen)
         elif key in ("hilfe", "updates", "regler", "programme", "playlists"):
             self.seite = key
+            self.fokus = 0
+            self.zeichnen()
+        elif key == "pads":
+            self.seite = "pads"
+            self.fokus = 0
+            self.zeichnen()
+        elif key.startswith("pad:"):
+            self.pad_wahl = int(key[4:])
+            self.seite = "padwahl"
+            self.fokus = 0
+            self.zeichnen()
+        elif key.startswith("pw:") or key == "preset":
+            import pads
+            bel = pads.laden()
+            if key == "preset":
+                if self.scharf.get(key, 0) < time.monotonic():
+                    self.scharf = {key: time.monotonic() + 3}
+                    self.root.after(3100, self.zeichnen)
+                    self.zeichnen()
+                    return
+                self.scharf = {}
+                bel = list(pads.STANDARD)
+            else:
+                bel[self.pad_wahl] = pads.EFFEKTE[int(key[3:])][0]
+            bel = pads.speichern(bel)
+            for nr, k in enumerate(bel):              # gleich in Mixxx übernehmen – kein Neustart nötig
+                an_mixxx(116, nr)
+                an_mixxx(117, pads.IDS.index(k))
+            self.seite = "pads"
             self.fokus = 0
             self.zeichnen()
         elif key == "tasten":

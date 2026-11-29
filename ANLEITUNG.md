@@ -73,6 +73,22 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.60 – Pad-Effekte im DJ-Pult (F1–F4, ALT + F1–F4)
+
+In der Ebene **Mischen** sind F1–F4 und ALT + F1–F4 jetzt **acht Live-Effekte** – wie die PAD-FX-Tasten eines
+DJ-Controllers oder die Live-Tasten der Tekk-Maschine: **halten = an, loslassen = aus.** Sie wirken auf die Decks, die
+gerade laufen (beide, wenn beide laufen). Vorher lagen dort die Sampler, die meist leer waren („Sampler ist leer“).
+
+- **Ab Werk:** F1 Stotter · F2 Echo · F3 Hall · F4 Bandbremse · ALT + F1 Wirbel (Stotter, der jede Zählzeit schneller
+  wird) · ALT + F2 Tauchen (Filter geht zu) · ALT + F3 Steigen (wird dünn) · ALT + F4 Bass weg.
+- **Zur Auswahl:** Stotter, Stotter schnell, Wirbel, Schleife 1 Schlag, Echo, Hall, Tauchen, Steigen, Bass weg, Break
+  (nur noch Höhen), Strudel (Flanger), Phaser, Zerre, Bitcrusher, Tremolo, Autopan, Rückwärts, Bandbremse, Spinback.
+- **Umbelegen, ohne das Pult zu verlassen:** Pad halten und einen Drehregler drehen – man hört den neuen Effekt gleich,
+  loslassen = gespeichert. Oder **☰ → „Pad-Effekte“**: die acht Pads wie am Gerät angeordnet, antippen = Effekt wählen,
+  „↺ Standard“ setzt alles zurück. Gilt sofort, ohne Neustart.
+- **Tastenlicht:** Stotter/Bremse rot, Klang-Effekte gold, Filter/Bass gelb, gehaltenes Pad grün, freies Pad aus.
+- **Spuren (Stems)** schaltest du weiter mit F1–F4 in den Ebenen Deck A / Deck B. STOP schaltet auch alle Pads aus.
+
 ## Neu in Version 6.59 – Sauberer Start: keine doppelten Starts, kein „anderes DJ-Pult“
 
 - **♪-Knopf nur, wenn das Mischpult wirklich bereit ist.** Bisher erschien er schon beim Hochfahren über dem Startbild –
@@ -320,7 +336,7 @@ In Chrome/Edge oben in der Adressleiste **„App installieren“** → die Zentr
 
 | Ebene (MIXER schaltet weiter, ALT + MIXER zurück) | R1 | R2 | R3 | R4 | F1–F4 |
 | --- | --- | --- | --- | --- | --- |
-| MISCHEN (gold) | Titel wählen · ⏎ laden | ohne DDJ: Überblenden A⇄B · ⏎ Mitte (mit DDJ: Gesamtlautstärke) | Filter A · ⏎ aus | Filter B · ⏎ aus | Spuren Deck A (ALT: B) / Sampler |
+| MISCHEN (gold) | Titel wählen · ⏎ laden | ohne DDJ: Überblenden A⇄B · ⏎ Mitte (mit DDJ: Gesamtlautstärke) | Filter A · ⏎ aus | Filter B · ⏎ aus | Pad-Effekte halten (ALT: 4 weitere) |
 | DECK A, DECK B (gelb, nur ohne DDJ) | Tiefen · ⏎ Bass weg/zurück | Mitten · ⏎ normal | Höhen · ⏎ normal | Lautstärke · ⏎ 100 % | Spuren dieses Decks |
 | HANDPAN (rot) | Handpan laut | Handpan-Effekt · ⏎ an/aus | Gesamtlautstärke | Effekt wählen (mit Kopfhörer: Kopfhörer) | Handpan · Effekt · nächster · Durchsage |
 | **CTRL halten** = EFFEKTE (grün) | Effekt 1 Stärke (links = aus) · ⏎ an/aus | Effekt 1 wählen (Echo, Hall, Flanger …) · ⏎ wirkt auf A+B/A/B | Effekt 2 Stärke | Effekt 2 wählen | Loop 4 · 8 · 16 · aus |

@@ -15,7 +15,10 @@ const BEKANNT = [
     /^\[Channel[34]\],(play|beat_active|volume|orientation|bpm)$/,
     /^\[Channel[12]_Stem[1-4]\],(mute|volume)$/,
     /^\[QuickEffectRack1_\[Channel[12]\]\],super1$/,
-    /^\[EqualizerRack1_\[Channel[12]\]_Effect1\],parameter[123]$/,
+    /^\[EqualizerRack1_\[Channel[12]\]_Effect1\],(parameter[123]|button_parameter[123])$/,
+    /^\[Channel[12]\],(beatlooproll_(0\.03125|0\.0625|0\.125|0\.25|0\.5|1|2|4)_activate|reverseroll)$/,
+    /^\[EffectRack1_EffectUnit4\],(enabled|mix|group_\[Channel[12]\]_enable)$/,
+    /^\[EffectRack1_EffectUnit4_Effect2\],(loaded_effect|enabled)$/,
     /^\[EffectRack1_EffectUnit[1-3]\],(enabled|mix|super1|focused_effect|group_\[(Channel[12]|Master|Auxiliary1)\]_enable)$/,
     /^\[EffectRack1_EffectUnit[1-3]_Effect1\],(effect_selector|loaded_effect|enabled|loaded)$/,
     /^\[Sampler[1-4]\],(play|play_indicator|track_loaded|cue_gotoandstop|cue_gotoandplay)$/,
@@ -147,11 +150,13 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
 {
     const w = neueWelt({ ddj: true, kopfhoerer: true }, true);
     w.werte["[Channel1],stem_count"] = 4; w.werte["[Channel1],track_loaded"] = 1; w.werte["[Channel1],play"] = 1;
+    w.tippe(N.MIXER);                                  // Spuren schalten jetzt in der Ebene DECK A (Mischen = Pad-Effekte)
     [N.F1, N.F2, N.F3, N.F4].forEach(f => w.tippe(f));
     w.zeit(1100);
     soll((w.letzte("W") || "").includes("alle Spuren stumm"), "Ton-Wächter: alle Spuren stumm");
     w.tippe(N.STOP); w.zeit(1100);
     soll(w.letzte("W") === "" && !w.werte["[Channel1_Stem1],mute"], "STOP: Spuren wieder an, Warnung weg");
+    w.tippe(N.MIXER); w.tippe(N.MIXER); w.tippe(N.MIXER);   // zurück zu Mischen
     for (let i = 0; i < 60; i++) { w.dreh(3, -1); }
     w.zeit(1100);
     soll((w.letzte("W") || "").includes("Filter ganz zu"), "Ton-Wächter: Filter ganz zu");

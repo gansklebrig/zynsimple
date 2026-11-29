@@ -532,6 +532,16 @@ def regler_merken(text):
         log("Regler-Belegung:", e)
 
 
+def pads_merken(text):
+    """Belegung der Pad-Effekte (Pad halten + Regler drehen) – dj/pads.py prüft und speichert sie."""
+    try:
+        sys.path.insert(0, HIER)
+        import pads
+        pads.speichern(json.loads(text))
+    except Exception as e:
+        log("Pad-Belegung:", e)
+
+
 def ton_merken(text):
     """Warum gerade nichts zu hören ist (leer = alles gut) – zeigt das DJ-Menü unter „Kein Ton?“."""
     try:
@@ -587,6 +597,8 @@ def mixxx_lesen(v, clock, leds):
                             decks_merken(text[2:])
                         elif text.startswith("K|"):
                             regler_merken(text[2:])
+                        elif text.startswith("P|"):
+                            pads_merken(text[2:])
                         else:
                             if text.startswith("W|"):
                                 ton_merken(text[2:])

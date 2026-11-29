@@ -689,7 +689,19 @@ def config_js(s):
             "regler": regler_belegung(),
             "autoDjStart": bool(s.get("_autodj")),
             "schutz": bool(s.get("dj_schutz", True)),
+            **pad_belegung(),
         }) + ";\n")
+
+
+def pad_belegung():
+    """Pad-Effekte (F1–F4, ALT + F1–F4) – Liste und Belegung aus dj/pads.py"""
+    try:
+        sys.path.insert(0, HIER)
+        import pads
+        return pads.fuer_mixxx()
+    except Exception as e:
+        log("Pad-Effekte:", e)
+        return {}
 
 
 def zentrale_aenderungen():
