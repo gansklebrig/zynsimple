@@ -158,6 +158,22 @@
         <div class="karte">
           <h2>Im Hintergrund</h2>
           <div class="werte" id="hintergrund"></div>
+          <div class="reihe" style="margin-top:8px">
+            <button id="an-alle" title="Auch Titel, bei denen früher nichts herauskam">♩ Fehlende neu versuchen</button>
+            <button id="an-nacht">🌙 Nacht-Analyse</button>
+          </div>
+        </div>
+        <div class="karte" id="k-stems">
+          <h2>Stems (Titel in Spuren zerlegen)</h2>
+          <div class="werte" id="stems-werte"></div>
+          <div id="stems-lauf" hidden><div class="balken"><i></i></div><div class="klein" id="stems-lauf-t"></div></div>
+          <div class="reihe" style="margin-top:8px">
+            <button id="st-einrichten" hidden>≋ Stem-Werkzeug einrichten</button>
+            <button id="st-mixxx26" hidden>◆ Mixxx 2.6 bauen</button>
+            <button data-geh="musik">Titel auswählen → „≋ Stems erzeugen“</button>
+          </div>
+          <div class="klein">Stems brauchen das Stem-Werkzeug (≈ 1 GB) und Mixxx 2.6. Mit Stems regeln im DJ-Pult Höhen, Mitten,
+            Tiefen die Spuren Gesang, Melodie und Bass.</div>
         </div>
         <div class="karte">
           <h2>Gerät</h2>
@@ -480,13 +496,47 @@ async function statusLaden() {
   $("#hintergrund").innerHTML =
     `<span>Stems</span><b>${s ? (s.aktuell ? `${esc(s.aktuell)} – ${Math.round(s.prozent || 0)} %` : (s.pause ? "pausiert (Auftritt läuft)" : "nichts zu tun")) : "–"}</b>` +
     `<span>Warteschlange</span><b>${ST.warteschlange_stems || 0} Titel</b>` +
-    `<span>BPM/Tonart</span><b>${a ? (a.pause ? "pausiert" : (a.offen ? `${a.offen} offen` : "alles analysiert")) : "–"}</b>` +
+    `<span>BPM/Tonart</span><b>${analyseText(a)}</b>` +
     (ST.aenderungen_offen ? `<span>Tags</span><b>${ST.aenderungen_offen} Änderung(en) warten auf den nächsten DJ-Start</b>` : "");
   const g = ST.geraet || {};
   $("#geraet").innerHTML = `<span>Temperatur</span><b>${g.temperatur ?? "–"} °C</b><span>Auslastung</span><b>${g.last ?? "–"}</b>` +
     `<span>Arbeitsspeicher frei</span><b>${g.ram_frei_mb ?? "–"} MB</b>` + (g.strom_schwach ? `<span>Strom</span><b style="color:var(--rot)">zu schwach! Netzteil prüfen</b>` : "");
   $("#adresse").textContent = location.host;
+  if (!window.stemsGeladen) { window.stemsGeladen = true; stemsLaden(); }
 }
+// BPM/Tonart: was wirklich fehlt (aus der Bibliothek), ob gerade gerechnet wird – und warum nicht
+function analyseText(a) {
+  const f = ST.analyse_fehlen, g = ST.titel_gesamt;
+  if (f === undefined) return a ? (a.pause ? "pausiert" : "läuft") : "–";
+  if (!f) return `alle ${g || ""} Titel analysiert ✓`;
+  let t = `${f} von ${g} Titeln ohne BPM/Tonart`;
+  if (a && a.aktuell) t += ` · gerade: ${esc(a.aktuell)}`;
+  else if (a && a.pause) t += ` · pausiert${a.grund ? ": " + esc(a.grund) : ""}`;
+  if (a && a.unbestimmbar) t += ` · ${a.unbestimmbar} ließen sich nicht bestimmen`;
+  if (ST.nacht_analyse) t += " · 🌙 Nacht-Analyse an";
+  return t;
+}
+$("#an-alle").onclick = async () => { await tu("/api/analyse", { was: "alle" }); setTimeout(statusLaden, 1500); };
+$("#an-nacht").onclick = async () => { await tu("/api/analyse", { was: ST.nacht_analyse ? "nacht-aus" : "nacht" }); setTimeout(statusLaden, 800); };
+async function stemsLaden() {
+  let s; try { s = await api("/api/stems"); } catch (e) { return; }
+  const e = s.einrichten || {}, m = s.mixxx26_bau || {};
+  $("#stems-werte").innerHTML =
+    `<span>Stem-Werkzeug</span><b>${s.bereit ? "eingerichtet ✓" : (e.laeuft ? "wird eingerichtet …" : (e.fehler ? "Fehler: " + esc(e.fehler) : "noch nicht eingerichtet"))}</b>` +
+    `<span>Mixxx 2.6</span><b>${s.mixxx26 ? "eingebaut ✓" : (m.laeuft ? "wird gebaut …" : (m.fehler ? "Fehler: " + esc(m.fehler) : "noch nicht – ohne spielt Mixxx Stem-Titel nur als normale Titel"))}</b>`;
+  $("#st-einrichten").hidden = s.bereit || e.laeuft; $("#st-mixxx26").hidden = s.mixxx26 || m.laeuft;
+  const lauf = e.laeuft ? e : (m.laeuft ? m : null);
+  $("#stems-lauf").hidden = !lauf;
+  if (lauf) {
+    const sch = lauf.schritte || [], gesamt = sch.reduce((x, y) => x + y[1], 0) || 1;
+    const vorher = sch.slice(0, lauf.schritt).reduce((x, y) => x + y[1], 0), jetzt = (sch[lauf.schritt] || ["", 0])[1] * (lauf.teil || 0);
+    $("#stems-lauf i").style.width = ((vorher + jetzt) / gesamt * 100).toFixed(1) + "%";
+    $("#stems-lauf-t").textContent = `${(sch[lauf.schritt] || [""])[0]}${lauf.detail ? " · " + lauf.detail : ""}`;
+  }
+  clearTimeout(window.stemsUhr); if (lauf) window.stemsUhr = setTimeout(stemsLaden, 2500);
+}
+$("#st-einrichten").onclick = async () => { await tu("/api/stems", { was: "einrichten" }); setTimeout(stemsLaden, 1500); };
+$("#st-mixxx26").onclick = async () => { await tu("/api/stems", { was: "mixxx26" }); setTimeout(stemsLaden, 1500); };
 $$("[data-modus]").forEach(b => b.onclick = async () => {
   const z = b.dataset.modus;
   if ((z === "aus" || z === "neustart") && !b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = "Wirklich?"; setTimeout(() => { b.classList.remove("frage"); b.textContent = z === "aus" ? "⏻ Ausschalten" : "↻ Neu starten"; }, 4000); return; }

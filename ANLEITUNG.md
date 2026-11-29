@@ -73,6 +73,20 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.67 – Zentrale: Analyse repariert, Stems einrichten
+
+- **Fehler gefunden: „alles analysiert“, obwohl BPM und Tonart fehlten.** Zum Dekodieren braucht die Analyse
+  das Programm ffmpeg – das kam bisher nur mit dem Stem-Werkzeug auf den Zynthian. Ohne es scheiterte jeder
+  Titel sofort, wurde als „nicht bestimmbar“ abgehakt, und die Zentrale zählte nur die noch nicht versuchten
+  Titel (also 0). Jetzt installiert die Analyse ffmpeg selbst (einmal pro Stunde versucht, braucht Internet),
+  und solange es fehlt, bleibt jeder Titel offen.
+- **Zentrale → Übersicht → „Im Hintergrund“** zeigt jetzt die echte Zahl: „X von Y Titeln ohne BPM/Tonart“,
+  welcher Titel gerade dran ist, warum die Analyse pausiert und wie viele sich wirklich nicht bestimmen ließen.
+- **„Fehlende neu versuchen“** vergisst alle Fehlschläge und fängt von vorn an. **„Nacht-Analyse“** arbeitet
+  durch, auch wenn im Mischpult Ton läuft (endet von selbst, wenn alles fertig ist).
+- **Neue Karte „Stems“ in der Zentrale:** Stem-Werkzeug einrichten (≈ 1 GB) und Mixxx 2.6 bauen – mit
+  Fortschrittsbalken, ohne ans Gerät zu müssen. Darunter der Weg zu „Stems erzeugen“ für einzelne Titel.
+
 ## Neu in Version 6.66 – Mischpult baut sich bei Tastendrücken nicht mehr komplett neu auf
 
 - **Menüs und Einstellungen:** wandert die Auswahl mit Pfeilen oder Drehregler, bewegt sich nur noch der goldene Rahmen.

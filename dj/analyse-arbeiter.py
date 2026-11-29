@@ -110,7 +110,7 @@ def besetzt():
     return wird_gespielt()
 
 
-GEMERKT_FASSUNG = 2      # erhöhen, wenn sich das Verfahren ändert: dann wird alles Gescheiterte noch einmal versucht
+GEMERKT_FASSUNG = 3      # erhöhen, wenn sich das Verfahren ändert: dann wird alles Gescheiterte noch einmal versucht
 
 
 def gemerkt():
@@ -135,9 +135,39 @@ def merken(d):
 # ---------------------------------------------------------------------------------------------
 # Hören
 # ---------------------------------------------------------------------------------------------
+class WerkzeugFehlt(Exception):
+    """ffmpeg fehlt – dann ist nicht der Titel schuld (nicht als „unbestimmbar“ merken)."""
+
+
+FFMPEG_VERSUCH = {"t": 0.0}
+
+
+def ffmpeg_da():
+    """ffmpeg zum Dekodieren. Fehlt es, einmal pro Stunde nachinstallieren (früher kam es nur mit dem
+    Stem-Werkzeug – ohne es scheiterte jeder Titel sofort, und die Zentrale meldete trotzdem „alles analysiert“)."""
+    import shutil
+    if shutil.which("ffmpeg"):
+        return True
+    if time.time() - FFMPEG_VERSUCH["t"] > 3600:
+        FFMPEG_VERSUCH["t"] = time.time()
+        schreiben(pause=True, grund="ffmpeg fehlt – wird installiert (braucht Internet)")
+        try:
+            env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+            if subprocess.call(["apt-get", "install", "-y", "-q", "--no-install-recommends", "ffmpeg"], env=env,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1200) != 0:
+                subprocess.call(["apt-get", "update", "-q"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+                subprocess.call(["apt-get", "install", "-y", "-q", "--no-install-recommends", "ffmpeg"], env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1200)
+        except Exception:
+            pass
+    return bool(shutil.which("ffmpeg"))
+
+
 def laden(pfad, dauer):
     """90 s Mono aus der Mitte des Titels (Intro/Outro sind oft ohne Bass und Tonart)."""
     start = max(0.0, min(60.0, (dauer or 0) / 2 - 45)) if dauer and dauer > 100 else 0.0
+    if not ffmpeg_da():
+        raise WerkzeugFehlt()
     for ss in (start, 0.0):
         r = subprocess.run(["nice", "-n", "19", "ffmpeg", "-v", "error", "-nostdin", "-ss", str(ss), "-t", "90", "-i", pfad,
                             "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True, timeout=180)
@@ -226,6 +256,12 @@ def offene(con, erledigt):
     return out
 
 
+def fehlende(con):
+    """Alle Titel ohne BPM oder ohne Tonart (auch die, bei denen die Analyse nichts fand)."""
+    return con.execute("SELECT COUNT(*) FROM library l JOIN track_locations t ON l.location = t.id WHERE l.mixxx_deleted = 0 "
+                       "AND t.fs_deleted = 0 AND (IFNULL(l.bpm, 0) < 1 OR IFNULL(l.key_id, 0) = 0)").fetchone()[0]
+
+
 def eintragen(tid, bpm_neu, ton):
     con = sqlite3.connect(DB, timeout=10)
     try:
@@ -260,12 +296,14 @@ def main():
         try:
             con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
             liste = offene(con, erledigt)
+            fehlen = fehlende(con)
             con.close()
         except Exception as e:
             schreiben(fehler=str(e))
             time.sleep(120)
             continue
-        schreiben(aktiv=True, pause=False, grund="", offen=len(liste), fertig=fertig, aktuell="", nacht=os.path.exists(NACHT))
+        schreiben(aktiv=True, pause=False, grund="", offen=len(liste), fertig=fertig, aktuell="", nacht=os.path.exists(NACHT),
+                  fehlen=fehlen, unbestimmbar=max(0, fehlen - len(liste)))
         if not liste:
             if os.path.exists(NACHT):             # über Nacht: alles erledigt
                 try:
@@ -280,6 +318,10 @@ def main():
             x = laden(pfad, dauer)
             b = tempo(x) if x is not None and not (bpm and bpm >= 1) else None
             t = tonart(x) if x is not None and not key_id else None
+        except WerkzeugFehlt:
+            schreiben(pause=True, aktuell="", grund="ffmpeg fehlt und ließ sich nicht installieren (Internet?)")
+            time.sleep(300)
+            continue
         except Exception:
             x, b, t = None, None, None
         if besetzt():                           # Mixxx ist inzwischen gestartet → später nochmal

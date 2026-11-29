@@ -157,6 +157,17 @@ def status():
         d["decks"] = decks
     d["stems"] = _json("/tmp/zynsimple-stems.json", alter=600)
     d["analyse"] = _json("/tmp/zynsimple-analyse.json", alter=600)
+    try:                                   # wie viele Titel haben wirklich noch keine BPM/Tonart? (direkt aus der Bibliothek)
+        con = _db()
+        if con is not None:
+            d["analyse_fehlen"] = con.execute(
+                "SELECT COUNT(*) FROM library l JOIN track_locations t ON l.location = t.id WHERE l.mixxx_deleted = 0 "
+                "AND t.fs_deleted = 0 AND (IFNULL(l.bpm, 0) < 1 OR IFNULL(l.key_id, 0) = 0)").fetchone()[0]
+            d["titel_gesamt"] = con.execute("SELECT COUNT(*) FROM library WHERE mixxx_deleted = 0").fetchone()[0]
+            con.close()
+    except Exception:
+        pass
+    d["nacht_analyse"] = os.path.exists(NACHT)
     d["ton"] = _lesen(TON) if m == "dj" else ""
     d["mixxx"] = speicher._mixxx_laeuft()
     try:
@@ -673,6 +684,69 @@ def stems_auftrag(pfade):
     da = os.path.exists("/opt/zynsimple-stems/venv")
     return (f"✓ {n} Titel für Stems eingereiht" + ("" if da else
             " – das Stem-Werkzeug ist noch nicht installiert (Einstellungen → DJ-Pult → Stems)"))
+
+
+NACHT = os.path.join(DATEN, ".nacht-analyse")
+
+
+def analyse_befehl(was):
+    """Zentrale → Analyse: „alle“ = alles Fehlende (auch früher Gescheitertes) noch einmal versuchen,
+    „nacht“ = Nacht-Analyse an (Rauschen im Mischpult hält sie nicht an), „nacht-aus“ = wieder normal."""
+    if was == "alle":
+        try:
+            with open(ANALYSE_ERLEDIGT, "w", encoding="utf-8") as f:
+                json.dump({}, f)
+        except OSError:
+            pass
+        text = "✓ Alle Titel ohne BPM/Tonart kommen noch einmal dran"
+    elif was == "nacht":
+        open(NACHT, "w").close()
+        text = ("✓ Nacht-Analyse an – rechnet, solange das DJ-Pult zu ist und kein anderes Programm läuft; "
+                "endet von selbst, wenn alles fertig ist")
+    elif was == "nacht-aus":
+        try:
+            os.remove(NACHT)
+        except OSError:
+            pass
+        text = "Nacht-Analyse aus"
+    else:
+        raise ValueError("unbekannt")
+    subprocess.call(["systemctl", "restart", "--no-block", "zynsimple-analyse"], stderr=subprocess.DEVNULL)
+    if speicher._mixxx_laeuft() and was != "nacht-aus":
+        text += " · gerade ist das DJ-Pult offen – los geht es, sobald es zu ist"
+    return text
+
+
+def _dj_modul():
+    """zynsimple/dj.py (Stem-Werkzeug, Mixxx 2.6) – direkt aus der Datei, ohne die Zynthian-Oberfläche zu laden."""
+    import importlib.util
+    pfad = os.path.join(os.path.dirname(HIER), "zynsimple", "dj.py")
+    spec = importlib.util.spec_from_file_location("zs_dj", pfad)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def stems_stand():
+    dj = _dj_modul()
+    return {"bereit": dj.stems_bereit(), "einrichten": dj.stems_install_stand(),
+            "mixxx26": dj.mixxx26_da(), "mixxx26_bau": dj.mixxx26_stand(),
+            "auto": bool(einstellungen().get("dj_stems", True))}
+
+
+def stems_befehl(was):
+    dj = _dj_modul()
+    if was == "einrichten":
+        if dj.stems_bereit():
+            return "Das Stem-Werkzeug ist schon eingerichtet"
+        dj.stems_einrichten()
+        return "Stem-Werkzeug wird eingerichtet – etwa 1 GB, braucht Internet, dauert 10–30 Minuten"
+    if was == "mixxx26":
+        if dj.mixxx26_da():
+            return "Mixxx 2.6 ist schon eingebaut"
+        dj.mixxx26_starten()
+        return "Mixxx 2.6 wird gebaut – braucht Internet und 2–4 Stunden; das Gerät bleibt dabei bedienbar"
+    raise ValueError("unbekannt")
 
 
 def neu_analysieren(ids):
@@ -1670,6 +1744,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(401, {"fehler": "pin"})
             if p == "/api/status":
                 return self.antwort(200, status())
+            if p == "/api/stems":
+                return self.antwort(200, stems_stand())
             if p == "/api/musik":
                 return self.antwort(200, musik(q.get("q", [""])[0], q.get("sort", ["az"])[0], int(q.get("start", ["0"])[0]),
                                                int(q.get("limit", ["200"])[0]), q.get("ordner", [""])[0], q.get("kiste", [""])[0],
@@ -1716,6 +1792,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": verschieben(d.get("pfade") or [], d.get("ziel", ""))})
             if p == "/api/musik/stems":
                 return self.antwort(200, {"ok": True, "text": stems_auftrag(d.get("pfade") or [])})
+            if p == "/api/analyse":
+                return self.antwort(200, {"ok": True, "text": analyse_befehl(d.get("was", ""))})
+            if p == "/api/stems":
+                return self.antwort(200, {"ok": True, "text": stems_befehl(d.get("was", "")), "stand": stems_stand()})
             if p == "/api/musik/analyse":
                 return self.antwort(200, {"ok": True, "text": neu_analysieren(d.get("ids") or [])})
             if p == "/api/musik/einlesen":

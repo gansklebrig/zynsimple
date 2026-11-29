@@ -62,5 +62,25 @@ for name in ("analyse-arbeiter", "stems-arbeiter"):
     os.remove(nacht)
     os.remove(os.environ["ZS_SPIELT"])
 
+# Fehlt ffmpeg, ist nicht der Titel schuld: kein „erledigt“, sondern WerkzeugFehlt (früher: alles als fertig gemeldet)
+m = laden("analyse-arbeiter")
+import shutil
+alt_which = shutil.which
+shutil.which = lambda n: None
+m.subprocess.call = lambda *a, **k: 1
+m.schreiben = lambda **k: None
+try:
+    m.laden("/gibt/es/nicht.mp3", 200)
+    pruef("ohne ffmpeg → WerkzeugFehlt", False)
+except m.WerkzeugFehlt:
+    pruef("ohne ffmpeg → WerkzeugFehlt (Titel bleibt offen)", True)
+t0 = m.FFMPEG_VERSUCH["t"]
+try:
+    m.laden("/gibt/es/nicht.mp3", 200)
+except m.WerkzeugFehlt:
+    pass
+pruef("ffmpeg-Installation höchstens einmal pro Stunde", m.FFMPEG_VERSUCH["t"] == t0)
+shutil.which = alt_which
+
 print("Arbeiter-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)
