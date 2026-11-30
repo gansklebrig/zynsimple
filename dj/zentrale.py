@@ -2054,7 +2054,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.antwort(200, f.read(), "text/html; charset=utf-8")
             if p in ("/manifest.webmanifest", "/zentrale-icon.svg"):
                 return self.seite(p.lstrip("/"))
-            if p in ("/pc/zynstems.py", "/pc/lauf.cmd"):          # das Programm „Stems am PC“ (nichts Geheimes, darum ohne PIN)
+            if p in ("/pc/zynstems.py", "/pc/lauf.cmd", "/pc/stemdatei.py"):          # das Programm „Stems am PC“ (nichts Geheimes, darum ohne PIN)
                 with open(os.path.join(stems_pc.PC_ORDNER, p.split("/")[-1]), "rb") as f:
                     return self.antwort(200, f.read(), "application/octet-stream")
             if p.startswith("/starter/"):
@@ -2074,7 +2074,7 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/bandcamp":
                 return self.antwort(200, bandcamp_stand(q.get("sammlung", [""])[0] == "1"))
             if p == "/api/stems/pc/naechster":
-                return self.antwort(200, stems_pc.naechster(q.get("wer", [""])[0]))
+                return self.antwort(200, stems_pc.naechster(q.get("wer", [""])[0], q.get("nur_melden", [""])[0] == "1"))
             if p == "/api/stems/pc/quelle":
                 return self.datei_senden(stems_pc.quelle(q.get("auftrag", [""])[0]))
             if p == "/api/wlan":
@@ -2240,17 +2240,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(400, {"fehler": str(e)})
             except Exception as e:
                 return self.antwort(500, {"fehler": f"{type(e).__name__}: {e}"})
-        if u.path == "/api/stems/pc/spur":                       # eine vom PC gerechnete Spur (FLAC)
+        if u.path in ("/api/stems/pc/spur", "/api/stems/pc/stem"):   # vom PC: eine Spur (FLAC) oder die fertige Stem-Datei
             if not self.erlaubt():
                 return self.antwort(401, {"fehler": "pin"})
             ziel = None
+            ganz = u.path.endswith("/stem")
             try:
                 q = parse_qs(u.query)
                 h = q.get("auftrag", [""])[0]
-                ziel = stems_pc.spur_ziel(h, q.get("spur", [""])[0])
+                ziel = stems_pc.stem_ziel(h) if ganz else stems_pc.spur_ziel(h, q.get("spur", [""])[0])
                 n = int(self.headers.get("Content-Length") or -1)
-                if n <= 0 or n > stems_pc.SPUR_MAX:
-                    raise ValueError("Die Spur ist leer oder zu groß")
+                if n <= 0 or n > (stems_pc.STEM_MAX if ganz else stems_pc.SPUR_MAX):
+                    raise ValueError("Die Datei ist leer oder zu groß")
                 with open(ziel + ".teil", "wb") as f:
                     while n > 0:
                         s = self.rfile.read(min(1024 * 1024, n))
@@ -2259,7 +2260,7 @@ class Handler(BaseHTTPRequestHandler):
                         f.write(s)
                         n -= len(s)
                 os.replace(ziel + ".teil", ziel)
-                fertig = stems_pc.spur_fertig(h)
+                fertig = stems_pc.stem_fertig(h) if ganz else stems_pc.spur_fertig(h)
                 if fertig:                                       # der Stem-Dienst baut die Datei (läuft er nicht, anstoßen)
                     subprocess.call(["systemctl", "start", "--no-block", "zynsimple-stems"], stderr=subprocess.DEVNULL)
                 return self.antwort(200, {"ok": True, "fertig": fertig})

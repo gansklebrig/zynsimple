@@ -71,7 +71,7 @@ pruef("Einrichtung: Windows-Zeilenenden, nur ASCII, Marke richtig geschrieben", 
       and all(c < 128 for c in cmd) and b">umgebung.ok echo %SOLL%" in cmd)
 st = get("/starter/stems").decode()
 pruef("Starter kennt die Adresse des Zynthian und holt das Programm von dort", f'set "ADR={ADR}"' in st and "/pc/lauf.cmd" in st)
-pruef("PC-Version wird gemeldet", sp.version() == "1")
+pruef("PC-Version wird gemeldet", sp.version() == "2")
 
 # ---- Pausen: der PC bekommt nichts ----
 open(a.AUFTRITT, "w").close()
@@ -92,43 +92,55 @@ alt = time.time() - 1000
 os.utime(sp.AKTIV, (alt, alt))
 pruef("PC länger still → nicht mehr aktiv", not sp.aktiv() and not a.pc_aktiv())
 
-# ---- ein Titel von Ende zu Ende mit dem echten PC-Programm (Probe-Modus) ----
+# ---- von Ende zu Ende mit dem echten PC-Programm (Probe-Modus): holt im Voraus, liefert je Titel EINE fertige Datei ----
 pc_ordner = os.path.join(T, "pc")
 os.makedirs(pc_ordner)
-with open(os.path.join(pc_ordner, "zynstems.py"), "wb") as f:
-    f.write(get("/pc/zynstems.py"))
+for n in ("zynstems.py", "stemdatei.py"):
+    with open(os.path.join(pc_ordner, n), "wb") as f:
+        f.write(get("/pc/" + n))
 umg = dict(os.environ, ZS_STEMS_PROBE="1", ZS_STEMS_EINMAL="1", PYTHONIOENCODING="utf-8")
-r = subprocess.run([sys.executable, os.path.join(pc_ordner, "zynstems.py"), ADR], capture_output=True, text=True, env=umg, timeout=60)
+r = subprocess.run([sys.executable, os.path.join(pc_ordner, "zynstems.py"), ADR], capture_output=True, text=True, env=umg, timeout=90)
 auf = sp.auftraege()
-pruef("PC-Programm: Titel geholt, getrennt, vier Spuren abgeliefert", r.returncode == 0 and "✓ fertig" in r.stdout and len(auf) == 1
-      and list(auf.values())[0]["fertig"])
-h = list(auf)[0]
+pruef("PC-Programm: beide Titel geholt, getrennt und als fertige Stem-Dateien abgeliefert", r.returncode == 0 and r.stdout.count("✓") == 2
+      and len(auf) == 2 and all(x["fertig"] for x in auf.values())
+      and all(sorted(os.listdir(os.path.join(sp.EINGANG, h))) == ["auftrag.json", "fertig", "stem.mp4"] for h in auf))
 pruef("abgeliefert: der Stem-Dienst wird angestoßen", any("zynsimple-stems" in c for c in gestartet))
 pruef("PC merkt sich die Adresse, keine Arbeitsreste", json.load(open(os.path.join(pc_ordner, "einstellung.json")))["adresse"] == ADR
       and not os.listdir(os.path.join(pc_ordner, "arbeit")))
-n2 = sp.naechster("pc")
-pruef("der nächste Auftrag ist ein anderer Titel", n2["auftrag"] and n2["auftrag"] != h and n2["name"] == "Zweiter.flac" and n2["groesse"] == 5000)
 pruef("mehr gibt es nicht", sp.naechster("pc")["auftrag"] is None)
+pruef("nur melden: hält den PC aktiv, reserviert nichts", sp.naechster("pc", nur_melden=True)["auftrag"] is None and sp.aktiv())
 
-# ---- der Stem-Dienst baut die Datei aus der Lieferung ----
-gepackt = []
-
-
-def packen(quelle, spuren):
-    gepackt.append((os.path.basename(quelle), [os.path.basename(s) for s in spuren], all(os.path.exists(s) for s in spuren)))
-    return a.ziel_fuer(quelle)
-
-
-a.stem_packen = packen
+# ---- der Stem-Dienst legt die fertigen Dateien nur noch ab (kein Rechnen, kein ffmpeg) ----
+a.stem_packen = lambda *x: (_ for _ in ()).throw(RuntimeError("darf hier nicht gebraucht werden"))
 a.schreiben = lambda **k: None
+a.fehler_melden = lambda *x, **k: None
 erledigt = []
-pruef("Lieferung wird zusammengebaut", a.pc_eingang_abarbeiten(erledigt) is True
-      and gepackt == [("Erster.mp3", ["drums.flac", "bass.flac", "other.flac", "vocals.flac"], True)])
+pruef("zwei Lieferungen abgelegt, dann ist nichts mehr da", a.pc_eingang_abarbeiten(erledigt) and a.pc_eingang_abarbeiten(erledigt)
+      and not a.pc_eingang_abarbeiten(erledigt))
 g = a.gemerkt()
-pruef("Titel ist erledigt (vom PC), Original aus dem Eingang weg, Lieferung aufgeräumt",
-      len(g) == 1 and list(g.values())[0].get("pc") and not os.path.exists(os.path.join(a.EINGANG, "Erster.mp3"))
-      and not os.path.exists(os.path.join(sp.EINGANG, h)))
-pruef("nur Abgeliefertes wird gebaut (der zweite Titel ist noch beim PC)", a.pc_eingang_abarbeiten(erledigt) is False)
+pruef("Stem-Dateien liegen im Stems-Ordner, Titel sind erledigt (vom PC)", sorted(os.listdir(a.AUSGABE)) == ["Erster.stem.mp4", "Zweiter.stem.mp4"]
+      and len(g) == 2 and all(x.get("pc") and "fehler" not in x for x in g.values()))
+pruef("Originale aus dem Eingang weg, Lieferungen aufgeräumt", not os.listdir(a.EINGANG) and not sp.auftraege())
+
+# ---- ältere PC-Fassung (vier einzelne Spuren) geht weiter: der Zynthian baut dann selbst ----
+for n in ("Dritter.mp3", "Vierter.flac"):
+    with open(os.path.join(a.EINGANG, n), "wb") as f:
+        f.write(b"y" * 4000)
+n1 = sp.naechster("pc")
+h = n1["auftrag"]
+for spur in sp.SPUREN:
+    req = urllib.request.Request(f"http://{ADR}/api/stems/pc/spur?auftrag={h}&spur={spur}", data=b"fLaC123", method="PUT")
+    letzte = json.loads(urllib.request.urlopen(req).read())
+gepackt = []
+a.stem_packen = lambda quelle, spuren: gepackt.append([os.path.basename(s) for s in spuren]) or a.ziel_fuer(quelle)
+pruef("vier Spuren = Lieferung; der Zynthian baut sie zusammen", letzte["fertig"] and a.pc_eingang_abarbeiten(erledigt)
+      and gepackt == [["drums.flac", "bass.flac", "other.flac", "vocals.flac"]])
+n2 = sp.naechster("pc")
+try:
+    urllib.request.urlopen(urllib.request.Request(f"http://{ADR}/api/stems/pc/stem?auftrag={n2['auftrag']}", data=b"das ist kein mp4", method="PUT"))
+    pruef("Unsinn statt Stem-Datei abgelehnt", False)
+except urllib.error.HTTPError as e:
+    pruef("Unsinn statt Stem-Datei abgelehnt", e.code == 400 and not sp.auftraege()[n2["auftrag"]]["fertig"])
 
 # ---- unvollständige Lieferung, Abgeben, Aufräumen ----
 h2 = n2["auftrag"]
@@ -151,16 +163,43 @@ json.dump(j, open(d, "w"))
 sp.aufraeumen()
 pruef("Reservierung ohne Lieferung verfällt", not sp.auftraege())
 n3 = sp.naechster("pc")
-with open(os.path.join(a.EINGANG, "Zweiter.flac"), "wb") as f:
+with open(os.path.join(a.EINGANG, os.path.basename(sp.quelle(n3["auftrag"]))), "wb") as f:
     f.write(b"neu" * 999)
 try:
     get("/api/stems/pc/quelle?auftrag=" + n3["auftrag"])
     pruef("geänderter Titel wird nicht mehr ausgeliefert", False)
 except urllib.error.HTTPError as e:
     pruef("geänderter Titel wird nicht mehr ausgeliefert", e.code == 400 and not sp.auftraege())
+for f_ in os.listdir(a.EINGANG):
+    os.remove(os.path.join(a.EINGANG, f_))
+
+# ---- gemeinsamer Bauplan: PC und Zynthian benutzen denselben Code für die Stem-Datei ----
+import importlib.util  # noqa: E402
+spec = importlib.util.spec_from_file_location("stemdatei_pc", os.path.join(pc_ordner, "stemdatei.py"))
+sd = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sd)
+probe = os.path.join(T, "probe.mp4")
+moov = b"\x00\x00\x00\x10moov" + b"\x00\x00\x00\x08free"
+with open(probe, "wb") as f:
+    f.write(b"\x00\x00\x00\x10ftypM4A \x00\x00\x00\x00" + b"\x00\x00\x00\x0cmdat1234" + moov)
+sd.manifest_einfuegen(probe)
+roh = open(probe, "rb").read()
+pruef("Verzeichnis mit Spurnamen und Farben hängt an der Datei (ohne Blau)", b"udta" in roh and b'"name":"Melodie"' in roh and b'"name":"Drums"' in roh
+      and a.stemdatei.STEMS == sd.STEMS and a.DEMUCS_NAMEN == list(sp.SPUREN))
+vorn = os.path.join(T, "vorn.mp4")
+ton = b"\x00\x00\x00\x0cmdat1234"
+with open(vorn, "wb") as f:
+    f.write(b"\x00\x00\x00\x10ftypM4A \x00\x00\x00\x00" + moov + ton)
+sd.manifest_einfuegen(vorn)
+roh = open(vorn, "rb").read()
+kisten_ = [(b[0], b[1]) for b in sd.boxen(roh, 0, len(roh))]
+pruef("moov am Dateianfang: wandert ans Ende, der Ton bleibt an seiner Stelle", [k for k, _ in kisten_] == ["ftyp", "free", "mdat", "moov"]
+      and roh.index(ton) == 16 + len(moov) and b'"name":"Vocals"' in roh[kisten_[-1][1]:])
+cmd = sd.ffmpeg_befehl(["ffmpeg"], "q.mp3", ["a", "b", "c", "d"], "z.mp4")
+pruef("fünf Tonspuren: Original zuerst, dann die vier Spuren", cmd.count("-i") == 5 and cmd[cmd.index("-map") + 1] == "0:a:0" and cmd[-1] == "z.mp4")
 
 # ---- neue Fassung des PC-Programms: das alte beendet sich mit 3, der Starter holt es neu ----
-sp.version = lambda: "2"
+sp.version = lambda: "99"
 r = subprocess.run([sys.executable, os.path.join(pc_ordner, "zynstems.py"), ADR], capture_output=True, text=True, env=umg, timeout=60)
 pruef("andere Version am Zynthian → PC-Programm will sich erneuern", r.returncode == 3)
 r = subprocess.run([sys.executable, os.path.join(pc_ordner, "zynstems.py"), "127.0.0.1:9"], capture_output=True, text=True, env=umg, timeout=60)

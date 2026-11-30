@@ -73,6 +73,20 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.81 – Stems am PC: deutlich weniger Leerlauf
+
+- **Im Voraus holen:** Das PC-Programm lädt bis zu drei Titel vor, damit die Grafikkarte nie auf das WLAN wartet.
+- **Fertige Datei statt vier Spuren:** Der PC baut die Stem-Datei jetzt selbst (mit demselben Bauplan wie der Zynthian,
+  `dj/pc/stemdatei.py`) und schickt nur noch **eine** Datei zurück – etwa ein Drittel der bisherigen Datenmenge.
+- **Alles gleichzeitig:** Während die Grafikkarte den nächsten Titel trennt, wird der vorige am Prozessor gepackt und
+  hochgeladen.
+- **Der Zynthian tut fast nichts mehr:** Er legt die fertige Datei nur noch in den Stems-Ordner. Das frühere Zusammenbauen
+  (fünf Tonspuren kodieren) entfällt bei Lieferungen vom PC.
+- Das laufende PC-Programm erneuert sich von selbst, sobald der Zynthian 6.81 hat (einmal neu starten schadet nicht).
+- **Nebenbei behoben:** Manche ffmpeg-Fassungen schreiben das Inhaltsverzeichnis der MP4 an den Dateianfang; dann
+  scheiterte das Anhängen des Stem-Verzeichnisses („moov steht nicht am Dateiende“). Jetzt klappt beides – am PC und
+  am Zynthian.
+
 ## Neu in Version 6.80 – Stems am PC rechnen (Windows)
 
 Das Trennen eines Titels dauert auf dem Zynthian 10–20 Minuten. Ein PC – am besten mit NVIDIA-Grafikkarte – schafft

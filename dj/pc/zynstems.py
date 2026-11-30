@@ -2,24 +2,31 @@
 """Zynthian-Stems – rechnet die Stems für den Zynthian am PC (Windows, am besten mit NVIDIA-Grafikkarte).
 
 Holt Titel aus der Stems-Warteschlange des Zynthian, trennt sie mit Demucs (htdemucs, dasselbe Modell wie auf dem
-Zynthian) in Schlagzeug, Bass, Melodie und Gesang und schickt die vier Spuren zurück. Der Zynthian baut daraus die
-Stem-Datei fürs DJ-Pult. Läuft, bis das Fenster geschlossen wird; ist nichts zu tun, wartet es.
+Zynthian) in Schlagzeug, Bass, Melodie und Gesang, baut daraus gleich die fertige Stem-Datei fürs DJ-Pult und schickt
+nur diese eine Datei zurück. Läuft, bis das Fenster geschlossen wird; ist nichts zu tun, wartet es.
+
+Damit die Grafikkarte nie wartet, laufen drei Dinge nebeneinander:
+  Holer   – lädt bis zu drei Titel im Voraus vom Zynthian
+  Trennen – die Grafikkarte zerlegt einen Titel nach dem anderen
+  Sender  – baut die Stem-Datei (am Prozessor) und schickt sie zurück, während schon der nächste Titel getrennt wird
 
 Dieses Skript liegt auf dem Zynthian (Zentrale: /pc/zynstems.py). Der Starter am PC holt es bei jedem Start frisch –
 Updates kommen also von selbst mit dem Zynthian-Update. Aufruf:  python zynstems.py <adresse:port>"""
 import json
 import os
 import platform
+import queue
 import shutil
 import subprocess
 import sys
-import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1"
+VERSION = "2"
+VORAUS = 3              # so viele Titel liegen höchstens fertig geladen bereit
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 EINSTELLUNG = os.path.join(ORDNER, "einstellung.json")
 ARBEIT = os.path.join(ORDNER, "arbeit")
@@ -37,8 +44,12 @@ class PinNoetig(Fehler):
     pass
 
 
+_druck = threading.Lock()
+
+
 def sag(text=""):
-    print(text, flush=True)
+    with _druck:
+        print(text, flush=True)
 
 
 def lesen():
@@ -113,9 +124,9 @@ def trennen(quelle, ziel_ordner, geraet):
     if PROBE:
         erg = []
         for s in SPUREN:
-            with open(os.path.join(ziel_ordner, s + ".flac"), "wb") as f:
-                f.write(b"fLaC" + s.encode() * 50)
-            erg.append(os.path.join(ziel_ordner, s + ".flac"))
+            with open(os.path.join(ziel_ordner, s + ".wav"), "wb") as f:
+                f.write(b"RIFF" + s.encode() * 50)
+            erg.append(os.path.join(ziel_ordner, s + ".wav"))
         return erg
     import imageio_ffmpeg
     import numpy as np
@@ -124,7 +135,7 @@ def trennen(quelle, ziel_ordner, geraet):
     from demucs.apply import apply_model
     from demucs.pretrained import get_model
     if "m" not in _modell:
-        sag("   Lade das Trenn-Modell (beim ersten Mal wird es heruntergeladen, etwa 80 MB) …")
+        sag("Lade das Trenn-Modell (beim ersten Mal wird es heruntergeladen, etwa 80 MB) …")
         m = get_model("htdemucs")
         m.eval()
         _modell["m"] = m
@@ -141,57 +152,169 @@ def trennen(quelle, ziel_ordner, geraet):
     ton = (ton - mitte) / streuung
     with torch.no_grad():
         try:
-            spuren = apply_model(modell, ton[None], device=geraet, shifts=1, split=True, overlap=0.25, progress=True)[0]
+            spuren = apply_model(modell, ton[None], device=geraet, shifts=1, split=True, overlap=0.25, progress=False)[0]
         except RuntimeError as e:
             if geraet == "cuda" and "out of memory" in str(e).lower():       # Grafikspeicher voll → dieser Titel am Prozessor
                 torch.cuda.empty_cache()
-                sag("   Grafikspeicher reicht für diesen Titel nicht – rechne ihn am Prozessor …")
-                spuren = apply_model(modell, ton[None], device="cpu", shifts=1, split=True, overlap=0.25, progress=True)[0]
+                sag("  Grafikspeicher reicht für diesen Titel nicht – rechne ihn am Prozessor …")
+                spuren = apply_model(modell, ton[None], device="cpu", shifts=1, split=True, overlap=0.25, progress=False)[0]
             else:
                 raise
     spuren = (spuren * streuung + mitte).clamp(-1.0, 1.0).cpu().numpy()
+    nach_name = dict(zip(modell.sources, spuren))
     erg = []
-    for name, daten in zip(modell.sources, spuren):
-        if name not in SPUREN:
-            continue
-        pfad = os.path.join(ziel_ordner, name + ".flac")
-        sf.write(pfad, daten.T, modell.samplerate, subtype="PCM_16")
+    for name in SPUREN:                                   # feste Reihenfolge: Schlagzeug, Bass, Melodie, Gesang
+        if name not in nach_name:
+            raise Fehler("Das Modell hat nicht alle vier Spuren geliefert")
+        pfad = os.path.join(ziel_ordner, name + ".wav")
+        sf.write(pfad, nach_name[name].T, modell.samplerate, subtype="PCM_16")
         erg.append(pfad)
-    if len(erg) != len(SPUREN):
-        raise Fehler("Das Modell hat nicht alle vier Spuren geliefert")
     return erg
 
 
-def ein_titel(z, a, geraet):
-    """Einen Auftrag erledigen: holen, trennen, abliefern."""
-    name, h = a["name"], a["auftrag"]
-    shutil.rmtree(ARBEIT, ignore_errors=True)             # Reste eines abgebrochenen Laufs
-    os.makedirs(ARBEIT, exist_ok=True)
-    tmp = tempfile.mkdtemp(dir=ARBEIT)
-    t0 = time.time()
-    try:
-        sag(f"♪ {name}")
-        quelle = os.path.join(tmp, "quelle" + os.path.splitext(name)[1])
-        z.holen("/api/stems/pc/quelle?auftrag=" + h, quelle, a.get("groesse", 0))
-        sag("   trenne in Schlagzeug, Bass, Melodie, Gesang …")
-        dateien = trennen(quelle, tmp, geraet)
-        sag("   schicke die Spuren zum Zynthian …")
-        for d in dateien:
-            spur = os.path.splitext(os.path.basename(d))[0]
-            z.schicken(f"/api/stems/pc/spur?auftrag={h}&spur={spur}", d)
-        sag(f"   ✓ fertig nach {int(time.time() - t0)} s – der Zynthian baut daraus die Stem-Datei")
-        return True
-    except PinNoetig:
-        raise
-    except Exception as e:
-        sag(f"   ✕ {e}")
+def stem_bauen(quelle, spuren, ziel):
+    """Aus Original und vier Spuren die Stem-Datei bauen – mit demselben Code wie der Zynthian (stemdatei.py)."""
+    if PROBE:
+        with open(ziel, "wb") as f:
+            f.write(b"\x00\x00\x00\x18ftypM4A " + b"probe" * 40)
+        return ziel
+    import imageio_ffmpeg
+    import stemdatei
+    kw = {"creationflags": 0x08000000} if os.name == "nt" else {}       # kein aufblitzendes Fenster
+    return stemdatei.bauen([imageio_ffmpeg.get_ffmpeg_exe()], quelle, spuren, ziel, **kw)
+
+
+class Werk:
+    """Die drei Arbeiter und was sie einander zureichen."""
+
+    def __init__(self, z, wer, geraet):
+        self.z, self.wer, self.geraet = z, wer, geraet
+        self.bereit = queue.Queue(maxsize=VORAUS)         # geladen, wartet auf die Grafikkarte
+        self.raus = queue.Queue(maxsize=VORAUS)           # getrennt, wartet auf Bauen und Senden
+        self.ende = threading.Event()
+        self.gescheitert = set()
+        self.meldung = ""                                 # Pause / nichts zu tun / Zynthian weg
+        self.erreichbar = True
+        self.erneuern = False
+        self.fertig = 0
+        self.unterwegs = 0                                # Titel, die geholt, aber noch nicht abgeliefert sind
+        self.schloss = threading.Lock()
+
+    def zaehle(self, d):
+        with self.schloss:
+            self.unterwegs += d
+
+    def abgeben(self, a, grund):
+        self.gescheitert.add(a["auftrag"])
+        sag(f"✕ {a['name']}: {grund}")
         try:
-            z.frage("/api/stems/pc/abgeben", {"auftrag": h, "grund": str(e)[:200]})
+            self.z.frage("/api/stems/pc/abgeben", {"auftrag": a["auftrag"], "grund": str(grund)[:200]})
         except Fehler:
             pass
-        return False
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+
+    def holer(self):
+        """Titel im Voraus laden, damit die Grafikkarte nie auf das WLAN wartet."""
+        gemeldet = 0.0
+        while not self.ende.is_set():
+            try:
+                if self.bereit.full() or self.erneuern:
+                    if time.time() - gemeldet > 60:       # „ich bin noch da“ – sonst fängt der Zynthian selbst an zu rechnen
+                        self.z.frage("/api/stems/pc/naechster?nur_melden=1&wer=" + urllib.parse.quote(self.wer))
+                        gemeldet = time.time()
+                    self.ende.wait(2)
+                    continue
+                a = self.z.frage("/api/stems/pc/naechster?wer=" + urllib.parse.quote(self.wer))
+                gemeldet = time.time()
+                self.erreichbar = True
+            except Fehler as f:
+                self.erreichbar = False
+                self.meldung = f"{f} – ich versuche es weiter"
+                self.ende.wait(10)
+                continue
+            if a.get("version") and a["version"] != VERSION:
+                self.erneuern = True
+                continue
+            if not a.get("auftrag") or a["auftrag"] in self.gescheitert:
+                self.meldung = ("Pause: " + a["pause"]) if a.get("pause") else \
+                    "Nichts zu tun – ich warte auf neue Titel (in der Zentrale: Musik → „≋ Stems erzeugen“)"
+                self.ende.wait(30 if not EINMAL else 0.5)
+                continue
+            self.meldung = ""
+            ordner = os.path.join(ARBEIT, a["auftrag"])
+            try:
+                shutil.rmtree(ordner, ignore_errors=True)
+                os.makedirs(ordner)
+                quelle = os.path.join(ordner, "quelle" + os.path.splitext(a["name"])[1])
+                self.z.holen("/api/stems/pc/quelle?auftrag=" + a["auftrag"], quelle, a.get("groesse", 0))
+            except Exception as f:
+                shutil.rmtree(ordner, ignore_errors=True)
+                self.abgeben(a, f)
+                continue
+            self.zaehle(1)
+            self.bereit.put((a, quelle, ordner))
+
+    def sender(self):
+        """Stem-Datei bauen und abliefern – läuft neben dem Trennen her."""
+        while True:
+            stueck = self.raus.get()
+            if stueck is None:
+                return
+            a, quelle, ordner, spuren, t_trenn = stueck
+            try:
+                stem = stem_bauen(quelle, spuren, os.path.join(ordner, "stem.mp4"))
+                mb = os.path.getsize(stem) / 1e6
+                self.z.schicken("/api/stems/pc/stem?auftrag=" + a["auftrag"], stem)
+                self.fertig += 1
+                sag(f"✓ {a['name']} – getrennt in {t_trenn:.0f} s, {mb:.0f} MB beim Zynthian abgeliefert")
+            except Exception as f:
+                self.abgeben(a, f)
+            finally:
+                shutil.rmtree(ordner, ignore_errors=True)
+                self.zaehle(-1)
+                self.raus.task_done()
+
+    def trennen_schleife(self):
+        """Die Hauptarbeit: einen bereitliegenden Titel nach dem anderen auf der Grafikkarte zerlegen."""
+        gezeigt = ""
+        while True:
+            try:
+                a, quelle, ordner = self.bereit.get(timeout=1)
+            except queue.Empty:
+                if self.erneuern and self.unterwegs == 0:
+                    sag("Es gibt eine neue Fassung dieses Programms – sie wird geholt …")
+                    return 3
+                if self.meldung and self.meldung != gezeigt and self.unterwegs == 0:
+                    gezeigt = self.meldung
+                    sag(gezeigt)
+                if EINMAL and self.unterwegs == 0 and (self.meldung or self.fertig or self.gescheitert):
+                    return 0 if self.erreichbar else 1
+                continue
+            gezeigt = ""
+            sag(f"♪ {a['name']}" + (f"   ({self.bereit.qsize()} weitere liegen schon bereit)" if self.bereit.qsize() else ""))
+            t0 = time.time()
+            try:
+                spuren = trennen(quelle, ordner, self.geraet)
+            except Exception as f:
+                shutil.rmtree(ordner, ignore_errors=True)
+                self.abgeben(a, f)
+                self.zaehle(-1)
+                continue
+            self.raus.put((a, quelle, ordner, spuren, time.time() - t0))
+
+    def lauf(self):
+        shutil.rmtree(ARBEIT, ignore_errors=True)         # Reste eines abgebrochenen Laufs
+        os.makedirs(ARBEIT, exist_ok=True)
+        threading.Thread(target=self.holer, daemon=True).start()
+        s_ = threading.Thread(target=self.sender, daemon=True)
+        s_.start()
+        try:
+            return self.trennen_schleife()
+        finally:
+            self.ende.set()
+            self.raus.put(None)
+            s_.join(timeout=120)
+            shutil.rmtree(ARBEIT, ignore_errors=True)
+            os.makedirs(ARBEIT, exist_ok=True)
 
 
 def main():
@@ -202,58 +325,34 @@ def main():
     geraet, geraet_name = ("cpu", "Probe") if PROBE else geraet_waehlen()
     sag(f"Gerechnet wird mit: {geraet_name}" + ("" if geraet == "cuda" or PROBE else "  (keine NVIDIA-Grafikkarte gefunden – es geht, dauert aber länger)"))
     wer = platform.node() or "PC"
-    still = 0
-    letzte_meldung = ""
-    gescheitert = set()
-    while True:
+    versuche = 0
+    while True:                                           # erst die Verbindung klären (Adresse, PIN) – danach läuft alles von selbst
         if not adresse:
             adresse = input("Adresse des Zynthian (steht in der Zentrale, z. B. 192.168.1.50:8091): ").strip()
             continue
         z = Zynthian(adresse, e.get("pin", ""))
         try:
-            a = z.frage("/api/stems/pc/naechster?wer=" + urllib.parse.quote(wer))
+            z.frage("/api/stems/pc/naechster?nur_melden=1&wer=" + urllib.parse.quote(wer))
+            break
         except PinNoetig:
             e["pin"] = input("PIN der Zentrale: ").strip()
             merken(e)
-            continue
         except Fehler as f:
-            still += 1
-            if still == 2 and e.get("adresse") and e["adresse"] != adresse:
-                adresse = e["adresse"]                       # der Starter kennt nur die alte Adresse → die zuletzt gemerkte nehmen
+            versuche += 1
+            if versuche == 2 and e.get("adresse") and e["adresse"] != adresse:
+                adresse = e["adresse"]                    # der Starter kennt nur die alte Adresse → die zuletzt gemerkte nehmen
                 continue
-            if letzte_meldung != str(f):
-                sag(f"{f} – ich versuche es weiter (Adresse: {adresse})")
-                letzte_meldung = str(f)
-            if still == 6 and not EINMAL:                    # eine Minute nichts: vielleicht hat der Zynthian eine neue Adresse
-                neu = input("Andere Adresse eingeben (oder Eingabe = weiter warten): ").strip()
-                if neu:
-                    adresse = neu
-                still = 0
+            sag(f"{f} (Adresse: {adresse})")
             if EINMAL:
                 return 1
-            time.sleep(10)
-            continue
-        still = 0
-        if e.get("adresse") != adresse:
-            e["adresse"] = adresse
-            merken(e)
-        if a.get("version") and a["version"] != VERSION:
-            sag("Es gibt eine neue Fassung dieses Programms – sie wird geholt …")
-            return 3                                         # der Starter holt das Skript neu und startet wieder
-        if a.get("auftrag") and a["auftrag"] not in gescheitert:
-            letzte_meldung = ""
-            if not ein_titel(z, a, geraet):
-                gescheitert.add(a["auftrag"])
-            if EINMAL:
-                return 0
-            continue
-        meldung = ("Pause: " + a["pause"]) if a.get("pause") else "Nichts zu tun – ich warte auf neue Titel (in der Zentrale: Musik → „≋ Stems erzeugen“)"
-        if meldung != letzte_meldung:
-            sag(meldung)
-            letzte_meldung = meldung
-        if EINMAL:
-            return 0
-        time.sleep(30)
+            neu = input("Andere Adresse eingeben – oder nur Eingabe drücken, um es noch einmal zu versuchen: ").strip()
+            adresse = neu or adresse
+    if e.get("adresse") != adresse:
+        e["adresse"] = adresse
+        merken(e)
+    sag(f"Verbunden mit dem Zynthian ({adresse}). Dieses Fenster einfach offen lassen.")
+    sag()
+    return Werk(z, wer, geraet).lauf()
 
 
 if __name__ == "__main__":

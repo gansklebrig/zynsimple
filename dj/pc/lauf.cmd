@@ -14,6 +14,8 @@ if exist arbeit rmdir /s /q arbeit 2>nul
 
 :skript
 curl -fsS -m 20 -o zynstems.py.neu "http://%ADR%/pc/zynstems.py" && move /y zynstems.py.neu zynstems.py >nul
+curl -fsS -m 20 -o stemdatei.py.neu "http://%ADR%/pc/stemdatei.py" && move /y stemdatei.py.neu stemdatei.py >nul
+if not exist stemdatei.py if exist zynstems.py del zynstems.py
 if not exist zynstems.py (
   echo Der Zynthian ist unter %ADR% nicht erreichbar und das Programm wurde noch nie geladen.
   echo Bitte den Zynthian einschalten und diese Datei noch einmal starten.

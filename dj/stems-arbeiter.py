@@ -21,7 +21,6 @@ import re
 import shutil
 import signal
 import sqlite3
-import struct
 import subprocess
 import sys
 import tempfile
@@ -38,9 +37,10 @@ STATUS = "/tmp/zynsimple-stems.json"
 GEMERKT = os.environ.get("ZS_STEMS_GEMERKT", os.path.join(DATEN, ".stems-erledigt.json"))
 KISTE = "Stems vorbereiten"
 ENDUNGEN = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".aif", ".aiff", ".opus")
-# Farben der Spuren in Mixxx – ohne Blau
-STEMS = [("Drums", "#E0445E"), ("Bass", "#E8B04A"), ("Melodie", "#34C78A"), ("Vocals", "#FF8A3D")]
-DEMUCS_NAMEN = ["drums", "bass", "other", "vocals"]
+# Bau der Stem-Datei (Spurnamen, Farben, Verzeichnis): gemeinsam mit dem PC-Programm in dj/pc/stemdatei.py
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pc"))
+import stemdatei  # noqa: E402
+from stemdatei import DEMUCS_NAMEN  # noqa: E402
 
 status = {"aktiv": True, "pause": False, "warteschlange": 0, "fertig_heute": 0, "aktuell": "", "prozent": 0.0,
           "eta_s": None, "fehler": None, "letzte": [], "t": 0}
@@ -241,60 +241,6 @@ def dauer(p):
         return 0.0
 
 
-def boxen(data, start, ende):
-    """Top-Level-Boxen eines MP4-Bereichs: [(typ, anfang, groesse)]"""
-    out, i = [], start
-    while i + 8 <= ende:
-        size, typ = struct.unpack(">I4s", data[i:i + 8])
-        kopf = 8
-        if size == 1:
-            size = struct.unpack(">Q", data[i + 8:i + 16])[0]
-            kopf = 16
-        elif size == 0:
-            size = ende - i
-        out.append((typ.decode("latin-1"), i, size, kopf))
-        i += size
-    return out
-
-
-def manifest_einfuegen(pfad):
-    """NI-Stem-Manifest (Box „stem“ in moov/udta) anhängen. ffmpeg schreibt moov ans Dateiende, darum verschiebt
-    das Einfügen keine Audiodaten und die Offsets bleiben gültig."""
-    manifest = {
-        "version": 1,
-        "mastering_dsp": {
-            "compressor": {"enabled": False, "input_gain": 0.5, "output_gain": 0.5, "threshold": 0, "dry_wet": 50,
-                           "attack": 0.003, "release": 0.3, "ratio": 3, "hp_cutoff": 300},
-            "limiter": {"enabled": False, "threshold": 0, "ceiling": -0.35, "release": 0.05},
-        },
-        "stems": [{"name": n, "color": c} for n, c in STEMS],
-    }
-    js = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
-    stem_box = struct.pack(">I", 8 + len(js)) + b"stem" + js
-    with open(pfad, "rb") as f:
-        data = bytearray(f.read())
-    top = boxen(data, 0, len(data))
-    moov = next((b for b in top if b[0] == "moov"), None)
-    if not moov or moov[1] + moov[2] != len(data) or moov[3] != 8:
-        raise RuntimeError("moov steht nicht am Dateiende – Manifest nicht einfügbar")
-    _, m_anf, m_gr, _ = moov
-    kinder = boxen(data, m_anf + 8, m_anf + m_gr)
-    udta = next((b for b in kinder if b[0] == "udta"), None)
-    if udta and udta[3] == 8:
-        _, u_anf, u_gr, _ = udta
-        ende_udta = u_anf + u_gr
-        data[ende_udta:ende_udta] = stem_box
-        struct.pack_into(">I", data, u_anf, u_gr + len(stem_box))
-        struct.pack_into(">I", data, m_anf, m_gr + len(stem_box))
-    else:
-        neu = struct.pack(">I", 8 + len(stem_box)) + b"udta" + stem_box
-        data.extend(neu)
-        struct.pack_into(">I", data, m_anf, m_gr + len(neu))
-    with open(pfad + ".neu", "wb") as f:
-        f.write(data)
-    os.replace(pfad + ".neu", pfad)
-
-
 def demucs_laufen(quelle, tmp, sekunden):
     """Demucs mit niedriger Priorität; pausiert, solange das DJ-Pult läuft. Liefert den Ordner mit den 4 WAVs."""
     py = os.path.join(VENV, "bin", "python")
@@ -394,7 +340,14 @@ def pc_eingang_abarbeiten(erledigt_jetzt):
             return True                                   # Titel inzwischen geändert oder weg → Lieferung verwerfen
         schreiben(pause=False, grund="", aktuell=name, prozent=99.0, eta_s=5, fehler=None)
         t0 = time.monotonic()
-        ziel = stem_packen(quelle, [os.path.join(ordner, n + ".flac") for n in DEMUCS_NAMEN])
+        fertig = os.path.join(ordner, "stem.mp4")
+        if os.path.exists(fertig):                        # der PC hat die Stem-Datei schon gebaut → nur noch ablegen
+            os.makedirs(AUSGABE, exist_ok=True)
+            ziel = ziel_fuer(quelle)
+            shutil.move(fertig, ziel + ".teil")
+            os.replace(ziel + ".teil", ziel)
+        else:                                             # ältere PC-Fassung: vier Spuren → hier zusammenbauen
+            ziel = stem_packen(quelle, [os.path.join(ordner, n + ".flac") for n in DEMUCS_NAMEN])
         e[schl] = {"ziel": ziel, "t": int(time.time()), "sek": int(time.monotonic() - t0), "pc": auftrag.get("wer") or True}
         status["fertig_heute"] += 1
         status["letzte"] = ([f"✓ {name} (vom PC)"] + status["letzte"])[:5]
@@ -436,17 +389,7 @@ def stem_packen(quelle, spuren):
                 raise RuntimeError(f"Spur fehlt: {os.path.basename(s)}")
         ziel = ziel_fuer(quelle)
         zwischen = os.path.join(tmp, "stem.mp4")
-        cmd = ["nice", "-n", "19", "ffmpeg", "-v", "error", "-y", "-i", quelle]
-        for s in spuren:
-            cmd += ["-i", s]
-        cmd += ["-map", "0:a:0", "-map", "1:a", "-map", "2:a", "-map", "3:a", "-map", "4:a",
-                "-c:a", "aac", "-b:a", "256k", "-ar", "44100", "-ac", "2", "-map_metadata", "0",
-                "-disposition:a:0", "default", "-disposition:a:1", "0", "-disposition:a:2", "0",
-                "-disposition:a:3", "0", "-disposition:a:4", "0", zwischen]
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode != 0:
-            raise RuntimeError("ffmpeg: " + (r.stderr.strip().splitlines() or ["?"])[-1][:160])
-        manifest_einfuegen(zwischen)
+        stemdatei.bauen(["nice", "-n", "19", "ffmpeg"], quelle, spuren, zwischen)
         shutil.move(zwischen, ziel + ".teil")
         os.replace(ziel + ".teil", ziel)
         return ziel

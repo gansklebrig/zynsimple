@@ -116,9 +116,32 @@ def aufraeumen():
             shutil.rmtree(ordner, ignore_errors=True)
 
 
-def naechster(wer=""):
-    """Der PC fragt nach Arbeit. → {"auftrag": Kennung oder None, "name", "groesse", "wartend", "pause", "version"}"""
+STEM_MAX = 700 * 1024 * 1024
+
+
+def stem_ziel(h):
+    """Wohin eine vom PC fertig gebaute Stem-Datei gehört (der Stem-Dienst legt sie dann nur noch ab)."""
+    _auftrag(h)
+    return os.path.join(EINGANG, h, "stem.mp4")
+
+
+def stem_fertig(h):
+    pfad = os.path.join(EINGANG, h, "stem.mp4")
+    with open(pfad, "rb") as f:
+        kopf = f.read(12)
+    if len(kopf) < 12 or kopf[4:8] != b"ftyp":
+        os.remove(pfad)
+        raise Fehler("Das ist keine Stem-Datei")
+    open(os.path.join(EINGANG, h, "fertig"), "w").close()
+    return True
+
+
+def naechster(wer="", nur_melden=False):
+    """Der PC fragt nach Arbeit. → {"auftrag": Kennung oder None, "name", "groesse", "wartend", "pause", "version"}
+    nur_melden: nur „ich bin noch da“ (während der PC rechnet und gerade keinen neuen Titel braucht)."""
     _melden(wer)
+    if nur_melden:
+        return {"auftrag": None, "wartend": 0, "pause": "", "version": version()}
     a = arbeiter()
     antwort = {"auftrag": None, "wartend": 0, "pause": "", "version": version()}
     if os.path.exists(a.AUFTRITT):
