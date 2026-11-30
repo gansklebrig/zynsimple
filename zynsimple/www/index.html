@@ -371,7 +371,7 @@
       Tracks in die Mixxx-Kiste <b>„Stems vorbereiten“</b> ziehen oder per WLAN in den Ordner <code>Stems erzeugen</code> legen –
       der Zynthian zerlegt sie im Hintergrund (pausiert beim Auflegen).</p>
     <p id="st-info"></p>
-    <div class="line"><button class="btn sec" id="st-m26" style="display:none">Mixxx 2.6 einbauen (1–2 h)</button>
+    <div class="line"><button class="btn sec" id="st-m26" style="display:none">Mixxx 2.6 einbauen</button>
       <button class="btn sec" id="st-ein" style="display:none">Stem-Werkzeug einrichten (≈ 1 GB)</button>
       <button class="btn sec" id="st-toggle" style="display:none">Pause</button></div>
     <div class="line" id="dj-smb" style="display:none"><button class="btn sec" id="dj-smb-go">WLAN-Ordner einrichten</button></div>
@@ -818,8 +818,8 @@
       document.getElementById('dj-smb').style.display = d.eingerichtet && !d.samba ? '' : 'none';
       const b26 = d.mixxx26_bau || {}, st = d.stems || {}, info = [];
       if (d.mixxx26) info.push('Mixxx 2.6 ✓');
-      else if (b26.laeuft) info.push('Mixxx 2.6 wird gebaut: ' + b26.prozent + ' % · ' + b26.schritt + (b26.detail ? ' · ' + b26.detail : ''));
-      else if (b26.fehler) info.push('Mixxx 2.6: ' + b26.fehler);
+      else if (b26.laeuft) info.push('Mixxx 2.6 wird eingebaut: ' + b26.prozent + ' % · ' + b26.schritt + (b26.detail ? ' · ' + b26.detail : ''));
+      else if (b26.fehler) info.push('Mixxx 2.6: ' + b26.fehler + (b26.grund ? ' (' + b26.grund + ')' : ''));
       if (!st.bereit) info.push(st.install && st.install.laeuft ? 'Stem-Werkzeug wird eingerichtet: ' + (st.install.detail || '…') : 'Stem-Werkzeug noch nicht eingerichtet');
       else if (!st.an) info.push('Stems: ausgeschaltet');
       else if (st.pause) info.push('Stems: pausiert (DJ-Pult läuft)');
@@ -871,7 +871,7 @@
     toast(r.error || r.message, 5000);
   };
   const djAkt = async (a, frage, msg) => { if (frage && !confirm(frage)) return; await api('/api/dj', { aktion: a }).catch(() => {}); toast(msg, 5000); setTimeout(djCheck, 1500); };
-  document.getElementById('st-m26').onclick = () => djAkt('mixxx26', 'Mixxx 2.6 auf dem Zynthian bauen? Dauert 1–2 Stunden, braucht Internet und 6 GB Platz. Der Zynthian bleibt währenddessen bedienbar, kann aber träger sein.', 'Mixxx 2.6 wird gebaut – Fortschritt hier und am Zynthian (Einstellungen → DJ-Pult)');
+  document.getElementById('st-m26').onclick = () => djAkt('mixxx26', 'Mixxx 2.6 einbauen? Lädt das fertige Paket – wenige Minuten, braucht Internet und 1 GB Platz.', 'Mixxx 2.6 wird eingebaut – Fortschritt hier und am Zynthian (Einstellungen → DJ-Pult)');
   document.getElementById('st-ein').onclick = () => djAkt('stems-einrichten', 'Stem-Werkzeug einrichten? Lädt ca. 1 GB aus dem Internet.', 'Stem-Werkzeug wird eingerichtet');
   document.getElementById('st-toggle').onclick = () => djAkt('stems-umschalten', null, 'Umgeschaltet');
   setInterval(() => { if (tab === 'extras') djCheck(); }, 5000);

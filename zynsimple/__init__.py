@@ -821,7 +821,7 @@ def start_import(zyngui, *a, auswahl=None, **k):
 
 
 AUFGABEN = {
-    "mixxx26": "Mixxx 2.6 mit Stems wird gebaut",
+    "mixxx26": "Mixxx 2.6 mit Stems wird eingebaut",
     "stems-einrichten": "Stem-Werkzeug wird eingerichtet",
     "stems": "Stems vorbereiten",
 }

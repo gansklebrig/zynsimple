@@ -35,6 +35,7 @@ jobs:
           python3 tests/start_test.py
           bash tests/dienst_test.sh
           bash tests/altlasten_test.sh
+          bash tests/mixxx26_test.sh
           node tests/mapping_test.js
           python3 tests/zentrale_test.py
           python3 tests/zentrale_extra_test.py

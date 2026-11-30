@@ -4145,10 +4145,10 @@ class zynsimple_screen(zynthian_gui_base):
                         from . import fortschritt as fs_
                         g = [w for _, w in st["schritte"]]
                         p = 100 * (sum(g[:st["schritt"]]) + g[st["schritt"]] * st["teil"]) / sum(g)
-                        return ("Mixxx 2.6 wird gebaut", f"{int(p)} % · {st['schritte'][st['schritt']][0]} · {st['detail']}",
+                        return ("Mixxx 2.6 wird eingebaut", f"{int(p)} % · {st['schritte'][st['schritt']][0]} · {st['detail']}",
                                 "Anzeigen", True, False)
-                    return ("Mixxx 2.6 mit Stems (Beta)", "einmalig auf dem Zynthian bauen · 1–2 Stunden · Internet, 6 GB frei"
-                            + (f" · letzter Versuch: {st['fehler']}" if st.get("fehler") else ""), "Einbauen", True, False)
+                    return ("Mixxx 2.6 mit Stems (Beta)", "fertiges Paket laden · wenige Minuten · Internet, 1 GB frei"
+                            + (f" · letzter Versuch: {st['fehler']}" + (f" ({st['grund']})" if st.get("grund") else "") if st.get("fehler") else ""), "Einbauen", True, False)
                 if not dj.stems_bereit():
                     st = dj.stems_install_stand()
                     if st["laeuft"]:
@@ -4580,7 +4580,7 @@ class zynsimple_screen(zynthian_gui_base):
                     st = dj.mixxx26_stand()
                     if not st["laeuft"] and self.set_armed.get("m26", 0) < time.monotonic():
                         self.set_armed["m26"] = time.monotonic() + 4
-                        self._flash("Dauert 1–2 Stunden, braucht Internet – zum Starten nochmal tippen")
+                        self._flash("Lädt das fertige Paket (wenige Minuten, braucht Internet) – zum Starten nochmal tippen")
                     else:
                         start_aufgabe(self.zyngui, "mixxx26", starten=not st["laeuft"])
                         return

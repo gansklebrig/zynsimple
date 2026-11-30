@@ -63,14 +63,16 @@ jobs:
         shell: bash
         run: |
           set -e
-          cmake --install bau --strip
+          cmake --install bau --strip > installieren.log
+          tail -3 installieren.log
+          export QT_QPA_PLATFORM=offscreen   # ohne Bildschirm
           /opt/mixxx-2.6/bin/mixxx --version
           # Welche Pakete braucht das fertige Programm zum Laufen? (aus den Bibliotheken abgelesen)
           for B in $(ldd /opt/mixxx-2.6/bin/mixxx | awk '/=> \//{print $3}'); do
             dpkg -S "$B" 2>/dev/null || dpkg -S "$(readlink -f "$B")" 2>/dev/null || dpkg -S "${B#/usr}" 2>/dev/null || echo "OHNE-PAKET: $B" >&2
           done | cut -d: -f1 | sort -u > pakete.txt
           # dazu, was Qt erst zur Laufzeit nachlädt (Datenbank, Bilder, Fenster)
-          printf '%s\n' libqt6sql6-sqlite libqt6svg6 qt6-qpa-plugins qt6-image-formats-plugins >> pakete.txt
+          printf '%s\n' libqt6sql6-sqlite libqt6svg6 qt6-qpa-plugins qt6-image-formats-plugins libxcb-cursor0 >> pakete.txt
           sort -u -o pakete.txt pakete.txt
           { echo "mixxx=$(git -C quelle rev-parse HEAD)"
             echo "version=$(/opt/mixxx-2.6/bin/mixxx --version | head -1)"
@@ -95,38 +97,45 @@ jobs:
             bau.log
 
   probe:
-    # Wie auf dem Zynthian: frisches System, nur die Laufzeit-Pakete, auspacken, starten.
+    # Wie auf dem Zynthian: frisches System, dann genau das Skript, das auch der Zynthian benutzt
+    # (dj/mixxx26-holen.sh) – laden, prüfen, Pakete, auspacken, Startprobe. Danach 25 Sekunden wirklich laufen lassen.
     needs: bauen
     runs-on: ubuntu-24.04-arm
     container: debian:trixie
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: mixxx26
-      - name: Auspacken und starten
+          path: paket
+      - name: Einbauen wie am Zynthian
         shell: bash
         run: |
-          set -e
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -q
-          apt-get install -y -q --no-install-recommends xz-utils $(cat pakete.txt)
-          apt-get install -y -q --no-install-recommends xvfb xauth libgl1-mesa-dri procps
-          [ "$(sha256sum "$PAKET" | cut -d' ' -f1)" = "$(cat "$PAKET.sha256")" ]
-          tar -C /opt -xJf "$PAKET"
-          /opt/mixxx-2.6/bin/mixxx --version
-          if ldd /opt/mixxx-2.6/bin/mixxx | grep "not found"; then echo "::error::Bibliotheken fehlen"; exit 1; fi
-          # 25 Sekunden wirklich laufen lassen (ohne Soundkarte, mit Bild im Speicher)
-          mkdir -p /tmp/einst /tmp/musik
+          apt-get install -y -q --no-install-recommends curl xz-utils ca-certificates util-linux
+          export ZS_DJ_DATEN=/tmp/dj ZS_M26_LOG=/tmp/mixxx26.log ZS_M26_URL="file://$PWD/paket" ZS_M26_SPERRE=/tmp/sperre ZS_M26_DIAG=/tmp/diagnose
+          mkdir -p /tmp/dj
+          bash dj/mixxx26-holen.sh || true
+          grep -v -E "^(LADEN|pmstatus|dlstatus|Get:|Selecting|Preparing|Unpacking|Setting up)" /tmp/mixxx26.log | tail -40
+          tail -1 /tmp/mixxx26.log | grep -q "^FERTIG" || { echo "::error::Einbau wie am Zynthian gescheitert"; cat /tmp/diagnose/* 2>/dev/null | head -80; exit 1; }
+          test -x /opt/mixxx-2.6/bin/mixxx
+      - name: 25 Sekunden laufen lassen
+        shell: bash
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install -y -q --no-install-recommends xvfb xauth libgl1-mesa-dri procps >/dev/null
+          mkdir -p /tmp/einst
           set +e
           HOME=/tmp/heim timeout 25 xvfb-run -a /opt/mixxx-2.6/bin/mixxx --settingsPath /tmp/einst --resourcePath /opt/mixxx-2.6/share/mixxx > lauf.log 2>&1
           CODE=$?
           set -e
-          tail -40 lauf.log; cat /tmp/einst/mixxx.log 2>/dev/null | tail -60
+          tail -30 lauf.log; tail -40 /tmp/einst/mixxx.log 2>/dev/null || true
           # 124 = lief bis zum Ende der Probezeit (so soll es sein); alles andere = vorher beendet oder abgestürzt
           if [ "$CODE" != 124 ]; then echo "::error::Mixxx 2.6 hat sich in der Probe selbst beendet (Code $CODE)"; exit 1; fi
-          if grep -i -E "driver not loaded|could not find the Qt platform plugin" lauf.log /tmp/einst/mixxx.log 2>/dev/null; then
-            echo "::error::Qt-Teile fehlen im Paket-Verzeichnis"; exit 1; fi
+          if grep -i -E "driver not loaded|could not load the Qt platform plugin" lauf.log /tmp/einst/mixxx.log 2>/dev/null; then
+            echo "::error::Qt-Teile fehlen in der Paketliste"; exit 1; fi
 
   ablegen:
     needs: [bauen, probe]

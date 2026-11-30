@@ -825,7 +825,7 @@ def stems_befehl(was):
         if dj.mixxx26_da():
             return "Mixxx 2.6 ist schon eingebaut"
         dj.mixxx26_starten()
-        return "Mixxx 2.6 wird gebaut – braucht Internet und 2–4 Stunden; das Gerät bleibt dabei bedienbar"
+        return "Mixxx 2.6 wird eingebaut – lädt das fertige Paket, braucht Internet und wenige Minuten"
     raise ValueError("unbekannt")
 
 

@@ -80,7 +80,7 @@ def make_handler(bridge, pin):
                 st["mixxx26"] = dj.mixxx26_da()
                 m = dj.mixxx26_stand()
                 g = [w for _, w in m["schritte"]]
-                st["mixxx26_bau"] = {"laeuft": m["laeuft"], "fehler": m["fehler"], "detail": m["detail"],
+                st["mixxx26_bau"] = {"laeuft": m["laeuft"], "fehler": m["fehler"], "detail": m["detail"], "grund": m.get("grund", ""),
                                      "schritt": m["schritte"][m["schritt"]][0],
                                      "prozent": int(100 * (sum(g[:m["schritt"]]) + g[m["schritt"]] * m["teil"]) / sum(g))}
                 st["stems"] = dj.stems_status()

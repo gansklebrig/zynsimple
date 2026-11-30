@@ -207,7 +207,7 @@
           <div class="reihe" style="margin-top:8px">
             <button id="st-einrichten" hidden>≋ Stem-Werkzeug einrichten</button>
             <button id="st-alle" hidden>≋ Ganze Bibliothek in Stems zerlegen</button>
-            <button id="st-mixxx26" hidden>◆ Mixxx 2.6 bauen</button>
+            <button id="st-mixxx26" hidden>◆ Mixxx 2.6 einbauen</button>
             <button data-geh="musik">Titel auswählen → „≋ Stems erzeugen“</button>
           </div>
           <div class="klein">Stems brauchen das Stem-Werkzeug (≈ 1 GB) und Mixxx 2.6. Mit Stems regeln im DJ-Pult Höhen, Mitten,
@@ -670,7 +670,8 @@ async function stemsLaden() {
   $("#stems-werte").innerHTML =
     `<span>Stem-Werkzeug</span><b>${s.bereit ? "eingerichtet ✓" : (e.laeuft ? "wird eingerichtet …" : (e.fehler ? "Fehler: " + esc(e.fehler) + (e.grund ? "<br><span class='klein'>" + esc(e.grund) + "</span>" : "") +
       "<br><span class='klein'>Ein Bericht ging an die Diagnose – „Stem-Werkzeug einrichten“ versucht es neu.</span>" : "noch nicht eingerichtet"))}</b>` +
-    `<span>Mixxx 2.6</span><b>${s.mixxx26 ? "eingebaut ✓" : (m.laeuft ? "wird gebaut …" : (m.fehler ? "Fehler: " + esc(m.fehler) : "noch nicht – ohne spielt Mixxx Stem-Titel nur als normale Titel"))}</b>`;
+    `<span>Mixxx 2.6</span><b>${s.mixxx26 ? "eingebaut ✓" : (m.laeuft ? "wird eingebaut …" : (m.fehler ? "Fehler: " + esc(m.fehler) + (m.grund ? "<br><span class='klein'>" + esc(m.grund) + "</span>" : "") +
+      "<br><span class='klein'>Ein Bericht ging an die Diagnose – „Mixxx 2.6 einbauen“ versucht es neu.</span>" : "noch nicht – ohne spielt Mixxx Stem-Titel nur als normale Titel"))}</b>`;
   $("#st-alle").hidden = !s.bereit;
   $("#st-einrichten").hidden = s.bereit || e.laeuft; $("#st-mixxx26").hidden = s.mixxx26 || m.laeuft;
   const lauf = e.laeuft ? e : (m.laeuft ? m : null);

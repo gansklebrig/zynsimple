@@ -73,6 +73,24 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.73 – Mixxx 2.6 kommt fertig gebaut von GitHub
+
+- **Kein stundenlanges Bauen mehr.** „Mixxx 2.6 einbauen“ (Zentrale → Stems, Handy-Seite oder am Zynthian unter
+  Einstellungen → DJ-Pult) lädt jetzt ein fertiges Paket von GitHub, prüft es, packt es aus und startet es einmal zur
+  Probe. Das dauert wenige Minuten statt 1–2 Stunden; nötig sind Internet und rund 1 GB freier Platz.
+- **Warum der Bau bisher mit „Bau abgebrochen“ endete:** Ein mitgelieferter Baustein von Mixxx (Export für
+  Denon-Geräte) lässt sich mit dem Compiler dieses Systems nicht übersetzen. Er ist jetzt abgeschaltet – am DJ-Pult
+  fehlt dadurch nichts.
+- **Abgebrochen? Einfach nochmal tippen.** Ein halber Download wird fortgesetzt, ein beschädigtes Paket neu geladen.
+  Das bisherige Mixxx bleibt stehen, bis das neue geprüft ist.
+- **Aufgeräumt wird von selbst:** Nach dem Einbau verschwinden die Installationsdatei und der Quellcode vom früheren
+  Bauversuch (mehrere GB).
+- **Fehler sind sichtbar:** Der Grund steht direkt neben „Fehler: …“, das Protokoll liegt auf der Karte (übersteht den
+  Neustart), und ein Bericht `mixxx26-fehler-…` geht mit den anderen Meldungen an die Diagnose.
+- Im **Auftritts-Modus** wird nichts geladen.
+- Nur wenn es für das System kein fertiges Paket gibt, baut der Zynthian wie früher selbst.
+- Das Paket baut GitHub selbst (Action „Mixxx 2.6 bauen“) und probiert es vor dem Ablegen auf einem frischen System aus.
+
 ## Neu in Version 6.72 – Neue Gans, Nacht-Bild sofort, danach ausschalten, ♪-Knopf weg
 
 - **Die Gans** steht jetzt groß im **schwarzen Anzug** da – lange Arme und Beine, schwere Goldketten mit Medaillon,
@@ -1194,9 +1212,8 @@ Die gewählte Kachel hat einen hellgoldenen Rahmen. Sobald man den Bildschirm an
 Beim Auflegen lässt sich jede Spur einzeln stumm schalten, z. B. nur Drums und Bass unter die Handpan legen.
 
 **Einmal einrichten** (Einstellungen → DJ-Pult, oder am Handy unter Extras):
-1. **Mixxx 2.6 mit Stems → Einbauen.** Mixxx 2.6 gibt es für den Raspberry Pi nicht fertig, darum baut der Zynthian es selbst
-   aus dem Quellcode: **1–2 Stunden**, Internet und 6 GB freier Platz nötig. Der Zynthian bleibt bedienbar, kann aber träger sein.
-   Fortschritt mit echten Werten: Quellcode-MB, Pakete, „41 % der Dateien übersetzt“. Mixxx 2.6 ist noch eine Beta.
+1. **Mixxx 2.6 mit Stems → Einbauen.** Lädt das bei GitHub fertig gebaute Mixxx 2.6 (seit 6.73): wenige Minuten,
+   Internet und rund 1 GB freier Platz nötig. Fortschritt mit echten Werten („30 von 60 MB“).
 2. **Stems vorbereiten → Einrichten.** Lädt das KI-Werkzeug Demucs (ca. 1 GB).
 
 **Stems erzeugen:** Tracks in Mixxx in die Kiste **„Stems vorbereiten“** ziehen – oder per WLAN in den Ordner

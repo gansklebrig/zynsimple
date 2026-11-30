@@ -14,7 +14,7 @@
 #   zynsimple-dj installieren   Mixxx & Co. einmalig installieren (braucht Internet)
 #   zynsimple-dj einrichten     Dienst, Befehl und WLAN-Ordner nach einem ZynSimple-Update auffrischen
 #   zynsimple-dj stems-einrichten   Stem-Werkzeug (Demucs) installieren und den Hintergrund-Dienst starten
-#   zynsimple-dj mixxx26        Mixxx 2.6 (Beta, mit Stems) aus dem Quellcode bauen (1–2 Stunden)
+#   zynsimple-dj mixxx26        Mixxx 2.6 (mit Stems) einbauen: fertiges Paket von GitHub laden (sonst selbst bauen)
 #   zynsimple-dj samba          nur den WLAN-Ordner „MUSIK gekauft“ einrichten (Benutzer musik, Passwort gekauft)
 #   zynsimple-dj status | pruefen
 #
@@ -345,39 +345,9 @@ case "$1" in
     tail -2 "$SLOG"
     ;;
   mixxx26)
-    # Mixxx 2.6 (Beta, mit Stems) einmalig aus dem Quellcode bauen – dauert auf dem Pi 5 rund 1–2 Stunden
-    exec 9>/run/zynsimple-mixxx26.lock; flock -n 9 || { echo "Läuft schon."; exit 0; }
-    MLOG=/tmp/zynsimple-mixxx26.log
-    QUELLE=/zynthian/zynthian-my-data/dj/.mixxx-quelle
-    PREFIX=/opt/mixxx-2.6
-    {
-      echo "PHASE platz"
-      FREI=$(df -Pk /zynthian/zynthian-my-data | awk 'NR==2{print $4}')
-      [ "${FREI:-0}" -lt 6000000 ] && { echo "FEHLER Zu wenig Platz auf der SD-Karte (mind. 6 GB frei nötig)"; exit 1; }
-      echo "PHASE quelle"
-      if [ -d "$QUELLE/.git" ]; then
-        git -C "$QUELLE" fetch --progress --depth 1 origin 2.6 && git -C "$QUELLE" reset --hard FETCH_HEAD
-      else
-        rm -rf "$QUELLE"; git clone --progress --depth 1 --branch 2.6 https://github.com/mixxxdj/mixxx "$QUELLE"
-      fi || { echo "FEHLER Quellcode nicht ladbar (Internet?)"; exit 1; }
-      echo "PHASE pakete"
-      export DEBIAN_FRONTEND=noninteractive
-      command -v sudo >/dev/null || apt-get install -y -q sudo
-      (cd "$QUELLE" && LANG=C bash tools/debian_buildenv.sh setup) || { echo "FEHLER Bau-Pakete ließen sich nicht installieren"; exit 1; }
-      apt-get install -y -q --no-install-recommends libavformat-dev libavcodec-dev libavutil-dev libswresample-dev 2>/dev/null
-      echo "PHASE konfigurieren"
-      cmake -S "$QUELLE" -B "$QUELLE/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
-        -DOPTIMIZE=native -DFFMPEG=ON -DSTEM=ON -DBATTERY=OFF -DQT6=ON || { echo "FEHLER cmake"; exit 1; }
-      echo "PHASE bauen"
-      MEM=$(awk '/MemTotal/{print int($2/1024/1024)}' /proc/meminfo); J=2; [ "${MEM:-4}" -ge 7 ] && J=3
-      nice -n 15 cmake --build "$QUELLE/build" --parallel $J || { echo "FEHLER Bau abgebrochen"; exit 1; }
-      echo "PHASE installieren"
-      cmake --install "$QUELLE/build" || { echo "FEHLER Installation"; exit 1; }
-      # Quellcode-Baureste weg (spart Platz), Quellcode bleibt für schnelle Updates
-      rm -rf "$QUELLE/build/CMakeFiles" 2>/dev/null
-      echo "FERTIG $("$PREFIX/bin/mixxx" --version 2>/dev/null | head -1)"
-    } > "$MLOG" 2>&1
-    tail -1 "$MLOG"
+    # Mixxx 2.6 (mit Stems): lädt das bei GitHub fertig gebaute Paket (wenige Minuten); nur wenn es für dieses
+    # System keins gibt, wird selbst gebaut (1–2 Stunden). Alles Weitere steht in mixxx26-holen.sh.
+    exec bash "$SRC/mixxx26-holen.sh"
     ;;
   status)
     echo "installiert=$(mixxx_da && echo 1 || echo 0) aktiv=$(dj_aktiv && echo 1 || echo 0) imres=$(imres_da && echo 1 || echo 0)"
@@ -397,7 +367,7 @@ case "$1" in
     A=$(ls -1t "$MUSIK/_Diagnose"/mixxx-absturz-*.txt 2>/dev/null | head -n1)
     [ -n "$A" ] && { echo "== Letzter Mixxx-Absturz: $(basename "$A") =="; head -n1 "$A"; grep -i -E "critical|fatal|segment|abort|error|warning" "$A" | tail -15; }
     echo "== Installations-Log =="; tail -5 "$LOG" 2>/dev/null
-    echo "== Mixxx 2.6 =="; [ -x /opt/mixxx-2.6/bin/mixxx ] && /opt/mixxx-2.6/bin/mixxx --version 2>&1 | head -1; tail -3 /tmp/zynsimple-mixxx26.log 2>/dev/null
+    echo "== Mixxx 2.6 =="; [ -x /opt/mixxx-2.6/bin/mixxx ] && /opt/mixxx-2.6/bin/mixxx --version 2>&1 | head -1; tail -3 "$DEST/mixxx26.log" 2>/dev/null
     echo "== Stems =="; echo "Dienst: $(systemctl is-active zynsimple-stems 2>/dev/null)"; cat /tmp/zynsimple-stems.json 2>/dev/null; echo
     ;;
   *)

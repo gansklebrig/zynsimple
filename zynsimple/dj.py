@@ -268,7 +268,7 @@ def system(aktion):
 # Lange Hintergrund-Aufgaben: Mixxx 2.6 bauen, Stem-Werkzeug einrichten, Stems berechnen
 # ---------------------------------------------------------------------------------------------
 MIXXX26 = "/opt/mixxx-2.6/bin/mixxx"
-MIXXX26_LOG = "/tmp/zynsimple-mixxx26.log"
+MIXXX26_LOG = os.environ.get("ZS_M26_LOG", "/zynthian/zynthian-my-data/zynsimple/mixxx26.log")   # auf der Karte: übersteht den Neustart
 STEMS_PY = "/opt/zynsimple-stems/venv/bin/python"
 STEMS_INSTALL_LOG = "/zynthian/zynthian-my-data/zynsimple/stems-install.log"   # früher /tmp (zu klein, weg nach Neustart)
 STEMS_STATUS = "/tmp/zynsimple-stems.json"
@@ -304,33 +304,48 @@ def mixxx26_starten():
     _losgeloest(["mixxx26"])
 
 
+# Zwei Wege (siehe dj/mixxx26-holen.sh): das fertige Paket von GitHub laden – oder, wenn es für dieses System keins gibt, selbst bauen
 MIXXX26_SCHRITTE = [("Platz prüfen", 1), ("Quellcode laden", 7), ("Bau-Pakete", 12), ("Konfigurieren", 3),
                     ("Kompilieren", 75), ("Installieren", 2)]
+MIXXX26_SCHRITTE_FERTIG = [("Fertiges Paket suchen", 3), ("Laden", 55), ("Pakete", 27), ("Auspacken", 10), ("Startprobe", 5)]
 
 
 def mixxx26_stand():
     import re
     z = [x.strip() for x in _log(MIXXX26_LOG) if x.strip()]
-    st = {"schritte": MIXXX26_SCHRITTE, "schritt": 0, "teil": 0.0, "detail": "", "zeile": "",
+    weg = next((x[4:] for x in reversed(z) if x.startswith("WEG ")), "fertig")
+    bauen = weg == "bauen"
+    schritte = MIXXX26_SCHRITTE if bauen else MIXXX26_SCHRITTE_FERTIG
+    phasen = ["platz", "quelle", "pakete", "konfigurieren", "bauen", "installieren"] if bauen else \
+        ["f-suchen", "f-laden", "f-pakete", "f-auspacken", "f-probe"]
+    st = {"schritte": schritte, "schritt": 0, "teil": 0.0, "detail": "", "zeile": "", "weg": weg,
           "laeuft": _laeuft("/run/zynsimple-mixxx26.lock"), "fertig": mixxx26_da() and any(x.startswith("FERTIG") for x in z),
           "fehler": next((x[7:] for x in z if x.startswith("FEHLER")), None),
-          "grund": next((x[4:].strip()[:200] for x in reversed(z) if x.startswith("PIP ERROR") or x.startswith("PIP error")), "")}
-    phasen = ["platz", "quelle", "pakete", "konfigurieren", "bauen", "installieren"]
+          "grund": next((x[6:].strip()[:200] for x in reversed(z) if x.startswith("GRUND ")), ""),
+          "hinweis": next((x[8:].strip()[:160] for x in reversed(z) if x.startswith("HINWEIS ")), "")}
     idx = 0
-    for i, x in enumerate(z):
+    for x in z:
         if x.startswith("PHASE "):
             p = x[6:]
             if p in phasen:
                 idx = phasen.index(p)
                 st["schritt"], st["teil"], st["detail"] = idx, 0.0, ""
+                st.pop("_n", None)
+                st.pop("_k", None)
             continue
-        if idx == 1:
+        name = phasen[idx]
+        if name == "quelle":
             m = re.search(r"(Receiving objects|Resolving deltas):\s+(\d+)%.*?(?:,\s*([\d.]+\s*[KMG]iB))?(?:\s*\|\s*([\d.]+\s*[KMG]iB/s))?", x)
             if m:
                 pz = int(m.group(2)) / 100
                 st["teil"] = pz * 0.85 if m.group(1).startswith("Receiving") else 0.85 + pz * 0.15
                 st["detail"] = " · ".join(t.replace("iB", "B") for t in (m.group(3), m.group(4)) if t) or "Quellcode wird geladen"
-        elif idx == 2:
+        elif name == "f-laden":
+            m = re.match(r"LADEN (\d+) (\d+) (\d+)$", x)
+            if m:
+                st["teil"] = min(1.0, int(m.group(1)) / 100)
+                st["detail"] = f"{m.group(2)} von {m.group(3)} MB" if int(m.group(3)) else (f"{m.group(2)} MB" if int(m.group(2)) else "")
+        elif name in ("pakete", "f-pakete"):
             m = re.search(r"(\d+) upgraded, (\d+) newly installed", x)
             if m:
                 st["_n"] = int(m.group(1)) + int(m.group(2))
@@ -339,18 +354,18 @@ def mixxx26_stand():
                 if st.get("_n"):
                     st["teil"] = min(1.0, st["_k"] / (2 * st["_n"]))
                 st["detail"] = x[:90]
-        elif idx == 4:
+        elif name == "bauen":
             m = re.match(r"\[\s*(\d+)%\]\s*(.*)", x)
             if m:
                 st["teil"] = int(m.group(1)) / 100
                 st["detail"] = f"{m.group(1)} % der Dateien übersetzt"
                 st["zeile"] = re.sub(r"^Building CXX object .*?/src/", "src/", m.group(2))[-110:]
-        elif idx in (3, 5):
+        elif name in ("konfigurieren", "installieren", "f-auspacken", "f-probe"):
             st["zeile"] = x[-110:]
     st.pop("_n", None)
     st.pop("_k", None)
     if st["fertig"]:
-        st["schritt"], st["teil"], st["detail"] = len(MIXXX26_SCHRITTE) - 1, 1.0, "Mixxx 2.6 ist eingebaut"
+        st["schritt"], st["teil"], st["detail"] = len(schritte) - 1, 1.0, "Mixxx 2.6 ist eingebaut"
     return st
 
 
