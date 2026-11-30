@@ -73,9 +73,11 @@ jobs:
           done | cut -d: -f1 | sort -u > pakete.txt
           # dazu, was Qt erst zur Laufzeit nachlädt (Datenbank, Bilder, Fenster)
           printf '%s\n' libqt6sql6-sqlite libqt6svg6 qt6-qpa-plugins qt6-image-formats-plugins libxcb-cursor0 >> pakete.txt
+          # SVG-Bilder als eigenes Paket, wo es das gibt
+          if apt-cache show qt6-svg-plugins >/dev/null 2>&1; then echo qt6-svg-plugins >> pakete.txt; fi
           sort -u -o pakete.txt pakete.txt
           { echo "mixxx=$(git -C quelle rev-parse HEAD)"
-            echo "version=$(/opt/mixxx-2.6/bin/mixxx --version | head -1)"
+            echo "version=$(/opt/mixxx-2.6/bin/mixxx --version 2>/dev/null | grep -m1 -i mixxx)"
             echo "gebaut=$(date -u '+%F %T') UTC"
             echo "system=trixie arm64"
             echo "lauf=${GITHUB_RUN_NUMBER}"; } > stand.txt
