@@ -2,8 +2,9 @@
 """
 Nacht-Bild: Während Analyse und Stems laufen, steht im Mischpult eine Gans im schwarzen Anzug – menschliche Gestalt,
 lange Arme und Beine, schwere Goldketten und Medaillon. Sie nimmt ein Album, legt die Platte auf den Plattenspieler
-(dahinter stehen zwei große Boxen, die im Takt pumpen), hört nickend zu und stellt es dann ins passende Fach der
-Vitrine (Darkpsy, Hiphop, Downtempo, Bands, Jazz, Tekk).
+(dahinter stehen zwei große Boxen, die im Takt pumpen), hört nickend zu und stellt es dann in ein zufälliges Fach
+der Vitrine (Darkpsy, Hiphop, Downtempo, Bands, Jazz, Tekk). Links neben ihr liegt der Stapel, von dem sie jedes Album
+nimmt – er schrumpft mit dem Fortschritt: je weniger Alben übrig sind, desto weiter ist die Arbeit.
 
 Nur Tk-Grundformen (Linien, Ovale, Vielecke, Bögen), rund 170 Teile, 8 Bilder pro Sekunde – kostet kaum Rechenzeit.
 Farben aus der Glut-Familie, kein Blau.
@@ -90,7 +91,21 @@ def album(cv, x, y, g, nr, platte=0.45):
 
 
 FAECHER = ("Darkpsy", "Hiphop", "Downtempo", "Bands", "Jazz", "Tekk")
-ZYKLUS = 7.0            # Sekunden je Album: auflegen, anhören, einsortieren
+ZYKLUS = 8.0            # Sekunden je Album: vom Stapel nehmen, auflegen, anhören, einsortieren
+STAPEL_MAX = 16         # so viele Alben liegen am Anfang auf dem Stapel
+
+
+def _fach(n):
+    """Zufälliges Fach (0–5) für das n-te Album – fest je Album, damit das Bild nicht springt; nie zweimal dasselbe."""
+    def roh(k):
+        x = ((k + 11) * 0x9E3779B1) & 0xFFFFFFFF
+        x = ((x ^ (x >> 15)) * 0x85EBCA6B) & 0xFFFFFFFF
+        x = ((x ^ (x >> 13)) * 0xC2B2AE35) & 0xFFFFFFFF
+        return (x ^ (x >> 16)) >> 3
+    f = roh(n) % 6
+    if n > 0 and f == roh(n - 1) % 6:
+        f = (f + 1 + roh(n) % 4) % 6
+    return f
 
 
 def _weg(p, punkte):
@@ -103,9 +118,10 @@ def _weg(p, punkte):
     return punkte[-1][1][0], punkte[-1][1][1], 1.0
 
 
-def zeichnen(cv, x0, y0, w, h, t, kisten=FAECHER, arbeitet=True):
+def zeichnen(cv, x0, y0, w, h, t, kisten=FAECHER, arbeitet=True, anteil=None):
     """Szene in das Rechteck (x0, y0, w, h) zeichnen. t = Zeit in Sekunden (für die Bewegung).
-    kisten: Aufschriften der sechs Fächer (oben drei, unten drei)."""
+    kisten: Aufschriften der sechs Fächer (oben drei, unten drei).
+    anteil: Fortschritt 0–1 – so weit ist der Stapel links schon abgetragen (None = halb voll)."""
     s = min(w / 430.0, h / 430.0)
     gx, gy = x0 + w * 0.22, y0 + h * 0.95             # zwischen den Füßen
 
@@ -113,7 +129,7 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=FAECHER, arbeitet=True):
         return gx + dx * s, gy + dy * s
 
     phase = (t % ZYKLUS) / ZYKLUS if arbeitet else 0.05
-    spielt = arbeitet and 0.25 <= phase < 0.68          # die Platte liegt auf und läuft
+    spielt = arbeitet and 0.31 <= phase < 0.68          # die Platte liegt auf und läuft
     takt = math.sin(t * 2 * math.pi * 1.05) if spielt else 0.0     # Kopfnicken und Boxen (~63 BPM)
 
     # Licht hinter der Figur, damit der schwarze Anzug sich abhebt
@@ -135,7 +151,7 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=FAECHER, arbeitet=True):
 
     # ---------------- Vitrine (rechts): 2 Böden × 3 Fächer
     n_album = int(t // ZYKLUS) if arbeitet else 0
-    ziel = n_album % 6
+    ziel = _fach(n_album)
     rx0, rx1 = gx + 86 * s, gx + 300 * s
     ry0, ry1 = gy - 196 * s, gy
     fw, fh = (rx1 - rx0) / 3, (ry1 - ry0) / 2
@@ -166,7 +182,7 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=FAECHER, arbeitet=True):
     cv.create_rectangle(*P(140, -214), *P(214, -202), fill=HOLZ2, outline=GOLD, width=1)
     tx, ty = P(172, -217)
     _ov(cv, tx, ty, 27 * s, 9 * s, fill="#060504", outline=ANZUG_KANTE)                       # Teller
-    if 0.25 <= phase < 0.68 or not arbeitet:
+    if 0.31 <= phase < 0.68:
         _ov(cv, tx, ty - 1 * s, 24 * s, 8 * s, fill="#0b0908", outline="#3a2e24")             # die Platte
         _ov(cv, tx, ty - 1 * s, 8 * s, 2.8 * s, fill=HUELLEN[n_album % len(HUELLEN)][0], outline="")
         w_ = t * 2 * math.pi * 0.55 if spielt else 0.6                                       # dreht sich (33 Touren)
@@ -186,12 +202,35 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=FAECHER, arbeitet=True):
                           *P(sx_ - 14 - (fuss < 0) * 12, -2), fill="#0b0908", outline="#3a2e24", smooth=True)
         _ov(cv, *P(sx_ + (6 if fuss > 0 else -6), -8), 3 * s, 1.5 * s, fill=GOLD, outline="")      # Goldschnalle
 
-    # ---------------- hinterer Arm (hängt locker, Hand an der Hüfte)
+    # ---------------- der Stapel (links, auf einer Kiste): schrumpft mit dem Fortschritt
+    if anteil is None:
+        n_stapel = STAPEL_MAX // 2
+    else:
+        a_ = max(0.0, min(1.0, float(anteil)))
+        n_stapel = 0 if a_ >= 1.0 else max(1, int(round((1.0 - a_) * STAPEL_MAX)))
+    genommen = arbeitet and n_stapel > 0 and phase >= 0.07            # das oberste ist gerade unterwegs
+    cv.create_rectangle(*P(-100, -112), *P(-56, 0), fill=HOLZ, outline="#6a5232", width=2)
+    cv.create_line(*P(-100, -74), *P(-56, -74), fill="#6a5232", width=1)
+    liegen = n_stapel - (1 if genommen else 0)
+    for k in range(liegen):
+        v = (k * 7) % 5 - 2
+        cv.create_rectangle(*P(-98 + v, -117 - k * 5), *P(-58 + v, -113 - k * 5), fill=HUELLEN[(n_album + n_stapel - k) % len(HUELLEN)][0],
+                            outline="#0b0908")
+    oben = P(-78, -114 - max(0, n_stapel - 1) * 5 - 6)                # hier greift die Hand zu
+
+    # ---------------- hinterer Arm: greift das nächste Album vom Stapel und reicht es herüber
     shx, shy = P(-34, -262)
-    hhx, hhy = P(-40, -150)
-    ex, ey = _ellbogen(shx, shy, hhx, hhy, 62 * s, 62 * s, unten=False)
+    ruhe, ueber = P(-46, -140), P(8, -244)
+    if arbeitet and n_stapel > 0:
+        hhx, hhy, _ = _weg(phase, [(0.0, ruhe), (0.07, oben), (0.09, oben), (0.17, ueber), (0.19, ueber), (0.27, ruhe), (1.0, ruhe)])
+    else:
+        hhx, hhy = ruhe
+    glied = max(46 * s, min(78 * s, math.hypot(hhx - shx, hhy - shy) * 0.56))   # langer Arm, der sich streckt statt zu knicken
+    ex, ey = _ellbogen(shx, shy, hhx, hhy, glied, glied, unten=False)
     cv.create_line(shx, shy, ex, ey, hhx, hhy, fill=ANZUG_KANTE, width=max(8, int(17 * s)), capstyle="round", joinstyle="round")
     cv.create_line(shx, shy, ex, ey, hhx, hhy, fill=ANZUG, width=max(6, int(15 * s)), capstyle="round", joinstyle="round")
+    if genommen and phase < 0.18:
+        album(cv, hhx + 4 * s, hhy - 14 * s, 34 * s, n_album, platte=0)
     _ov(cv, hhx, hhy, 7 * s, 8 * s, fill=FEDER, outline=FEDER2)
     _ov(cv, hhx + 3 * s, hhy + 2 * s, 2 * s, 2 * s, fill=GOLD, outline="")                    # Ring
 
@@ -239,21 +278,24 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=FAECHER, arbeitet=True):
         for k in range(3):                                                                  # lange Wimpern
             cv.create_line(kx + (4 + k * 4) * s, ky - 4 * s, kx + (2 + k * 5) * s, ky - 10 * s, fill="#0b0908", width=1)
 
-    # ---------------- vorderer Arm: Album zeigen → Platte auflegen → zuhören → Platte zurück → ins Fach → zurück
+    # ---------------- vorderer Arm: Album übernehmen → Platte auflegen → zuhören → Platte zurück → ins Fach → zurück
     sx, sy = P(36, -262)
-    nahe = P(58, -248)                                  # Album vor der Brust
+    nahe = P(44, -240)                                  # Album vor der Brust (hier kommt es von der anderen Hand)
     spieler = P(146, -226)                              # Hand am Plattenspieler
     zx, zy = mitten[ziel]
     weit = (min(zx, sx + 128 * s), zy)                  # so weit reicht der Arm
-    hx, hy, _ = _weg(phase, [(0.0, nahe), (0.10, nahe), (0.22, spieler), (0.27, spieler), (0.36, nahe), (0.60, nahe),
+    hx, hy, _ = _weg(phase, [(0.0, nahe), (0.18, nahe), (0.28, spieler), (0.33, spieler), (0.40, nahe), (0.60, nahe),
                              (0.68, spieler), (0.72, spieler), (0.84, weit), (0.92, weit), (1.0, nahe)])
     if spielt:
         hy += takt * 2 * s
     ax, ay, groesse = hx + 18 * s, hy - 6 * s, 38 * s
-    if phase < 0.22:
-        platte = 0.45                                   # die Platte schaut aus der Hülle
-    elif phase < 0.27:
-        platte = 0.45 * (1 - (phase - 0.22) / 0.05)     # … und gleitet heraus auf den Teller
+    u = 0.0
+    if phase < 0.18 or not arbeitet or n_stapel == 0:
+        ax = ay = platte = groesse = None               # noch nichts in dieser Hand
+    elif phase < 0.28:
+        platte = 0.45 * (phase - 0.18) / 0.10           # die Platte schaut immer weiter aus der Hülle
+    elif phase < 0.31:
+        platte = 0.45 * (1 - (phase - 0.28) / 0.03)     # … und gleitet heraus auf den Teller
     elif phase < 0.68:
         platte = 0.0
     elif phase < 0.72:
@@ -265,17 +307,12 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=FAECHER, arbeitet=True):
         ax, ay = weit[0] + 14 * s + (zx - weit[0] - 14 * s) * u, weit[1] - 4 * s + (zy - weit[1] + 4 * s) * u
         platte, groesse = 0.0, 38 * s - 10 * s * u
     else:
-        u = (phase - 0.92) / 0.08
         ax = ay = platte = groesse = None
     ex, ey = _ellbogen(sx, sy, hx, hy, 66 * s, 66 * s, unten=True)
     cv.create_line(sx, sy, ex, ey, hx, hy, fill=ANZUG_KANTE, width=max(8, int(17 * s)), capstyle="round", joinstyle="round")
     cv.create_line(sx, sy, ex, ey, hx, hy, fill=ANZUG, width=max(6, int(15 * s)), capstyle="round", joinstyle="round")
     if ax is not None:
         album(cv, ax, ay, groesse, n_album, platte=platte)
-    elif u > 0.4:
-        # das nächste Album taucht in der Hand auf
-        f = (u - 0.4) / 0.6
-        album(cv, hx + 18 * s, hy - 6 * s, 38 * s * f, n_album + 1, platte=0.45 * f)
     _ov(cv, hx, hy, 7 * s, 8 * s, fill=FEDER, outline=FEDER2)                                  # Hand (weißer Handschuh)
     cv.create_line(hx - 6 * s, hy - 7 * s, hx + 5 * s, hy - 8 * s, fill=HEMD, width=max(2, int(3 * s)))  # Manschette
     _ov(cv, hx - 2 * s, hy + 3 * s, 2 * s, 2 * s, fill=GOLD, outline="")

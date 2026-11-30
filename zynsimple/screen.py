@@ -4904,7 +4904,6 @@ class zynsimple_screen(zynthian_gui_base):
         aus_um = st.get("_aus_um")
         arbeitet = (not bpm_fertig or bool(stems_dran)) and not st.get("pause") and not aus_um
         cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
-        gans.zeichnen(cv, 0, H * 0.04, W * 0.6, H * 0.94, t, arbeitet=arbeitet)
         x0, xw = W * 0.6, W * 0.37
         cv.create_text(x0, H * 0.13, anchor="w", text="🌙 Nacht-Analyse", font=self.f_mid, fill=P["gold"])
         if aus_um:
@@ -4925,6 +4924,7 @@ class zynsimple_screen(zynthian_gui_base):
             name = os.path.splitext(str(st.get("aktuell") or ""))[0] or "…"
             haupt, unter = name, f"Titel {fertig + 1} von {fertig + offen}"
             anteil = fertig / max(1, fertig + offen)
+        gans.zeichnen(cv, 0, H * 0.04, W * 0.6, H * 0.94, t, arbeitet=arbeitet, anteil=anteil)   # der Stapel schrumpft mit
         cv.create_text(x0, H * 0.27, anchor="nw", text=haupt, font=self.f_small, fill=P["champ"], width=xw)
         cv.create_text(x0, H * 0.56, anchor="w", text=unter, font=self.f_tiny, fill=P["tx2"], width=xw)
         by = H * 0.63

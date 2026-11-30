@@ -73,6 +73,15 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.79 – Die Gans arbeitet einen Stapel ab
+
+- **Links neben der Gans liegt ein Stapel Alben.** Jedes Mal nimmt sie das oberste, reicht es in die andere Hand, legt die
+  Platte auf den Plattenspieler, hört zu und stellt das Album dann in die Vitrine.
+- **Der Stapel ist die Fortschrittsanzeige:** Er schrumpft mit dem Prozentwert – je weniger Alben übrig sind, desto
+  weiter ist die Arbeit. Bei 100 % ist die Kiste leer.
+- **Zufälliges Fach:** Die Hand schiebt jedes Album in ein anderes, zufällig gewähltes Fach (nie zweimal hintereinander dasselbe).
+- Weiterhin sparsam: 146 Zeichenteile, 8 Bilder pro Sekunde.
+
 ## Neu in Version 6.78 – Bandcamp-Playlists im Ganzen holen · die Gans legt jetzt Platten auf
 
 **Bandcamp-Playlists** (Zentrale → ◈ Bandcamp → „Deine Bandcamp-Playlists“)
