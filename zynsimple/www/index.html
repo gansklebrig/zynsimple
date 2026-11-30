@@ -822,12 +822,12 @@
       else if (b26.fehler) info.push('Mixxx 2.6: ' + b26.fehler + (b26.grund ? ' (' + b26.grund + ')' : ''));
       if (!st.bereit) info.push(st.install && st.install.laeuft ? 'Stem-Werkzeug wird eingerichtet: ' + (st.install.detail || '…') : 'Stem-Werkzeug noch nicht eingerichtet');
       else if (!st.an) info.push('Stems: ausgeschaltet');
-      else if (st.pause) info.push('Stems: pausiert (DJ-Pult läuft)');
+      else if (st.pause) info.push('Stems: pausiert' + (st.grund ? ' (' + st.grund + ')' : ''));
       else if (st.aktuell) info.push('Stems: ' + Math.round(st.prozent || 0) + ' % „' + st.aktuell + '“ · ' + st.warteschlange + ' in der Warteschlange' + (st.eta_s ? ' · noch ca. ' + (Math.floor(st.eta_s / 60) + 1) + ' min' : ''));
       else info.push('Stems: nichts zu tun');
       (st.letzte || []).slice(0, 3).forEach(x => info.push(x));
       const an = d.analyse;
-      if (an) info.push(!an.aktiv ? 'BPM/Tonart-Analyse: ausgeschaltet' : an.pause ? 'BPM/Tonart-Analyse: wartet, bis Mixxx aus ist' + (an.offen ? ' · ' + an.offen + ' Titel offen' : '') : an.offen ? 'BPM/Tonart-Analyse: ' + an.offen + ' Titel offen' + (an.aktuell ? ' · „' + an.aktuell + '“' : '') : 'BPM/Tonart: alle Titel analysiert');
+      if (an) info.push(!an.aktiv ? 'BPM/Tonart-Analyse: ausgeschaltet' : an.pause ? 'BPM/Tonart-Analyse: wartet' + (an.grund ? ' (' + an.grund + ')' : ', bis Mixxx aus ist') + (an.offen ? ' · ' + an.offen + ' Titel offen' : '') : an.offen ? 'BPM/Tonart-Analyse: ' + an.offen + ' Titel offen' + (an.aktuell ? ' · „' + an.aktuell + '“' : '') : 'BPM/Tonart: alle Titel analysiert');
       document.getElementById('st-info').innerHTML = info.map(x => String(x).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))).join('<br>');
       const dg = d.diagnose || {};
       document.getElementById('dg-btns').style.display = dg.an ? '' : 'none';

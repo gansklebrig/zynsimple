@@ -95,6 +95,25 @@ def post(p, d, methode="POST", roh=None):
 
 with urllib.request.urlopen(BASIS + "/") as r:
     soll(b"Zynthian-Zentrale" in r.read(), "Startseite")
+# ---- Im Hintergrund: Analyse und Stems von Hand pausieren (auf Zeit oder bis „Weitermachen“) ----
+z.HAND_PAUSE = os.path.join(DJ, ".hintergrund-pause")
+soll(get("/api/status")["hand_pause"] is None, "Pause: am Anfang läuft alles")
+a = post("/api/analyse", {"was": "pause"})
+soll(a.get("ok") and "pausiert" in a["text"] and get("/api/status")["hand_pause"] == {"bis": 0}, "Pause: bis „Weitermachen“")
+a = post("/api/analyse", {"was": "pause-60"})
+bis = get("/api/status")["hand_pause"]["bis"]
+soll(a.get("ok") and 3500 < bis - time.time() < 3700, "Pause: 1 Stunde")
+with open(z.HAND_PAUSE, "w") as f:
+    f.write(str(int(time.time()) - 5))
+soll(get("/api/status")["hand_pause"] is None, "Pause: abgelaufene Zeit zählt nicht mehr")
+post("/api/analyse", {"was": "pause"})
+a = post("/api/analyse", {"was": "weiter"})
+soll(a.get("ok") and not os.path.exists(z.HAND_PAUSE) and get("/api/status")["hand_pause"] is None, "Pause: Weitermachen")
+soll(post("/api/analyse", {"was": "weiter"}).get("ok"), "Pause: Weitermachen ohne Pause ist kein Fehler")
+with open(os.path.join(HIER, "..", "dj", "www", "zentrale.html"), encoding="utf-8") as f:
+    seite = f.read()
+soll('id="an-pause"' in seite and "pause-60" in seite, "Pause: Knopf in der Seite")
+
 m = get("/api/musik")
 soll(m["gesamt"] == 3 and any(t.get("neu") for t in m["titel"]), "Musik: 2 bekannte + 1 neue Datei")
 soll(get("/api/musik?q=lied%202")["gesamt"] == 1, "Suche")

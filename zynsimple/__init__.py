@@ -853,7 +853,7 @@ def start_aufgabe(zyngui, art, starten=False):
               "detail": "", "zeile": " · ".join(d.get("letzte", [])[:2]), "fertig": False, "fehler": d.get("fehler"),
               "titel": f"Stems vorbereiten · {n} in der Warteschlange" if n else "Stems vorbereiten"}
         if d.get("pause"):
-            st["detail"] = "pausiert – das DJ-Pult läuft oder „Stems“ ist ausgeschaltet"
+            st["detail"] = "pausiert – " + (d.get("grund") or "das DJ-Pult läuft oder „Stems“ ist ausgeschaltet")
         elif d.get("aktuell"):
             pz = d.get("prozent", 0.0)
             st["schritt"], st["teil"] = (2, 0.5) if pz >= 99 else (1, pz / 100)

@@ -62,6 +62,29 @@ for name in ("analyse-arbeiter", "stems-arbeiter"):
     os.remove(nacht)
     os.remove(os.environ["ZS_SPIELT"])
 
+# Von Hand pausiert (Zentrale → Im Hintergrund → Pausieren): beide Arbeiter ruhen, mit Grund; eine Pause auf Zeit endet von selbst
+for name in ("analyse-arbeiter", "stems-arbeiter"):
+    m = laden(name)
+    m.subprocess.call = lambda cmd, **k: 3 if cmd[0] == "systemctl" else 1
+    m.HAND_PAUSE = os.path.join(tmp, "hand-pause")
+    pruef(f"{name}: ohne Pausen-Datei → arbeiten", m.hand_pause() is None)
+    with open(m.HAND_PAUSE, "w") as f:
+        f.write("0")
+    pruef(f"{name}: Pause ohne Ende", m.hand_pause() == 0 and m.warum_pause() == "von dir pausiert")
+    bis = int(time.time()) + 3600
+    with open(m.HAND_PAUSE, "w") as f:
+        f.write(str(bis))
+    pruef(f"{name}: Pause auf Zeit, Grund nennt die Uhrzeit", m.hand_pause() == bis and " bis " in m.warum_pause())
+    if name == "stems-arbeiter":
+        pruef("stems-arbeiter: hält auch einen laufenden Titel an", m.dj_laeuft() is True)
+    pruef(f"{name}: abgelaufen → weiter, Datei räumt sich weg", m.hand_pause(jetzt=bis + 1) is None and not os.path.exists(m.HAND_PAUSE))
+    with open(m.HAND_PAUSE, "w") as f:
+        f.write("kaputt")
+    pruef(f"{name}: unlesbare Datei gilt als Pause (lieber Ruhe)", m.hand_pause() == 0)
+    os.remove(m.HAND_PAUSE)
+    if name == "stems-arbeiter":
+        pruef("stems-arbeiter: ohne Pause wieder frei", m.dj_laeuft() is False)
+
 # Fehlt ffmpeg, ist nicht der Titel schuld: kein „erledigt“, sondern WerkzeugFehlt (früher: alles als fertig gemeldet)
 m = laden("analyse-arbeiter")
 import shutil

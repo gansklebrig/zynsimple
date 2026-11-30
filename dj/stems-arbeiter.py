@@ -73,6 +73,32 @@ AUFTRITT = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-mo
 NACHT = os.environ.get("ZS_NACHT", "/zynthian/zynthian-my-data/dj/.nacht-analyse")   # „Über Nacht analysieren“
 SPIELT_RUHE = 180            # so viele Sekunden nach dem letzten Ton gilt das Mischpult noch als „es wird gespielt“
 
+# Von Hand pausiert (Zentrale → Im Hintergrund → „Pausieren“): in der Datei steht, bis wann (Unix-Zeit; 0 = bis
+# jemand „Weitermachen“ tippt). Abgelaufene Pausen räumen sich selbst weg.
+HAND_PAUSE = os.environ.get("ZS_HAND_PAUSE", "/zynthian/zynthian-my-data/dj/.hintergrund-pause")
+
+
+def hand_pause(jetzt=None):
+    """None = nicht pausiert · sonst die Endzeit (0 = ohne Ende)."""
+    try:
+        with open(HAND_PAUSE, encoding="utf-8") as f:
+            bis = int(float(f.read().strip() or 0))
+    except OSError:
+        return None
+    except ValueError:
+        bis = 0
+    if bis and (jetzt if jetzt is not None else time.time()) >= bis:
+        try:
+            os.remove(HAND_PAUSE)
+        except OSError:
+            pass
+        return None
+    return bis
+
+
+def hand_pause_text(bis):
+    return "von dir pausiert" + (time.strftime(" bis %H:%M", time.localtime(bis)) if bis else "")
+
 
 def wird_gespielt():
     """DJ-Pult, Barden Beats, Tekk-Maschine oder Bard Hero laufen – oder im Mischpult klingt gerade etwas."""
@@ -96,8 +122,21 @@ def wird_gespielt():
 
 
 def dj_laeuft():
-    """Wird gerade gespielt? → Stems pausieren (das Trennen braucht minutenlang alle Rechenkerne)."""
-    return wird_gespielt()
+    """Wird gerade gespielt – oder hat jemand in der Zentrale „Pausieren“ getippt? → Stems anhalten
+    (das Trennen braucht minutenlang alle Rechenkerne). Ein angefangener Titel bleibt stehen und läuft danach weiter."""
+    return hand_pause() is not None or wird_gespielt()
+
+
+def warum_pause():
+    """Kurzer Grund für die Anzeige."""
+    bis = hand_pause()
+    if bis is not None:
+        return hand_pause_text(bis)
+    if os.path.exists(AUFTRITT):
+        return "Auftritts-Modus"
+    if not einstellung_an():
+        return "ausgeschaltet"
+    return "es wird gespielt"
 
 
 def gemerkt():
@@ -276,12 +315,12 @@ def demucs_laufen(quelle, tmp, sekunden):
         if stopp and pausiert_seit is None:
             os.killpg(p.pid, signal.SIGSTOP)
             pausiert_seit = time.monotonic()
-            schreiben(pause=True)
+            schreiben(pause=True, grund=warum_pause())
         elif not stopp and pausiert_seit is not None:
             os.killpg(p.pid, signal.SIGCONT)
             pause_gesamt += time.monotonic() - pausiert_seit
             pausiert_seit = None
-            schreiben(pause=False)
+            schreiben(pause=False, grund="")
         try:
             stueck = os.read(p.stdout.fileno(), 65536)
             if stueck:
@@ -499,11 +538,11 @@ def main():
     werkzeug_geprueft = False
     while True:
         if not einstellung_an():
-            schreiben(pause=True, aktuell="", prozent=0.0, warteschlange=len(warteschlange()))
+            schreiben(pause=True, grund=warum_pause(), aktuell="", prozent=0.0, warteschlange=len(warteschlange()))
             time.sleep(30)
             continue
         if dj_laeuft():
-            schreiben(pause=True)
+            schreiben(pause=True, grund=warum_pause())
             time.sleep(15)
             continue
         kiste_aufraeumen(erledigt_jetzt)
@@ -519,7 +558,7 @@ def main():
                 repariert = True
             werkzeug_geprueft = True
         q = warteschlange()
-        schreiben(pause=False, warteschlange=len(q), aktuell="", prozent=0.0, eta_s=None, gescheitert=gescheitert())
+        schreiben(pause=False, grund="", warteschlange=len(q), aktuell="", prozent=0.0, eta_s=None, gescheitert=gescheitert())
         if not q:
             time.sleep(60)
             continue

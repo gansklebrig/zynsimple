@@ -195,6 +195,11 @@
             <button id="an-nacht">🌙 Nacht-Analyse</button>
           </div>
           <div class="reihe" style="margin-top:8px">
+            <button id="an-pause" title="Hält Analyse und Stems an – z. B. wenn der Zynthian gerade für etwas anderes schnell sein soll">❚❚ Pausieren</button>
+            <select id="an-pause-dauer" title="Wie lange pausieren?"><option value="pause">bis ich weitermache</option>
+              <option value="pause-60">1 Stunde</option><option value="pause-180">3 Stunden</option><option value="pause-480">8 Stunden</option></select>
+          </div>
+          <div class="reihe" style="margin-top:8px">
             <label class="klein">Nach der Nacht-Analyse</label>
             <select id="an-danach"><option value="an">anlassen</option><option value="bpm">ausschalten</option>
               <option value="alles">Stems abwarten, dann ausschalten</option></select>
@@ -634,9 +639,14 @@ async function statusLaden() {
     $("#platte").classList.toggle("knapp", frei < 3e9); $("#platte i").style.width = (anteil * 100).toFixed(1) + "%";
     $("#platte-t").textContent = `${gr(frei)} frei von ${gr(p.gesamt)}`;
   }
-  const s = ST.stems, a = ST.analyse;
+  const s = ST.stems, a = ST.analyse, hp = ST.hand_pause;
+  const hpText = hp ? "❚❚ von dir pausiert" + (hp.bis ? " bis " + new Date(hp.bis * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "") : "";
+  $("#an-pause").textContent = hp ? "▶ Weitermachen" : "❚❚ Pausieren";
+  $("#an-pause").classList.toggle("haupt", !!hp);
+  $("#an-pause-dauer").hidden = !!hp;
   $("#hintergrund").innerHTML =
-    `<span>Stems</span><b>${s ? (s.aktuell ? `${esc(s.aktuell)} – ${Math.round(s.prozent || 0)} %` : (s.pause ? "pausiert (Auftritt läuft)" : "nichts zu tun")) : "–"}</b>` +
+    (hp ? `<span>Pause</span><b style="color:var(--gold)">${hpText} – Analyse und Stems ruhen</b>` : "") +
+    `<span>Stems</span><b>${s ? (s.aktuell ? `${esc(s.aktuell)} – ${Math.round(s.prozent || 0)} %${s.pause ? " · angehalten" : ""}` : (s.pause ? `pausiert${s.grund ? ": " + esc(s.grund) : ""}` : "nichts zu tun")) : "–"}</b>` +
     `<span>Warteschlange</span><b>${s && s.warteschlange != null ? s.warteschlange : (ST.warteschlange_stems || 0)} Titel` +
       (s && s.gescheitert ? ` · <span style="color:var(--rot)">${s.gescheitert} gescheitert</span>` : "") + `</b>` +
     (s && s.fehler ? `<span>Stem-Fehler</span><b class="klein" style="color:#ffb3bf">${esc(String(s.fehler).slice(0, 160))}</b>` : "") +
@@ -663,6 +673,7 @@ function analyseText(a) {
 }
 $("#an-alle").onclick = async () => { await tu("/api/analyse", { was: "alle" }); setTimeout(statusLaden, 1500); };
 $("#an-danach").onchange = async e => { await tu("/api/analyse", { was: "danach-" + e.target.value }); setTimeout(statusLaden, 600); };
+$("#an-pause").onclick = async () => { await tu("/api/analyse", { was: ST.hand_pause ? "weiter" : $("#an-pause-dauer").value }); setTimeout(statusLaden, 300); };
 $("#an-nacht").onclick = async () => { await tu("/api/analyse", { was: ST.nacht_analyse ? "nacht-aus" : "nacht" }); setTimeout(statusLaden, 800); };
 async function stemsLaden() {
   let s; try { s = await api("/api/stems"); } catch (e) { return; }

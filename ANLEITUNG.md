@@ -73,6 +73,18 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.75 – Analyse und Stems pausieren (Zentrale, am PC und am Handy)
+
+- **Zentrale → Übersicht → „Im Hintergrund“ → „❚❚ Pausieren“** hält die BPM/Tonart-Analyse und das Stem-Trennen an –
+  wahlweise **bis du weitermachst**, für **1, 3 oder 8 Stunden**. Eine Pause auf Zeit endet von selbst.
+- **„▶ Weitermachen“** (derselbe Knopf) lässt beides sofort wieder laufen.
+- **Nichts geht verloren:** Ein angefangener Stem-Titel bleibt stehen und läuft danach an derselben Stelle weiter; die
+  Analyse rechnet den gerade laufenden Titel noch zu Ende (wenige Sekunden) und ruht dann.
+- **Überall sichtbar:** In der Übersicht steht „von dir pausiert (bis 14:30)“, ebenso auf der Handy-Seite, im
+  Stems-Fenster am Gerät und im Nacht-Bild.
+- Die Pause übersteht einen Neustart. Sie gilt zusätzlich zu den Pausen, die es schon gab (es wird gespielt, DJ-Pult
+  offen, Auftritts-Modus) – die macht der Zynthian weiterhin von selbst.
+
 ## Neu in Version 6.74 – Stems: „jeder Titel scheitert“ behoben, Werkzeug repariert sich selbst
 
 - **Was los war:** Dem Stem-Werkzeug fehlte sein wichtigster Teil (Demucs). Die Zentrale zeigte trotzdem

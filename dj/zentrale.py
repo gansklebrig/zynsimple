@@ -173,6 +173,8 @@ def status():
     except Exception:
         pass
     d["nacht_analyse"] = os.path.exists(NACHT)
+    bis = hand_pause()
+    d["hand_pause"] = None if bis is None else {"bis": bis}
     try:
         with open(NACHT_WAHL, encoding="utf-8") as f:
             d["nacht_aus"] = f.read().strip()
@@ -757,6 +759,22 @@ NACHT = os.path.join(DATEN, ".nacht-analyse")
 NACHT_WAHL = os.path.join(DATEN, ".nacht-ausschalten")          # „bpm“ / „alles“ = nach der Nacht-Analyse ausschalten
 
 
+HAND_PAUSE = os.environ.get("ZS_HAND_PAUSE", os.path.join(DATEN, ".hintergrund-pause"))   # lesen analyse-/stems-arbeiter.py
+PAUSE_DAUER = {"pause": 0, "pause-60": 60, "pause-180": 180, "pause-480": 480}             # Minuten; 0 = bis „Weitermachen“
+
+
+def hand_pause():
+    """None = Analyse und Stems laufen normal · sonst die Endzeit der Pause (0 = ohne Ende)."""
+    try:
+        with open(HAND_PAUSE, encoding="utf-8") as f:
+            bis = int(float(f.read().strip() or 0))
+    except OSError:
+        return None
+    except ValueError:
+        bis = 0
+    return None if bis and time.time() >= bis else bis
+
+
 def analyse_befehl(was):
     """Zentrale → Analyse: „alle“ = alles Fehlende (auch früher Gescheitertes) noch einmal versuchen,
     „nacht“ = Nacht-Analyse an (Rauschen im Mischpult hält sie nicht an), „nacht-aus“ = wieder normal."""
@@ -781,6 +799,19 @@ def analyse_befehl(was):
             f.write(w)
         return ("✓ Nach der Nacht-Analyse schaltet er sich aus" if w == "bpm" else
                 "✓ Nach der Nacht-Analyse und allen Stems schaltet er sich aus") + " (2 Minuten Vorlauf, antippen = anlassen)"
+    elif was in PAUSE_DAUER:
+        bis = int(time.time()) + PAUSE_DAUER[was] * 60 if PAUSE_DAUER[was] else 0
+        with open(HAND_PAUSE + ".neu", "w", encoding="utf-8") as f:
+            f.write(str(bis))
+        os.replace(HAND_PAUSE + ".neu", HAND_PAUSE)
+        return ("❚❚ Analyse und Stems pausiert" + (time.strftime(" bis %H:%M", time.localtime(bis)) if bis else
+                                                   " – bis du „Weitermachen“ tippst") + " · ein angefangener Titel bleibt stehen")
+    elif was == "weiter":
+        try:
+            os.remove(HAND_PAUSE)
+        except OSError:
+            pass
+        text = "▶ Analyse und Stems machen weiter"
     elif was == "nacht-aus":
         try:
             os.remove(NACHT)

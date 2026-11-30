@@ -4160,7 +4160,7 @@ class zynsimple_screen(zynthian_gui_base):
                 if not an:
                     text = "ausgeschaltet"
                 elif d.get("pause"):
-                    text = "pausiert, solange das DJ-Pult läuft"
+                    text = "pausiert" + (f" – {d['grund']}" if d.get("grund") else ", solange das DJ-Pult läuft")
                 elif d.get("aktuell"):
                     text = f"{int(d.get('prozent', 0))} % „{d['aktuell']}“ · {d.get('warteschlange', 1)} in der Warteschlange"
                 else:
