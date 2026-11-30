@@ -41,6 +41,9 @@ fehler() {   # $1 = Meldung für die Anzeige
   exit 1
 }
 
+# „mixxx --version“ ohne Bildschirm; die Ausgabe beginnt mit einer Leerzeile, darum die erste Zeile mit „Mixxx“
+version_von() { QT_QPA_PLATFORM=offscreen HOME="${HOME:-/root}" "$1" --version 2>/dev/null | grep -m1 -i "mixxx"; }
+
 holen() { curl -fsSL --retry 3 --retry-delay 3 --connect-timeout 20 "$@"; }
 
 # ------------------------------------------------------------------ Weg 1: fertiges Paket
@@ -94,7 +97,8 @@ fertig_laden() {
   LISTE=$(grep -E '^[a-z0-9][a-z0-9.+-]+$' "$ZW/pakete.txt" | tr '\n' ' ')
   if [ -z "$ZS_M26_OHNE_APT" ]; then
     export DEBIAN_FRONTEND=noninteractive
-    AO="-o APT::Status-Fd=1 -o Dpkg::Use-Pty=0"
+    # ohne „APT::Status-Fd=1“: damit scheitern Pakete, die beim Einrichten etwas ausgeben (fontconfig: „printf: I/O error“)
+    AO="-o Dpkg::Use-Pty=0"
     LANG=C apt-get install -y --no-install-recommends $AO $LISTE \
       || { apt-get update $AO; LANG=C apt-get install -y --no-install-recommends $AO $LISTE; } \
       || fehler "Pakete für Mixxx 2.6 ließen sich nicht installieren"
@@ -107,8 +111,9 @@ fertig_laden() {
   echo "PHASE f-probe"
   FEHLT=$(ldd "$PREFIX.neu/bin/mixxx" 2>&1 | grep "not found" | awk '{print $1}' | tr '\n' ' ')
   [ -n "$FEHLT" ] && { rm -rf "$PREFIX.neu"; echo "error: fehlende Bibliotheken: $FEHLT"; fehler "Dem fertigen Paket fehlen Bibliotheken auf diesem System"; }
-  V=$(QT_QPA_PLATFORM=offscreen "$PREFIX.neu/bin/mixxx" --version 2>&1 | head -1)
-  echo "$V" | grep -q -i "mixxx" || { rm -rf "$PREFIX.neu"; echo "error: Startprobe: $V"; fehler "Das fertige Mixxx 2.6 startet auf diesem System nicht"; }
+  V=$(version_von "$PREFIX.neu/bin/mixxx")
+  [ -n "$V" ] || { echo "error: Startprobe: $(QT_QPA_PLATFORM=offscreen "$PREFIX.neu/bin/mixxx" --version 2>&1 | tail -n 3 | tr '\n' ' ')"
+                   rm -rf "$PREFIX.neu"; fehler "Das fertige Mixxx 2.6 startet auf diesem System nicht"; }
   # tauschen: die alte Fassung erst weg, wenn die neue steht
   rm -rf "$PREFIX.alt"; [ -e "$PREFIX" ] && mv "$PREFIX" "$PREFIX.alt"
   mv "$PREFIX.neu" "$PREFIX" || { [ -e "$PREFIX.alt" ] && mv "$PREFIX.alt" "$PREFIX"; fehler "Einbau nach $PREFIX gescheitert"; }
@@ -150,7 +155,7 @@ selbst_bauen() {
   echo "PHASE installieren"
   cmake --install "$QUELLE/build" || fehler "Installation gescheitert"
   rm -rf "$QUELLE/build/CMakeFiles" "$ZW" 2>/dev/null
-  echo "FERTIG $(QT_QPA_PLATFORM=offscreen "$PREFIX/bin/mixxx" --version 2>/dev/null | head -1)"
+  echo "FERTIG $(version_von "$PREFIX/bin/mixxx")"
 }
 
 {

@@ -28,12 +28,19 @@ jobs:
           mkdir -p /tmp/dj
           bash dj/mixxx26-holen.sh || true
           set +e +o pipefail
-          grep -n -i -B2 -A8 "fontconfig" /tmp/mixxx26.log | grep -v "already the newest" | head -120
-          echo "--- fontconfig.log"; tail -30 /var/log/fontconfig.log
-          echo "--- Ende"; grep -v -E "^(LADEN|pmstatus|dlstatus|Get:|Selecting|Preparing|Unpacking|Setting up)" /tmp/mixxx26.log | grep -v "already the newest" | tail -30
-          echo "--- env"; env | grep -v TOKEN | sort | head -40
-          echo "--- nochmal von Hand"; dpkg --configure -a 2>&1 | tail -20; echo "Code $?"
-          true
+          grep -v -E "^(LADEN|Get:|Selecting|Preparing|Unpacking|Setting up)" /tmp/mixxx26.log | grep -v "already the newest" | tail -25
+          tail -1 /tmp/mixxx26.log | grep -q "^FERTIG" || { cat /tmp/diagnose/* | head -60; exit 1; }
+      - name: 25 Sekunden laufen lassen
+        shell: bash
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install -y -q --no-install-recommends xvfb xauth libgl1-mesa-dri procps >/dev/null
+          mkdir -p /tmp/einst
+          set +e
+          HOME=/tmp/heim timeout 25 xvfb-run -a /opt/mixxx-2.6/bin/mixxx --settingsPath /tmp/einst --resourcePath /opt/mixxx-2.6/share/mixxx > lauf.log 2>&1
+          CODE=$?
+          echo "Code $CODE"; tail -30 lauf.log; echo "--- mixxx.log"; grep -i -E "warning|critical|fatal|driver|plugin|stem|skin" /tmp/einst/mixxx.log | head -40
+          [ "$CODE" = 124 ]
       - name: Version ohne Bildschirm
         if: always()
         shell: bash
