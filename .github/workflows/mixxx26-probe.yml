@@ -27,10 +27,13 @@ jobs:
           export ZS_DJ_DATEN=/tmp/dj ZS_M26_LOG=/tmp/mixxx26.log ZS_M26_URL="file://$PWD/paket" ZS_M26_SPERRE=/tmp/sperre ZS_M26_DIAG=/tmp/diagnose
           mkdir -p /tmp/dj
           bash dj/mixxx26-holen.sh || true
-          grep -n -i -B3 -A12 "Setting up fontconfig" /tmp/mixxx26.log | head -60
-          echo "--- fontconfig.log"; tail -20 /var/log/fontconfig.log || true
+          set +e +o pipefail
+          grep -n -i -B2 -A8 "fontconfig" /tmp/mixxx26.log | grep -v "already the newest" | head -120
+          echo "--- fontconfig.log"; tail -30 /var/log/fontconfig.log
           echo "--- Ende"; grep -v -E "^(LADEN|pmstatus|dlstatus|Get:|Selecting|Preparing|Unpacking|Setting up)" /tmp/mixxx26.log | grep -v "already the newest" | tail -30
           echo "--- env"; env | grep -v TOKEN | sort | head -40
+          echo "--- nochmal von Hand"; dpkg --configure -a 2>&1 | tail -20; echo "Code $?"
+          true
       - name: Version ohne Bildschirm
         if: always()
         shell: bash
