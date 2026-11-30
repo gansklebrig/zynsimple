@@ -1,0 +1,149 @@
+# Baut Mixxx 2.6 (mit Stems) fertig für den Zynthian (Raspberry Pi 5, Debian „trixie“, 64 Bit) und legt das Paket
+# als Vorab-Release „mixxx-2.6-fertig“ ab. Der Zynthian lädt es von dort (zynsimple-dj mixxx26) und muss nicht mehr
+# 1–2 Stunden selbst übersetzen. Vor dem Ablegen wird das Paket auf einem frischen System ausgepackt und gestartet.
+name: Mixxx 2.6 bauen
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/mixxx26.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mixxx26
+  cancel-in-progress: true
+
+env:
+  PAKET: mixxx-2.6-trixie-arm64.tar.xz
+
+jobs:
+  bauen:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    timeout-minutes: 150
+    steps:
+      - name: Werkzeug
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git sudo ca-certificates lsb-release ninja-build xz-utils file
+
+      - name: Quellcode (Zweig 2.6)
+        run: |
+          git clone --depth 1 --branch 2.6 https://github.com/mixxxdj/mixxx quelle
+          git -C quelle log -1 --format='Mixxx-Stand: %H vom %ci'
+
+      - name: Bau-Pakete
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          cd quelle && LANG=C bash tools/debian_buildenv.sh setup
+          apt-get install -y -q --no-install-recommends libavformat-dev libavcodec-dev libavutil-dev libswresample-dev
+
+      - name: Konfigurieren
+        run: |
+          cmake -S quelle -B bau -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/mixxx-2.6 \
+            -DOPTIMIZE=portable -DFFMPEG=ON -DSTEM=ON -DBATTERY=OFF -DQT6=ON
+
+      - name: Bauen
+        run: |
+          set -o pipefail
+          cmake --build bau --parallel 4 2>&1 | tee bau.log | awk 'NR%40==0 || /error:|FAILED/'
+        shell: bash
+
+      - name: Fehlerstelle zeigen
+        if: failure()
+        run: grep -n -B3 -A25 -E "FAILED|error:" bau.log | head -300 || tail -100 bau.log
+
+      - name: Installieren und packen
+        shell: bash
+        run: |
+          set -e
+          cmake --install bau --strip
+          /opt/mixxx-2.6/bin/mixxx --version
+          # Welche Pakete braucht das fertige Programm zum Laufen? (aus den Bibliotheken abgelesen)
+          for B in $(ldd /opt/mixxx-2.6/bin/mixxx | awk '/=> \//{print $3}'); do
+            dpkg -S "$B" 2>/dev/null || dpkg -S "$(readlink -f "$B")" 2>/dev/null || dpkg -S "${B#/usr}" 2>/dev/null || echo "OHNE-PAKET: $B" >&2
+          done | cut -d: -f1 | sort -u > pakete.txt
+          # dazu, was Qt erst zur Laufzeit nachlädt (Datenbank, Bilder, Fenster)
+          printf '%s\n' libqt6sql6-sqlite libqt6svg6 qt6-qpa-plugins qt6-image-formats-plugins >> pakete.txt
+          sort -u -o pakete.txt pakete.txt
+          { echo "mixxx=$(git -C quelle rev-parse HEAD)"
+            echo "version=$(/opt/mixxx-2.6/bin/mixxx --version | head -1)"
+            echo "gebaut=$(date -u '+%F %T') UTC"
+            echo "system=trixie arm64"
+            echo "lauf=${GITHUB_RUN_NUMBER}"; } > stand.txt
+          cp pakete.txt stand.txt /opt/mixxx-2.6/
+          tar -C /opt -cf - mixxx-2.6 | xz -T0 -6 > "$PAKET"
+          sha256sum "$PAKET" | cut -d' ' -f1 > "$PAKET.sha256"
+          ls -l "$PAKET"; cat stand.txt; echo "--- Pakete ---"; cat pakete.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mixxx26
+          path: |
+            ${{ env.PAKET }}
+            ${{ env.PAKET }}.sha256
+            pakete.txt
+            stand.txt
+            bau.log
+
+  probe:
+    # Wie auf dem Zynthian: frisches System, nur die Laufzeit-Pakete, auspacken, starten.
+    needs: bauen
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mixxx26
+      - name: Auspacken und starten
+        shell: bash
+        run: |
+          set -e
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends xz-utils $(cat pakete.txt)
+          apt-get install -y -q --no-install-recommends xvfb xauth libgl1-mesa-dri procps
+          [ "$(sha256sum "$PAKET" | cut -d' ' -f1)" = "$(cat "$PAKET.sha256")" ]
+          tar -C /opt -xJf "$PAKET"
+          /opt/mixxx-2.6/bin/mixxx --version
+          if ldd /opt/mixxx-2.6/bin/mixxx | grep "not found"; then echo "::error::Bibliotheken fehlen"; exit 1; fi
+          # 25 Sekunden wirklich laufen lassen (ohne Soundkarte, mit Bild im Speicher)
+          mkdir -p /tmp/einst /tmp/musik
+          set +e
+          HOME=/tmp/heim timeout 25 xvfb-run -a /opt/mixxx-2.6/bin/mixxx --settingsPath /tmp/einst --resourcePath /opt/mixxx-2.6/share/mixxx > lauf.log 2>&1
+          CODE=$?
+          set -e
+          tail -40 lauf.log; cat /tmp/einst/mixxx.log 2>/dev/null | tail -60
+          # 124 = lief bis zum Ende der Probezeit (so soll es sein); alles andere = vorher beendet oder abgestürzt
+          if [ "$CODE" != 124 ]; then echo "::error::Mixxx 2.6 hat sich in der Probe selbst beendet (Code $CODE)"; exit 1; fi
+          if grep -i -E "driver not loaded|could not find the Qt platform plugin" lauf.log /tmp/einst/mixxx.log 2>/dev/null; then
+            echo "::error::Qt-Teile fehlen im Paket-Verzeichnis"; exit 1; fi
+
+  ablegen:
+    needs: [bauen, probe]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mixxx26
+      - name: Als Vorab-Release „mixxx-2.6-fertig“ ablegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -e
+          TEXT="Fertig gebautes Mixxx 2.6 (mit Stems) für den Zynthian – wird vom DJ-Pult selbst geladen, nichts zum Anklicken. $(cat stand.txt | tr '\n' ' ')"
+          # Vorab-Release, damit „neuestes Release“ weiter die Zentrale-App bleibt (Obtainium, App-Update)
+          gh release view mixxx-2.6-fertig -R "$REPO" >/dev/null 2>&1 \
+            || gh release create mixxx-2.6-fertig -R "$REPO" --prerelease --latest=false --target "$GITHUB_SHA" \
+                 --title "Mixxx 2.6 fertig gebaut (Zynthian)" --notes "$TEXT"
+          # Reihenfolge: erst das Paket, zuletzt Prüfsumme und Stand – der Zynthian lädt nur, wenn alles zusammenpasst
+          gh release upload mixxx-2.6-fertig -R "$REPO" --clobber "$PAKET"
+          gh release upload mixxx-2.6-fertig -R "$REPO" --clobber pakete.txt "$PAKET.sha256" stand.txt
+          gh release edit mixxx-2.6-fertig -R "$REPO" --prerelease --latest=false --notes "$TEXT"
