@@ -73,6 +73,20 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.83 – Zynthian rechnet nicht mehr doppelt, wenn der PC übernimmt
+
+- **Fehler:** Hatte der Zynthian einen Titel schon angefangen, als sich das PC-Programm meldete, hat er ihn trotzdem zu Ende
+  gerechnet – 10–20 Minuten mit allen Rechenkernen, während der PC parallel die übrigen Titel trennte. Der Zynthian
+  wirkte in der Zeit sehr träge.
+- **Jetzt:** Sobald sich der PC meldet, bricht der Zynthian seinen laufenden Titel innerhalb einer Sekunde ab. Der Titel
+  bleibt in der Warteschlange (nicht als gescheitert vermerkt), und der PC holt ihn sich. In „Im Hintergrund“ steht
+  dann „↷ … an den PC abgegeben“.
+- Solange der PC rechnet, zählt der Zynthian die Warteschlange nur noch alle 2 Minuten statt alle 20 Sekunden (bei
+  großen Bibliotheken spürbar).
+- Unabhängig davon läuft weiter die **BPM/Tonart-Analyse** im Hintergrund, wenn nichts gespielt wird – sie ist deutlich
+  leichter, kostet aber auch Rechenzeit. Soll gar nichts laufen: Zentrale → „❚❚ Pausieren“ (hält beides an; der PC
+  bekommt dann ebenfalls keine Titel).
+
 ## Neu in Version 6.82 – Nacht-Analyse abbrechen
 
 Bisher ging die Nacht-Analyse nur in der Zentrale wieder aus; am Gerät führte jedes Antippen bloß ins Mischpult, und

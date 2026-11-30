@@ -241,8 +241,13 @@ def dauer(p):
         return 0.0
 
 
+class ZumPC(Exception):
+    """Ein PC hat sich gemeldet, während der Zynthian selbst rechnete: Titel abbrechen und dem PC überlassen."""
+
+
 def demucs_laufen(quelle, tmp, sekunden):
-    """Demucs mit niedriger Priorität; pausiert, solange das DJ-Pult läuft. Liefert den Ordner mit den 4 WAVs."""
+    """Demucs mit niedriger Priorität; pausiert, solange das DJ-Pult läuft. Liefert den Ordner mit den 4 WAVs.
+    Meldet sich mittendrin ein PC, wird abgebrochen (ZumPC) – der PC ist um ein Vielfaches schneller."""
     py = os.path.join(VENV, "bin", "python")
     threads = os.environ.get("STEMS_THREADS", "2")
     env = dict(os.environ, OMP_NUM_THREADS=threads, MKL_NUM_THREADS=threads, PYTHONUNBUFFERED="1")
@@ -256,6 +261,10 @@ def demucs_laufen(quelle, tmp, sekunden):
     pause_gesamt = 0.0
     while True:
         rc = p.poll()
+        if rc is None and pc_aktiv():
+            os.killpg(p.pid, signal.SIGKILL)               # wirkt auch auf einen angehaltenen Prozess
+            p.wait()
+            raise ZumPC()
         # Rücksicht: DJ-Pult oder Schalter aus → anhalten
         stopp = dj_laeuft() or not einstellung_an()
         if stopp and pausiert_seit is None:
@@ -549,6 +558,7 @@ def auf_werkzeug_warten(repariert, schlaf=120):
 
 # ---------------------------------------------------------------------------------------------
 def main():
+    pc_gezaehlt = 0.0
     erledigt_jetzt = []
     repariert = False        # höchstens ein selbst gestarteter Reparaturversuch je Lauf des Dienstes
     werkzeug_geprueft = False
@@ -562,8 +572,10 @@ def main():
         kiste_aufraeumen(erledigt_jetzt)
         erledigt_jetzt = []
         if pc_aktiv():                                    # ein PC rechnet: der Zynthian schont sich
-            schreiben(aktiv=True, pause=True, grund="der PC rechnet die Stems", aktuell="", prozent=0.0,
-                      warteschlange=len(warteschlange()))
+            if time.monotonic() - pc_gezaehlt > 120:      # die Warteschlange zu zählen kostet bei großen Bibliotheken
+                pc_gezaehlt = time.monotonic()            # spürbar – darum nur alle 2 Minuten
+                schreiben(aktiv=True, pause=True, grund="der PC rechnet die Stems", aktuell="", prozent=0.0,
+                          eta_s=None, warteschlange=len(warteschlange()))
             time.sleep(20)
             continue
         if not os.path.exists(os.path.join(VENV, "bin", "python")):
@@ -606,6 +618,12 @@ def main():
             # aus dem Eingangsordner: Original ist jetzt in der Stem-Datei enthalten
             if quelle.startswith(EINGANG + os.sep):
                 os.remove(quelle)
+        except ZumPC:
+            # nichts abhaken: der Titel bleibt in der Warteschlange, der PC holt ihn sich
+            print("An den PC abgegeben:", name, flush=True)
+            status["letzte"] = ([f"↷ {name}: an den PC abgegeben"] + status["letzte"])[:5]
+            schreiben(aktuell="", prozent=0.0, eta_s=None, pause=True, grund="der PC rechnet die Stems")
+            continue
         except Exception as ex:
             print("Fehler:", ex, flush=True)
             if ist_werkzeug_fehler(ex):

@@ -198,6 +198,27 @@ pruef("moov am Dateianfang: wandert ans Ende, der Ton bleibt an seiner Stelle", 
 cmd = sd.ffmpeg_befehl(["ffmpeg"], "q.mp3", ["a", "b", "c", "d"], "z.mp4")
 pruef("fünf Tonspuren: Original zuerst, dann die vier Spuren", cmd.count("-i") == 5 and cmd[cmd.index("-map") + 1] == "0:a:0" and cmd[-1] == "z.mp4")
 
+# ---- rechnet der Zynthian gerade selbst, wenn sich der PC meldet: sofort abbrechen und dem PC überlassen ----
+import signal as _sig  # noqa: E402
+venv = os.path.join(T, "venv-attrappe")
+os.makedirs(os.path.join(venv, "bin"))
+with open(os.path.join(venv, "bin", "python"), "w") as f:
+    f.write("#!/bin/sh\nexec sleep 60\n")                  # „Demucs“, das ewig rechnet
+os.chmod(os.path.join(venv, "bin", "python"), 0o755)
+a.VENV = venv
+a.einstellung_an = lambda: True
+os.utime(sp.AKTIV, (time.time() - 1000, time.time() - 1000))   # kein PC da
+melder = threading.Timer(2.0, lambda: open(sp.AKTIV, "w").close())
+melder.start()
+t0 = time.monotonic()
+try:
+    a.demucs_laufen(os.path.join(T, "x.mp3"), T, 300)
+    pruef("PC meldet sich mittendrin → Zynthian bricht seinen Titel ab", False)
+except a.ZumPC:
+    pruef("PC meldet sich mittendrin → Zynthian bricht seinen Titel ab", time.monotonic() - t0 < 6)
+r = subprocess.run(["pgrep", "-f", "exec sleep 60|^sleep 60"], capture_output=True, text=True)
+pruef("vom abgebrochenen Titel läuft nichts mehr weiter", r.stdout.strip() == "")
+
 # ---- neue Fassung des PC-Programms: das alte beendet sich mit 3, der Starter holt es neu ----
 sp.version = lambda: "99"
 r = subprocess.run([sys.executable, os.path.join(pc_ordner, "zynstems.py"), ADR], capture_output=True, text=True, env=umg, timeout=60)
