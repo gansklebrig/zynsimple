@@ -1,0 +1,41 @@
+# Nur zur Fehlersuche: probiert das Paket eines früheren Bau-Laufs aus, ohne neu zu bauen. Wird wieder entfernt.
+name: Mixxx 2.6 Probe (Fehlersuche)
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/mixxx26-probe.yml"]
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mixxx26
+          path: paket
+          run-id: 46500543223
+          github-token: ${{ github.token }}
+      - name: Einbauen wie am Zynthian
+        shell: bash
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends curl xz-utils ca-certificates util-linux >/dev/null
+          ls -l paket; cat paket/stand.txt
+          export ZS_DJ_DATEN=/tmp/dj ZS_M26_LOG=/tmp/mixxx26.log ZS_M26_URL="file://$PWD/paket" ZS_M26_SPERRE=/tmp/sperre ZS_M26_DIAG=/tmp/diagnose
+          mkdir -p /tmp/dj
+          bash dj/mixxx26-holen.sh || true
+          grep -n -i -B3 -A12 "Setting up fontconfig" /tmp/mixxx26.log | head -60
+          echo "--- fontconfig.log"; tail -20 /var/log/fontconfig.log || true
+          echo "--- Ende"; grep -v -E "^(LADEN|pmstatus|dlstatus|Get:|Selecting|Preparing|Unpacking|Setting up)" /tmp/mixxx26.log | grep -v "already the newest" | tail -30
+          echo "--- env"; env | grep -v TOKEN | sort | head -40
+      - name: Version ohne Bildschirm
+        if: always()
+        shell: bash
+        run: |
+          B=/opt/mixxx-2.6/bin/mixxx; [ -x $B ] || { mkdir -p /tmp/p; tar -C /tmp/p -xJf paket/*.tar.xz; B=/tmp/p/mixxx-2.6/bin/mixxx; apt-get install -y -q --no-install-recommends $(grep -E '^[a-z0-9][a-z0-9.+-]+$' paket/pakete.txt) >/dev/null 2>&1 || apt-get install -y -f; }
+          set +e
+          QT_QPA_PLATFORM=offscreen $B --version > aus.txt 2> err.txt; echo "Code $?"; echo "--- stdout"; cat aus.txt; echo "--- stderr"; cat err.txt
+          ldd $B | grep "not found"; true
