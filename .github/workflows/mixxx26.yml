@@ -42,10 +42,12 @@ jobs:
           cd quelle && LANG=C bash tools/debian_buildenv.sh setup
           apt-get install -y -q --no-install-recommends libavformat-dev libavcodec-dev libavutil-dev libswresample-dev
 
+      # ENGINEPRIME=OFF: der Export für Denon-Geräte (libdjinterop) lässt sich mit dem Compiler von trixie nicht
+      # übersetzen (-Werror=stringop-overflow) und wird am Zynthian nicht gebraucht.
       - name: Konfigurieren
         run: |
           cmake -S quelle -B bau -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/mixxx-2.6 \
-            -DOPTIMIZE=portable -DFFMPEG=ON -DSTEM=ON -DBATTERY=OFF -DQT6=ON
+            -DOPTIMIZE=portable -DFFMPEG=ON -DSTEM=ON -DBATTERY=OFF -DQT6=ON -DENGINEPRIME=OFF
 
       - name: Bauen
         run: |
@@ -77,6 +79,7 @@ jobs:
             echo "lauf=${GITHUB_RUN_NUMBER}"; } > stand.txt
           cp pakete.txt stand.txt /opt/mixxx-2.6/
           tar -C /opt -cf - mixxx-2.6 | xz -T0 -6 > "$PAKET"
+          echo "groesse=$(stat -c %s "$PAKET")" >> stand.txt
           sha256sum "$PAKET" | cut -d' ' -f1 > "$PAKET.sha256"
           ls -l "$PAKET"; cat stand.txt; echo "--- Pakete ---"; cat pakete.txt
 
