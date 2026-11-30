@@ -176,6 +176,7 @@ def status():
     except Exception:
         pass
     d["nacht_analyse"] = os.path.exists(NACHT)
+    d["nacht_countdown"] = os.path.exists(NACHT_AUS_GLEICH)
     try:
         d["stems_pc"] = stems_pc.stand()
     except Exception:
@@ -769,6 +770,7 @@ def stems_alle():
 
 NACHT = os.path.join(DATEN, ".nacht-analyse")
 NACHT_WAHL = os.path.join(DATEN, ".nacht-ausschalten")          # „bpm“ / „alles“ = nach der Nacht-Analyse ausschalten
+NACHT_AUS_GLEICH = os.environ.get("ZS_NACHT_AUS_GLEICH", "/run/zynsimple-nacht-aus")   # Countdown läuft – löschen = abbrechen
 
 
 HAND_PAUSE = os.environ.get("ZS_HAND_PAUSE", os.path.join(DATEN, ".hintergrund-pause"))   # lesen analyse-/stems-arbeiter.py
@@ -824,12 +826,16 @@ def analyse_befehl(was):
         except OSError:
             pass
         text = "▶ Analyse und Stems machen weiter"
-    elif was == "nacht-aus":
-        try:
-            os.remove(NACHT)
-        except OSError:
-            pass
-        text = "Nacht-Analyse aus"
+    elif was == "nacht-aus":                          # abbrechen: Nacht-Modus aus, „danach ausschalten“ und Countdown abgesagt
+        weg = []
+        for p_ in (NACHT, NACHT_WAHL, NACHT_AUS_GLEICH):
+            try:
+                os.remove(p_)
+                weg.append(p_)
+            except OSError:
+                pass
+        text = "■ Nacht-Analyse beendet – Tempo und Tonart werden wieder nur ermittelt, wenn nichts gespielt wird" + \
+            (" · Ausschalten abgesagt" if NACHT_WAHL in weg or NACHT_AUS_GLEICH in weg else "")
     else:
         raise ValueError("unbekannt")
     subprocess.call(["systemctl", "restart", "--no-block", "zynsimple-analyse"], stderr=subprocess.DEVNULL)

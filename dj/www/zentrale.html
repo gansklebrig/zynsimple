@@ -741,6 +741,8 @@ async function statusLaden() {
     `<span>BPM/Tonart</span><b>${analyseText(a)}</b>` +
     (ST.aenderungen_offen ? `<span>Tags</span><b>${ST.aenderungen_offen} Änderung(en) warten auf den nächsten DJ-Start</b>` : "");
   if (document.activeElement !== $("#an-danach")) $("#an-danach").value = ST.nacht_aus || "an";
+  $("#an-nacht").textContent = ST.nacht_analyse || ST.nacht_countdown ? "■ Nacht-Analyse beenden" : "🌙 Nacht-Analyse";
+  $("#an-nacht").classList.toggle("gefahr", !!(ST.nacht_analyse || ST.nacht_countdown));
   const g = ST.geraet || {};
   $("#geraet").innerHTML = `<span>Temperatur</span><b>${g.temperatur ?? "–"} °C</b><span>Auslastung</span><b>${g.last ?? "–"}</b>` +
     `<span>Arbeitsspeicher frei</span><b>${g.ram_frei_mb ?? "–"} MB</b>` + (g.strom_schwach ? `<span>Strom</span><b style="color:var(--rot)">zu schwach! Netzteil prüfen</b>` : "");
@@ -762,7 +764,7 @@ function analyseText(a) {
 $("#an-alle").onclick = async () => { await tu("/api/analyse", { was: "alle" }); setTimeout(statusLaden, 1500); };
 $("#an-danach").onchange = async e => { await tu("/api/analyse", { was: "danach-" + e.target.value }); setTimeout(statusLaden, 600); };
 $("#an-pause").onclick = async () => { await tu("/api/analyse", { was: ST.hand_pause ? "weiter" : $("#an-pause-dauer").value }); setTimeout(statusLaden, 300); };
-$("#an-nacht").onclick = async () => { await tu("/api/analyse", { was: ST.nacht_analyse ? "nacht-aus" : "nacht" }); setTimeout(statusLaden, 800); };
+$("#an-nacht").onclick = async () => { await tu("/api/analyse", { was: ST.nacht_analyse || ST.nacht_countdown ? "nacht-aus" : "nacht" }); setTimeout(statusLaden, 800); };
 async function stemsLaden() {
   let s; try { s = await api("/api/stems"); } catch (e) { return; }
   const e = s.einrichten || {}, m = s.mixxx26_bau || {};

@@ -114,6 +114,22 @@ with open(os.path.join(HIER, "..", "dj", "www", "zentrale.html"), encoding="utf-
     seite = f.read()
 soll('id="an-pause"' in seite and "pause-60" in seite, "Pause: Knopf in der Seite")
 
+# ---- Nacht-Analyse abbrechen: Nacht-Modus aus, „danach ausschalten“ und ein laufender Countdown abgesagt ----
+z.NACHT, z.NACHT_WAHL, z.NACHT_AUS_GLEICH = os.path.join(DJ, ".nacht-analyse"), os.path.join(DJ, ".nacht-ausschalten"), os.path.join(T, "nacht-aus")
+post("/api/analyse", {"was": "nacht"})
+post("/api/analyse", {"was": "danach-alles"})
+st_ = get("/api/status")
+soll(st_["nacht_analyse"] and st_["nacht_aus"] == "alles", "Nacht-Analyse: an, danach ausschalten gewählt")
+with open(z.NACHT_AUS_GLEICH, "w") as f:
+    f.write(str(time.time() + 120))
+a = post("/api/analyse", {"was": "nacht-aus"})
+st_ = get("/api/status")
+soll(a.get("ok") and "beendet" in a["text"] and "Ausschalten abgesagt" in a["text"], "Nacht-Analyse: abgebrochen, Meldung nennt das abgesagte Ausschalten")
+soll(not st_["nacht_analyse"] and not st_["nacht_countdown"] and st_["nacht_aus"] == "" and not os.path.exists(z.NACHT_AUS_GLEICH),
+     "Nacht-Analyse: Modus, Wahl und Countdown sind weg")
+soll(post("/api/analyse", {"was": "nacht-aus"}).get("ok"), "Nacht-Analyse: zweimal beenden ist kein Fehler")
+soll("■ Nacht-Analyse beenden" in seite, "Nacht-Analyse: Knopf heißt beim Laufen „beenden“")
+
 # ---- Bandcamp und WLAN: Seiten da, ohne Anmeldung bzw. ohne NetworkManager klare Auskunft statt Fehler ----
 z.bc.ORDNER = os.path.join(T, "bc")
 for n_ in ("KONTO", "SAMMLUNG", "AUFTRAEGE", "GELADEN", "STAND", "SPERRE", "TEIL", "PLAYLISTS", "PL_OFFEN"):

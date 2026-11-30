@@ -2447,7 +2447,14 @@ class zynsimple_screen(zynthian_gui_base):
         was_idle = self.mode == "idle"
         self._touch()
         if was_idle:
+            k = getattr(self, "_nacht_knopf", None)
+            beenden = k and self._nacht_stand() is not None and k[0] <= ev.x <= k[2] and k[1] <= ev.y <= k[3]
+            if beenden:
+                self._nacht_beenden()
+            self._nacht_knopf = None
             self.stop_idle()
+            if beenden:
+                self._flash("🌙 Nacht-Analyse beendet – Tempo/Tonart wieder nur, wenn nichts gespielt wird")
             return
         if self.mode == "browse":
             return self.browser_press(ev)
@@ -2846,6 +2853,9 @@ class zynsimple_screen(zynthian_gui_base):
             items.append(("auftritt", "🎤 Auftritts-Modus: AN" if _au.an() else "🎤 Auftritts-Modus",
                           (_au.kurz() + " · tippen: Check und ausschalten") if _au.an() else
                           "für den Abend: keine Updates, nichts im Hintergrund · mit Check"))
+            if self._nacht_stand() is not None and os.path.exists(self.NACHT):
+                items.append(("nachtende", "■ Nacht-Analyse beenden", "die Gans macht Feierabend · danach wie gewohnt "
+                              "nur, wenn nichts gespielt wird" + (" · Ausschalten abgesagt" if os.path.exists(self.NACHT_WAHL) else "")))
             if self.dj_installed:
                 items.append(("djpult", "🎧 DJ-Pult", "Mixxx mit dem DDJ"))
             if getattr(self, "imres_installed", False):
@@ -2989,6 +2999,10 @@ class zynsimple_screen(zynthian_gui_base):
                     self.open_help()
                 elif art == "mischpult":
                     return
+                elif art == "nachtende":
+                    self._nacht_beenden()
+                    self._flash("🌙 Nacht-Analyse beendet")
+                    return self.draw()
                 elif art == "update":
                     from . import start_update
                     start_update(self.zyngui)
@@ -4890,6 +4904,20 @@ class zynsimple_screen(zynthian_gui_base):
     NACHT_WAHL = "/zynthian/zynthian-my-data/dj/.nacht-ausschalten"
     STEMS_STAND = "/tmp/zynsimple-stems.json"
 
+    def _nacht_beenden(self):
+        """Nacht-Analyse abbrechen: Nacht-Modus aus, „danach ausschalten“ und ein laufender Countdown abgesagt.
+        Danach gilt wieder das Übliche – Tempo/Tonart werden nur ermittelt, wenn nichts gespielt wird."""
+        weg = False
+        for p_ in (self.NACHT, self.NACHT_WAHL, self.NACHT_AUS):
+            try:
+                os.remove(p_)
+                weg = True
+            except OSError:
+                pass
+        self._nacht_cache = (time.monotonic(), None)        # sofort weg – kein „gerade fertig geworden“-Bild
+        self._nacht_gezeigt = False
+        return weg
+
     def draw_nacht(self):
         from . import gans
         st = self._nacht_stand() or {}
@@ -4934,8 +4962,13 @@ class zynsimple_screen(zynthian_gui_base):
         wahl = st.get("_wahl") or ""
         danach = {"bpm": "danach: ausschalten", "alles": "danach: Stems, dann ausschalten"}.get(wahl, "danach: bleibt an")
         cv.create_text(x0, H * 0.72, anchor="w", font=self.f_tiny, fill=P["gold"] if wahl else P["tx2"], text=danach)
-        cv.create_text(x0, H * 0.92, anchor="w", font=self.f_tiny, fill=P["tx2"], width=xw,
-                       text="läuft weiter, auch wenn du spielst · antippen = Mischpult")
+        # Abbrechen: eigener Knopf (alles andere antippen = nur zurück ins Mischpult, die Analyse läuft weiter)
+        kx0, ky0, kx1, ky1 = x0, H * 0.79, x0 + min(xw, 230), H * 0.79 + 40
+        self._nacht_knopf = (kx0 - 6, ky0 - 6, kx1 + 6, ky1 + 6)
+        self.rrect(kx0, ky0, kx1, ky1, 10, fill=P["card2"], outline=P["rose"], width=2)
+        cv.create_text((kx0 + kx1) / 2, (ky0 + ky1) / 2, text="■ Nacht-Analyse beenden", font=self.f_tiny, fill=P["champ"])
+        cv.create_text(x0, H * 0.94, anchor="w", font=self.f_tiny, fill=P["tx2"], width=xw,
+                       text="sonst antippen = Mischpult (die Analyse läuft weiter)")
 
     def stop_idle(self):
         if os.path.exists(self.NACHT_AUS):

@@ -73,6 +73,22 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.82 – Nacht-Analyse abbrechen
+
+Bisher ging die Nacht-Analyse nur in der Zentrale wieder aus; am Gerät führte jedes Antippen bloß ins Mischpult, und
+nach 8 Sekunden war die Gans wieder da. Jetzt lässt sie sich überall beenden:
+
+- **Am Nacht-Bild:** Knopf **„■ Nacht-Analyse beenden“** unten rechts. Antippen anderswo führt wie bisher nur ins
+  Mischpult, die Analyse läuft dann weiter.
+- **Mit den Tasten:** CTRL → ⇄ Apps → **„■ Nacht-Analyse beenden“** (erscheint nur, solange sie läuft) → SEL.
+- **In der Zentrale** (PC und Handy): Übersicht → „Im Hintergrund“ – der Knopf heißt, solange sie läuft,
+  **„■ Nacht-Analyse beenden“**.
+
+Beenden heißt: Der Nacht-Modus ist aus, ein gewähltes „danach ausschalten“ ist abgesagt, ein schon laufender
+Ausschalt-Countdown ebenfalls. Ohne Rückfrage – neu starten geht jederzeit wieder (DJ-Pult ☰ oder Zentrale).
+Tempo und Tonart werden danach wie gewohnt weiter ermittelt, aber nur, wenn nichts gespielt wird. Soll auch das ruhen:
+Zentrale → „❚❚ Pausieren“.
+
 ## Neu in Version 6.81 – Stems am PC: deutlich weniger Leerlauf
 
 - **Im Voraus holen:** Das PC-Programm lädt bis zu drei Titel vor, damit die Grafikkarte nie auf das WLAN wartet.

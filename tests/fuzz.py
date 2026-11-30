@@ -477,6 +477,35 @@ try:
     o.start_idle()
     os.remove(o.NACHT); o._nacht_cache = (0, {"offen": 2}); o._nacht_stand(); o.draw_nacht()
     o.stop_idle()
+    # Abbrechen: Tipp neben den Knopf = nur Mischpult (läuft weiter); Tipp auf den Knopf = Nacht-Modus, Wahl und Countdown weg
+    _E = type("E", (), {})
+    open(o.NACHT, "w").close(); open(o.NACHT_WAHL, "w").write("bpm"); open(o.NACHT_AUS, "w").write(str(time.time() + 100))
+    o._nacht_cache = None; o.mode = "mix"; o.last_input = 0; o.start_idle(); o.draw_nacht()
+    _k = o._nacht_knopf
+    _e = _E(); _e.x, _e.y = 5, 5
+    o.on_press(_e)
+    if not os.path.exists(o.NACHT) or o.mode != "mix":
+        FEHLER.setdefault("Nacht-Bild: Tipp neben den Knopf beendet die Analyse", ("", []))
+    o._nacht_cache = None; o.start_idle(); o.draw_nacht()
+    _e = _E(); _e.x, _e.y = (o._nacht_knopf[0] + o._nacht_knopf[2]) / 2, (o._nacht_knopf[1] + o._nacht_knopf[3]) / 2
+    o.on_press(_e)
+    if any(os.path.exists(x) for x in (o.NACHT, o.NACHT_WAHL, o.NACHT_AUS)) or o._nacht_stand() is not None or o.mode != "mix":
+        FEHLER.setdefault("Nacht-Bild: Knopf „beenden“ beendet nicht alles", ("", []))
+    # dasselbe über ⇄ Apps (für die Tasten: CTRL → Eintrag → SEL)
+    open(o.NACHT, "w").close(); o._nacht_cache = None
+    o.open_apps()
+    _h = [h for h in o.more_hits if h[4] == "nachtende"]
+    if not _h:
+        FEHLER.setdefault("⇄ Apps: kein Eintrag „Nacht-Analyse beenden“, solange sie läuft", ("", []))
+    else:
+        _e = _E(); _e.x, _e.y = (_h[0][0] + _h[0][2]) / 2, (_h[0][1] + _h[0][3]) / 2
+        o.more_press(_e)
+        if os.path.exists(o.NACHT):
+            FEHLER.setdefault("⇄ Apps: „Nacht-Analyse beenden“ wirkt nicht", ("", []))
+    o.open_apps()
+    if any(h[4] == "nachtende" for h in o.more_hits):
+        FEHLER.setdefault("⇄ Apps: Eintrag bleibt nach dem Beenden stehen", ("", []))
+    o.mode = "mix"
 except Exception:
     FEHLER.setdefault("Nacht-Bild: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
 
