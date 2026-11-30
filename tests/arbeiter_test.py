@@ -82,5 +82,33 @@ except m.WerkzeugFehlt:
 pruef("ffmpeg-Installation höchstens einmal pro Stunde", m.FFMPEG_VERSUCH["t"] == t0)
 shutil.which = alt_which
 
+# Nach der Nacht-Analyse ausschalten: 2 Minuten Vorlauf, abbrechbar, nie mitten im Spiel
+m = laden("analyse-arbeiter")
+m.AUS_GLEICH = os.path.join(tmp, "nacht-aus")
+m.AUS_WAHL = os.path.join(tmp, "nacht-wahl")
+m.schreiben = lambda **k: None
+uhr = {"t": 1000.0}
+aus = []
+m.programm_laeuft = lambda: False
+with open(m.AUS_WAHL, "w") as f:
+    f.write("bpm")
+pruef("Wahl gelesen", m.aus_wahl() == "bpm")
+ok = m.ausschalten(schlaf=lambda s_: uhr.__setitem__("t", uhr["t"] + s_), uhr=lambda: uhr["t"], befehl=lambda: aus.append(1))
+pruef("nach 2 Minuten ausgeschaltet, Wahl gilt nur eine Nacht", ok and aus == [1] and not os.path.exists(m.AUS_WAHL))
+aus.clear()
+
+
+def schlaf_abbruch(s_):
+    uhr["t"] += s_
+    if uhr["t"] > 1030 + 1000 and os.path.exists(m.AUS_GLEICH):
+        os.remove(m.AUS_GLEICH)                 # jemand tippt aufs Bild
+
+
+uhr["t"] = 2000.0
+pruef("antippen bricht ab", not m.ausschalten(schlaf=schlaf_abbruch, uhr=lambda: uhr["t"], befehl=lambda: aus.append(1)) and not aus)
+m.programm_laeuft = lambda: True
+pruef("läuft ein Programm: bleibt an", not m.ausschalten(schlaf=lambda s_: uhr.__setitem__("t", uhr["t"] + s_), uhr=lambda: uhr["t"],
+                                                        befehl=lambda: aus.append(1)) and not aus)
+
 print("Arbeiter-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

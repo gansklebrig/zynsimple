@@ -105,6 +105,75 @@ def warum_pause():
     return "im Mischpult wird gespielt"
 
 
+# Nach der Nacht-Analyse ausschalten? (Zentrale → Im Hintergrund, DJ-Pult → 🌙 Nacht-Analyse)
+AUS_WAHL = os.environ.get("ZS_NACHT_AUS", os.path.join(DATEN, ".nacht-ausschalten"))   # „bpm“ oder „alles“ (mit Stems)
+AUS_GLEICH = os.environ.get("ZS_NACHT_AUS_GLEICH", "/run/zynsimple-nacht-aus")       # Countdown läuft – löschen = abbrechen
+AUS_WARTEN = 120
+BEFEHL = "/usr/local/bin/zynsimple-dj"
+STEMS_STATUS = "/tmp/zynsimple-stems.json"
+
+
+def aus_wahl():
+    try:
+        with open(AUS_WAHL, encoding="utf-8") as f:
+            w = f.read().strip()
+        return w if w in ("bpm", "alles") else ""
+    except OSError:
+        return ""
+
+
+def stems_offen():
+    """Wie viele Titel warten noch auf Stems? (nur, wenn der Stem-Dienst gerade lebt)"""
+    try:
+        with open(STEMS_STATUS, encoding="utf-8") as f:
+            st = json.load(f)
+        if time.time() - float(st.get("t", 0)) > 900:
+            return 0
+        return int(st.get("warteschlange") or 0) + (1 if st.get("aktuell") else 0)
+    except Exception:
+        return 0
+
+
+def programm_laeuft():
+    for d in SPIEL_DIENSTE:
+        try:
+            if subprocess.call(["systemctl", "is-active", "--quiet", d]) == 0:
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def ausschalten(schlaf=time.sleep, uhr=time.time, befehl=None):
+    """Zwei Minuten ankündigen (das Nacht-Bild zeigt den Countdown, antippen bricht ab), dann ausschalten –
+    aber nie, wenn inzwischen jemand ein Programm gestartet hat."""
+    try:
+        with open(AUS_GLEICH, "w", encoding="utf-8") as f:
+            f.write(str(int(uhr() + AUS_WARTEN)))
+    except OSError:
+        return False
+    schreiben(grund="fertig – schaltet gleich aus")
+    ende = uhr() + AUS_WARTEN
+    while uhr() < ende:
+        schlaf(2)
+        if not os.path.exists(AUS_GLEICH):
+            schreiben(grund="fertig – Ausschalten abgebrochen")
+            return False
+    try:
+        os.remove(AUS_GLEICH)
+    except OSError:
+        pass
+    if programm_laeuft():
+        schreiben(grund="fertig – nicht ausgeschaltet (es wird gespielt)")
+        return False
+    try:
+        os.remove(AUS_WAHL)                     # gilt für eine Nacht
+    except OSError:
+        pass
+    (befehl or (lambda: subprocess.Popen([BEFEHL, "aus"], start_new_session=True)))()
+    return True
+
+
 def besetzt():
     """Mixxx läuft (dann gehört ihm die Bibliothek) oder es wird gerade gespielt → warten."""
     return wird_gespielt()
@@ -306,10 +375,17 @@ def main():
                   fehlen=fehlen, unbestimmbar=max(0, fehlen - len(liste)))
         if not liste:
             if os.path.exists(NACHT):             # über Nacht: alles erledigt
+                wahl = aus_wahl()
+                if wahl == "alles" and stems_offen():
+                    schreiben(grund=f"BPM/Tonart fertig – warte noch auf die Stems ({stems_offen()} Titel)")
+                    time.sleep(60)
+                    continue
                 try:
                     os.remove(NACHT)
                 except OSError:
                     pass
+                if wahl:
+                    ausschalten()
             time.sleep(300)
             continue
         tid, pfad, dauer, bpm, key_id, sig = liste[0]

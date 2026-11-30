@@ -473,9 +473,15 @@ class zynsimple_screen(zynthian_gui_base):
                 self.open_help(willkommen=True)
             if self.mode == "mix":
                 idle_s = float(self.settings.get("idle_seconds", 45) or 0)
-                if self._nacht_stand():
-                    idle_s = 8                  # Nacht-Analyse: gleich das Nacht-Bild zeigen
+                nacht = self._nacht_stand() is not None
+                if nacht:
+                    # Nacht-Analyse: beim ersten Mal sofort das Nacht-Bild (nicht erst das Mischpult zeigen), sonst nach 8 s
+                    idle_s = -1 if not getattr(self, "_nacht_gezeigt", False) else 8
+                else:
+                    self._nacht_gezeigt = False
                 if idle_s and time.monotonic() - self.last_input > idle_s and not self.drag:
+                    if nacht:
+                        self._nacht_gezeigt = True
                     self.start_idle()
                 else:
                     sig = self._signature()
@@ -536,7 +542,7 @@ class zynsimple_screen(zynthian_gui_base):
             elif self.mode in ("autogain", "tuner", "looper"):
                 self.draw_tool()
                 delay = 60
-            elif self.mode == "idle" and self._nacht_stand():
+            elif self.mode == "idle" and self._nacht_stand() is not None:
                 self.draw_nacht()               # Nacht-Analyse: Gans und Fortschritt, nur 8 Bilder pro Sekunde
                 delay = 125
             elif self.mode == "idle":
@@ -4859,8 +4865,30 @@ class zynsimple_screen(zynthian_gui_base):
             st = dict(c[1], _fertig_seit=jetzt, offen=0, aktuell="")      # gerade fertig geworden: kurz zeigen
         elif c and c[1] and jetzt - c[1]["_fertig_seit"] < 600:
             st = c[1]
+        if st is not None:
+            try:
+                import json as _j
+                with open(self.STEMS_STAND, encoding="utf-8") as f:
+                    st["_stems"] = _j.load(f)
+            except Exception:
+                pass
+            try:
+                with open(self.NACHT_WAHL, encoding="utf-8") as f:
+                    st["_wahl"] = f.read().strip()
+            except OSError:
+                pass
+        try:
+            with open(self.NACHT_AUS, encoding="utf-8") as f:
+                aus = float(f.read().strip() or 0)
+            st = dict(st or {}, _aus_um=aus)
+        except (OSError, ValueError):
+            pass
         self._nacht_cache = (jetzt, st)
         return st
+
+    NACHT_AUS = "/run/zynsimple-nacht-aus"
+    NACHT_WAHL = "/zynthian/zynthian-my-data/dj/.nacht-ausschalten"
+    STEMS_STAND = "/tmp/zynsimple-stems.json"
 
     def draw_nacht(self):
         from . import gans
@@ -4870,13 +4898,25 @@ class zynsimple_screen(zynthian_gui_base):
         W, H = self._geom()
         t = time.monotonic() - (self.anim or {}).get("t0", 0)
         offen, fertig = int(st.get("offen") or 0), int(st.get("fertig") or 0)
-        fertig_ = bool(st.get("_fertig_seit")) or (st and not offen and not st.get("aktuell"))
-        arbeitet = not fertig_ and not st.get("pause")
+        bpm_fertig = bool(st.get("_fertig_seit")) or (st and not offen and not st.get("aktuell"))
+        stems = st.get("_stems") or {}
+        stems_dran = bpm_fertig and not st.get("_fertig_seit") and (stems.get("aktuell") or stems.get("warteschlange"))
+        aus_um = st.get("_aus_um")
+        arbeitet = (not bpm_fertig or bool(stems_dran)) and not st.get("pause") and not aus_um
         cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
-        gans.zeichnen(cv, 0, H * 0.06, W * 0.6, H * 0.9, t, arbeitet=arbeitet)
+        gans.zeichnen(cv, 0, H * 0.04, W * 0.6, H * 0.94, t, arbeitet=arbeitet)
         x0, xw = W * 0.6, W * 0.37
-        cv.create_text(x0, H * 0.16, anchor="w", text="🌙 Nacht-Analyse", font=self.f_mid, fill=P["gold"])
-        if fertig_:
+        cv.create_text(x0, H * 0.13, anchor="w", text="🌙 Nacht-Analyse", font=self.f_mid, fill=P["gold"])
+        if aus_um:
+            rest = max(0, int(aus_um - time.time()))
+            haupt, unter, anteil = "Alles fertig ✓  Gute Nacht!", f"Schaltet in {rest // 60}:{rest % 60:02d} aus · antippen = anlassen", 1.0
+        elif stems_dran:
+            name = os.path.splitext(str(stems.get("aktuell") or ""))[0].replace(".stem", "")
+            n = int(stems.get("warteschlange") or 0)
+            haupt = ("Stems: " + name) if name else "Stems"
+            unter = f"Spuren trennen · noch {n} Titel" + (f" · {int(stems.get('prozent') or 0)} %" if name else "")
+            anteil = float(stems.get("prozent") or 0) / 100.0
+        elif bpm_fertig:
             haupt, unter, anteil = "Alles analysiert ✓", "Tempo und Tonart sind eingetragen – die Gans macht Feierabend.", 1.0
         elif st.get("pause"):
             haupt, unter = "pausiert", str(st.get("grund") or "")
@@ -4885,16 +4925,26 @@ class zynsimple_screen(zynthian_gui_base):
             name = os.path.splitext(str(st.get("aktuell") or ""))[0] or "…"
             haupt, unter = name, f"Titel {fertig + 1} von {fertig + offen}"
             anteil = fertig / max(1, fertig + offen)
-        cv.create_text(x0, H * 0.32, anchor="nw", text=haupt, font=self.f_small, fill=P["champ"], width=xw)
+        cv.create_text(x0, H * 0.27, anchor="nw", text=haupt, font=self.f_small, fill=P["champ"], width=xw)
         cv.create_text(x0, H * 0.56, anchor="w", text=unter, font=self.f_tiny, fill=P["tx2"], width=xw)
         by = H * 0.63
         self.rrect(x0, by, x0 + xw, by + 10, 5, fill=P["card2"], outline="")
         if anteil > 0:
             self.rrect(x0, by, x0 + max(10, xw * min(1.0, anteil)), by + 10, 5, fill=P["gold"], outline="")
+        wahl = st.get("_wahl") or ""
+        danach = {"bpm": "danach: ausschalten", "alles": "danach: Stems, dann ausschalten"}.get(wahl, "danach: bleibt an")
+        cv.create_text(x0, H * 0.72, anchor="w", font=self.f_tiny, fill=P["gold"] if wahl else P["tx2"], text=danach)
         cv.create_text(x0, H * 0.92, anchor="w", font=self.f_tiny, fill=P["tx2"], width=xw,
                        text="läuft weiter, auch wenn du spielst · antippen = Mischpult")
 
     def stop_idle(self):
+        if os.path.exists(self.NACHT_AUS):
+            try:
+                os.remove(self.NACHT_AUS)
+                self._nacht_cache = None
+                self._flash("Bleibt an – Ausschalten abgebrochen")
+            except OSError:
+                pass
         self.mode = "mix"
         self.anim = None
         self.sig = None
@@ -5761,6 +5811,20 @@ class zynsimple_screen(zynthian_gui_base):
         if not getattr(ws, "wsleds", None) or getattr(ws, "num_leds", 0) < 20:
             return
         col = lambda r, g, b: ws.create_color(r, g, b)
+        if self.mode == "idle" and self._nacht_stand() is not None:
+            # Nacht-Bild: ganz ruhiges, leicht waberndes Muster in den Farben des Bildes (Gold, Glut, Rubin, Samt);
+            # ab und zu glimmt eine Taste etwas heller auf
+            t = time.monotonic()
+            farben = ((150, 100, 20), (160, 60, 0), (150, 25, 35), (100, 25, 120), (150, 100, 20), (120, 80, 30))
+            funke = int(t / 2.7) % 20
+            for i in range(min(20, ws.num_leds)):
+                c = farben[(i * 7) % len(farben)]
+                f = 0.14 + 0.09 * math.sin(t * 0.5 + i * 0.83) + 0.05 * math.sin(t * 0.21 + i * 2.1)
+                if i == funke:
+                    f += 0.30 * math.sin(((t % 2.7) / 2.7) * math.pi)
+                f = max(0.03, min(0.6, f))
+                ws.wsleds[i] = col(int(c[0] * f), int(c[1] * f), int(c[2] * f))
+            return
         dim = col(28, 12, 2)
         try:
             alt = bool(self.zyngui.get_alt_mode())

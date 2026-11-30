@@ -462,6 +462,19 @@ try:
         for _ in range(5):
             o.draw_nacht()
             zeit(0.2)
+    o.STEMS_STAND = os.path.join(_nd, "stems.json"); o.NACHT_WAHL = os.path.join(_nd, "wahl"); o.NACHT_AUS = os.path.join(_nd, "aus")
+    open(o.NACHT_WAHL, "w").write("alles")
+    with open(o.STEMS_STAND, "w") as _f:
+        _json.dump({"aktuell": "Titel.mp3", "prozent": 40, "warteschlange": 7}, _f)
+    with open(o.ANALYSE_STAND, "w") as _f:
+        _json.dump({"offen": 0, "fertig": 9}, _f)
+    o._nacht_cache = None; o.draw_nacht()
+    open(o.NACHT_AUS, "w").write(str(time.time() + 100)); o._nacht_cache = None; o.draw_nacht()
+    o.paint_leds(type("WS", (), {"wsleds": [0] * 20, "num_leds": 20, "create_color": staticmethod(lambda r, g, b: (r, g, b))})())
+    o.stop_idle()
+    if os.path.exists(o.NACHT_AUS):
+        FEHLER.setdefault("Nacht-Bild: antippen bricht das Ausschalten nicht ab", ("", []))
+    o.start_idle()
     os.remove(o.NACHT); o._nacht_cache = (0, {"offen": 2}); o._nacht_stand(); o.draw_nacht()
     o.stop_idle()
 except Exception:
@@ -569,7 +582,7 @@ except Exception:
 
 print("Modi besucht:", dict(MODI))
 print("Hotkeys ausgelöst:", dict(HOTKEYS))
-if SCHRITTE >= 2000 and len(HOTKEYS) < 4:
+if SCHRITTE >= 2000 and sum(HOTKEYS.values()) < 5:
     FEHLER.setdefault("Hotkeys: der Zufall löst (fast) keine Kombinationen aus – Erkenner kaputt?", ("", []))
 print("Sackgassen (Modus nach 6× BACK nicht Mischer):", dict(SACKGASSE))
 print(f"{len(FEHLER)} verschiedene Fehler")

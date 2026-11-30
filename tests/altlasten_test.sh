@@ -19,7 +19,7 @@ ZS_WURZEL="$W" ZS_PTH="$W/venv/site-packages/zynsimple.pth" bash "$HIER/dj/altla
 pruef "läuft ohne Fehler durch" "[ $? -eq 0 ]"
 pruef "alter Bard-Hero-Dienst weg" "[ ! -e '$W/etc/systemd/system/zynsimple-spiel.service' ]"
 pruef "Bühne-im-Hintergrund-Dienst weg, Bühne bleibt" "[ ! -e '$W/etc/systemd/system/imres-hintergrund.service' ] && [ -e '$W/etc/systemd/system/imres-buehne.service' ]"
-pruef "alter ♫-Knopf von Barden Beats weg, ♪-Knopf bleibt" "[ ! -e '$W/etc/systemd/system/imres-knopf.service' ] && [ ! -e '$W/etc/systemd/system/zynthian.service.wants/imres-knopf.service' ] && [ -e '$W/etc/systemd/system/zynsimple-knopf.service' ]"
+pruef "Rückhol-Knöpfe ♫ und ♪ weg" "[ ! -e '$W/etc/systemd/system/imres-knopf.service' ] && [ ! -e '$W/etc/systemd/system/zynthian.service.wants/imres-knopf.service' ] && [ ! -e '$W/etc/systemd/system/zynsimple-knopf.service' ]"
 pruef "dauerhafte LateNight-Merkdatei weg" "[ ! -e '$DJ/.skin-kaputt' ]"
 pruef "DJ-Dienst bleibt" "[ -e '$W/etc/systemd/system/zynsimple-dj.service' ]"
 pruef "Hybrid-Belegung weg" "[ ! -e '$DJ/.mixxx/controllers/Zynthian-V5-ZynSimple-Hybrid.midi.xml' ]"

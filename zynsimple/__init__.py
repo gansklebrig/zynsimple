@@ -167,7 +167,6 @@ def setup(zyngui):
 
 
 START_AKTION = "/run/zynsimple-start-aktion"
-VORNE = "/run/zynsimple-vorne"            # Lebenszeichen: Mischpult steht vorne und ist bedienbar (für den ♪-Knopf)
 STARTZIEL_OFFEN = "/run/zynsimple-start-wartet"   # gleich startet das zuletzt offene Programm
 GESTARTET = "/run/zynsimple-gestartet"
 STARTZIEL = "/run/zynsimple-startziel"   # wohin der Start gerade führt (die Wache merkt sich vorher nichts)
@@ -203,20 +202,6 @@ def _buehne(zyngui, bridge, settings):
         dauertest.einhaengen(zyngui, top, SCREEN_NAME)
     except Exception as e:
         log.debug(f"ZynSimple: Dauertest: {e}")
-    def vorne():
-        """Lebenszeichen für den ♪-Knopf (dj/zs-knopf.py): nur solange das Mischpult vorne steht und bedienbar ist,
-        zeigt er sich. Hängt die Oberfläche, startet sie gerade oder wird gleich gewechselt, bleibt er weg."""
-        try:
-            scr = zyngui.screens.get(SCREEN_NAME)
-            if scr is not None and getattr(zyngui, "current_screen", None) == SCREEN_NAME \
-                    and getattr(scr, "mode", "") not in ("update", "splash") and not os.path.exists(STARTZIEL_OFFEN):
-                with open(VORNE, "w"):
-                    pass
-        except Exception:
-            pass
-        top.after(2000, vorne)
-
-    top.after(3000, vorne)
     zustand = {"n": 0, "gesichert": 0.0}
 
     def schleife():

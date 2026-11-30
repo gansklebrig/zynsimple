@@ -108,8 +108,5 @@ z._start_ankuendigen(gui, top, "dj")
 top.alle()
 pruef("läuft schon ein Programm: kein zweiter Start", gestartet == [])
 threading.Thread = echt_threading
-with open(os.path.join(HIER, "dj", "zs-knopf.py"), encoding="utf-8") as f:
-    k = f.read()
-pruef("♪-Knopf startet nie am Mischpult vorbei", "setsid /usr/local/bin/zynsimple-dj" not in k and "mischpult_vorne()" in k)
 print("Start-Test:", "alles gut" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

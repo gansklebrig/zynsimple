@@ -173,6 +173,11 @@ def status():
     except Exception:
         pass
     d["nacht_analyse"] = os.path.exists(NACHT)
+    try:
+        with open(NACHT_WAHL, encoding="utf-8") as f:
+            d["nacht_aus"] = f.read().strip()
+    except OSError:
+        d["nacht_aus"] = ""
     d["ton"] = _lesen(TON) if m == "dj" else ""
     d["mixxx"] = speicher._mixxx_laeuft()
     try:
@@ -749,6 +754,7 @@ def stems_alle():
 
 
 NACHT = os.path.join(DATEN, ".nacht-analyse")
+NACHT_WAHL = os.path.join(DATEN, ".nacht-ausschalten")          # „bpm“ / „alles“ = nach der Nacht-Analyse ausschalten
 
 
 def analyse_befehl(was):
@@ -765,6 +771,16 @@ def analyse_befehl(was):
         open(NACHT, "w").close()
         text = ("✓ Nacht-Analyse an – rechnet, solange das DJ-Pult zu ist und kein anderes Programm läuft; "
                 "endet von selbst, wenn alles fertig ist")
+    elif was in ("danach-an", "danach-bpm", "danach-alles"):
+        w = was[7:]
+        if w == "an":
+            if os.path.exists(NACHT_WAHL):
+                os.remove(NACHT_WAHL)
+            return "✓ Nach der Nacht-Analyse bleibt der Zynthian an"
+        with open(NACHT_WAHL, "w", encoding="utf-8") as f:
+            f.write(w)
+        return ("✓ Nach der Nacht-Analyse schaltet er sich aus" if w == "bpm" else
+                "✓ Nach der Nacht-Analyse und allen Stems schaltet er sich aus") + " (2 Minuten Vorlauf, antippen = anlassen)"
     elif was == "nacht-aus":
         try:
             os.remove(NACHT)

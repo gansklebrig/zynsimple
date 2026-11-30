@@ -31,14 +31,18 @@ weg "$DJ/.asoundrc.hybrid"
 #     Standard-Ansicht LateNight um (seit 6.59 gilt der Ersatz nur noch für die laufende Sitzung)
 weg "$DJ/.skin-kaputt"
 
-# 2c) Barden Beats' eigener ♫-Knopf (früher: halten → Bühne). Mit ZynSimple gibt es genau einen ♪-Knopf (→ DJ-Pult);
-#     liefen beide, lagen zwei Knöpfe übereinander und lösten zwei Starts zugleich aus.
-if [ -f "$W/etc/systemd/system/zynsimple-knopf.service" ] && [ -f "$W/etc/systemd/system/imres-knopf.service" ]; then
-  [ -z "$W" ] && systemctl disable --now imres-knopf.service >/dev/null 2>&1
-  weg "$W/etc/systemd/system/imres-knopf.service"
-  weg "$W/etc/systemd/system/zynthian.service.wants/imres-knopf.service"
-  NEU_LADEN=1
-fi
+# 2c) Die Rückhol-Knöpfe (♪ über dem Mischpult, ♫ von Barden Beats) gibt es seit 6.72 nicht mehr: Dienste stoppen
+#     und entfernen (sie fragten alle paar Sekunden nach, ob sie sich zeigen sollen – unnötige Arbeit)
+for K in zynsimple-knopf imres-knopf; do
+  if [ -f "$W/etc/systemd/system/$K.service" ] || [ -e "$W/etc/systemd/system/zynthian.service.wants/$K.service" ]; then
+    [ -z "$W" ] && systemctl disable --now "$K.service" >/dev/null 2>&1
+    weg "$W/etc/systemd/system/$K.service"
+    weg "$W/etc/systemd/system/zynthian.service.wants/$K.service"
+    weg "$W/etc/systemd/system/multi-user.target.wants/$K.service"
+    NEU_LADEN=1
+  fi
+done
+weg "$W/run/zynsimple-vorne"
 
 # 3) abgebrochene Updates: halb kopierte Sicherung der vorigen Version, liegengebliebene Entpack-Ordner
 weg "$DEST/.vorher.neu"

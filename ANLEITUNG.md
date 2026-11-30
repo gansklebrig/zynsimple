@@ -73,6 +73,19 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.72 – Neue Gans, Nacht-Bild sofort, danach ausschalten, ♪-Knopf weg
+
+- **Die Gans** steht jetzt groß im **schwarzen Anzug** da – lange Arme und Beine, schwere Goldketten mit Medaillon,
+  Kopfhörer. Sie hört jedes **Album** an (Hülle mit Cover, die Schallplatte schaut heraus), nickt im Takt und schiebt es ins
+  passende Fach im Regal; darüber ein kleiner Equalizer, aus dem Kopfhörer steigen Noten.
+- **Nacht-Bild sofort:** Nach dem Wechsel aus dem DJ-Pult erscheint gleich die Gans – nicht erst kurz das Mischpult.
+- **Tastenlicht im Nacht-Bild:** ganz ruhig, leicht wabernd, in Gold, Glut, Rubin und Samt; ab und zu glimmt eine Taste auf.
+- **Nach der Nacht-Analyse ausschalten (einstellbar):** im DJ-Pult unter ☰ → 🌙 Nacht-Analyse („Analysieren“ ·
+  „… dann ausschalten“ · „… mit Stems, dann aus“) oder in der Zentrale unter „Im Hintergrund“. Vor dem Ausschalten zählt das
+  Nacht-Bild 2 Minuten herunter – antippen = anlassen. Läuft dann gerade ein Programm, bleibt er an. Die Wahl gilt für eine Nacht.
+- **Der ♪-Knopf oben rechts (und der ♫-Knopf von Barden Beats) ist weg** – er fragte alle paar Sekunden nach, ob er sich zeigen
+  soll. Wechseln geht wie gewohnt über BACK 3 s, CTRL (⇄ Apps) oder die Menüs. Das Update schaltet die alten Dienste ab.
+
 ## Neu in Version 6.71 – Die Gans räumt ins Regal
 
 - Im Nacht-Bild schiebt die Gans jeden angehörten Titel jetzt in ein **Regal mit sechs Fächern** (Tonart, Tempo, Stimmung);

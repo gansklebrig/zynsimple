@@ -194,6 +194,11 @@
             <button id="an-alle" title="Auch Titel, bei denen früher nichts herauskam">♩ Fehlende neu versuchen</button>
             <button id="an-nacht">🌙 Nacht-Analyse</button>
           </div>
+          <div class="reihe" style="margin-top:8px">
+            <label class="klein">Nach der Nacht-Analyse</label>
+            <select id="an-danach"><option value="an">anlassen</option><option value="bpm">ausschalten</option>
+              <option value="alles">Stems abwarten, dann ausschalten</option></select>
+          </div>
         </div>
         <div class="karte" id="k-stems">
           <h2>Stems (Titel in Spuren zerlegen)</h2>
@@ -637,6 +642,7 @@ async function statusLaden() {
     (s && s.fehler ? `<span>Stem-Fehler</span><b class="klein" style="color:#ffb3bf">${esc(String(s.fehler).slice(0, 160))}</b>` : "") +
     `<span>BPM/Tonart</span><b>${analyseText(a)}</b>` +
     (ST.aenderungen_offen ? `<span>Tags</span><b>${ST.aenderungen_offen} Änderung(en) warten auf den nächsten DJ-Start</b>` : "");
+  if (document.activeElement !== $("#an-danach")) $("#an-danach").value = ST.nacht_aus || "an";
   const g = ST.geraet || {};
   $("#geraet").innerHTML = `<span>Temperatur</span><b>${g.temperatur ?? "–"} °C</b><span>Auslastung</span><b>${g.last ?? "–"}</b>` +
     `<span>Arbeitsspeicher frei</span><b>${g.ram_frei_mb ?? "–"} MB</b>` + (g.strom_schwach ? `<span>Strom</span><b style="color:var(--rot)">zu schwach! Netzteil prüfen</b>` : "");
@@ -656,6 +662,7 @@ function analyseText(a) {
   return t;
 }
 $("#an-alle").onclick = async () => { await tu("/api/analyse", { was: "alle" }); setTimeout(statusLaden, 1500); };
+$("#an-danach").onchange = async e => { await tu("/api/analyse", { was: "danach-" + e.target.value }); setTimeout(statusLaden, 600); };
 $("#an-nacht").onclick = async () => { await tu("/api/analyse", { was: ST.nacht_analyse ? "nacht-aus" : "nacht" }); setTimeout(statusLaden, 800); };
 async function stemsLaden() {
   let s; try { s = await api("/api/stems"); } catch (e) { return; }

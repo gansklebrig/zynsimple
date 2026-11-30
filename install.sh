@@ -130,7 +130,7 @@ if [ -f "$DEST/dj/zynsimple-notfall" ] && [ -w /usr/local/bin ]; then
         && echo "Notausgang: BACK 10 s in jeder App → Mischpult"
 fi
 if [ -d /run/systemd/system ]; then
-    for D in analyse wache zentrale leistung knopf; do
+    for D in analyse wache zentrale leistung; do
         [ -f "$DEST/dj/zynsimple-$D.service" ] && cp "$DEST/dj/zynsimple-$D.service" /etc/systemd/system/ 2>/dev/null
     done
     # Zynthian-Oberfläche: erst starten, wenn der Ton-Server bereit ist; zügig beenden statt bis zu 40 s zu hängen
@@ -142,11 +142,11 @@ if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
     systemctl disable --now imres-knopf.service >/dev/null 2>&1 || true
     systemctl enable zynsimple-analyse.service zynsimple-wache.service zynsimple-zentrale.service \
-        zynsimple-leistung.service zynsimple-knopf.service >/dev/null 2>&1
+        zynsimple-leistung.service >/dev/null 2>&1
     # im Hintergrund neu starten – darauf muss die Installation nicht warten
     systemctl restart --no-block zynsimple-analyse.service zynsimple-wache.service zynsimple-zentrale.service \
         zynsimple-leistung.service >/dev/null 2>&1
-    echo "Dienste: Wache, Zentrale (http://$(hostname).local:8091), Titel-Analyse, Leistung, ♪-Knopf"
+    echo "Dienste: Wache, Zentrale (http://$(hostname).local:8091), Titel-Analyse, Leistung"
 fi
 # NetworkManager: WLAN-Stromsparen dauerhaft aus (falls NetworkManager benutzt wird)
 if [ -d /etc/NetworkManager/conf.d ] && [ ! -f /etc/NetworkManager/conf.d/zynsimple-wlan.conf ]; then

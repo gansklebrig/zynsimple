@@ -137,6 +137,7 @@ def einstellung_setzen(key, wert):
 
 
 NACHT = "/zynthian/zynthian-my-data/dj/.nacht-analyse"
+NACHT_WAHL = "/zynthian/zynthian-my-data/dj/.nacht-ausschalten"   # „bpm“ / „alles“ = danach ausschalten
 DB = "/zynthian/zynthian-my-data/dj/.mixxx/mixxxdb.sqlite"
 
 
@@ -380,6 +381,8 @@ class Menue:
             return self.zeichnen_tastenwahl()
         if self.seite == "hotkeys":
             return self.zeichnen_hotkeys()
+        if self.seite == "nachtwahl":
+            return self.zeichnen_nachtwahl()
         if self.seite == "hklernen":
             return self.zeichnen_hklernen()
         if self.seite == "pads":
@@ -614,6 +617,26 @@ class Menue:
         if seiten > 1:
             self.kachel(x0 + 3, H - 40, x1 - 3, H - 10, "hkweiter",
                         f"Seite {self.hk_seite + 1}/{seiten} · weiter →", None, GOLD)
+
+    def zeichnen_nachtwahl(self):
+        """Nacht-Analyse: was danach passieren soll."""
+        cv, W, H = self.cv, self.W, self.H
+        cv.create_text(18, 26, anchor="w", text="🌙 Nacht-Analyse – und danach?", font=(SCHRIFT, 18, "bold"), fill=GOLD)
+        self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
+        n = analyse_offen()
+        cv.create_text(18, 62, anchor="w", font=(SCHRIFT, 10), fill=TX2, width=W - 36,
+                       text=(f"{n} Titel ohne Tempo/Tonart. " if n else "Tempo und Tonart sind schon überall da. ") +
+                            "Das DJ-Pult geht zu, im Mischpult zeigt die Gans, wie weit sie ist – antippen holt das Mischpult, die Analyse läuft weiter.")
+        kw = (W - 36) / 3
+        for j, (key, titel, sub, farbe) in enumerate((
+                ("nacht:an", "🌙  Analysieren", "danach bleibt der Zynthian an", GOLD),
+                ("nacht:bpm", "🌙 ⏻  … dann ausschalten", "wenn Tempo und Tonart fertig sind", None),
+                ("nacht:alles", "🌙 ≋ ⏻  … mit Stems, dann aus", "wartet auch, bis alle Stems fertig sind", None))):
+            x0 = 12 + j * (kw + 6)
+            self.kachel(x0, 86, x0 + kw, H - 60, key, titel, sub, farbe, j == 0)
+        cv.create_text(18, H - 40, anchor="w", font=(SCHRIFT, 9), fill=TX2, width=W - 36,
+                       text="Vor dem Ausschalten zählt das Nacht-Bild 2 Minuten herunter – antippen = anlassen. "
+                            "Läuft dann gerade ein Programm, bleibt er sowieso an.")
 
     def zeichnen_hklernen(self):
         cv, W, H = self.cv, self.W, self.H
@@ -877,9 +900,23 @@ class Menue:
                 ausfuehren("neu-einlesen")
                 self.root.after(1500, self.schliessen)
         elif key == "nacht":
+            self.seite = "nachtwahl"
+            self.fokus = 0
+            self.zeichnen()
+        elif key.startswith("nacht:"):
+            wahl = key[6:]
+            try:
+                if wahl in ("bpm", "alles"):
+                    with open(NACHT_WAHL, "w", encoding="utf-8") as f:
+                        f.write(wahl)
+                elif os.path.exists(NACHT_WAHL):
+                    os.remove(NACHT_WAHL)
+            except OSError as e:
+                print("DJ-Menü: Nacht-Wahl:", e, file=sys.stderr)
             n = analyse_offen()
             self.cv.delete("all")
-            if n == 0:
+            self.seite = "start"
+            if n == 0 and wahl != "alles":
                 self.cv.create_text(self.W / 2, self.H / 2, font=(SCHRIFT, 15, "bold"), fill=GOLD, justify="center",
                                     text="🌙 Alle Titel haben schon Tonart und Tempo – nichts zu tun")
                 self.root.update()
