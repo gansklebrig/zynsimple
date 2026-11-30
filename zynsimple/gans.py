@@ -195,6 +195,10 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=("8A", "124", "Chill"), arbeitet=True):
     cv.create_line(*P(0, -262), *P(-10, -282), *P(-6, -302), *P(kx_ - 4, ky_ + 14), fill=FEDER, width=max(8, int(21 * s)),
                    smooth=True, capstyle="round")
     kx, ky = P(kx_, ky_)
+    # Kopfhörer-Bügel: läuft über den Scheitel und verschwindet HINTER dem Kopf – die zweite Muschel sitzt auf der
+    # abgewandten Seite und ist nicht zu sehen (früher saß sie vorn auf dem Auge)
+    cv.create_arc(kx - 22 * s, ky - 31 * s, kx - 2 * s, ky - 3 * s, start=0, extent=180, style="arc", outline="#0b0908",
+                  width=max(3, int(8 * s)))
     _ov(cv, kx, ky, 28 * s, 22 * s, fill=FEDER, outline=FEDER2, width=1)
     cv.create_polygon(kx + 20 * s, ky - 7 * s, kx + 58 * s, ky + 3 * s, kx + 54 * s, ky + 8 * s, kx + 20 * s, ky + 10 * s,
                       fill=SCHNABEL, outline=SCHNABEL2)
@@ -210,13 +214,14 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=("8A", "124", "Chill"), arbeitet=True):
                       outline="#0b0908", width=2)
         for k in range(3):                                                                  # lange Wimpern
             cv.create_line(kx + (4 + k * 4) * s, ky - 4 * s, kx + (2 + k * 5) * s, ky - 10 * s, fill="#0b0908", width=1)
-    # Kopfhörer: Bügel mit Goldnaht, Muscheln mit Goldring, kleines rotes Licht
-    cv.create_arc(kx - 31 * s, ky - 36 * s, kx + 25 * s, ky + 18 * s, start=15, extent=160, style="arc", outline="#0b0908",
+    # Kopfhörer, sichtbare Seite: Bügel vom Scheitel herunter zur Muschel am Ohr (hinter dem Auge, weit weg davon),
+    # Goldnaht, Muschel mit Goldring, kleines rotes Licht
+    cv.create_arc(kx - 22 * s, ky - 31 * s, kx - 2 * s, ky - 3 * s, start=90, extent=90, style="arc", outline="#0b0908",
                   width=max(3, int(8 * s)))
-    cv.create_arc(kx - 29 * s, ky - 34 * s, kx + 23 * s, ky + 16 * s, start=25, extent=140, style="arc", outline=GOLD, width=1)
-    _ov(cv, kx - 23 * s, ky + 1 * s, 9 * s, 14 * s, fill="#0b0908", outline=GOLD, width=2)
-    _ov(cv, kx - 23 * s, ky + 1 * s, 2.5 * s, 2.5 * s, fill=RUBIN if (t * 2) % 2 < 1.6 else "#5a1a1a", outline="")
-    _ov(cv, kx + 17 * s, ky - 13 * s, 5 * s, 9 * s, fill="#0b0908", outline=GOLD, width=1)
+    cv.create_line(kx - 22 * s, ky - 17 * s, kx - 21 * s, ky - 8 * s, fill="#0b0908", width=max(3, int(8 * s)), capstyle="round")
+    cv.create_arc(kx - 22 * s, ky - 31 * s, kx - 2 * s, ky - 3 * s, start=95, extent=85, style="arc", outline=GOLD, width=1)
+    _ov(cv, kx - 19 * s, ky + 2 * s, 9 * s, 13 * s, fill="#0b0908", outline=GOLD, width=2)
+    _ov(cv, kx - 19 * s, ky + 2 * s, 2.5 * s, 2.5 * s, fill=RUBIN if (t * 2) % 2 < 1.6 else "#5a1a1a", outline="")
 
     # ---------------- vorderer Arm mit dem Album: anhören → hinüberreichen → ins Fach schieben → zurück
     sx, sy = P(36, -262)

@@ -73,6 +73,12 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.77 – Die Gans trägt den Kopfhörer richtig
+
+- Im Bild, in dem die Gans die Alben ins Regal sortiert (Nacht-Analyse und Stems), saß die zweite Kopfhörer-Muschel
+  vorn auf dem Auge. Jetzt läuft der Bügel über den Scheitel und verschwindet hinter dem Kopf; zu sehen ist nur die
+  Muschel am Ohr, das Auge bleibt frei. Die langen Arme bleiben, wie sie sind.
+
 ## Neu in Version 6.76 – Zentrale: Bandcamp-Abgleich und WLAN verwalten
 
 **◈ Bandcamp** (neue Seite in der Zentrale, am PC und am Handy)
