@@ -473,6 +473,8 @@ class zynsimple_screen(zynthian_gui_base):
                 self.open_help(willkommen=True)
             if self.mode == "mix":
                 idle_s = float(self.settings.get("idle_seconds", 45) or 0)
+                if self._nacht_stand():
+                    idle_s = 8                  # Nacht-Analyse: gleich das Nacht-Bild zeigen
                 if idle_s and time.monotonic() - self.last_input > idle_s and not self.drag:
                     self.start_idle()
                 else:
@@ -534,6 +536,9 @@ class zynsimple_screen(zynthian_gui_base):
             elif self.mode in ("autogain", "tuner", "looper"):
                 self.draw_tool()
                 delay = 60
+            elif self.mode == "idle" and self._nacht_stand():
+                self.draw_nacht()               # Nacht-Analyse: Gans und Fortschritt, nur 8 Bilder pro Sekunde
+                delay = 125
             elif self.mode == "idle":
                 self.data = self.bridge.snapshot()
                 self.strips = self.data["strips"]
@@ -4832,6 +4837,62 @@ class zynsimple_screen(zynthian_gui_base):
         self.anim = {"t0": time.monotonic(), "rings": [], "pulses": [], "sparks": [], "last_ring": 0,
                      "last_beat": 0, "beat_n": 0, "crystal": 0.0, "glow": 0.0}
         self.canvas.delete("all")
+
+    NACHT = "/zynthian/zynthian-my-data/dj/.nacht-analyse"
+    ANALYSE_STAND = "/tmp/zynsimple-analyse.json"
+
+    def _nacht_stand(self):
+        """Läuft die Nacht-Analyse? Dann ihr Stand (alle 2 s frisch gelesen), sonst None."""
+        jetzt = time.monotonic()
+        c = getattr(self, "_nacht_cache", None)
+        if c and jetzt - c[0] < 2.0:
+            return c[1]
+        st = None
+        if os.path.exists(self.NACHT):
+            try:
+                import json as _j
+                with open(self.ANALYSE_STAND, encoding="utf-8") as f:
+                    st = _j.load(f)
+            except Exception:
+                st = {}
+        elif c and c[1] and not c[1].get("_fertig_seit"):
+            st = dict(c[1], _fertig_seit=jetzt, offen=0, aktuell="")      # gerade fertig geworden: kurz zeigen
+        elif c and c[1] and jetzt - c[1]["_fertig_seit"] < 600:
+            st = c[1]
+        self._nacht_cache = (jetzt, st)
+        return st
+
+    def draw_nacht(self):
+        from . import gans
+        st = self._nacht_stand() or {}
+        cv = self.canvas
+        cv.delete("all")
+        W, H = self._geom()
+        t = time.monotonic() - (self.anim or {}).get("t0", 0)
+        offen, fertig = int(st.get("offen") or 0), int(st.get("fertig") or 0)
+        fertig_ = bool(st.get("_fertig_seit")) or (st and not offen and not st.get("aktuell"))
+        arbeitet = not fertig_ and not st.get("pause")
+        cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
+        gans.zeichnen(cv, 0, H * 0.06, W * 0.6, H * 0.9, t, arbeitet=arbeitet)
+        x0, xw = W * 0.6, W * 0.37
+        cv.create_text(x0, H * 0.16, anchor="w", text="🌙 Nacht-Analyse", font=self.f_mid, fill=P["gold"])
+        if fertig_:
+            haupt, unter, anteil = "Alles analysiert ✓", "Tempo und Tonart sind eingetragen – die Gans macht Feierabend.", 1.0
+        elif st.get("pause"):
+            haupt, unter = "pausiert", str(st.get("grund") or "")
+            anteil = fertig / max(1, fertig + offen)
+        else:
+            name = os.path.splitext(str(st.get("aktuell") or ""))[0] or "…"
+            haupt, unter = name, f"Titel {fertig + 1} von {fertig + offen}"
+            anteil = fertig / max(1, fertig + offen)
+        cv.create_text(x0, H * 0.32, anchor="nw", text=haupt, font=self.f_small, fill=P["champ"], width=xw)
+        cv.create_text(x0, H * 0.56, anchor="w", text=unter, font=self.f_tiny, fill=P["tx2"], width=xw)
+        by = H * 0.63
+        self.rrect(x0, by, x0 + xw, by + 10, 5, fill=P["card2"], outline="")
+        if anteil > 0:
+            self.rrect(x0, by, x0 + max(10, xw * min(1.0, anteil)), by + 10, 5, fill=P["gold"], outline="")
+        cv.create_text(x0, H * 0.92, anchor="w", font=self.f_tiny, fill=P["tx2"], width=xw,
+                       text="läuft weiter, auch wenn du spielst · antippen = Mischpult")
 
     def stop_idle(self):
         self.mode = "mix"

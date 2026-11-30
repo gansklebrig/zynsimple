@@ -73,6 +73,27 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.69 – Zentrale: Tasten, Sichern, Stabilität · Nacht-Bild · Stem-Werkzeug repariert
+
+- **Zentrale → ⌨ Tasten:** alle Hotkeys von Mischpult, DJ-Pult, Barden Beats und Tekk-Maschine auf einen Blick. Funktion wählen
+  (Gruppen links, Suche oben), dann im Tastenbild die Tasten in der Reihenfolge antippen, wie du sie drücken willst – die letzte
+  löst aus. Funktionen mit ↻ gehören auf einen Drehregler. „liegt schon auf … – wird ersetzt“ und **↶ Rückgängig** statt Nachfragen.
+- **Zentrale → 🛟 Sichern:** alle Einstellungen, Hotkeys, Pads, Szenen und die DJ-Bibliothek (Sterne, BPM, Tonart, Playlists)
+  als **eine ZIP-Datei** herunterladen – und wieder zurückspielen (der jetzige Stand wird vorher gesichert = Rückgängig).
+  Jeden Tag entsteht von selbst eine Sicherung auf dem Zynthian (die letzten 5 bleiben). Keine Musik in der Sicherung.
+- **Zentrale → 📈 Stabilität:** Dauertest starten/beenden und mitverfolgen, Berichte öffnen; dazu eine Übersicht der letzten Tage
+  (Abstürze, Hänger, Aussetzer, ungeplante Wechsel, Unterspannung, Wärme) und das Protokoll zum Filtern.
+- **Musik → Tags bearbeiten:** jetzt auch **BPM und Tonart** (mit Camelot-Angabe) von Hand korrigieren.
+- **Nacht-Analyse:** Im Mischpult erscheint nach ein paar Sekunden das **Nacht-Bild** – eine Gans mit Krone, Goldkette und
+  Kopfhörer hört jeden Titel an und räumt ihn in die Kisten; daneben schlicht der Titel, „Titel 37 von 412“ und ein Balken.
+  Antippen oder eine Taste = zurück ins Mischpult, die Analyse läuft weiter. Nur 8 Bilder pro Sekunde, kostet kaum Leistung.
+- **Stem-Werkzeug einrichten (Fehler behoben):** Zwischendateien liegen jetzt auf der Karte statt im zu kleinen Arbeitsspeicher-/tmp,
+  Bau-Werkzeug für Pakete ohne fertige Pi-Fassung wird mitinstalliert, PyTorch wird notfalls in einer älteren Fassung geholt, und
+  Fehler von pip gehen nicht mehr verloren. Schlägt es fehl, steht der Grund in der Zentrale und ein Bericht geht automatisch an die
+  Diagnose. Das Protokoll liegt in `zynsimple/stems-install.log`.
+- **Wache:** Ein bestellter Wechsel aus dem DJ-Pult wurde manchmal als „ungeplanter Wechsel“ gemeldet (der Merker war schon weg,
+  wenn die Wache nachsah). Behoben – die Fehlerberichte enthalten nur noch echte Überraschungen.
+
 ## Neu in Version 6.68 – Hotkeys: eigene Tasten-Kombinationen (bis zu 3 Tasten, auch Tasten + Drehregler)
 
 Jede Funktion lässt sich auf eine eigene Tasten-Kombination legen – ohne Computer, direkt am Gerät:

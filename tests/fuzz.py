@@ -448,6 +448,25 @@ for n in range(SCHRITTE):
         if o.mode != "mix":
             SACKGASSE[(m0, o.mode)] += 1
 
+# Nacht-Analyse: das Nacht-Bild (Gans) zeichnet sich in allen Zuständen ohne Fehler
+try:
+    _nd = tempfile.mkdtemp()
+    o.NACHT, o.ANALYSE_STAND = os.path.join(_nd, "nacht"), os.path.join(_nd, "stand.json")
+    open(o.NACHT, "w").close()
+    for _st in ({"aktuell": "Künstler - Ein sehr langer Titel mit Überlänge.mp3", "offen": 300, "fertig": 12},
+                {"pause": True, "grund": "Mixxx läuft", "offen": 3, "fertig": 1}, {}, {"offen": 0, "fertig": 5}):
+        with open(o.ANALYSE_STAND, "w") as _f:
+            _json.dump(_st, _f)
+        o._nacht_cache = None
+        o.mode = "mix"; o.last_input = 0; o.start_idle()
+        for _ in range(5):
+            o.draw_nacht()
+            zeit(0.2)
+    os.remove(o.NACHT); o._nacht_cache = (0, {"offen": 2}); o._nacht_stand(); o.draw_nacht()
+    o.stop_idle()
+except Exception:
+    FEHLER.setdefault("Nacht-Bild: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+
 # Dauertest am Gerät (zynsimple/dauertest.py): drückt dieselben Dinge, bleibt aber in den erlaubten Ansichten und
 # darf nichts Gefährliches auslösen (Programmwechsel, Update, Aufnahme, System-Menü)
 import zynsimple.dauertest as dt_  # noqa: E402

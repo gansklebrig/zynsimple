@@ -1,0 +1,430 @@
+# -*- coding: utf-8 -*-
+"""
+Zynthian-Zentrale – Erweiterungen:
+  • Tasten: Hotkeys aller Programme ansehen und belegen (dj/kombis.py)
+  • Sichern: alle Einstellungen, Belegungen, Szenen und die DJ-Bibliothek (Sterne, BPM, Tonart, Playlists) als eine
+    ZIP-Datei – herunterladen, zurückspielen (mit Rückgängig), dazu täglich eine automatische Sicherung auf dem Gerät
+  • Protokoll: Abstürze, Hänger, Aussetzer, Wechsel, Unterspannung als Zeitleiste – und eine Übersicht je Tag
+  • Dauertest: starten, beenden, Stand und Berichte
+Keine Musik in der Sicherung (die liegt ohnehin auf der Karte bzw. dem Stick).
+"""
+import glob
+import importlib.util
+import io
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+import zipfile
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+MEIN = os.environ.get("ZS_MEIN", "/zynthian/zynthian-my-data")
+ZS = os.path.join(MEIN, "zynsimple")
+SICHERUNGEN = os.environ.get("ZS_SICHERUNGEN", os.path.join(MEIN, "sicherungen"))
+AUTO_BEHALTEN = 5
+VORHER_BEHALTEN = 3
+
+
+def _modul(name, datei):
+    import sys
+    m = sys.modules.get(name)
+    if m is None:
+        spec = importlib.util.spec_from_file_location(name, os.path.join(HIER, datei))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        sys.modules[name] = m
+    return m
+
+
+def kombis():
+    return _modul("zs_dj_kombis", "kombis.py")
+
+
+def dauertest():
+    return _modul("zs_dj_dauertest", "dauertest.py")
+
+
+def _aktiv(dienst):
+    try:
+        return subprocess.run(["systemctl", "is-active", "--quiet", dienst], timeout=5).returncode == 0
+    except Exception:
+        return False
+
+
+# =============================================================================================================
+# Tasten (Hotkeys)
+# =============================================================================================================
+def tasten_stand():
+    k = kombis()
+    tb = _modul("zs_dj_tasten", "tastenbelegung.py")
+    progs = {}
+    for p, name in k.PROGRAMME.items():
+        progs[p] = {"name": name, "katalog": k.katalog(p), "kombis": k.laden(p), "standard": k.STANDARD.get(p, {})}
+    return {"programme": progs, "layout": tb.LAYOUT, "anzeige": tb.ANZEIGE, "fest": list(k.FEST), "ebene": list(k.EBENE),
+            "symbol": k.SYMBOL, "max": k.MAX_TASTEN}
+
+
+def tasten_speichern(programm, liste):
+    k = kombis()
+    if programm not in k.PROGRAMME:
+        raise ValueError("Unbekanntes Programm")
+    gespeichert, fehler = k.speichern(programm, liste)
+    hinweis = "Gilt im DJ-Pult beim nächsten Start" if programm == "dj" else "Gilt sofort"
+    return {"kombis": gespeichert, "fehler": fehler, "text": f"✓ gespeichert · {hinweis}" if not fehler else
+            f"{len(fehler)} Eintrag/Einträge nicht übernommen: " + "; ".join(f["fehler"] for f in fehler[:3])}
+
+
+# =============================================================================================================
+# Sichern und Zurückspielen
+# =============================================================================================================
+def _sicherungs_liste():
+    """Was in eine Sicherung gehört (Pfade unter /zynthian/zynthian-my-data). Dateien oder Ordner."""
+    liste = []
+    try:
+        liste += list(dauertest().SICHERN)
+    except Exception:
+        pass
+    liste += [os.path.join(MEIN, x) for x in (
+        "tasten.json", "tasten-kombis.json",
+        "zynsimple/zynsimple.json", "zynsimple/settings.json", "zynsimple/zynsimple_state.json", "zynsimple/szenen",
+        "dj/pads.json", "dj/regler.json", "dj/uebergang.json", "dj/.mixxx/mixxxdb.sqlite", "dj/.mixxx/mixxx.cfg",
+        "imres/einstellungen.sh", "imres/optionen.json",
+        "bardhero/einstellungen.json", "bardhero/rekorde.json",
+        "tekkmaschine/einstellungen.json", "tekkmaschine/setliste.json", "tekkmaschine/projekte",
+        "snapshots")]
+    erg = []
+    for p in liste:
+        p = os.path.normpath(p)
+        if p.startswith(MEIN + os.sep) and p not in erg:
+            erg.append(p)
+    return erg
+
+
+def _erlaubt(rel):
+    """Darf dieser Eintrag einer ZIP zurückgespielt werden? (nur was auch gesichert wird – nie Programme)"""
+    if not rel or rel.startswith("/") or ".." in rel.split("/"):
+        return False
+    ziel = os.path.normpath(os.path.join(MEIN, rel))
+    for p in _sicherungs_liste():
+        if ziel == p or ziel.startswith(p + os.sep):
+            return True
+    return False
+
+
+def sicherung_bauen(ziel=None):
+    """ZIP mit allem aus _sicherungs_liste(). ziel=None → Bytes zurück, sonst in diese Datei."""
+    puffer = io.BytesIO() if ziel is None else None
+    tmp = None if ziel is None else ziel + ".teil"
+    n = 0
+    with zipfile.ZipFile(puffer if ziel is None else tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in _sicherungs_liste():
+            if os.path.isfile(p):
+                pfade = [p]
+            elif os.path.isdir(p):
+                pfade = [os.path.join(w, f) for w, _, fs in os.walk(p) for f in fs]
+            else:
+                continue
+            for q in pfade:
+                try:
+                    if os.path.getsize(q) > 200 * 1024 * 1024:
+                        continue
+                    if q.endswith("mixxxdb.sqlite"):
+                        z.writestr(os.path.relpath(q, MEIN), _sqlite_kopie(q))
+                    else:
+                        z.write(q, os.path.relpath(q, MEIN))
+                    n += 1
+                except OSError:
+                    pass
+        z.writestr("SICHERUNG.txt", f"Zynthian-Sicherung vom {time.strftime('%d.%m.%Y %H:%M')} · {n} Dateien\n"
+                                    "Zurückspielen: Zynthian-Zentrale → Sichern → „Sicherung zurückspielen“.\n")
+    if ziel is None:
+        return puffer.getvalue()
+    os.replace(tmp, ziel)
+    return ziel
+
+
+def _sqlite_kopie(pfad):
+    """Stimmige Kopie der Bibliothek, auch wenn gerade jemand liest (SQLite-Backup statt Datei kopieren)."""
+    import sqlite3
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".sqlite", dir=os.path.dirname(pfad))
+    os.close(fd)
+    try:
+        q = sqlite3.connect(f"file:{pfad}?mode=ro", uri=True, timeout=10)
+        z = sqlite3.connect(tmp)
+        q.backup(z)
+        z.close()
+        q.close()
+        with open(tmp, "rb") as f:
+            return f.read()
+    except Exception:
+        with open(pfad, "rb") as f:
+            return f.read()
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def sicherungen():
+    os.makedirs(SICHERUNGEN, exist_ok=True)
+    out = []
+    for p in sorted(glob.glob(os.path.join(SICHERUNGEN, "*.zip")), key=os.path.getmtime, reverse=True):
+        n = os.path.basename(p)
+        out.append({"name": n, "t": int(os.path.getmtime(p)), "groesse": os.path.getsize(p),
+                    "art": "auto" if n.startswith("auto-") else ("vorher" if n.startswith("vor-") else "eigen")})
+    return out
+
+
+def _aufraeumen(praefix, behalten):
+    alte = sorted(glob.glob(os.path.join(SICHERUNGEN, praefix + "*.zip")), key=os.path.getmtime, reverse=True)
+    for p in alte[behalten:]:
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def auto_sicherung():
+    """Einmal am Tag eine Sicherung auf dem Gerät (die letzten 5 bleiben)."""
+    os.makedirs(SICHERUNGEN, exist_ok=True)
+    heute = os.path.join(SICHERUNGEN, f"auto-{time.strftime('%Y-%m-%d')}.zip")
+    if os.path.exists(heute):
+        return None
+    if shutil.disk_usage(SICHERUNGEN).free < 800 * 1024 * 1024:
+        return None
+    sicherung_bauen(heute)
+    _aufraeumen("auto-", AUTO_BEHALTEN)
+    return heute
+
+
+def auto_sicherung_faden():
+    def lauf():
+        time.sleep(120)                          # erst nach dem Start in Ruhe
+        while True:
+            try:
+                auto_sicherung()
+            except Exception:
+                pass
+            time.sleep(3600)
+    threading.Thread(target=lauf, name="zentrale-sicherung", daemon=True).start()
+
+
+_zurueck = {"laeuft": False, "text": "", "fehler": ""}
+PROGRAMME_DIENSTE = {"zynsimple-dj": "DJ-Pult", "imres-buehne": "Barden Beats", "bard-hero": "Bard Hero",
+                     "tekk-maschine": "Tekk-Maschine"}
+
+
+def zurueck_stand():
+    return dict(_zurueck)
+
+
+def zurueckspielen(zip_bytes=None, name=None):
+    """Sicherung zurückspielen: aus hochgeladenen Bytes oder einer Sicherung auf dem Gerät (name).
+    Vorher wird der jetzige Stand als „vor-…“ gesichert (= Rückgängig)."""
+    if _zurueck["laeuft"]:
+        raise ValueError("Es wird gerade schon zurückgespielt")
+    for d, n in PROGRAMME_DIENSTE.items():
+        if _aktiv(d):
+            raise ValueError(f"{n} läuft gerade – erst ins Mischpult wechseln (es speichert beim Beenden und würde die "
+                             "Sicherung sonst gleich wieder überschreiben)")
+    if name:
+        p = os.path.join(SICHERUNGEN, os.path.basename(name))
+        if not os.path.isfile(p):
+            raise ValueError("Diese Sicherung gibt es nicht mehr")
+        with open(p, "rb") as f:
+            zip_bytes = f.read()
+    try:
+        z = zipfile.ZipFile(io.BytesIO(zip_bytes))
+        if z.testzip() is not None:
+            raise ValueError("Die ZIP-Datei ist beschädigt")
+        eintraege = [i for i in z.infolist() if not i.is_dir() and _erlaubt(i.filename)]
+    except zipfile.BadZipFile:
+        raise ValueError("Das ist keine Sicherung (keine ZIP-Datei)")
+    if not eintraege:
+        raise ValueError("In dieser Datei ist nichts, was zurückgespielt werden kann")
+    os.makedirs(SICHERUNGEN, exist_ok=True)
+    vorher = os.path.join(SICHERUNGEN, f"vor-zurueckspielen-{time.strftime('%Y-%m-%d_%H%M%S')}.zip")
+    sicherung_bauen(vorher)
+    _aufraeumen("vor-", VORHER_BEHALTEN)
+    _zurueck.update(laeuft=True, text="Mischpult wird beendet …", fehler="")
+
+    def lauf():
+        try:
+            mischpult = _aktiv("zynthian")
+            if mischpult:
+                subprocess.run(["systemctl", "stop", "zynthian"], timeout=90)
+            _zurueck["text"] = f"Spiele {len(eintraege)} Dateien zurück …"
+            for i in eintraege:
+                ziel = os.path.normpath(os.path.join(MEIN, i.filename))
+                os.makedirs(os.path.dirname(ziel), exist_ok=True)
+                with z.open(i) as q, open(ziel + ".neu", "wb") as f:
+                    shutil.copyfileobj(q, f)
+                os.replace(ziel + ".neu", ziel)
+            if mischpult:
+                _zurueck["text"] = "Mischpult startet wieder …"
+                subprocess.run(["systemctl", "start", "--no-block", "zynthian"], timeout=30)
+            _zurueck["text"] = f"✓ {len(eintraege)} Dateien zurückgespielt · vorheriger Stand: {os.path.basename(vorher)}"
+        except Exception as e:
+            _zurueck["fehler"] = str(e)
+            try:
+                subprocess.run(["systemctl", "start", "--no-block", "zynthian"], timeout=30)
+            except Exception:
+                pass
+        finally:
+            _zurueck["laeuft"] = False
+    threading.Thread(target=lauf, name="zentrale-zurueck", daemon=True).start()
+    return f"Wird zurückgespielt ({len(eintraege)} Dateien) – der jetzige Stand liegt als „{os.path.basename(vorher)}“ bereit"
+
+
+def sicherung_datei(name):
+    p = os.path.join(SICHERUNGEN, os.path.basename(name))
+    if not os.path.isfile(p) or not p.endswith(".zip"):
+        raise ValueError("Diese Sicherung gibt es nicht")
+    return p
+
+
+def sicherung_loeschen(name):
+    os.remove(sicherung_datei(name))
+    return "✓ gelöscht"
+
+
+# =============================================================================================================
+# Protokoll: alles, was schiefging oder auffiel, als Zeitleiste
+# =============================================================================================================
+DIAG = os.environ.get("ZS_DIAG_ORDNER", os.path.join(MEIN, "dj", "MUSIK gekauft", "_Diagnose"))
+WACHE = os.path.join(ZS, "wache.log")
+HAENGER = os.path.join(ZS, "haenger.log")
+ARTEN = {
+    "absturz": ("💥", "Absturz"), "haenger": ("⏸", "Hänger"), "aussetzer": ("〰", "Aussetzer (Knackser)"),
+    "wechsel": ("⇄", "Ungeplanter Wechsel"), "strom": ("⚡", "Unterspannung"), "start": ("⏻", "Gerät gestartet"),
+    "dauertest": ("🧪", "Dauertest"), "bericht": ("📄", "Bericht"), "warm": ("🌡", "Zu warm"),
+}
+_ZEIT = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})")
+
+
+def _t(text):
+    try:
+        return int(time.mktime(time.strptime(text, "%Y-%m-%d %H:%M:%S")))
+    except ValueError:
+        return 0
+
+
+def _datei_art(name):
+    n = name.lower()
+    if "absturz" in n or "crash" in n:
+        return "absturz"
+    if "haenger" in n or "hänger" in n:
+        return "haenger"
+    if n.startswith("wechsel"):
+        return "wechsel"
+    if n.startswith("dauertest"):
+        return "dauertest"
+    if n.startswith("wache"):
+        return None                               # Rohprotokoll – die Ereignisse daraus kommen einzeln
+    return "bericht"
+
+
+def _wache_zeilen():
+    """Zeilen aus wache.log und den gespeicherten Abschnitten (wache-bis-…) – ohne Doppelte."""
+    pfade = sorted(glob.glob(os.path.join(DIAG, "wache-bis-*.txt")), key=os.path.getmtime) + [WACHE]
+    gesehen = set()
+    for p in pfade:
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                for z in f:
+                    z = z.rstrip("\n")
+                    if z in gesehen:
+                        continue
+                    gesehen.add(z)
+                    yield z
+        except OSError:
+            pass
+
+
+def protokoll(tage=14):
+    seit = time.time() - tage * 86400
+    ev = []
+    strom_alt, temp_warn = None, 0
+    for z in _wache_zeilen():
+        if z.startswith("=== Start "):
+            m = re.search(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", z)
+            if m:
+                ev.append({"t": _t(m.group(1)), "art": "start", "text": "Zynthian gestartet"})
+            continue
+        m = _ZEIT.match(z)
+        if not m:
+            if "Undervoltage" in z or "Unterspannung" in z:
+                ev.append({"t": 0, "art": "strom", "text": z[-120:]})
+            continue
+        t = _t(m.group(1))
+        if " AUSSETZER " in z:
+            n = re.search(r"AUSSETZER (\d+)", z)
+            ev.append({"t": t, "art": "aussetzer", "n": int(n.group(1)) if n else 1, "text": z[20:160]})
+        elif " WECHSEL ungeplant" in z:
+            ev.append({"t": t, "art": "wechsel", "text": z[20:140]})
+        elif " strom=" in z:
+            s = re.search(r"strom=(0x[0-9a-f]+)", z)
+            if s:
+                wert = int(s.group(1), 16)
+                if wert & 0x1 and strom_alt is not None and not (strom_alt & 0x1):
+                    ev.append({"t": t, "art": "strom", "text": "Unterspannung gerade jetzt (Netzteil zu schwach?)"})
+                elif wert & 0x10000 and (strom_alt is None or not (strom_alt & 0x10000)):
+                    ev.append({"t": t, "art": "strom", "text": "Seit dem Start gab es Unterspannung (Netzteil/Kabel prüfen)"})
+                strom_alt = wert
+            w = re.search(r"temp=([\d.]+)", z)
+            if w and float(w.group(1)) >= 75 and t - temp_warn > 600:
+                temp_warn = t
+                ev.append({"t": t, "art": "warm", "text": f"{w.group(1)} °C"})
+    try:
+        with open(HAENGER, encoding="utf-8", errors="replace") as f:
+            for z in f:
+                m = _ZEIT.match(z)
+                if m:
+                    ev.append({"t": _t(m.group(1)), "art": "haenger", "text": z[20:180].strip()})
+    except OSError:
+        pass
+    for p in glob.glob(os.path.join(DIAG, "*.txt")):
+        art = _datei_art(os.path.basename(p))
+        if art:
+            ev.append({"t": int(os.path.getmtime(p)), "art": art, "text": os.path.basename(p), "datei": os.path.basename(p)})
+    # Wechsel-Berichte und die Zeile in der Wache sind dasselbe Ereignis
+    dateien_t = [e["t"] for e in ev if e.get("datei") and e["art"] == "wechsel"]
+    ev = [e for e in ev if not (e["art"] == "wechsel" and not e.get("datei") and any(abs(e["t"] - x) < 120 for x in dateien_t))]
+    ev = [e for e in ev if e["t"] == 0 or e["t"] >= seit]
+    ev.sort(key=lambda e: e["t"], reverse=True)
+    # Übersicht je Tag
+    tage_ = {}
+    for e in ev:
+        if not e["t"]:
+            continue
+        tag = time.strftime("%Y-%m-%d", time.localtime(e["t"]))
+        d = tage_.setdefault(tag, {k: 0 for k in ARTEN})
+        d[e["art"]] += e.get("n", 1) if e["art"] == "aussetzer" else 1
+    return {"ereignisse": ev[:400], "tage": [dict(tag=k, **v) for k, v in sorted(tage_.items(), reverse=True)],
+            "arten": {k: {"symbol": s, "name": n} for k, (s, n) in ARTEN.items()}}
+
+
+# =============================================================================================================
+# Dauertest
+# =============================================================================================================
+def dauertest_stand():
+    dt = dauertest()
+    d = dt.stand_lesen()
+    d["berichte"] = [{"name": os.path.basename(p), "t": int(os.path.getmtime(p))}
+                     for p in sorted(glob.glob(os.path.join(DIAG, "dauertest-*.txt")), key=os.path.getmtime, reverse=True)[:10]]
+    return d
+
+
+def dauertest_befehl(was, stunden=6, minuten=5):
+    dt = dauertest()
+    if was == "start":
+        stunden = max(0.1, min(24.0, float(stunden)))
+        minuten = max(1.0, min(60.0, float(minuten)))
+        return dt.start(stunden, minuten)
+    if was == "stopp":
+        return dt.stopp()
+    raise ValueError("Unbekannter Befehl")

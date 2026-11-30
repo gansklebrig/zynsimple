@@ -25,7 +25,9 @@ class C:
         op=' fill-opacity="0.55"' if kw.get("stipple") else ''
         da=' stroke-dasharray="5,3"' if kw.get("dash") else ''
         return s._add(f'<rect x="{x0}" y="{y0}" width="{x1-x0}" height="{y1-y0}" fill="{s._f(kw)}"{op} stroke="{kw.get("outline") or "none"}" stroke-width="{kw.get("width",1)}"{da}/>')
-    def create_polygon(s,pts,**kw):
+    def create_polygon(s,*pts,**kw):
+        if len(pts)==1 and isinstance(pts[0],(list,tuple)): pts=list(pts[0])   # Tk nimmt eine Liste oder einzelne Zahlen
+        pts=list(pts)
         if kw.get("state")=="hidden": return s._add("")
         xs=pts[0::2]; ys=pts[1::2]; x0,x1,y0,y1=min(xs),max(xs),min(ys),max(ys)
         return s._add(f'<rect x="{x0}" y="{y0}" width="{x1-x0}" height="{y1-y0}" rx="8" fill="{s._f(kw)}" stroke="{kw.get("outline") or "none"}" stroke-width="{kw.get("width",1)}"/>')

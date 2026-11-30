@@ -34,6 +34,7 @@ from urllib.parse import parse_qs, quote, urlparse
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 import speicher  # noqa: E402
+import zentrale_extra as extra  # noqa: E402   Tasten, Sichern, Protokoll, Dauertest
 
 WWW = os.path.join(HIER, "www")
 ZS_DIR = os.path.dirname(HIER)
@@ -54,7 +55,11 @@ TON = "/run/zynsimple-dj-ton.txt"
 ENDUNGEN = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".aif", ".aiff", ".opus", ".mp4", ".wma", ".alac")
 TONARTEN = ["", "C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "H",
             "Cm", "C♯m", "Dm", "E♭m", "Em", "Fm", "F♯m", "Gm", "G♯m", "Am", "B♭m", "Hm"]
-TAG_FELDER = {"title": str, "artist": str, "album": str, "genre": str, "year": str, "comment": str, "rating": int}
+TAG_FELDER = {"title": str, "artist": str, "album": str, "genre": str, "year": str, "comment": str, "rating": int,
+              "bpm": float, "key_id": int}
+# Tonart als Text, wie Mixxx sie in die Spalte „key“ schreibt (Lancelot/Camelot rechnet Mixxx aus key_id)
+KEY_TEXT = ["", "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B",
+            "Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm"]
 _lock = threading.Lock()
 
 
@@ -265,7 +270,7 @@ def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste="", playli
             if rel is None:
                 continue                                   # USB-Stick o. ä. – nicht auf dem Zynthian
             titel.append({"id": r[0], "artist": r[1] or "", "title": r[2] or "", "album": r[3] or "", "genre": r[4] or "",
-                          "year": r[5] or "", "bpm": round(r[6] or 0, 1), "key": TONARTEN[r[7]] if 0 < (r[7] or 0) < 25 else "",
+                          "year": r[5] or "", "bpm": round(r[6] or 0, 1), "key": TONARTEN[r[7]] if 0 < (r[7] or 0) < 25 else "", "key_id": r[7] or 0,
                           "rating": r[8] or 0, "dauer": int(r[9] or 0), "comment": r[10] or "", "pfad": rel,
                           "groesse": r[12] or 0, "gespielt": r[13] or 0,
                           "stems": os.path.splitext(os.path.basename(rel))[0].lower() in stems})
@@ -395,6 +400,8 @@ def aenderungen_anwenden(con=None):
                       for k, v in (a.get("felder") or {}).items() if k in TAG_FELDER}
             if not felder:
                 continue
+            if "key_id" in felder:
+                felder["key"] = KEY_TEXT[felder["key_id"]] if 0 <= felder["key_id"] < len(KEY_TEXT) else ""
             sets = ", ".join(f"{k} = ?" for k in felder)
             con.execute(f"UPDATE library SET {sets} WHERE id = ?", list(felder.values()) + [int(a["id"])])
             n += 1
@@ -614,6 +621,16 @@ def tags_setzen(eintraege):
         felder = {k: v for k, v in (e.get("felder") or {}).items() if k in TAG_FELDER}
         if "rating" in felder:
             felder["rating"] = max(0, min(5, int(felder["rating"] or 0)))
+        if "bpm" in felder:
+            try:
+                felder["bpm"] = round(max(0.0, min(300.0, float(str(felder["bpm"]).replace(",", ".") or 0))), 2)
+            except ValueError:
+                felder.pop("bpm")
+        if "key_id" in felder:
+            try:
+                felder["key_id"] = max(0, min(24, int(felder["key_id"] or 0)))
+            except ValueError:
+                felder.pop("key_id")
         if not felder:
             continue
         if e.get("pfad"):
@@ -1765,6 +1782,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, updates(q.get("frisch", ["0"])[0] == "1"))
             if p == "/api/diagnose":
                 return self.antwort(200, diagnose())
+            if p == "/api/tasten":
+                return self.antwort(200, extra.tasten_stand())
+            if p == "/api/protokoll":
+                return self.antwort(200, extra.protokoll(int(q.get("tage", ["14"])[0])))
+            if p == "/api/dauertest":
+                return self.antwort(200, extra.dauertest_stand())
+            if p == "/api/sicherungen":
+                return self.antwort(200, {"liste": extra.sicherungen(), "zurueck": extra.zurueck_stand()})
+            if p == "/api/sicherung/neu":
+                roh = extra.sicherung_bauen()
+                name = f"zynthian-sicherung-{time.strftime('%Y-%m-%d_%H%M')}.zip"
+                return self.antwort(200, roh, "application/zip", {"Content-Disposition": f'attachment; filename="{name}"'})
+            if p == "/api/sicherung/datei":
+                pfad = extra.sicherung_datei(q.get("name", [""])[0])
+                with open(pfad, "rb") as f:
+                    return self.antwort(200, f.read(), "application/zip",
+                                        {"Content-Disposition": f'attachment; filename="{os.path.basename(pfad)}"'})
             if p == "/api/diagnose/datei":
                 name = os.path.basename(q.get("name", [""])[0])
                 return self.datei_senden(os.path.join(DIAG, name), "text/plain; charset=utf-8")
@@ -1784,6 +1818,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.antwort(401, {"fehler": "pin"})
         try:
             d = self.daten()
+            if p == "/api/tasten":
+                return self.antwort(200, dict(extra.tasten_speichern(str(d.get("programm", "")), d.get("liste") or []), ok=True))
+            if p == "/api/dauertest":
+                return self.antwort(200, {"ok": True, "text": extra.dauertest_befehl(str(d.get("was", "")), d.get("stunden", 6),
+                                                                                  d.get("minuten", 5))})
+            if p == "/api/sicherung/zurueck":
+                return self.antwort(200, {"ok": True, "text": extra.zurueckspielen(name=str(d.get("name", "")))})
+            if p == "/api/sicherung/loeschen":
+                return self.antwort(200, {"ok": True, "text": extra.sicherung_loeschen(str(d.get("name", "")))})
+            if p == "/api/sicherung/jetzt":
+                os.makedirs(extra.SICHERUNGEN, exist_ok=True)
+                pf = extra.sicherung_bauen(os.path.join(extra.SICHERUNGEN, f"eigen-{time.strftime('%Y-%m-%d_%H%M%S')}.zip"))
+                return self.antwort(200, {"ok": True, "text": "✓ auf dem Zynthian gesichert: " + os.path.basename(pf)})
             if p == "/api/musik/tags":
                 return self.antwort(200, {"ok": True, "text": tags_setzen(d.get("eintraege") or [])})
             if p == "/api/musik/loeschen":
@@ -1858,6 +1905,19 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/api/klangpack/hoch":
             return self.klangpack_hoch(u)
+        if u.path == "/api/sicherung/hoch":
+            if not self.erlaubt():
+                return self.antwort(401, {"fehler": "pin"})
+            try:
+                n = int(self.headers.get("Content-Length") or -1)
+                if n <= 0 or n > 400 * 1024 * 1024:
+                    raise ValueError("Die Datei ist leer oder zu groß")
+                roh = self.rfile.read(n)
+                return self.antwort(200, {"ok": True, "text": extra.zurueckspielen(zip_bytes=roh)})
+            except (ValueError, RuntimeError) as e:
+                return self.antwort(400, {"fehler": str(e)})
+            except Exception as e:
+                return self.antwort(500, {"fehler": f"{type(e).__name__}: {e}"})
         if u.path != "/api/upload":
             return self.antwort(404, {"fehler": "nicht gefunden"})
         if not self.erlaubt():
@@ -1946,6 +2006,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     port = int(einstellungen().get("zentrale_port", 8091))
     os.makedirs(MUSIK, exist_ok=True)
+    extra.auto_sicherung_faden()
     srv = ThreadingHTTPServer(("", port), Handler)
     srv.daemon_threads = True
     print(f"Zynthian-Zentrale: http://{socket.gethostname()}.local:{port}/", flush=True)

@@ -896,8 +896,8 @@ class Menue:
                     pass
                 self.cv.create_text(self.W / 2, self.H / 2, font=(SCHRIFT, 15, "bold"), fill=GOLD, justify="center",
                                     width=self.W - 60,
-                                    text=f"🌙 Über Nacht: {n or 'alle'} Titel werden analysiert\nDas DJ-Pult geht zu, der Zynthian rechnet im "
-                                         "Mischpult weiter (etwa 1–2 Minuten je Titel). Einfach anlassen.")
+                                    text=f"🌙 Über Nacht: {n or 'alle'} Titel werden analysiert\nDas DJ-Pult geht zu, im Mischpult siehst du, wie weit "
+                                         "die Gans ist (etwa 1–2 Minuten je Titel). Einfach anlassen.")
                 self.root.update()
                 ausfuehren("zynthian")
                 self.root.after(3000, self.schliessen)

@@ -177,7 +177,10 @@ case "$1" in
       exec systemd-run --quiet --no-block --collect --unit="zynsimple-dj-ende-$$" --setenv=ZS_LOSGELOEST=1 "$0" nach-ende
     fi
     sleep 3
-    Z=$(cat "$ZIEL" 2>/dev/null); rm -f "$ZIEL"
+    Z=$(cat "$ZIEL" 2>/dev/null)
+    # für die Wache: dieser Wechsel war bestellt (sie schaut nur alle 10 s – sonst hielte sie ihn für ungeplant)
+    [ -n "$Z" ] && echo "$Z" > /run/zynsimple-dj.ziel-zuletzt 2>/dev/null
+    rm -f "$ZIEL"
     case "$Z" in imres|aus|bardhero|tekk) exit 0 ;; esac
     for D in zynthian imres-buehne zynsimple-dj bard-hero tekk-maschine; do
       case "$(systemctl is-active "$D" 2>/dev/null)" in active|activating|reloading) exit 0 ;; esac
@@ -283,28 +286,60 @@ case "$1" in
   stems-einrichten)
     # Stem-Werkzeug (Demucs) einmalig installieren – braucht Internet, ca. 1 GB
     exec 9>/run/zynsimple-stems-install.lock; flock -n 9 || { echo "Läuft schon."; exit 0; }
-    SLOG=/tmp/zynsimple-stems-install.log
+    # Protokoll auf der Karte (überlebt einen Neustart und kommt in die Fehlerberichte)
+    SLOG=/zynthian/zynthian-my-data/zynsimple/stems-install.log
+    mkdir -p "$(dirname "$SLOG")"
+    # /tmp liegt im Arbeitsspeicher und ist für PyTorch zu klein → Zwischendateien auf die Karte
+    ZW=/zynthian/zynthian-my-data/.stems-zwischen
+    rm -rf "$ZW"; mkdir -p "$ZW/tmp" "$ZW/cache"
+    export TMPDIR="$ZW/tmp" PIP_CACHE_DIR="$ZW/cache" PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_DEFAULT_TIMEOUT=120
+    fehler() {
+      echo "FEHLER $1"
+      # Bericht in den Diagnose-Ordner – geht mit den anderen Meldungen an GitHub
+      D="/zynthian/zynthian-my-data/dj/MUSIK gekauft/_Diagnose"; mkdir -p "$D"
+      { echo "Stem-Werkzeug ließ sich nicht einrichten: $(date '+%F %T') · $1"; echo "--- Platz ---"; df -h / /tmp /opt 2>/dev/null
+        echo "--- Python ---"; python3 --version 2>&1; uname -m; echo "--- Protokoll (Ende) ---"; tail -n 120 "$SLOG"; } \
+        > "$D/stems-install-fehler-$(date '+%F_%H%M%S').txt" 2>/dev/null
+      rm -rf "$ZW"
+      exit 1
+    }
     {
+      echo "START $(date '+%F %T')"
       echo "PHASE pakete"
       export DEBIAN_FRONTEND=noninteractive
       AO="-o APT::Status-Fd=1 -o Dpkg::Use-Pty=0"
-      LANG=C apt-get install -y --no-install-recommends $AO ffmpeg python3-venv python3-pip \
-        || { apt-get update $AO; LANG=C apt-get install -y --no-install-recommends $AO ffmpeg python3-venv python3-pip; }
+      # Bau-Werkzeug dazu: manche Pakete (z. B. lameenc) haben für diesen Pi keine fertige Fassung und werden übersetzt
+      PAKETE="ffmpeg python3-venv python3-pip python3-dev build-essential libmp3lame-dev libsndfile1"
+      LANG=C apt-get install -y --no-install-recommends $AO $PAKETE \
+        || { apt-get update $AO; LANG=C apt-get install -y --no-install-recommends $AO $PAKETE; } \
+        || fehler "Pakete ließen sich nicht installieren (Internet?)"
       echo "PHASE python"
       FREI=$(df -Pk /opt | awk 'NR==2{print $4}')
-      [ "${FREI:-0}" -lt 3000000 ] && { echo "FEHLER Zu wenig Platz (mind. 3 GB frei nötig)"; exit 1; }
-      python3 -m venv /opt/zynsimple-stems/venv || { echo "FEHLER venv"; exit 1; }
-      /opt/zynsimple-stems/venv/bin/pip install -q --upgrade pip
+      [ "${FREI:-0}" -lt 3000000 ] && fehler "Zu wenig Platz: $(( ${FREI:-0} / 1024 )) MB frei, mind. 3 GB nötig – unter „Speicher“ Platz schaffen"
+      rm -rf /opt/zynsimple-stems/venv
+      python3 -m venv /opt/zynsimple-stems/venv || fehler "Python-Umgebung (venv) ließ sich nicht anlegen"
+      /opt/zynsimple-stems/venv/bin/pip install -q --upgrade pip wheel setuptools || fehler "pip ließ sich nicht aktualisieren (Internet?)"
       echo "PHASE demucs"
-      # CPU-Version von PyTorch (keine Grafikkarte), dazu Demucs und eine Audio-Bibliothek fürs Speichern
-      /opt/zynsimple-stems/venv/bin/pip install --progress-bar off --extra-index-url https://download.pytorch.org/whl/cpu \
-        "torch<2.9" "torchaudio<2.9" soundfile demucs 2>&1 | sed -u 's/^/PIP /'
+      # CPU-Version von PyTorch (keine Grafikkarte), dazu Demucs und eine Audio-Bibliothek fürs Speichern.
+      # Erst die neueste passende Fassung, sonst ältere – je nach Python-Version gibt es nicht jede.
+      ok=""
+      for TV in "torch<2.9 torchaudio<2.9" "torch==2.6.* torchaudio==2.6.*" "torch torchaudio"; do
+        echo "PIP Versuch: $TV"
+        set -o pipefail
+        if /opt/zynsimple-stems/venv/bin/pip install --progress-bar off --extra-index-url https://download.pytorch.org/whl/cpu \
+            $TV soundfile demucs 2>&1 | sed -u 's/^/PIP /'; then ok=1; break; fi
+        set +o pipefail
+      done
+      set +o pipefail
+      [ -n "$ok" ] || fehler "PyTorch/Demucs ließen sich nicht installieren – Grund steht im Protokoll (PIP ERROR …)"
       echo "PHASE modell"
       # Modell einmal laden (≈ 80 MB), damit der erste Track nicht wartet
-      /opt/zynsimple-stems/venv/bin/python -c "from demucs.pretrained import get_model; get_model('htdemucs'); print('Modell bereit')" || { echo "FEHLER Demucs startet nicht"; exit 1; }
+      /opt/zynsimple-stems/venv/bin/python -c "from demucs.pretrained import get_model; get_model('htdemucs'); print('Modell bereit')" \
+        || fehler "Demucs startet nicht (Modell nicht ladbar – Internet?)"
       cp "$SRC/zynsimple-stems.service" /etc/systemd/system/zynsimple-stems.service
       systemctl daemon-reload
       systemctl enable --now zynsimple-stems.service >/dev/null 2>&1
+      rm -rf "$ZW"
       echo "FERTIG"
     } > "$SLOG" 2>&1
     tail -2 "$SLOG"

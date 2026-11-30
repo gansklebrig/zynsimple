@@ -270,7 +270,7 @@ def system(aktion):
 MIXXX26 = "/opt/mixxx-2.6/bin/mixxx"
 MIXXX26_LOG = "/tmp/zynsimple-mixxx26.log"
 STEMS_PY = "/opt/zynsimple-stems/venv/bin/python"
-STEMS_INSTALL_LOG = "/tmp/zynsimple-stems-install.log"
+STEMS_INSTALL_LOG = "/zynthian/zynthian-my-data/zynsimple/stems-install.log"   # früher /tmp (zu klein, weg nach Neustart)
 STEMS_STATUS = "/tmp/zynsimple-stems.json"
 
 
@@ -313,7 +313,8 @@ def mixxx26_stand():
     z = [x.strip() for x in _log(MIXXX26_LOG) if x.strip()]
     st = {"schritte": MIXXX26_SCHRITTE, "schritt": 0, "teil": 0.0, "detail": "", "zeile": "",
           "laeuft": _laeuft("/run/zynsimple-mixxx26.lock"), "fertig": mixxx26_da() and any(x.startswith("FERTIG") for x in z),
-          "fehler": next((x[7:] for x in z if x.startswith("FEHLER")), None)}
+          "fehler": next((x[7:] for x in z if x.startswith("FEHLER")), None),
+          "grund": next((x[4:].strip()[:200] for x in reversed(z) if x.startswith("PIP ERROR") or x.startswith("PIP error")), "")}
     phasen = ["platz", "quelle", "pakete", "konfigurieren", "bauen", "installieren"]
     idx = 0
     for i, x in enumerate(z):

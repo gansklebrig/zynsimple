@@ -92,6 +92,32 @@
   #weg { position: fixed; inset: 0; background: rgba(11, 9, 8, .85); display: none; align-items: center; justify-content: center; z-index: 9; text-align: center; color: var(--gold2); font-size: 18px; }
   #weg.da { display: flex; }
 
+  /* Tasten (Hotkeys) */
+  .reiter { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .reiter button.an { background: var(--panel3); border-color: var(--gold); color: var(--gold2); font-weight: 700; }
+  .hk { display: grid; grid-template-columns: 180px minmax(0, 1fr) 330px; gap: 14px; align-items: start; }
+  .hk-gruppen { display: flex; flex-direction: column; gap: 4px; }
+  .hk-gruppen button { text-align: left; }
+  .hk-gruppen button.an { background: var(--panel3); border-color: var(--gold); color: var(--gold2); }
+  .hk-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .hk-akt { text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 9px 11px; }
+  .hk-akt.gewaehlt { border-color: var(--gold); background: #2a2014; }
+  .hk-akt .art { font-size: 11px; color: var(--tx2); }
+  .chip { display: inline-block; background: var(--panel3); border: 1px solid var(--line2); color: var(--gold2); border-radius: 6px; padding: 1px 7px; font-size: 12px; font-weight: 700; }
+  .chip.std { color: var(--tx2); font-weight: 400; }
+  .tastenfeld { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 10px 0; }
+  .tastenfeld button { padding: 10px 2px; font-size: 12px; font-weight: 700; }
+  .tastenfeld button.an { background: var(--gold); color: #000; border-color: var(--gold); }
+  .tastenfeld button.fest { opacity: .35; cursor: default; }
+  .regler { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .regler button.an { background: var(--gold); color: #000; }
+  .folge { font-size: 18px; font-weight: 800; color: var(--gold2); min-height: 28px; }
+  .tag-tabelle td, .tag-tabelle th { text-align: center; } .tag-tabelle td:first-child, .tag-tabelle th:first-child { text-align: left; }
+  .ev { display: grid; grid-template-columns: 130px 26px 1fr auto; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; align-items: center; }
+  .ev .w { color: var(--tx2); font-variant-numeric: tabular-nums; }
+  .filter button.an { border-color: var(--gold); color: var(--gold2); }
+  @media (max-width: 1100px) { .hk { grid-template-columns: 150px minmax(0, 1fr); } .hk-belegen { grid-column: 1 / -1; } }
+
   @media (max-width: 760px) {
     #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
     nav { flex-direction: row; overflow-x: auto; padding: 8px; border-right: none; border-bottom: 1px solid var(--line); }
@@ -100,6 +126,9 @@
     nav button { white-space: nowrap; }
     #auswahl { left: 0; }
     .ausblendbar { display: none; }
+    .hk { grid-template-columns: 1fr; }
+    .hk-gruppen { flex-direction: row; flex-wrap: wrap; }
+    .ev { grid-template-columns: 92px 22px 1fr; } .ev .los { grid-column: 3; }
     table { display: block; overflow-x: auto; }
     main { padding: 12px 12px 120px; }
   }
@@ -115,6 +144,9 @@
     <button data-s="hochladen">⇪ Hochladen</button>
     <button data-s="aufnahmen">● Aufnahmen</button>
     <button data-s="speicher">💾 Speicher</button>
+    <button data-s="tasten">⌨ Tasten</button>
+    <button data-s="sichern">🛟 Sichern</button>
+    <button data-s="stabil">📈 Stabilität</button>
     <button data-s="system">⚙ System &amp; Updates</button>
     <div class="rest" id="fuss"></div>
   </nav>
@@ -268,6 +300,102 @@
       <iframe id="speicher-rahmen" style="width:100%; height:calc(100vh - 120px); border:1px solid var(--line); border-radius:12px; background:var(--bg)"></iframe>
     </section>
 
+    <!-- TASTEN -->
+    <section class="seite" id="s-tasten">
+      <h1>Hotkeys – eigene Tasten-Kombinationen</h1>
+      <p class="klein" style="margin-top:-6px">Funktion wählen, dann rechts die Tasten in der Reihenfolge antippen, wie du sie drücken willst
+        (bis zu 3): die <b>letzte löst aus</b>, die anderen hältst du. Funktionen mit ↻ gehören auf einen Drehregler: Tasten wählen, dann den Regler.
+        Am Gerät geht dasselbe: Mischpult → Einstellungen → Hotkeys, DJ-Pult → ☰ → Hotkeys (dort drückst du die Tasten einfach).</p>
+      <div class="reiter" id="hk-progs"></div>
+      <div class="werkzeug" style="position:static"><input type="search" id="hk-suche" placeholder="Funktion suchen …"><span class="klein" id="hk-zahl"></span></div>
+      <div class="hk">
+        <div class="hk-gruppen" id="hk-gruppen"></div>
+        <div><div class="hk-liste" id="hk-liste"></div><p class="klein" id="hk-leer" hidden></p></div>
+        <div class="karte hk-belegen" id="hk-belegen">
+          <h2 id="hk-titel">Funktion wählen</h2>
+          <div class="klein" id="hk-jetzt"></div>
+          <div class="folge" id="hk-folge"></div>
+          <div class="klein" id="hk-konflikt" style="color:var(--gold)"></div>
+          <div class="tastenfeld" id="hk-feld"></div>
+          <div class="klein" style="margin-bottom:4px">Drehregler (nur für ↻-Funktionen):</div>
+          <div class="regler" id="hk-regler"></div>
+          <div class="reihe" style="margin-top:12px">
+            <button class="haupt" id="hk-ok" disabled>Speichern</button>
+            <button id="hk-neu">↺ Neu</button>
+            <button class="gefahr" id="hk-weg" disabled>✕ Belegung löschen</button>
+            <button id="hk-undo" hidden>↶ Rückgängig</button>
+          </div>
+        </div>
+      </div>
+      <div class="karte" style="margin-top:14px">
+        <h2>Alle eigenen Hotkeys dieses Programms</h2>
+        <div id="hk-alle" class="reihe"></div>
+        <div class="reihe" style="margin-top:10px"><button class="gefahr" id="hk-standard">↺ Alle Hotkeys dieses Programms löschen</button></div>
+      </div>
+    </section>
+
+    <!-- SICHERN -->
+    <section class="seite" id="s-sichern">
+      <h1>Sichern &amp; Zurückholen</h1>
+      <div class="raster">
+        <div class="karte">
+          <h2>Sicherung herunterladen</h2>
+          <p class="klein">Eine ZIP-Datei mit allem, was du eingestellt hast: Mischpult (Einstellungen, Szenen, Spuren), Tastenbelegung und Hotkeys,
+            Pads und Regler des DJ-Pults, die DJ-Bibliothek (Sterne, BPM, Tonart, Playlists, Kisten), Barden Beats, Bard Hero, Tekk-Maschine.
+            Keine Musik – die bleibt auf dem Zynthian.</p>
+          <div class="reihe"><a id="si-laden" href="/api/sicherung/neu"><button class="haupt">⬇ Sicherung herunterladen</button></a>
+            <button id="si-jetzt">💾 Auf dem Zynthian sichern</button></div>
+        </div>
+        <div class="karte">
+          <h2>Sicherung zurückspielen</h2>
+          <p class="klein">ZIP-Datei wählen – der Zynthian spielt sie zurück und startet das Mischpult kurz neu. Dein jetziger Stand wird vorher
+            gesichert („vor-zurueckspielen-…“ unten) – damit ist es jederzeit rückgängig zu machen. Läuft gerade das DJ-Pult oder eine andere App,
+            erst ins Mischpult wechseln.</p>
+          <div class="reihe"><button id="si-hoch">⇪ ZIP-Datei wählen …</button><input type="file" id="si-datei" accept=".zip,application/zip" hidden></div>
+          <p class="klein" id="si-stand"></p>
+        </div>
+      </div>
+      <div class="karte" style="margin-top:14px">
+        <h2>Sicherungen auf dem Zynthian</h2>
+        <p class="klein">Jeden Tag entsteht von selbst eine Sicherung (die letzten 5 bleiben). Zurückspielen und Löschen: zweimal tippen.</p>
+        <table><thead><tr><th>Name</th><th>Art</th><th>Wann</th><th>Größe</th><th></th></tr></thead><tbody id="si-liste"></tbody></table>
+      </div>
+    </section>
+
+    <!-- STABILITÄT -->
+    <section class="seite" id="s-stabil">
+      <h1>Stabilität</h1>
+      <div class="raster">
+        <div class="karte" id="dt-karte">
+          <h2>Dauertest</h2>
+          <div class="werte" id="dt-werte"></div>
+          <div class="reihe" style="margin-top:10px" id="dt-start-reihe">
+            <label class="klein">Dauer</label>
+            <select id="dt-std"><option value="1">1 Stunde</option><option value="2">2 Stunden</option><option value="4">4 Stunden</option>
+              <option value="6" selected>6 Stunden</option><option value="8">8 Stunden (über Nacht)</option><option value="12">12 Stunden</option></select>
+            <label class="klein">je Programm</label>
+            <select id="dt-min"><option value="3">3 Minuten</option><option value="5" selected>5 Minuten</option><option value="10">10 Minuten</option></select>
+            <button class="haupt" id="dt-start">▶ Dauertest starten</button>
+          </div>
+          <div class="reihe" style="margin-top:10px"><button class="gefahr" id="dt-stopp" hidden>■ Dauertest beenden</button></div>
+          <p class="klein">Wechselt reihum durch alle Programme, drückt wahllos Tasten (auch mehrere zusammen und Tasten + Regler), spielt Musik und misst
+            Wechselzeit, Aussetzer, Wärme und Speicher. Nichts wird gelöscht, nichts aktualisiert, deine Einstellungen kommen danach zurück.
+            Am Gerät beenden: BACK lange halten.</p>
+          <div id="dt-berichte"></div>
+        </div>
+        <div class="karte">
+          <h2>Letzte Tage</h2>
+          <table class="tag-tabelle"><thead id="pr-kopf"></thead><tbody id="pr-tage"></tbody></table>
+          <p class="klein">Aussetzer = Knackser im Ton (JACK-xruns) · Unterspannung = Netzteil oder Kabel zu schwach (der Pi drosselt dann).</p>
+        </div>
+      </div>
+      <div class="karte" style="margin-top:14px">
+        <h2>Protokoll</h2>
+        <div class="reihe filter" id="pr-filter" style="margin-bottom:8px"></div>
+        <div id="pr-liste"></div>
+      </div>
+    </section>
+
     <!-- SYSTEM -->
     <section class="seite" id="s-system">
       <h1>System &amp; Updates</h1>
@@ -390,6 +518,10 @@
     <div style="width:110px"><label>Jahr</label><input data-f="year"></div>
     <div style="width:120px"><label>Sterne</label><select data-f="rating"><option value="">–</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
   </div>
+  <div class="reihe" style="gap:12px">
+    <div style="width:110px"><label>BPM</label><input data-f="bpm" inputmode="decimal" placeholder="z. B. 124"></div>
+    <div style="flex:1"><label>Tonart</label><select data-f="key_id" id="d-tags-ton"></select></div>
+  </div>
   <datalist id="genres"></datalist>
   <label>Kommentar</label><input data-f="comment">
   <div class="reihe" style="margin-top:14px; justify-content:flex-end">
@@ -456,9 +588,13 @@ function geh(s) {
   if (s === "aufnahmen") aufnLaden();
   if (s === "system") systemLaden();
   if (s === "speicher") $("#speicher-rahmen").src = "/speicher";
+  if (s === "tasten") tastenLaden();
+  if (s === "sichern") sichernLaden();
+  if (s === "stabil") stabilLaden();
   $("#auswahl").classList.toggle("da", s === "musik" && WAHL.size > 0);
 }
 $$("nav button").forEach(b => b.onclick = () => geh(b.dataset.s));
+window.addEventListener("hashchange", () => { const s = location.hash.slice(1); if ($("#s-" + s) && !$("#s-" + s).classList.contains("an")) geh(s); });
 document.addEventListener("click", e => { const g = e.target.closest("[data-geh]"); if (g) geh(g.dataset.geh); });
 
 // ---- Übersicht
@@ -522,7 +658,8 @@ async function stemsLaden() {
   let s; try { s = await api("/api/stems"); } catch (e) { return; }
   const e = s.einrichten || {}, m = s.mixxx26_bau || {};
   $("#stems-werte").innerHTML =
-    `<span>Stem-Werkzeug</span><b>${s.bereit ? "eingerichtet ✓" : (e.laeuft ? "wird eingerichtet …" : (e.fehler ? "Fehler: " + esc(e.fehler) : "noch nicht eingerichtet"))}</b>` +
+    `<span>Stem-Werkzeug</span><b>${s.bereit ? "eingerichtet ✓" : (e.laeuft ? "wird eingerichtet …" : (e.fehler ? "Fehler: " + esc(e.fehler) + (e.grund ? "<br><span class='klein'>" + esc(e.grund) + "</span>" : "") +
+      "<br><span class='klein'>Ein Bericht ging an die Diagnose – „Stem-Werkzeug einrichten“ versucht es neu.</span>" : "noch nicht eingerichtet"))}</b>` +
     `<span>Mixxx 2.6</span><b>${s.mixxx26 ? "eingebaut ✓" : (m.laeuft ? "wird gebaut …" : (m.fehler ? "Fehler: " + esc(m.fehler) : "noch nicht – ohne spielt Mixxx Stem-Titel nur als normale Titel"))}</b>`;
   $("#st-einrichten").hidden = s.bereit || e.laeuft; $("#st-mixxx26").hidden = s.mixxx26 || m.laeuft;
   const lauf = e.laeuft ? e : (m.laeuft ? m : null);
@@ -681,7 +818,7 @@ $("#a-tags").onclick = tagsDialog;
 $("#d-tags-ab").onclick = () => $("#d-tags").close();
 $("#d-tags-ok").onclick = async () => {
   const liste = [...WAHL.values()], eins = liste.length === 1, felder = {};
-  $$("#d-tags [data-f]").forEach(f => { if (eins || f.value !== "") felder[f.dataset.f] = f.dataset.f === "rating" ? +(f.value || 0) : f.value; });
+  $$("#d-tags [data-f]").forEach(f => { if (eins || f.value !== "") felder[f.dataset.f] = f.dataset.f === "rating" || f.dataset.f === "key_id" ? +(f.value || 0) : f.dataset.f === "bpm" ? +(String(f.value).replace(",", ".") || 0) : f.value; });
   $("#d-tags").close();
   const j = await tu("/api/musik/tags", { eintraege: liste.map(t => ({ id: t.id, pfad: t.pfad, felder })) });
   if (j) musikLaden();
@@ -948,6 +1085,202 @@ $("#upd-zs").onclick = async () => { await tu("/api/update", { was: "zynsimple" 
 $("#upd-bb").onclick = async () => { await tu("/api/update", { was: "barden" }); setTimeout(() => systemLaden(false), 800); };
 $("#upd-alle").onclick = async () => { $("#upd-alle").disabled = true; await tu("/api/update", { was: "alle" }); setTimeout(() => systemLaden(false), 800); };
 $("#upd-aufraeumen").onclick = async () => { await tu("/api/update/aufraeumen", {}); systemLaden(false); };
+
+// ---- Tags: Tonart-Auswahl (mit Camelot, wie im DJ-Pult)
+(function () {
+  const TON = ["", "C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "H", "Cm", "C♯m", "Dm", "E♭m", "Em", "Fm", "F♯m", "Gm", "G♯m", "Am", "B♭m", "Hm"];
+  const CAM = [8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1];
+  let h = '<option value="">–</option><option value="0">keine (neu analysieren)</option>';
+  for (let i = 1; i <= 24; i++) {
+    const t = (i - 1) % 12, moll = i > 12, c = moll ? ((CAM[t] + 8) % 12) + 1 : CAM[t];
+    h += `<option value="${i}">${TON[i]} · ${c}${moll ? "A" : "B"}</option>`;
+  }
+  $("#d-tags-ton").innerHTML = h;
+})();
+
+// ---- Tasten (Hotkeys)
+const HK = { d: null, prog: "mischer", gruppe: null, aktion: null, folge: [], vorher: null, suche: "" };
+const HK_ART = { halten: "solange gedrückt", drehen: "↻ Tasten + Drehregler", tipp: "" };
+function hkName(t) { const a = HK.d.anzeige || {}; return t.startsWith("DREH") ? "Regler " + t.slice(4) : (a[t] || t); }
+function hkText(tasten) { return tasten.map(hkName).join(" + "); }
+function hkKat() { return (HK.d.programme[HK.prog] || {}).katalog || []; }
+function hkKombis() { return (HK.d.programme[HK.prog] || {}).kombis || []; }
+function hkAkt(id) { return hkKat().find(a => a.id === id); }
+function hkBelegung(id) { const k = hkKombis().find(k => k.aktion === id); return k ? k.tasten : null; }
+function hkSchluessel(t) { return t.slice(0, -1).slice().sort().join("+") + ">" + t[t.length - 1]; }
+async function tastenLaden() {
+  try { HK.d = await api("/api/tasten"); } catch (e) { return toast(e.message, true); }
+  HK.d.symbol["Drehregler"] = "↻";
+  hkZeichnen();
+}
+function hkZeichnen() {
+  const d = HK.d;
+  $("#hk-progs").innerHTML = Object.entries(d.programme).map(([k, p]) =>
+    `<button data-hkp="${k}" class="${k === HK.prog ? "an" : ""}">${esc(p.name)}${p.kombis.length ? ` <span class="chip">${p.kombis.length}</span>` : ""}</button>`).join("");
+  const kat = hkKat();
+  $("#hk-leer").hidden = !!kat.length;
+  $("#hk-leer").textContent = kat.length ? "" : `${d.programme[HK.prog].name} kennt eigene Hotkeys noch nicht – kommt mit seinem nächsten Update.`;
+  const gruppen = [...new Set(kat.map(a => a.gruppe))];
+  if (!gruppen.includes(HK.gruppe)) HK.gruppe = gruppen[0] || null;
+  $("#hk-gruppen").innerHTML = gruppen.map(g => `<button data-hkg="${esc(g)}" class="${g === HK.gruppe && !HK.suche ? "an" : ""}">${d.symbol[g] || "•"} ${esc(g)}</button>`).join("");
+  const q = HK.suche.toLowerCase();
+  const liste = q ? kat.filter(a => (a.name + " " + a.gruppe).toLowerCase().includes(q)) : kat.filter(a => a.gruppe === HK.gruppe);
+  const std = d.programme[HK.prog].standard || {};
+  $("#hk-zahl").textContent = `${hkKombis().length} eigene Hotkeys · ${kat.length} Funktionen`;
+  $("#hk-liste").innerHTML = liste.map(a => {
+    const b = hkBelegung(a.id);
+    const was = b ? `<span class="chip">⌨ ${esc(hkText(b))}</span>` : std[a.id] ? `<span class="chip std">Standard: ${esc(std[a.id])}</span>` : `<span class="chip std">frei</span>`;
+    return `<button class="hk-akt${a.id === HK.aktion ? " gewaehlt" : ""}" data-hka="${esc(a.id)}"><span>${esc(a.name)}</span>${was}` +
+      (HK_ART[a.art] ? `<span class="art">${HK_ART[a.art]}</span>` : "") + `</button>`;
+  }).join("");
+  $("#hk-alle").innerHTML = hkKombis().length ? hkKombis().map(k => {
+    const a = hkAkt(k.aktion);
+    return `<span class="chip" style="padding:4px 8px">${esc(hkText(k.tasten))} → ${esc(a ? a.name : k.aktion)} <a href="#" data-hkx="${esc(k.aktion)}" title="löschen" style="margin-left:6px">✕</a></span>`;
+  }).join("") : '<span class="klein">noch keine – links eine Funktion wählen</span>';
+  hkBelegenZeichnen();
+}
+function hkBelegenZeichnen() {
+  const a = HK.aktion && hkAkt(HK.aktion), d = HK.d;
+  $("#hk-titel").textContent = a ? a.name : "Funktion wählen";
+  const b = a && hkBelegung(a.id), std = (d.programme[HK.prog].standard || {})[HK.aktion];
+  $("#hk-jetzt").textContent = !a ? "Links eine Funktion antippen." :
+    (b ? "Jetzt: " + hkText(b) : std ? "Jetzt: Standard (" + std + ")" : "Noch nicht belegt.") +
+    (a.art === "drehen" ? " · Tasten wählen, dann einen Drehregler." : " · Tasten in der Reihenfolge antippen, wie du sie drückst.");
+  $("#hk-folge").textContent = HK.folge.length ? hkText(HK.folge) : (a ? "…" : "");
+  // Konflikt?
+  let konflikt = "";
+  if (a && HK.folge.length) {
+    const k = hkKombis().find(k => k.aktion !== a.id && hkSchluessel(k.tasten) === hkSchluessel(HK.folge));
+    if (k) { const x = hkAkt(k.aktion); konflikt = "liegt schon auf „" + (x ? x.name : k.aktion) + "“ – wird ersetzt (Rückgängig geht)"; }
+  }
+  $("#hk-konflikt").textContent = konflikt;
+  const fest = new Set(d.fest), drehen = a && a.art === "drehen", voll = HK.folge.length >= d.max || HK.folge.some(t => t.startsWith("DREH"));
+  $("#hk-feld").innerHTML = d.layout.flat().map(t => {
+    const an = HK.folge.includes(t);
+    return `<button data-hkt="${t}" class="${fest.has(t) ? "fest" : an ? "an" : ""}" ${fest.has(t) || !a || (voll && !an) ? "disabled" : ""}>${esc(hkName(t))}${an ? " " + (HK.folge.indexOf(t) + 1) : ""}</button>`;
+  }).join("");
+  $("#hk-regler").innerHTML = [1, 2, 3, 4].map(n => {
+    const t = "DREH" + n, an = HK.folge.includes(t);
+    return `<button data-hkt="${t}" class="${an ? "an" : ""}" ${!drehen || !HK.folge.length || (voll && !an) ? "disabled" : ""}>↻ ${n}</button>`;
+  }).join("");
+  const ok = a && HK.folge.length && (drehen ? HK.folge[HK.folge.length - 1].startsWith("DREH") : !HK.folge.some(t => t.startsWith("DREH"))) &&
+    !d.ebene.includes(HK.folge[HK.folge.length - 1]);
+  $("#hk-ok").disabled = !ok;
+  $("#hk-weg").disabled = !(a && b);
+}
+async function hkSpeichern(liste, text) {
+  HK.vorher = hkKombis().slice();
+  try {
+    const j = await api("/api/tasten", { programm: HK.prog, liste });
+    HK.d.programme[HK.prog].kombis = j.kombis;
+    toast(text || j.text, !!(j.fehler && j.fehler.length));
+    $("#hk-undo").hidden = false;
+  } catch (e) { toast(e.message, true); }
+  HK.folge = [];
+  hkZeichnen();
+}
+$("#hk-progs").onclick = e => { const b = e.target.closest("[data-hkp]"); if (!b) return; HK.prog = b.dataset.hkp; HK.aktion = null; HK.folge = []; HK.gruppe = null; $("#hk-undo").hidden = true; hkZeichnen(); };
+$("#hk-gruppen").onclick = e => { const b = e.target.closest("[data-hkg]"); if (!b) return; HK.gruppe = b.dataset.hkg; HK.suche = ""; $("#hk-suche").value = ""; hkZeichnen(); };
+$("#hk-suche").oninput = e => { HK.suche = e.target.value.trim(); hkZeichnen(); };
+$("#hk-liste").onclick = e => { const b = e.target.closest("[data-hka]"); if (!b) return; HK.aktion = b.dataset.hka; HK.folge = []; hkZeichnen();
+  if (matchMedia("(max-width: 1100px)").matches) $("#hk-belegen").scrollIntoView({ behavior: "smooth", block: "nearest" }); };
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-hkt]"); if (!b || b.disabled) return;
+  const t = b.dataset.hkt, i = HK.folge.indexOf(t);
+  if (i >= 0) HK.folge.splice(i, 1);
+  else { HK.folge.push(t); const eb = HK.d.ebene; HK.folge = HK.folge.filter(x => eb.includes(x)).concat(HK.folge.filter(x => !eb.includes(x))); }
+  hkBelegenZeichnen();
+});
+$("#hk-neu").onclick = () => { HK.folge = []; hkBelegenZeichnen(); };
+$("#hk-ok").onclick = () => {
+  const neu = hkKombis().filter(k => k.aktion !== HK.aktion && hkSchluessel(k.tasten) !== hkSchluessel(HK.folge));
+  neu.push({ tasten: HK.folge.slice(), aktion: HK.aktion });
+  hkSpeichern(neu, "✓ " + hkText(HK.folge) + " → " + hkAkt(HK.aktion).name);
+};
+$("#hk-weg").onclick = () => hkSpeichern(hkKombis().filter(k => k.aktion !== HK.aktion), "Belegung gelöscht – es gilt wieder der Standard");
+$("#hk-undo").onclick = () => { const v = HK.vorher; if (v) { hkSpeichern(v, "↶ wie vorher"); $("#hk-undo").hidden = true; } };
+$("#hk-alle").onclick = e => { const x = e.target.closest("[data-hkx]"); if (!x) return; e.preventDefault(); hkSpeichern(hkKombis().filter(k => k.aktion !== x.dataset.hkx), "gelöscht – Rückgängig möglich"); };
+$("#hk-standard").onclick = function () {
+  if (!this.classList.contains("frage")) { this.classList.add("frage"); this.textContent = "Nochmal tippen = alle löschen"; setTimeout(() => { this.classList.remove("frage"); this.textContent = "↺ Alle Hotkeys dieses Programms löschen"; }, 3000); return; }
+  this.classList.remove("frage"); this.textContent = "↺ Alle Hotkeys dieses Programms löschen";
+  hkSpeichern([], "Alle Hotkeys gelöscht – Rückgängig möglich");
+};
+
+// ---- Sichern
+function mitPin(u) { return u + (PIN ? (u.includes("?") ? "&" : "?") + "pin=" + encodeURIComponent(PIN) : ""); }
+function doppelt(btn, text, fn) {
+  if (!btn.classList.contains("frage")) { const alt = btn.textContent; btn.classList.add("frage", "gefahr"); btn.textContent = text; setTimeout(() => { btn.classList.remove("frage"); btn.textContent = alt; }, 3000); return; }
+  fn();
+}
+async function sichernLaden() {
+  $("#si-laden").href = mitPin("/api/sicherung/neu");
+  let j; try { j = await api("/api/sicherungen"); } catch (e) { return toast(e.message, true); }
+  const z = j.zurueck || {};
+  $("#si-stand").textContent = z.fehler ? "⚠ " + z.fehler : (z.text || "");
+  $("#si-stand").style.color = z.fehler ? "var(--rot)" : "";
+  const ART = { auto: "täglich", vorher: "vor dem Zurückspielen", eigen: "von dir" };
+  $("#si-liste").innerHTML = j.liste.map(s => `<tr><td>${esc(s.name)}</td><td class="klein">${ART[s.art] || ""}</td>
+    <td class="klein">${new Date(s.t * 1000).toLocaleString("de-DE")}</td><td class="zahl">${gr(s.groesse)}</td>
+    <td><a href="${mitPin("/api/sicherung/datei?name=" + encodeURIComponent(s.name))}"><button>⬇</button></a>
+      <button data-sizu="${esc(s.name)}">↺ Zurückspielen</button> <button class="gefahr" data-siweg="${esc(s.name)}">🗑</button></td></tr>`).join("") ||
+    '<tr><td colspan="5" class="klein">noch keine – die erste tägliche Sicherung entsteht kurz nach dem Start</td></tr>';
+  if (z.laeuft) setTimeout(sichernLaden, 1500);
+}
+$("#si-jetzt").onclick = async () => { $("#si-jetzt").disabled = true; await tu("/api/sicherung/jetzt", {}); $("#si-jetzt").disabled = false; sichernLaden(); };
+$("#si-hoch").onclick = () => $("#si-datei").click();
+$("#si-datei").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  $("#si-stand").textContent = "Wird hochgeladen …";
+  try {
+    const r = await fetch("/api/sicherung/hoch", { method: "PUT", headers: kopf({ "Content-Type": "application/zip" }), body: f });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.fehler) throw new Error(j.fehler || "Fehler " + r.status);
+    toast(j.text); setTimeout(sichernLaden, 800);
+  } catch (x) { $("#si-stand").textContent = "⚠ " + x.message; toast(x.message, true); }
+};
+$("#si-liste").onclick = e => {
+  const zu = e.target.closest("[data-sizu]"), weg = e.target.closest("[data-siweg]");
+  if (zu) doppelt(zu, "Nochmal tippen = zurückspielen", async () => { await tu("/api/sicherung/zurueck", { name: zu.dataset.sizu }); setTimeout(sichernLaden, 800); });
+  if (weg) doppelt(weg, "Nochmal = löschen", async () => { await tu("/api/sicherung/loeschen", { name: weg.dataset.siweg }); sichernLaden(); });
+};
+
+// ---- Stabilität: Dauertest und Protokoll
+const PR = { filter: "", d: null };
+function wann(t) { return t ? new Date(t * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "seit Start"; }
+async function stabilLaden() {
+  try {
+    const [dt, pr] = await Promise.all([api("/api/dauertest"), api("/api/protokoll")]);
+    PR.d = pr;
+    const l = !!dt.laeuft;
+    $("#dt-werte").innerHTML = l ?
+      `<span>läuft</span><b>seit ${wann(dt.beginn)} · bis ${wann(dt.bis)}</b><span>gerade</span><b>${esc(dt.jetzt || "")} (Abschnitt ${dt.nr || 0})</b>` +
+      (dt.bisher ? `<span>bisher</span><b>${esc(dt.bisher)}</b>` : "") :
+      `<span>Stand</span><b>läuft nicht</b>` + (dt.bisher ? `<span>zuletzt</span><b>${esc(dt.bisher)}</b>` : "");
+    $("#dt-start-reihe").hidden = l; $("#dt-stopp").hidden = !l;
+    $("#dt-berichte").innerHTML = (dt.berichte || []).length ? "<h2 style='margin-top:12px'>Berichte</h2>" + dt.berichte.map(b =>
+      `<div><a href="${mitPin("/api/diagnose/datei?name=" + encodeURIComponent(b.name))}" target="_blank">${esc(b.name)}</a> <span class="klein">${wann(b.t)}</span></div>`).join("") : "";
+    const A = pr.arten, sp = ["absturz", "haenger", "aussetzer", "wechsel", "strom", "warm", "start", "dauertest"];
+    $("#pr-kopf").innerHTML = "<tr><th>Tag</th>" + sp.map(k => `<th title="${esc(A[k].name)}">${A[k].symbol}</th>`).join("") + "</tr>";
+    $("#pr-tage").innerHTML = pr.tage.slice(0, 14).map(t => "<tr><td>" + new Date(t.tag + "T12:00").toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" }) +
+      "</td>" + sp.map(k => `<td style="${t[k] && ["absturz", "haenger", "strom"].includes(k) ? "color:var(--rot);font-weight:700" : t[k] ? "color:var(--gold2)" : "color:var(--line2)"}">${t[k] || "·"}</td>`).join("") + "</tr>").join("") ||
+      '<tr><td colspan="9" class="klein">noch nichts aufgezeichnet</td></tr>';
+    prListe();
+    if (l) setTimeout(() => { if ($("#s-stabil").classList.contains("an")) stabilLaden(); }, 10000);
+  } catch (e) { toast(e.message, true); }
+}
+function prListe() {
+  const pr = PR.d, A = pr.arten;
+  $("#pr-filter").innerHTML = `<button data-prf="" class="${PR.filter ? "" : "an"}">Alles</button>` +
+    Object.entries(A).map(([k, a]) => `<button data-prf="${k}" class="${PR.filter === k ? "an" : ""}">${a.symbol} ${esc(a.name)}</button>`).join("");
+  const ev = pr.ereignisse.filter(e => !PR.filter || e.art === PR.filter).slice(0, 200);
+  $("#pr-liste").innerHTML = ev.map(e => `<div class="ev"><span class="w">${wann(e.t)}</span><span>${A[e.art].symbol}</span>
+    <span>${esc(A[e.art].name)}${e.n ? " ×" + e.n : ""} <span class="klein">${esc(e.datei ? "" : e.text || "")}</span></span>
+    ${e.datei ? `<a class="los" href="${mitPin("/api/diagnose/datei?name=" + encodeURIComponent(e.datei))}" target="_blank">ansehen</a>` : "<span></span>"}</div>`).join("") ||
+    '<p class="klein">Nichts dabei – gut so.</p>';
+}
+$("#pr-filter").onclick = e => { const b = e.target.closest("[data-prf]"); if (!b) return; PR.filter = b.dataset.prf; prListe(); };
+$("#dt-start").onclick = async () => { await tu("/api/dauertest", { was: "start", stunden: +$("#dt-std").value, minuten: +$("#dt-min").value }); setTimeout(stabilLaden, 1500); };
+$("#dt-stopp").onclick = async () => { await tu("/api/dauertest", { was: "stopp" }); setTimeout(stabilLaden, 1500); };
 
 // ---- Start
 function laden() { statusLaden(); const s = (location.hash || "#uebersicht").slice(1); geh($("#s-" + s) ? s : "uebersicht"); }

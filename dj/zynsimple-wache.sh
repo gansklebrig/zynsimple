@@ -34,6 +34,11 @@ PROG_KANDIDAT=""; PROG_STABIL=0
 AUFTRITT="${ZS_AUFTRITT:-/zynthian/zynthian-my-data/auftritt-modus}"
 N=0
 # Unerwarteter Wechsel (DJ-Pult plötzlich weg, ohne dass jemand im Menü gewechselt hat): Bericht schreiben
+geplant() {
+  [ -f /run/zynsimple-dj.ziel ] && return 0
+  [ -f /run/zynsimple-dj.ziel-zuletzt ] && [ $(( $(date +%s) - $(stat -c %Y /run/zynsimple-dj.ziel-zuletzt 2>/dev/null || echo 0) )) -lt 60 ]
+}
+
 wechsel_bericht() {
   mkdir -p "$AUSGABE" 2>/dev/null || return
   {
@@ -62,10 +67,11 @@ while true; do
     echo "$(date '+%F %T') AUSSETZER $aus (seit Start $AUS_SUMME) · $(tail -n 1 "$AUSSETZER" | cut -c1-120)" >> "$LOG"
     : > "$AUSSETZER"
   fi
-  # DJ-Pult beendet, ohne dass ein Wechsel bestellt war (/run/zynsimple-dj.ziel schreibt das Menü)?
+  # DJ-Pult beendet, ohne dass ein Wechsel bestellt war (/run/zynsimple-dj.ziel schreibt das Menü; nach dem Ende
+  # merkt zynsimple-dj den bestellten Wechsel noch 60 s in /run/zynsimple-dj.ziel-zuletzt)?
   case " $VORHER " in *" zynsimple-dj "*)
     case " $dienste " in *" zynsimple-dj "*) ;; *)
-      [ -f /run/zynsimple-dj.ziel ] || { echo "$(date '+%F %T') WECHSEL ungeplant: DJ-Pult beendet" >> "$LOG"; wechsel_bericht "$VORHER" "$dienste"; } ;;
+      geplant || { echo "$(date '+%F %T') WECHSEL ungeplant: DJ-Pult beendet" >> "$LOG"; wechsel_bericht "$VORHER" "$dienste"; } ;;
     esac ;;
   esac
   # Für den Auftritts-Modus: in welchem Programm ist man gerade? (dorthin geht es nach einem Neustart zurück)
