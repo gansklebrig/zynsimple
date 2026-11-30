@@ -73,6 +73,11 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.71 – Die Gans räumt ins Regal
+
+- Im Nacht-Bild schiebt die Gans jeden angehörten Titel jetzt in ein **Regal mit sechs Fächern** (Tonart, Tempo, Stimmung);
+  das Fach, in das gerade etwas kommt, leuchtet kurz auf.
+
 ## Neu in Version 6.70 – Stems: „0 Titel eingereiht“ behoben, ganze Bibliothek mit einem Tipp
 
 - **Fehler behoben:** Titel aus früheren Versuchen lagen noch im Ordner „Stems erzeugen“ – nochmal einreihen zählte sie als „schon da“

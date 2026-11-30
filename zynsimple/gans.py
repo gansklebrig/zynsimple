@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Nacht-Bild: Während der Nacht-Analyse sitzt im Mischpult eine schick behängte Gans mit Kopfhörer, hört jeden Titel
-an und räumt ihn in die passende Kiste. Daneben ganz schlicht: welcher Titel, wie viele von allen, ein Balken.
+an und schiebt ihn ins passende Fach im Regal. Daneben ganz schlicht: welcher Titel, wie viele von allen, ein Balken.
 
 Nur Tk-Grundformen (Linien, Ovale, Vielecke), etwa 120 Teile, 8 Bilder pro Sekunde – kostet kaum Rechenzeit.
 Farben aus der Glut-Familie, kein Blau.
@@ -25,9 +25,10 @@ def _ov(cv, x, y, rx, ry, **kw):
 
 
 def zeichnen(cv, x0, y0, w, h, t, kisten=("8A", "124", "♫"), arbeitet=True):
+    """kisten: Aufschriften der oberen drei Fächer (unten: 9A, 128, ★)."""
     """Szene in das Rechteck (x0, y0, w, h) zeichnen. t = Zeit in Sekunden (für die Bewegung)."""
     s = min(w / 420.0, h / 400.0)
-    gx, gy = x0 + w * 0.33, y0 + h * 0.80            # Fußpunkt der Gans
+    gx, gy = x0 + w * 0.25, y0 + h * 0.80            # Fußpunkt der Gans
 
     def P(dx, dy):
         return gx + dx * s, gy + dy * s
@@ -39,18 +40,34 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=("8A", "124", "♫"), arbeitet=True):
     cv.create_line(x0 + 10, gy + 4 * s, x0 + w - 10, gy + 4 * s, fill=KISTE, width=2)
     _ov(cv, *P(0, 2), 70 * s, 9 * s, fill="#15110d", outline="")
 
-    # Kisten (rechts), die mittlere bekommt gerade den Titel
+    # Regal (rechts): zwei Böden mit je drei Fächern – jedes Fach eine Ordnung (Tonart, Tempo, Stimmung)
     zyklus = 3.2
     phase = (t % zyklus) / zyklus
-    ziel = int(t // zyklus) % 3
-    for i, lab in enumerate(kisten[:3]):
-        kx, ky = gx + (150 + i * 78) * s, gy
+    ziel = int(t // zyklus) % 6
+    rx0, rx1 = gx + 104 * s, gx + 318 * s
+    ry1 = gy                                          # Regal steht auf dem Boden
+    ry0 = gy - 200 * s
+    fw, fh = (rx1 - rx0) / 3, (ry1 - ry0) / 2
+    cv.create_rectangle(rx0 - 6 * s, ry0 - 6 * s, rx1 + 6 * s, ry1, fill=KISTE, outline="#6a5232", width=2)
+    fach_mitte = []
+    for i in range(6):
+        zeile, spalte = divmod(i, 3)
+        fx0, fy0 = rx0 + spalte * fw, ry0 + zeile * fh
         voll = i == ziel and phase > 0.78
-        cv.create_polygon(kx - 32 * s, ky - 54 * s, kx + 32 * s, ky - 54 * s, kx + 28 * s, ky, kx - 28 * s, ky,
-                          fill=KISTE2 if voll else KISTE, outline=GOLD if voll else "#6a5232", width=2)
-        for k in range(3):                             # Platten, die schon drin stehen
-            cv.create_line(kx - 18 * s + k * 9 * s, ky - 52 * s, kx - 16 * s + k * 9 * s, ky - 70 * s, fill="#0b0908", width=max(2, int(4 * s)))
-        cv.create_text(kx, ky - 26 * s, text=lab, fill=GOLD2 if voll else GOLD, font=("DejaVu Sans", max(8, int(13 * s)), "bold"))
+        cv.create_rectangle(fx0 + 3 * s, fy0 + 3 * s, fx0 + fw - 3 * s, fy0 + fh - 3 * s, fill=KISTE2 if voll else "#241a12",
+                            outline=GOLD if voll else KISTE, width=2 if voll else 1)
+        # Platten-Rücken, leicht schräg – je Fach ein paar, im Fach, das gerade dran war, eine mehr
+        n = 3 + (i * 2) % 4 + (1 if voll else 0)
+        for k in range(n):
+            bx = fx0 + 10 * s + k * 7 * s
+            if bx > fx0 + fw - 12 * s:
+                break
+            farbe = (GOLD, RUBIN, SAMT, "#0b0908", SCHNABEL)[(i + k) % 5]
+            cv.create_line(bx, fy0 + fh - 6 * s, bx + 3 * s, fy0 + 26 * s, fill=farbe, width=max(2, int(5 * s)))
+        lab = kisten[i % len(kisten)] if i < len(kisten) else ("9A", "128", "★")[i - 3] if i >= 3 else ""
+        cv.create_rectangle(fx0 + fw / 2 - 18 * s, fy0 + 6 * s, fx0 + fw / 2 + 18 * s, fy0 + 20 * s, fill="#0b0908", outline="")
+        cv.create_text(fx0 + fw / 2, fy0 + 13 * s, text=lab, fill=GOLD2 if voll else GOLD, font=("DejaVu Sans", max(7, int(10 * s)), "bold"))
+        fach_mitte.append((fx0 + fw * 0.7, fy0 + fh * 0.55))
 
     # Beine und Füße
     for dx in (-18, 14):
@@ -105,7 +122,7 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=("8A", "124", "♫"), arbeitet=True):
 
     # Flügel-Arm hält einen Titel (Platte) – fliegt dann im Bogen in die Kiste
     sx, sy = P(52, -112)
-    zx, zy = gx + (150 + ziel * 78) * s, gy - 62 * s
+    zx, zy = fach_mitte[ziel]
     if phase < 0.45:                                  # hält und hört
         px, py = sx + math.sin(t * 3) * 2 * s, sy
     elif phase < 0.8:                                 # wirft
