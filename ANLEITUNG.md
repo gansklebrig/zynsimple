@@ -73,6 +73,18 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.70 – Stems: „0 Titel eingereiht“ behoben, ganze Bibliothek mit einem Tipp
+
+- **Fehler behoben:** Titel aus früheren Versuchen lagen noch im Ordner „Stems erzeugen“ – nochmal einreihen zählte sie als „schon da“
+  und meldete „0 Titel eingereiht“. Und ein Titel, der einmal gescheitert war, wurde danach still für immer übersprungen.
+  Jetzt sagt die Meldung genau, was passiert: „✓ 12 neu eingereiht · 280 warten schon · 8 waren gescheitert und kommen noch einmal
+  dran · 5 haben schon Stems“. Gescheiterte Titel kommen beim erneuten Einreihen wieder dran.
+- **Zentrale → Übersicht → Stems: „≋ Ganze Bibliothek in Stems zerlegen“** – reiht alles aus „MUSIK gekauft“ ein (außer
+  Titeln, die schon Stems haben). Das dauert auf dem Pi pro Titel etwa 10–20 Minuten und läuft im Hintergrund; während das
+  DJ-Pult läuft, pausiert es.
+- **„Im Hintergrund“** zeigt jetzt die echte Warteschlange, wie viele Titel gescheitert sind und den letzten Fehlergrund.
+  Jeder neue Fehlergrund geht außerdem als Bericht an die Diagnose.
+
 ## Die Zentrale als Android-App
 
 Die App **Zynthian-Zentrale** sucht den Zynthian im WLAN von selbst (zuletzt benutzte Adresse → zynthian.local → das ganze

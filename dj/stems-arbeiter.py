@@ -339,6 +339,31 @@ def stem_bauen(quelle):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def gescheitert():
+    """Wie viele Titel im Eingang sind gescheitert (und warten auf „noch einmal“ aus der Zentrale)?"""
+    e = gemerkt()
+    return sum(1 for k, v in e.items() if isinstance(v, dict) and v.get("fehler") and os.path.exists(k.split("|")[0]))
+
+
+_gemeldet = set()
+
+
+def fehler_melden(name, ex):
+    """Jeder neue Fehlergrund einmal als Bericht in den Diagnose-Ordner (geht mit den Meldungen an GitHub)."""
+    grund = re.sub(r"\d+", "#", str(ex))[:120]
+    if grund in _gemeldet:
+        return
+    _gemeldet.add(grund)
+    try:
+        import traceback
+        d = os.path.join(MUSIK, "_Diagnose")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, time.strftime("stems-fehler-%Y-%m-%d_%H%M%S.txt")), "w", encoding="utf-8") as f:
+            f.write(f"Stems für „{name}“ gescheitert: {time.strftime('%F %T')}\n{ex}\n\n{traceback.format_exc()}")
+    except OSError:
+        pass
+
+
 # ---------------------------------------------------------------------------------------------
 def main():
     if not os.path.exists(os.path.join(VENV, "bin", "python")):
@@ -357,7 +382,7 @@ def main():
         kiste_aufraeumen(erledigt_jetzt)
         erledigt_jetzt = []
         q = warteschlange()
-        schreiben(pause=False, warteschlange=len(q), aktuell="", prozent=0.0, eta_s=None)
+        schreiben(pause=False, warteschlange=len(q), aktuell="", prozent=0.0, eta_s=None, gescheitert=gescheitert())
         if not q:
             time.sleep(60)
             continue
@@ -365,11 +390,12 @@ def main():
         name = os.path.basename(quelle)
         print("Stems für", name, flush=True)
         schreiben(aktuell=name, prozent=0.0, fehler=None)
-        e = gemerkt()
+        schl = schluessel(quelle)
         try:
             t0 = time.monotonic()
             ziel = stem_bauen(quelle)
-            e[schluessel(quelle)] = {"ziel": ziel, "t": int(time.time()), "sek": int(time.monotonic() - t0)}
+            e = gemerkt()
+            e[schl] = {"ziel": ziel, "t": int(time.time()), "sek": int(time.monotonic() - t0)}
             status["fertig_heute"] += 1
             status["letzte"] = ([f"✓ {name}"] + status["letzte"])[:5]
             erledigt_jetzt.append(quelle)
@@ -378,7 +404,9 @@ def main():
                 os.remove(quelle)
         except Exception as ex:
             print("Fehler:", ex, flush=True)
-            e[schluessel(quelle)] = {"fehler": str(ex)[:200], "t": int(time.time())}
+            e = gemerkt()
+            e[schl] = {"fehler": str(ex)[:200], "t": int(time.time())}
+            fehler_melden(name, ex)
             status["letzte"] = ([f"✕ {name}: {str(ex)[:80]}"] + status["letzte"])[:5]
             schreiben(fehler=f"{name}: {ex}")
         merken(e)

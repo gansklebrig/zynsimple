@@ -201,6 +201,7 @@
           <div id="stems-lauf" hidden><div class="balken"><i></i></div><div class="klein" id="stems-lauf-t"></div></div>
           <div class="reihe" style="margin-top:8px">
             <button id="st-einrichten" hidden>≋ Stem-Werkzeug einrichten</button>
+            <button id="st-alle" hidden>≋ Ganze Bibliothek in Stems zerlegen</button>
             <button id="st-mixxx26" hidden>◆ Mixxx 2.6 bauen</button>
             <button data-geh="musik">Titel auswählen → „≋ Stems erzeugen“</button>
           </div>
@@ -631,7 +632,9 @@ async function statusLaden() {
   const s = ST.stems, a = ST.analyse;
   $("#hintergrund").innerHTML =
     `<span>Stems</span><b>${s ? (s.aktuell ? `${esc(s.aktuell)} – ${Math.round(s.prozent || 0)} %` : (s.pause ? "pausiert (Auftritt läuft)" : "nichts zu tun")) : "–"}</b>` +
-    `<span>Warteschlange</span><b>${ST.warteschlange_stems || 0} Titel</b>` +
+    `<span>Warteschlange</span><b>${s && s.warteschlange != null ? s.warteschlange : (ST.warteschlange_stems || 0)} Titel` +
+      (s && s.gescheitert ? ` · <span style="color:var(--rot)">${s.gescheitert} gescheitert</span>` : "") + `</b>` +
+    (s && s.fehler ? `<span>Stem-Fehler</span><b class="klein" style="color:#ffb3bf">${esc(String(s.fehler).slice(0, 160))}</b>` : "") +
     `<span>BPM/Tonart</span><b>${analyseText(a)}</b>` +
     (ST.aenderungen_offen ? `<span>Tags</span><b>${ST.aenderungen_offen} Änderung(en) warten auf den nächsten DJ-Start</b>` : "");
   const g = ST.geraet || {};
@@ -661,6 +664,7 @@ async function stemsLaden() {
     `<span>Stem-Werkzeug</span><b>${s.bereit ? "eingerichtet ✓" : (e.laeuft ? "wird eingerichtet …" : (e.fehler ? "Fehler: " + esc(e.fehler) + (e.grund ? "<br><span class='klein'>" + esc(e.grund) + "</span>" : "") +
       "<br><span class='klein'>Ein Bericht ging an die Diagnose – „Stem-Werkzeug einrichten“ versucht es neu.</span>" : "noch nicht eingerichtet"))}</b>` +
     `<span>Mixxx 2.6</span><b>${s.mixxx26 ? "eingebaut ✓" : (m.laeuft ? "wird gebaut …" : (m.fehler ? "Fehler: " + esc(m.fehler) : "noch nicht – ohne spielt Mixxx Stem-Titel nur als normale Titel"))}</b>`;
+  $("#st-alle").hidden = !s.bereit;
   $("#st-einrichten").hidden = s.bereit || e.laeuft; $("#st-mixxx26").hidden = s.mixxx26 || m.laeuft;
   const lauf = e.laeuft ? e : (m.laeuft ? m : null);
   $("#stems-lauf").hidden = !lauf;
@@ -673,6 +677,7 @@ async function stemsLaden() {
   clearTimeout(window.stemsUhr); if (lauf) window.stemsUhr = setTimeout(stemsLaden, 2500);
 }
 $("#st-einrichten").onclick = async () => { await tu("/api/stems", { was: "einrichten" }); setTimeout(stemsLaden, 1500); };
+$("#st-alle").onclick = async () => { await tu("/api/stems", { was: "alle" }); setTimeout(statusLaden, 1000); };
 $("#st-mixxx26").onclick = async () => { await tu("/api/stems", { was: "mixxx26" }); setTimeout(stemsLaden, 1500); };
 $$("[data-modus]").forEach(b => b.onclick = async () => {
   const z = b.dataset.modus;

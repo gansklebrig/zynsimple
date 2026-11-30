@@ -682,25 +682,70 @@ def ordner_neu(rel):
     return "✓ Ordner angelegt: " + _rel(p)
 
 
+STEMS_GEMERKT = os.path.join(DATEN, ".stems-erledigt.json")      # schreibt dj/stems-arbeiter.py
+
+
 def stems_auftrag(pfade):
-    """Titel in den Ordner „Stems erzeugen“ verlinken – der Stem-Dienst arbeitet sie nacheinander ab."""
+    """Titel in den Ordner „Stems erzeugen“ verlinken – der Stem-Dienst arbeitet sie nacheinander ab.
+    Titel, die schon warten, aber einmal gescheitert sind, kommen noch einmal dran (sonst blieben sie für immer liegen)."""
     os.makedirs(EINGANG, exist_ok=True)
-    n = 0
+    gem = _json(STEMS_GEMERKT) or {}
+    fertig = _stem_namen()
+    ein, st_ = os.path.realpath(EINGANG), os.path.realpath(STEMS)
+    neu = schon = haben = nochmal = anders = 0
+    geaendert = False
     for p in pfade:
-        q = _sicher(p)
-        if not q.lower().endswith(ENDUNGEN):
+        try:
+            q = _sicher(p)
+        except ValueError:
+            anders += 1                                  # z. B. nur auf dem USB-Stick
             continue
-        dst = os.path.join(EINGANG, os.path.basename(q))
+        name = os.path.basename(q)
+        rq = os.path.realpath(q)
+        if not name.lower().endswith(ENDUNGEN) or name.lower().endswith((".stem.mp4", ".stem.m4a")) or rq.startswith(st_ + os.sep):
+            anders += 1
+            continue
+        if os.path.splitext(name)[0].lower() in fertig:
+            haben += 1
+            continue
+        dst = q if rq.startswith(ein + os.sep) else os.path.join(EINGANG, name)
         if os.path.exists(dst):
+            alt = [k for k, v in gem.items() if k.split("|")[0] == dst and isinstance(v, dict) and v.get("fehler")]
+            for k in alt:
+                del gem[k]
+                geaendert = True
+            if alt:
+                nochmal += 1
+            else:
+                schon += 1
             continue
         try:
             os.link(q, dst)              # gleiche Datei, kein zusätzlicher Platz
         except OSError:
             shutil.copy2(q, dst)
-        n += 1
+        neu += 1
+    if geaendert:
+        with open(STEMS_GEMERKT + ".neu", "w", encoding="utf-8") as f:
+            json.dump(gem, f, ensure_ascii=False, indent=1)
+        os.replace(STEMS_GEMERKT + ".neu", STEMS_GEMERKT)
+    teile = [f"✓ {neu} Titel neu eingereiht"]
+    if nochmal:
+        teile.append(f"{nochmal} waren gescheitert und kommen noch einmal dran")
+    if schon:
+        teile.append(f"{schon} warten schon")
+    if haben:
+        teile.append(f"{haben} haben schon Stems")
+    if anders:
+        teile.append(f"{anders} übersprungen (Stem-Datei, USB-Stick o. ä.)")
     da = os.path.exists("/opt/zynsimple-stems/venv")
-    return (f"✓ {n} Titel für Stems eingereiht" + ("" if da else
-            " – das Stem-Werkzeug ist noch nicht installiert (Einstellungen → DJ-Pult → Stems)"))
+    return " · ".join(teile) + ("" if da else " – das Stem-Werkzeug ist noch nicht eingerichtet (Übersicht → Stems)")
+
+
+def stems_alle():
+    """Die ganze Bibliothek (alles in „MUSIK gekauft“ außer Stem-Dateien) in die Warteschlange."""
+    _dateien_cache["t"] = 0
+    pfade = [_rel(p) for p in _alle_dateien()]
+    return stems_auftrag([p for p in pfade if p])
 
 
 NACHT = os.path.join(DATEN, ".nacht-analyse")
@@ -758,6 +803,8 @@ def stems_befehl(was):
             return "Das Stem-Werkzeug ist schon eingerichtet"
         dj.stems_einrichten()
         return "Stem-Werkzeug wird eingerichtet – etwa 1 GB, braucht Internet, dauert 10–30 Minuten"
+    if was == "alle":
+        return stems_alle()
     if was == "mixxx26":
         if dj.mixxx26_da():
             return "Mixxx 2.6 ist schon eingebaut"
