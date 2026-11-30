@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zynthian-Zentrale</title>
+<style>
+  :root { --bg: #0b0908; --panel: #16120f; --panel2: #1f1915; --line: #2e261f; --line2: #5a4524; --tx: #f3e9d8; --tx2: #a69a8a;
+          --gold: #e8b04a; --gold2: #ffd98a; --rot: #e0445e; --gruen: #34c78a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--tx); font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; padding: 28px 18px 40px; display: flex; flex-direction: column; gap: 16px; }
+  h1 { margin: 0; color: var(--gold); font-size: 24px; }
+  .klein { font-size: 13px; color: var(--tx2); }
+  .karte { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  button { font: inherit; color: var(--tx); background: var(--panel2); border: 1px solid var(--line2); border-radius: 10px; padding: 11px 14px; }
+  button.haupt { background: var(--gold); color: #000; border-color: var(--gold); font-weight: 700; }
+  input { font: inherit; color: var(--tx); background: var(--panel2); border: 1px solid var(--line2); border-radius: 10px; padding: 11px 12px; width: 100%; }
+  .reihe { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .balken { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin-top: 10px; }
+  .balken i { display: block; height: 100%; width: 0; background: var(--gold); transition: width .3s; }
+  #stand { font-size: 17px; color: var(--gold2); min-height: 26px; }
+  #fehler { color: var(--rot); }
+  .regler { display: flex; gap: 10px; justify-content: center; margin: 6px 0 2px; }
+  .regler span { width: 10px; height: 54px; background: var(--line2); border-radius: 5px; position: relative; }
+  .regler span::after { content: ""; position: absolute; left: -7px; width: 24px; height: 12px; border-radius: 3px; background: var(--gold); top: var(--y); animation: schieb 2.4s ease-in-out infinite alternate; animation-delay: var(--d); }
+  @keyframes schieb { from { top: 4px; } to { top: 38px; } }
+  .still .regler span::after { animation: none; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>🎛 Zynthian-Zentrale</h1>
+    <div class="klein">Musik, Hochladen, Aufnahmen, Hotkeys, Sicherung und Updates des Zynthian – vom Handy aus.</div>
+  </div>
+
+  <div class="karte" id="suche">
+    <div class="regler"><span style="--d:0s"></span><span style="--d:.4s"></span><span style="--d:.8s"></span><span style="--d:1.2s"></span></div>
+    <div id="stand">Suche den Zynthian …</div>
+    <div class="balken" id="balken" hidden><i></i></div>
+    <div class="klein" id="fehler"></div>
+    <div class="reihe" style="margin-top:12px">
+      <button class="haupt" id="neu">↻ Neu suchen</button>
+      <button id="wieder" hidden>Wieder verbinden</button>
+    </div>
+  </div>
+
+  <div class="karte">
+    <div class="klein" style="margin-bottom:6px">Findet die Suche ihn nicht? Adresse von Hand – steht am Zynthian im DJ-Menü („Am PC: …“) oder in den Einstellungen.</div>
+    <div class="reihe"><input id="adresse" placeholder="z. B. 192.168.178.40" inputmode="decimal" autocomplete="off"><button id="los">Verbinden</button></div>
+  </div>
+
+  <div class="karte">
+    <div class="reihe" style="justify-content:space-between"><b style="color:var(--gold2)">App-Update</b><span class="klein" id="version"></span></div>
+    <div class="klein" id="upd-text" style="margin:6px 0"></div>
+    <div class="balken" id="upd-balken" hidden><i></i></div>
+    <div class="reihe" style="margin-top:8px">
+      <button id="upd-los" hidden class="haupt">⬇ Aktualisieren</button>
+      <button id="upd-suchen">Nach Update suchen</button>
+      <button id="upd-weg" hidden>Aufräumen</button>
+    </div>
+    <div class="klein" style="margin-top:8px">Sucht von selbst alle 6 Stunden und lädt im WLAN schon vor. Geht auch über Obtainium (Repository gansklebrig/zynsimple).</div>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const A = window.ZentraleApp;
+const q = new URLSearchParams(location.search);
+function stand(t) { $("#stand").textContent = t; }
+window.sucheStand = (text, n, gesamt) => {
+  stand(text);
+  $("#balken").hidden = !gesamt;
+  if (gesamt) $("#balken i").style.width = Math.round(n / gesamt * 100) + "%";
+};
+window.sucheGefunden = adr => { stand("Gefunden: " + adr + " – verbinde …"); $("#balken").hidden = true; };
+window.sucheNichts = grund => { document.body.classList.add("still"); stand("Nicht gefunden"); $("#fehler").textContent = grund; $("#balken").hidden = true; };
+function suchen() { document.body.classList.remove("still"); $("#fehler").textContent = ""; stand("Suche den Zynthian …"); A && A.suchen(); }
+$("#neu").onclick = suchen;
+$("#los").onclick = () => { const a = $("#adresse").value.trim(); if (a) { stand("Verbinde mit " + a + " …"); $("#fehler").textContent = ""; A && A.adresse(a); } };
+const zuletzt = A ? A.zuletzt() : "";
+if (zuletzt) { $("#adresse").value = zuletzt; $("#wieder").hidden = false; $("#wieder").textContent = "Wieder verbinden (" + zuletzt + ")"; }
+$("#wieder").onclick = () => { stand("Verbinde mit " + zuletzt + " …"); A && A.adresse(zuletzt); };
+if (q.get("wahl")) { document.body.classList.add("still"); stand(zuletzt ? "Verbunden war: " + zuletzt : "Nicht verbunden"); }
+else { if (q.get("weg")) $("#fehler").textContent = "Die Verbindung war weg – ich suche neu."; suchen(); }
+
+// App-Update
+window.appUpdate = s => {
+  $("#version").textContent = "Version " + (s.installiert || "?");
+  let t = s.neu ? "Neue Version " + s.neu + (s.bereit ? " ist geladen – ein Tipp installiert sie." : " ist da.") : "Die App ist aktuell.";
+  if (s.neuerungen && s.neu) t += " " + s.neuerungen.split("\n")[0].slice(0, 160);
+  if (s.laeuft) t = s.laeuft;
+  if (s.fehler) t = "⚠ " + s.fehler;
+  $("#upd-text").textContent = t;
+  $("#upd-los").hidden = !s.neu || !!s.laeuft;
+  $("#upd-los").textContent = s.bereit ? "Installieren" : (s.angefangen ? "Download fortsetzen" : "⬇ Aktualisieren");
+  $("#upd-weg").hidden = !s.reste;
+  $("#upd-balken").hidden = !(s.fortschritt >= 0);
+  if (s.fortschritt >= 0) $("#upd-balken i").style.width = Math.round(s.fortschritt * 100) + "%";
+};
+if (A) {
+  window.appUpdate(JSON.parse(A.updateStand()));
+  $("#upd-los").onclick = () => A.updateStarten();
+  $("#upd-suchen").onclick = () => A.updateSuchen();
+  $("#upd-weg").onclick = () => A.updateAufraeumen();
+}
+</script>
+</body>
+</html>

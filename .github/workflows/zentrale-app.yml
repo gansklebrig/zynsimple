@@ -1,0 +1,89 @@
+# Baut die Android-App „Zynthian-Zentrale“ (Ordner android/) und stellt die APK als Release bereit –
+# die App holt ihre Updates von dort (Obtainium ebenfalls: Repository gansklebrig/zynsimple).
+name: Zentrale-App bauen
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/zentrale-app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zentrale-app
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Ohne das Secret wird trotzdem gebaut (zum Prüfen, mit Test-Schlüssel) – veröffentlicht wird dann nichts:
+      # eine APK mit wechselndem Schlüssel ließe sich später nicht aktualisieren.
+      - name: Signaturschlüssel entschlüsseln
+        env:
+          KEYSTORE_PASSPHRASE: ${{ secrets.ZENTRALEAPP }}
+        run: |
+          if [ -z "$KEYSTORE_PASSPHRASE" ]; then
+            echo "::warning::Secret „ZENTRALEAPP“ fehlt (Settings → Secrets and variables → Actions) – es wird nur zur Probe gebaut, ohne Release."
+            echo "SIGNIERT=nein" >> "$GITHUB_ENV"
+          else
+            export KENNWORT="$(printf %s "$KEYSTORE_PASSPHRASE" | tr -d '[:space:]')"
+            if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+              -in android/keystore/zentrale.jks.enc -out android/keystore/zentrale.jks -pass env:KENNWORT; then
+              echo "::error::Das Secret „ZENTRALEAPP“ passt nicht zum Signaturschlüssel. Als Wert gehört genau der Inhalt der Datei zentrale-app-passphrase.txt hinein."
+              exit 1
+            fi
+            echo "SIGNIERT=ja" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Versionsnummer
+        run: |
+          echo "ZENTRALE_LAUF=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "ZENTRALE_VERSION=$(cat android/VERSION).${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+
+      - name: Startseite prüfen
+        run: |
+          python3 - <<'EOF'
+          import re
+          s = open("android/app/src/main/assets/start.html", encoding="utf-8").read()
+          js = s[s.index("<script>") + 8:s.rindex("</script>")]
+          open("/tmp/start.js", "w").write(js)
+          EOF
+          node --check /tmp/start.js
+
+      - name: APK bauen
+        run: cd android && gradle assembleRelease --no-daemon --stacktrace
+
+      - name: APK umbenennen
+        run: cp android/app/build/outputs/apk/release/app-release.apk Zynthian-Zentrale.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zynthian-Zentrale-${{ env.SIGNIERT == 'ja' && 'APK' || 'nur-Probe' }}
+          path: Zynthian-Zentrale.apk
+
+      - name: Als Release veröffentlichen
+        if: env.SIGNIERT == 'ja'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: zentrale-app-v${{ env.ZENTRALE_VERSION }}
+          name: Zynthian-Zentrale (Android) ${{ env.ZENTRALE_VERSION }}
+          target_commitish: ${{ github.sha }}
+          body: |
+            ${{ github.event.head_commit.message }}
+
+            Installieren: unten auf **Zynthian-Zentrale.apk** tippen, herunterladen und öffnen – oder in Obtainium diese Repository-Adresse eintragen.
+          files: Zynthian-Zentrale.apk
+          make_latest: true

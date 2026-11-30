@@ -73,6 +73,19 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Die Zentrale als Android-App
+
+Die App **Zynthian-Zentrale** sucht den Zynthian im WLAN von selbst (zuletzt benutzte Adresse → zynthian.local → das ganze
+Netz) und zeigt dann seine Zentrale – handytauglich, mit allem: Musik, Hochladen (Dateiauswahl des Handys), Aufnahmen,
+Speicher, Hotkeys, Sichern, Stabilität, Updates. Heruntergeladenes (Sicherungen, Aufnahmen, Berichte) landet im Ordner
+„Download“. Rechts unten ⇄ = zurück zur Suche (z. B. neu verbinden).
+
+- **Installieren:** auf GitHub unter gansklebrig/zynsimple → Releases → „Zynthian-Zentrale (Android)“ → `Zynthian-Zentrale.apk`,
+  oder in **Obtainium** das Repository `gansklebrig/zynsimple` eintragen.
+- **Updates:** sucht die App selbst alle 6 Stunden, lädt im WLAN vor; „⬇ App-Update“ unten links = ein Tipp.
+  Abgebrochene Downloads gehen an derselben Stelle weiter, alte Installationsdateien räumt sie selbst weg.
+- Nur Android. Der Code liegt im Ordner `android/` und wird bei jeder Änderung von GitHub gebaut.
+
 ## Neu in Version 6.69 – Zentrale: Tasten, Sichern, Stabilität · Nacht-Bild · Stem-Werkzeug repariert
 
 - **Zentrale → ⌨ Tasten:** alle Hotkeys von Mischpult, DJ-Pult, Barden Beats und Tekk-Maschine auf einen Blick. Funktion wählen

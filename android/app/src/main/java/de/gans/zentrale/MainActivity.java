@@ -1,0 +1,335 @@
+package de.gans.zentrale;
+
+import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Environment;
+import android.util.Log;
+import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+/**
+ * Zynthian-Zentrale als Handy-App: sucht den Zynthian im WLAN und zeigt dann seine Zentrale (Musik, Hochladen,
+ * Aufnahmen, Speicher, Tasten, Sichern, Stabilität, Updates). Hochladen geht mit der Dateiauswahl des Handys,
+ * Herunterladen (Sicherungen, Aufnahmen, Berichte) landet im Ordner „Download“. Eigene Update-Funktion.
+ */
+public class MainActivity extends Activity {
+
+    private static final String TAG = "Zentrale";
+    private static final String START = "file:///android_asset/start.html";
+    private static final int DATEIEN = 7;
+
+    private WebView web;
+    private SharedPreferences merker;
+    private Sucher sucher;
+    private Aktualisierer update;
+    private ValueCallback<Uri[]> dateiRueck;
+    private volatile String zynthian = "";
+
+    @Override
+    protected void onCreate(Bundle zustand) {
+        super.onCreate(zustand);
+        merker = getSharedPreferences("zentrale", MODE_PRIVATE);
+        sucher = new Sucher(this);
+        web = new WebView(this);
+        web.setBackgroundColor(0xFF0B0908);
+        setContentView(web);
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);              // PIN und gemerkte Ansichten der Zentrale
+        s.setMediaPlaybackRequiresUserGesture(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(true);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setTextZoom(100);
+
+        update = new Aktualisierer(this);
+        update.melderSetzen(json -> rufen("window.appUpdate && window.appUpdate(" + json + ")"));
+        web.addJavascriptInterface(new Bruecke(), "ZentraleApp");
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                String h = u.getHost() == null ? "" : u.getHost();
+                if ("file".equals(u.getScheme()) || h.equals(zynthian)) {
+                    return false;
+                }
+                try {                                  // fremde Seiten (z. B. GitHub) im Browser öffnen
+                    startActivity(new Intent(Intent.ACTION_VIEW, u));
+                } catch (Exception ignoriert) {
+                    // kein Browser – dann eben nicht
+                }
+                return true;
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError fehler) {
+                if (r.isForMainFrame() && !"file".equals(r.getUrl().getScheme())) {
+                    v.loadUrl(START + "?weg=1");       // Verbindung weg → neu suchen
+                }
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String adresse) {
+                if (adresse != null && adresse.startsWith("http")) {
+                    v.evaluateJavascript(ZUSATZ, null);
+                    update.suchen(true);
+                }
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                Log.i(TAG, m.message() + " (" + m.sourceId() + ":" + m.lineNumber() + ")");
+                return true;
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> rueck, FileChooserParams p) {
+                if (dateiRueck != null) {
+                    dateiRueck.onReceiveValue(null);
+                }
+                dateiRueck = rueck;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                try {
+                    startActivityForResult(Intent.createChooser(i, "Dateien wählen"), DATEIEN);
+                } catch (Exception e) {
+                    dateiRueck = null;
+                    return false;
+                }
+                return true;
+            }
+        });
+        web.setDownloadListener((adresse, agent, inhalt, typ, laenge) -> herunterladen(adresse, inhalt, typ));
+
+        if (zustand != null) {
+            web.restoreState(zustand);
+            zynthian = zustand.getString("zynthian", "");
+        }
+        if (web.getUrl() == null) {
+            web.loadUrl(START);
+        }
+    }
+
+    /** Kleiner Knopf in der Zentrale: zurück zur Suche (anderer Zynthian, neu verbinden) – und der Update-Hinweis. */
+    private static final String ZUSATZ =
+            "(function(){if(document.getElementById('app-knopf'))return;" +
+            "var b=document.createElement('button');b.id='app-knopf';b.textContent='⇄';b.title='Verbindung';" +
+            "b.style.cssText='position:fixed;right:10px;bottom:10px;z-index:20;width:42px;height:42px;border-radius:21px;" +
+            "background:#2a2119;border:1px solid #5a4524;color:#e8b04a;font-size:18px;padding:0';" +
+            "b.onclick=function(){ZentraleApp.startseite()};document.body.appendChild(b);" +
+            "window.appUpdate=function(s){var u=document.getElementById('app-update');if(!s.neu){if(u)u.remove();return;}" +
+            "if(!u){u=document.createElement('button');u.id='app-update';u.style.cssText='position:fixed;left:10px;bottom:10px;z-index:20;" +
+            "background:#e8b04a;color:#000;border:0;border-radius:10px;padding:9px 12px;font-weight:700';" +
+            "u.onclick=function(){ZentraleApp.updateStarten()};document.body.appendChild(u);}" +
+            "u.textContent=s.laeuft?s.laeuft:(s.fehler?'⚠ '+s.fehler:'⬇ App-Update '+s.neu+(s.bereit?' installieren':''));};" +
+            "window.appUpdate(JSON.parse(ZentraleApp.updateStand()));})();";
+
+    private void herunterladen(String adresse, String inhalt, String typ) {
+        try {
+            String name = URLUtil.guessFileName(adresse, inhalt, typ);
+            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(adresse));
+            r.setTitle(name);
+            r.setDescription("vom Zynthian");
+            r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
+            ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(r);
+            Toast.makeText(this, "⬇ " + name + " → Ordner „Download“", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Herunterladen ging nicht: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int code, int ergebnis, Intent daten) {
+        if (code == DATEIEN && dateiRueck != null) {
+            Uri[] wahl = null;
+            if (ergebnis == RESULT_OK && daten != null) {
+                if (daten.getClipData() != null) {
+                    int n = daten.getClipData().getItemCount();
+                    wahl = new Uri[n];
+                    for (int i = 0; i < n; i++) {
+                        wahl[i] = daten.getClipData().getItemAt(i).getUri();
+                    }
+                } else if (daten.getData() != null) {
+                    wahl = new Uri[]{daten.getData()};
+                }
+            }
+            dateiRueck.onReceiveValue(wahl);
+            dateiRueck = null;
+            return;
+        }
+        super.onActivityResult(code, ergebnis, daten);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (web.canGoBack()) {
+            web.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Aktualisierer.sichtbar = true;
+        Intent frage = Aktualisierer.wartendeBestaetigung;
+        if (frage != null) {
+            Aktualisierer.wartendeBestaetigung = null;
+            try {
+                startActivity(frage);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Installations-Frage: " + e);
+            }
+        }
+        update.altesWegraeumen();
+        update.suchen(true);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        Aktualisierer.sichtbar = false;
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle zustand) {
+        super.onSaveInstanceState(zustand);
+        web.saveState(zustand);
+        zustand.putString("zynthian", zynthian);
+    }
+
+    @Override
+    protected void onDestroy() {
+        sucher.abbrechen();
+        if (web != null) {
+            web.destroy();
+        }
+        super.onDestroy();
+    }
+
+    private void rufen(final String js) {
+        runOnUiThread(() -> web.evaluateJavascript(js, null));
+    }
+
+    private void verbinden(final String host) {
+        zynthian = host;
+        merker.edit().putString("zuletzt", host).apply();
+        runOnUiThread(() -> web.loadUrl("http://" + host + ":" + Sucher.PORT + "/"));
+    }
+
+    private static String js(String s) {
+        return JSONObject.quote(s == null ? "" : s);
+    }
+
+    private final class Bruecke {
+        @JavascriptInterface
+        public String zuletzt() {
+            return merker.getString("zuletzt", "");
+        }
+
+        @JavascriptInterface
+        public void suchen() {
+            sucher.abbrechen();
+            sucher.suchen(merker.getString("zuletzt", ""), new Sucher.Ergebnis() {
+                @Override
+                public void stand(String text, int geprueft, int gesamt) {
+                    rufen("window.sucheStand && window.sucheStand(" + js(text) + "," + geprueft + "," + gesamt + ")");
+                }
+
+                @Override
+                public void gefunden(String adresse) {
+                    rufen("window.sucheGefunden && window.sucheGefunden(" + js(adresse) + ")");
+                    verbinden(adresse);
+                }
+
+                @Override
+                public void nichts(String grund) {
+                    rufen("window.sucheNichts && window.sucheNichts(" + js(grund) + ")");
+                }
+            });
+        }
+
+        /** Adresse von Hand (falls die Suche ihn nicht findet, z. B. in einem anderen Teilnetz) */
+        @JavascriptInterface
+        public void adresse(final String eingabe) {
+            final String h = eingabe.trim().replaceAll("^https?://", "").replaceAll("[:/].*$", "");
+            if (h.isEmpty()) {
+                return;
+            }
+            sucher.abbrechen();
+            new Thread(() -> {
+                if (Sucher.istZentrale(h, 1500)) {
+                    verbinden(h);
+                } else {
+                    rufen("window.sucheNichts && window.sucheNichts(" + js("Unter „" + h + "“ antwortet keine Zynthian-Zentrale.") + ")");
+                }
+            }, "zentrale-adresse").start();
+        }
+
+        @JavascriptInterface
+        public void startseite() {
+            sucher.abbrechen();
+            runOnUiThread(() -> web.loadUrl(START + "?wahl=1"));
+        }
+
+        @JavascriptInterface
+        public String version() {
+            return update.installierteVersion();
+        }
+
+        // ---- Update
+        @JavascriptInterface
+        public String updateStand() {
+            return update.stand();
+        }
+
+        @JavascriptInterface
+        public void updateSuchen() {
+            update.suchen(false);
+        }
+
+        @JavascriptInterface
+        public void updateStarten() {
+            if (!update.darfInstallieren()) {
+                runOnUiThread(() -> Aktualisierer.erlaubnisOeffnen(MainActivity.this));
+                return;
+            }
+            update.aktualisieren();
+        }
+
+        @JavascriptInterface
+        public void updateAufraeumen() {
+            update.aufraeumen();
+        }
+
+        @JavascriptInterface
+        public void updateEinstellen(String was, boolean an) {
+            update.einstellen(was, an);
+        }
+    }
+}
