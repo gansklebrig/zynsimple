@@ -22,6 +22,7 @@ import tkinter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tastenbelegung as tb  # noqa: E402
+import kombis  # noqa: E402
 
 BEFEHL = "/usr/local/bin/zynsimple-dj"
 IMRES = "/usr/local/bin/imres-modus"
@@ -233,6 +234,7 @@ class Menue:
         self.root.after(400, self.vorne)
 
     def schliessen(self):
+        self.hk_lernen_ende()
         try:
             if self.sock:
                 self.sock.close()
@@ -264,6 +266,21 @@ class Menue:
                     self.ausloesen(key)
                     if not self.root.winfo_exists():
                         return
+            elif ev.startswith("K:") and self.seite == "hklernen":
+                _, name, an = ev.split(":")
+                self.lerner.druck(name, an == "1")
+                self.hk_pruefen()
+            elif ev.startswith("KD:") and self.seite == "hklernen":
+                self.lerner.regler(int(ev.split(":")[1]))
+                self.hk_pruefen()
+            elif ev == "BACK" and self.seite == "hklernen":
+                self.hk_lernen_ende()
+                self.seite = "hotkeys"
+                self.zeichnen()
+            elif ev == "BACK" and self.seite == "hotkeys":
+                self.seite = "start"
+                self.fokus = 0
+                self.zeichnen()
             elif ev == "BACK":
                 if self.seite in ("tastenwahl", "padwahl"):
                     self.seite = "tasten" if self.seite == "tastenwahl" else "pads"
@@ -361,6 +378,10 @@ class Menue:
             return self.zeichnen_tasten()
         if self.seite == "tastenwahl":
             return self.zeichnen_tastenwahl()
+        if self.seite == "hotkeys":
+            return self.zeichnen_hotkeys()
+        if self.seite == "hklernen":
+            return self.zeichnen_hklernen()
         if self.seite == "pads":
             return self.zeichnen_pads()
         if self.seite == "padwahl":
@@ -419,6 +440,7 @@ class Menue:
                         ("handpan", "◎  Handpan: " + ("AN" if handpan_an() else "aus"),
                          "Eingang 1+2 im Mix" if handpan_an() else "einschalten, wenn sie dran ist",
                          GRUEN if handpan_an() else None, False),
+                        ("hotkeys", "⌨  Hotkeys", "eigene Tasten-Kombinationen", GOLD, False),
                         ("neustart", "↻  Neu starten", "speichert vorher", None, False),
                         ("aus", "⏻  Ausschalten", "speichert vorher", ROT, False)]),
         ]
@@ -541,6 +563,130 @@ class Menue:
             x0, y0 = 12 + (j % sp) * cw, 56 + (j // sp) * rh
             self.kachel(x0 + 3, y0 + 2, x0 + cw - 3, y0 + rh - 2, f"pw:{j}", name, erkl if rh > 70 else None,
                         GOLD if k == jetzt else None, k == jetzt)
+
+    # ------------------------------------------------------------------ Hotkeys
+    def hk_gruppen(self):
+        g = []
+        for a_ in kombis.katalog("dj"):
+            if a_["gruppe"] not in g:
+                g.append(a_["gruppe"])
+        return g
+
+    def zeichnen_hotkeys(self):
+        """Links die Gruppen, rechts ihre Funktionen mit aktueller Belegung – antippen = neu belegen."""
+        cv, W, H = self.cv, self.W, self.H
+        gruppen = self.hk_gruppen()
+        self.hk_gruppe = getattr(self, "hk_gruppe", gruppen[0])
+        self.hk_seite = getattr(self, "hk_seite", 0)
+        cv.create_text(18, 24, anchor="w", text="⌨ Hotkeys – DJ-Pult", font=(SCHRIFT, 17, "bold"), fill=GOLD)
+        cv.create_text(305, 24, anchor="w", font=(SCHRIFT, 9), fill=TX2, width=W - 490,
+                       text="Funktion antippen, dann die Tasten drücken (bis zu 3) · mehr Platz: Zentrale → Tasten")
+        self.kachel(W - 170, 6, W - 12, 42, "zurueck", "← Zurück", None, GOLD)
+        gh = (H - 60) / len(gruppen)
+        for i, g in enumerate(gruppen):
+            y0 = 50 + i * gh
+            self.kachel(12, y0 + 1, 182, y0 + gh - 1, "hkg:" + g, f"{kombis.SYMBOL.get(g, '•')}  {g}", None,
+                        GOLD if g == self.hk_gruppe else None, g == self.hk_gruppe)
+        liste = [a_ for a_ in kombis.katalog("dj") if a_["gruppe"] == self.hk_gruppe]
+        pro = 10
+        seiten = max(1, (len(liste) + pro - 1) // pro)
+        self.hk_seite = min(self.hk_seite, seiten - 1)
+        teil = liste[self.hk_seite * pro:(self.hk_seite + 1) * pro]
+        x0, x1 = 194, W - 12
+        rh = (H - 60 - (34 if seiten > 1 else 0)) / 5
+        cw = (x1 - x0) / 2
+        std = kombis.STANDARD.get("dj", {})
+        for j, a_ in enumerate(teil):
+            xx, yy = x0 + (j % 2) * cw, 50 + (j // 2) * rh
+            bel = kombis.belegung("dj", a_["id"])
+            if bel:
+                sub = "⌨ " + kombis.beschreiben(bel[0])
+            elif a_["id"] in std:
+                sub = "Standard: " + std[a_["id"]]
+            else:
+                sub = "frei – antippen zum Belegen"
+            if a_["art"] == "halten":
+                sub += " · solange gedrückt"
+            elif a_["art"] == "drehen":
+                sub += " · Tasten + Regler"
+            self.kachel(xx + 3, yy + 2, xx + cw - 3, yy + rh - 2, "hka:" + a_["id"], a_["name"], sub,
+                        GOLD if bel else None, False)
+        if seiten > 1:
+            self.kachel(x0 + 3, H - 40, x1 - 3, H - 10, "hkweiter",
+                        f"Seite {self.hk_seite + 1}/{seiten} · weiter →", None, GOLD)
+
+    def zeichnen_hklernen(self):
+        cv, W, H = self.cv, self.W, self.H
+        a_ = self.hk_aktion
+        name = kombis.name_von("dj", a_)
+        drehen = any(x["id"] == a_ and x["art"] == "drehen" for x in kombis.katalog("dj"))
+        cv.create_text(W / 2, 30, text=f"„{name}“", font=(SCHRIFT, 18, "bold"), fill=GOLD)
+        L = self.lerner
+        if L.fertig:
+            text = "✓ " + kombis.beschreiben(L.fertig) + " – gespeichert"
+            farbe = GRUEN
+        elif L.reihe:
+            text = kombis.beschreiben([t for t in L.reihe]) + " …"
+            farbe = CHAMP
+        elif drehen:
+            text = "Jetzt Tasten halten (1–3) und dabei einen Drehregler drehen"
+            farbe = CHAMP
+        else:
+            text = "Jetzt die Tasten drücken – bis zu drei zusammen.\nDie zuletzt gedrückte löst aus, die anderen hältst du."
+            farbe = CHAMP
+        cv.create_text(W / 2, 92, text=text, font=(SCHRIFT, 15, "bold"), fill=farbe, justify="center", width=W - 60)
+        if L.fehler:
+            cv.create_text(W / 2, 140, text="⚠ " + L.fehler, font=(SCHRIFT, 11), fill=ROT, width=W - 60)
+        if getattr(self, "hk_ersetzt", None):
+            cv.create_text(W / 2, 140, text="ersetzt: " + kombis.name_von("dj", self.hk_ersetzt) + " (lag vorher dort)",
+                           font=(SCHRIFT, 11), fill=GOLD, width=W - 60)
+        # Tastenbild: gehaltene Tasten leuchten
+        gx0, gy0, gx1, gy1 = W * 0.28, 160, W * 0.72, H - 72
+        cw, ch = (gx1 - gx0) / 4, (gy1 - gy0) / 5
+        an = set(L.gehalten) | set(L.fertig or [])
+        for zi, zeile in enumerate(tb.LAYOUT):
+            for si, phys in enumerate(zeile):
+                x0, y0 = gx0 + si * cw, gy0 + zi * ch
+                fest = phys in kombis.FEST
+                self.rrect(x0 + 2, y0 + 2, x0 + cw - 2, y0 + ch - 2, 8, fill=GOLD if phys in an else (BG if fest else CARD),
+                           outline=LINIE)
+                cv.create_text(x0 + cw / 2, y0 + ch / 2, text=tb.ANZEIGE.get(phys, phys), font=(SCHRIFT, 9, "bold"),
+                               fill=BG if phys in an else (TX2 if fest else CHAMP))
+        y = H - 64
+        if L.fertig:
+            self.kachel(12, y, W / 3 - 4, H - 22, "hkok", "✓ Fertig", None, GRUEN, True)
+            self.kachel(W / 3 + 4, y, 2 * W / 3 - 4, H - 22, "hkundo", "↶ Rückgängig", None, GOLD)
+            self.kachel(2 * W / 3 + 4, y, W - 12, H - 22, "hkneu", "↻ Andere Tasten", None, None)
+        else:
+            self.kachel(12, y, W / 2 - 4, H - 22, "hkweg", "✕ Belegung löschen",
+                        "dann gilt wieder der Standard" if kombis.belegung("dj", a_) else "ist nicht belegt", ROT)
+            self.kachel(W / 2 + 4, y, W - 12, H - 22, "hkab", "← Abbrechen (BACK)", None, GOLD)
+
+    def hk_lernen_start(self, aktion):
+        self.hk_aktion = aktion
+        self.hk_ersetzt = None
+        drehen = any(x["id"] == aktion and x["art"] == "drehen" for x in kombis.katalog("dj"))
+        self.lerner = kombis.Lerner(drehen=drehen)
+        try:
+            open(kombis.LERNEN, "w").close()
+        except OSError:
+            pass
+        self.seite = "hklernen"
+        self.zeichnen()
+
+    def hk_lernen_ende(self):
+        try:
+            os.remove(kombis.LERNEN)
+        except OSError:
+            pass
+
+    def hk_pruefen(self):
+        L = self.lerner
+        if L.fertig and not getattr(self, "hk_gespeichert", None) == L:
+            self.hk_gespeichert = L
+            self.hk_vorher, self.hk_ersetzt = kombis.setzen("dj", self.hk_aktion, L.fertig)
+            self.hk_lernen_ende()
+        self.zeichnen()
 
     def zeichnen_tasten(self):
         """Alle DJ-Tasten mit ihrer Funktion – antippen = auf eine andere Taste legen."""
@@ -762,6 +908,37 @@ class Menue:
             except OSError as e:
                 print("DJ-Menü: Ansicht:", e, file=sys.stderr)
             an_mixxx(118, 1 if neu == "pult" else 0)
+            self.zeichnen()
+        elif key == "hotkeys":
+            self.seite = "hotkeys"
+            self.fokus = 0
+            self.zeichnen()
+        elif key.startswith("hkg:"):
+            self.hk_gruppe = key[4:]
+            self.hk_seite = 0
+            self.zeichnen()
+        elif key == "hkweiter":
+            self.hk_seite = getattr(self, "hk_seite", 0) + 1
+            if self.hk_seite * 10 >= len([a_ for a_ in kombis.katalog("dj") if a_["gruppe"] == self.hk_gruppe]):
+                self.hk_seite = 0
+            self.zeichnen()
+        elif key.startswith("hka:"):
+            self.hk_lernen_start(key[4:])
+        elif key in ("hkok", "hkab"):
+            self.hk_lernen_ende()
+            self.seite = "hotkeys"
+            self.zeichnen()
+        elif key == "hkundo":
+            kombis.speichern("dj", self.hk_vorher)
+            self.hk_lernen_ende()
+            self.seite = "hotkeys"
+            self.zeichnen()
+        elif key == "hkneu":
+            self.hk_lernen_start(self.hk_aktion)
+        elif key == "hkweg":
+            self.hk_vorher = kombis.entfernen("dj", self.hk_aktion)
+            self.hk_lernen_ende()
+            self.seite = "hotkeys"
             self.zeichnen()
         elif key == "pads":
             self.seite = "pads"

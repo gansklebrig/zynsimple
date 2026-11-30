@@ -381,6 +381,41 @@
         <group>[Master]</group>
         <key>ZynV5.befehl</key>
         <status>0xB0</status>
+        <midino>0x77</midino>
+        <options><script-binding/></options>
+      </control>
+      <control>
+        <group>[Master]</group>
+        <key>ZynV5.befehl</key>
+        <status>0xB0</status>
+        <midino>0x78</midino>
+        <options><script-binding/></options>
+      </control>
+      <control>
+        <group>[Master]</group>
+        <key>ZynV5.befehl</key>
+        <status>0xB0</status>
+        <midino>0x79</midino>
+        <options><script-binding/></options>
+      </control>
+      <control>
+        <group>[Master]</group>
+        <key>ZynV5.befehl</key>
+        <status>0xB0</status>
+        <midino>0x7A</midino>
+        <options><script-binding/></options>
+      </control>
+      <control>
+        <group>[Master]</group>
+        <key>ZynV5.befehl</key>
+        <status>0xB0</status>
+        <midino>0x7B</midino>
+        <options><script-binding/></options>
+      </control>
+      <control>
+        <group>[Master]</group>
+        <key>ZynV5.befehl</key>
+        <status>0xB0</status>
         <midino>0x6E</midino>
         <options><script-binding/></options>
       </control>

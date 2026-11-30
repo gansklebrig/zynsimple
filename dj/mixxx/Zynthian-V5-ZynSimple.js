@@ -1153,6 +1153,7 @@ ZynV5.mixerTaste = function(an) {
     if (an) { ZynV5.mixerGehalten = { gedreht: false, t: Date.now() }; return; }
     var g = ZynV5.mixerGehalten;
     ZynV5.mixerGehalten = false;
+    if (g && g.benutzt) { return; }                    // MIXER war Teil einer eigenen Tasten-Kombination
     if (g && g.gedreht) { ZynV5.sage("U", String(ZynV5.uebTakte)); return; }
     if (ZynV5.ueb) { ZynV5.uebergangZurueck("MIXER"); } else { ZynV5.uebergangStart(); }
 };
@@ -1339,11 +1340,131 @@ ZynV5._regler = function(control, d) {
 // ---------------------------------------------------------------------------------------------
 // Befehle von außen (DJ-Helfer, DJ-Menü, Handy-Bibliothek)
 // ---------------------------------------------------------------------------------------------
+// ---------------------------------------------------------------------------------------------
+// Eigene Tasten-Kombinationen (Zentrale → Tasten oder ☰ → Hotkeys). Der DJ-Helfer erkennt sie und schickt
+// CC 119 (an) / 120 (aus) / 122+123 (Regler) mit der Nummer der Aktion – Liste: dj/kombis.py (KATALOG["dj"]).
+// ---------------------------------------------------------------------------------------------
+ZynV5.KOMBI_IDS = (ZynV5.cfg.kombiIds && ZynV5.cfg.kombiIds.length) ? ZynV5.cfg.kombiIds : [];
+ZynV5.kombiPads = {};
+ZynV5.kombiDrehId = null;
+
+ZynV5.kombiBenutzt = function(note) {
+    if (note === ZynV5.N.MIXER && ZynV5.mixerGehalten) { ZynV5.mixerGehalten.benutzt = true; }
+    if (note === ZynV5.N.CTRL) { ZynV5.fxBenutzt = true; }
+};
+
+ZynV5.stemUm = function(dk, s) {
+    if (!ZynV5.hatStems(dk)) { ZynV5.zeige("Deck " + ZynV5.deckName(dk) + ": kein Stem-Titel – Spuren gibt es nur bei Stem-Titeln"); return; }
+    var v = ZynV5.umschalten(ZynV5.stemGruppe(dk, s), "mute");
+    ZynV5.zeige(ZynV5.deckName(dk) + ": " + ZynV5.STEM_NAME[s - 1] + (v ? " stumm" : " an"));
+    ZynV5.fLeds();
+};
+
+ZynV5.kombi = function(id, an) {
+    if (!id) { return; }
+    var g, v, d;
+    if (id.indexOf("pad:") === 0) {                   // Pad-Effekt: solange gehalten
+        var pid = id.substring(4);
+        if (an) {
+            if (ZynV5.kombiPads[pid]) { return; }
+            var e = { nr: -1, id: pid, decks: ZynV5.padDecks(), gedreht: false };
+            ZynV5.kombiPads[pid] = e;
+            ZynV5.padStart(e);
+            ZynV5.zeige("◉ " + ZynV5.padName(pid) + " auf Deck " + e.decks.map(ZynV5.deckName).join(" + "));
+        } else if (ZynV5.kombiPads[pid]) {
+            ZynV5.padStopp(ZynV5.kombiPads[pid]);
+            delete ZynV5.kombiPads[pid];
+        }
+        return;
+    }
+    if (!an) { return; }
+    d = id.charAt(id.length - 1) === "B" ? 2 : 1;
+    g = "[Channel" + d + "]";
+    switch (id) {
+    case "playA": case "playB":
+        if (!ZynV5.hole(g, "track_loaded")) { ZynV5.zeige("Deck " + ZynV5.deckName(d) + " ist leer"); return; }
+        v = ZynV5.umschalten(g, "play");
+        ZynV5.zeige((v ? "▶ " : "❚❚ ") + "Deck " + ZynV5.deckName(d));
+        return;
+    case "cueA": case "cueB": ZynV5.setze(g, "start_stop", 1); ZynV5.zeige("Deck " + ZynV5.deckName(d) + " an den Anfang"); return;
+    case "syncA": case "syncB": ZynV5.setze(g, "beatsync", 1); ZynV5.zeige("Sync: Deck " + ZynV5.deckName(d) + " im Takt"); return;
+    case "tap":
+        g = "[Channel" + ZynV5.vorne() + "]";
+        ZynV5.setze(g, "bpm_tap", 1); ZynV5.zeige("Tempo tippen: " + ZynV5.hole(g, "bpm").toFixed(1) + " BPM"); return;
+    case "ladenA": ZynV5.ladenIn(1); return;
+    case "ladenB": ZynV5.ladenIn(2); return;
+    case "laden": ZynV5.laden(); return;
+    case "hoch": ZynV5.setze("[Library]", "MoveUp", 1); return;
+    case "runter": ZynV5.setze("[Library]", "MoveDown", 1); return;
+    case "hoch10": ZynV5.setze("[Library]", "MoveVertical", -10); return;
+    case "runter10": ZynV5.setze("[Library]", "MoveVertical", 10); return;
+    case "sterne_plus": case "sterne_minus":
+        g = "[Channel" + ZynV5.vorne() + "]";
+        if (!ZynV5.hole(g, "track_loaded")) { ZynV5.zeige("Erst einen Titel laden"); return; }
+        ZynV5.setze(g, id === "sterne_plus" ? "stars_up" : "stars_down", 1);
+        ZynV5.zeige((id === "sterne_plus" ? "★ +1" : "★ −1") + " für Deck " + ZynV5.deckName(ZynV5.vorne()));
+        return;
+    case "liste": ZynV5.ansichtWechseln(); return;
+    case "uebergang": if (ZynV5.ueb) { ZynV5.uebergangZurueck("Hotkey"); } else { ZynV5.uebergangStart(); } return;
+    case "autodj": v = ZynV5.umschalten("[AutoDJ]", "enabled"); ZynV5.zeige(v ? "Auto-DJ an" : "Auto-DJ aus"); return;
+    case "vorhoeren": ZynV5.vorhoeren(); return;
+    case "bassA": ZynV5.bassWeg(1); return;
+    case "bassB": ZynV5.bassWeg(2); return;
+    case "loop4": case "loop8": case "loop16":
+        g = "[Channel" + ZynV5.vorne() + "]";
+        ZynV5.setze(g, "beatloop_" + id.substring(4) + "_toggle", 1);
+        ZynV5.zeige("Loop " + id.substring(4) + " Schläge auf Deck " + ZynV5.deckName(ZynV5.vorne()));
+        ZynV5.fLeds();
+        return;
+    case "loop_aus":
+        g = "[Channel" + ZynV5.vorne() + "]";
+        if (ZynV5.hole(g, "loop_enabled")) { ZynV5.setze(g, "reloop_toggle", 1); }
+        ZynV5.zeige("Loop aus");
+        ZynV5.fLeds();
+        return;
+    case "echo": ZynV5.fxAnAus(0); return;
+    case "hall": ZynV5.fxAnAus(1); return;
+    case "padseite": ZynV5.padSeiteWeiter(); return;
+    case "ebene_vor": ZynV5.ebeneWechseln(1); return;
+    case "ebene_zurueck": ZynV5.ebeneWechseln(-1); return;
+    case "handpan": ZynV5.auxUm("main_mix", "Handpan im Mix"); return;
+    case "durchsage": ZynV5.auxUm("talkover", "Durchsage (Talkover)"); return;
+    case "aufnahme":
+        ZynV5.setze("[Recording]", "toggle_recording", 1);
+        ZynV5.timer(300, function() { ZynV5.zeige(ZynV5.hole("[Recording]", "status") ? "● Aufnahme läuft" : "■ Aufnahme beendet"); }, true);
+        return;
+    case "panik": ZynV5.panik(); ZynV5.zeige("Panik: Effekte, Filter und Loops aus · alle Spuren wieder an"); return;
+    case "normal": ZynV5.allesNormal(); ZynV5.zeige("↺ Alles auf normal"); return;
+    }
+    if (id.indexOf("stem") === 0) { ZynV5.stemUm(id.charAt(4) === "B" ? 2 : 1, parseInt(id.charAt(5), 10)); }
+};
+
+ZynV5.kombiDrehen = function(id, d) {
+    if (!id || !d) { return; }
+    var dk = id.charAt(id.length - 1) === "B" ? 2 : 1, g = "[Channel" + dk + "]";
+    switch (id) {
+    case "d_lautA": case "d_lautB": ZynV5.drehen(g, "volume", d, 0, 1, 0.02, "Lautstärke Deck " + ZynV5.deckName(dk)); return;
+    case "d_filterA": case "d_filterB":
+        ZynV5.drehen("[QuickEffectRack1_" + g + "]", "super1", d, 0, 1, 0.02, "Filter Deck " + ZynV5.deckName(dk), 0.5); return;
+    case "d_tempoA": case "d_tempoB": ZynV5.drehen(g, "rate", d, -1, 1, 0.005, "Tempo Deck " + ZynV5.deckName(dk), 0); return;
+    case "d_ueber": ZynV5.drehen("[Master]", "crossfader", d, -1, 1, 0.04, "Überblenden", 0); return;
+    case "d_summe": ZynV5.drehen("[Master]", "gain", d, 0, 5, 0.05, "Gesamtlautstärke"); return;
+    case "d_kopf": ZynV5.drehen("[Master]", "headGain", d, 0, 5, 0.05, "Kopfhörer"); return;
+    case "d_liste": ZynV5.setze("[Library]", "MoveVertical", d); return;
+    case "d_echo": ZynV5.fxStaerke(0, d); return;
+    case "d_hall": ZynV5.fxStaerke(1, d); return;
+    }
+};
+
 ZynV5.befehl = function(channel, control, value, status, group) {
     try { ZynV5._befehl(control, value); } catch (e) { try { print("ZynV5 Befehl: " + e); } catch (e2) { } }
 };
 
 ZynV5._befehl = function(control, value) {
+    if (control === 119 || control === 120) { ZynV5.kombi(ZynV5.KOMBI_IDS[value], control === 119); return; }
+    if (control === 121) { ZynV5.kombiBenutzt(value); return; }
+    if (control === 122) { ZynV5.kombiDrehId = ZynV5.KOMBI_IDS[value]; return; }
+    if (control === 123) { ZynV5.kombiDrehen(ZynV5.kombiDrehId, value - 64); return; }
     if (control === 110) { ZynV5.extMsb = value; return; }
     if (control === 111) {
         var bpm = ((ZynV5.extMsb << 7) | value) / 10;

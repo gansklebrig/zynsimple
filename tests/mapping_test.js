@@ -11,7 +11,7 @@ const vm = require("vm");
 
 const BEKANNT = [
     /^\[Master\],(gain|headGain|balance|crossfader|num_decks)$/, /^\[Main\],peak_indicator$/,
-    /^\[Channel[12]\],(play|pfl|volume|mute|pregain|orientation|track_loaded|LoadSelectedTrack|stem_count|loop_enabled|beatloop_size|beatloop_(4|8|16)_toggle|reloop_toggle|beatsync|bpm_tap|bpm|sync_enabled|beat_active|stars_up|stars_down|rate|jog|duration|playposition|file_bpm|CloneFromDeck|eject)$/,
+    /^\[Channel[12]\],(play|pfl|volume|mute|pregain|orientation|track_loaded|LoadSelectedTrack|stem_count|loop_enabled|beatloop_size|beatloop_(4|8|16)_toggle|reloop_toggle|beatsync|bpm_tap|bpm|sync_enabled|beat_active|stars_up|stars_down|start_stop|rate|jog|duration|playposition|file_bpm|CloneFromDeck|eject)$/,
     /^\[Channel[34]\],(play|beat_active|volume|orientation|bpm)$/,
     /^\[Channel[12]\],(quantize|key)$/,
     /^\[Channel[12]_Stem[1-4]\],(mute|volume)$/,
@@ -367,6 +367,34 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
         soll(!w.fehler.length, "Zufall " + schritte + " Schritte " + JSON.stringify(cfg) + (w.fehler.length ? ":\n" + w.fehler.slice(0, 5).join("\n") : ""));
         soll(!w.unbekannt.size, "nur bekannte Mixxx-Regler" + (w.unbekannt.size ? ": " + [...w.unbekannt].join(", ") : ""));
     }
+}
+
+// ---- Eigene Tasten-Kombinationen: jede Aktion aus dj/kombis.py tut etwas und wirft keinen Fehler
+{
+    const katalog = JSON.parse(require("child_process").execFileSync("python3", ["-c",
+        "import sys,json; sys.path.insert(0,'dj'); import kombis; print(json.dumps(kombis.KATALOG['dj']))"],
+        { cwd: path.join(__dirname, ".."), encoding: "utf8" }));
+    const ids = katalog.map(a => a.id);
+    const w = neueWelt({ ddj: false, kopfhoerer: true, kombiIds: ids }, true);
+    w.werte["[Channel1],track_loaded"] = 1; w.werte["[Channel2],track_loaded"] = 1; w.werte["[Channel1],play"] = 1;
+    w.werte["[Channel1],stem_count"] = 4; w.werte["[Channel2],stem_count"] = 4;
+    const stumm = [];
+    katalog.forEach((a, i) => {
+        const vorher = JSON.stringify(w.werte), t0 = w.texte.length;
+        if (a.art === "drehen") { w.befehl(122, i); w.befehl(123, 64 + 3); w.befehl(123, 64 - 1); }
+        else { w.befehl(119, i); w.zeit(400); w.befehl(120, i); }
+        w.zeit(400);
+        if (JSON.stringify(w.werte) === vorher && w.texte.length === t0) { stumm.push(a.id); }
+    });
+    soll(!stumm.length, "jede Hotkey-Aktion tut etwas" + (stumm.length ? ": " + stumm.join(", ") : ""));
+    w.werte["[Channel1],play"] = 1;
+    const p = ids.indexOf("playA");
+    w.befehl(119, p); w.befehl(120, p);
+    soll(w.werte["[Channel1],play"] === 0, "Hotkey „Deck A ▶/❚❚“ stoppt Deck A");
+    w.taste(N.MIXER, true); w.befehl(121, N.MIXER); w.taste(N.MIXER, false); w.zeit(100);
+    soll(!w.Z.ueb, "MIXER als Teil einer Kombination startet keinen Übergang");
+    if (w.fehler.length) { console.log(w.fehler.join("\n")); }
+    soll(!w.fehler.length && !w.unbekannt.size, "Hotkeys: keine Skriptfehler, nur bekannte Regler" + (w.unbekannt.size ? ": " + [...w.unbekannt].join(", ") : ""));
 }
 
 if (process.env.REGLER_LISTE) { fs.writeFileSync(process.env.REGLER_LISTE, [...BENUTZT].sort().join("\n")); }

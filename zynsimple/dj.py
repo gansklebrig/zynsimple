@@ -221,6 +221,20 @@ def tasten_modul():
     return mod
 
 
+def kombis_modul():
+    """dj/kombis.py – eigene Tasten-Kombinationen (Hotkeys) aller Programme."""
+    import importlib.util
+    import sys
+    mod = sys.modules.get("zs_dj_kombis")
+    if mod is None:
+        pfad = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dj", "kombis.py")
+        spec = importlib.util.spec_from_file_location("zs_dj_kombis", pfad)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules["zs_dj_kombis"] = mod
+    return mod
+
+
 def import_starten(auswahl=None):
     """Musik vom USB-Stick übernehmen (läuft losgelöst; Fortschritt über import_stand()).
     auswahl: Liste von Ordnern/Dateien auf dem Stick – sonst jede Musikdatei auf allen Sticks."""

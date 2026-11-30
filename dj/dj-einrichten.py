@@ -691,7 +691,19 @@ def config_js(s):
             "schutz": bool(s.get("dj_schutz", True)),
             **pad_belegung(),
             "uebergangTakte": uebergang_takte(),
+            "kombiIds": kombi_ids(),
         }) + ";\n")
+
+
+def kombi_ids():
+    """Nummer → Aktion für eigene Tasten-Kombinationen (dj/kombis.py)"""
+    try:
+        sys.path.insert(0, HIER)
+        import kombis
+        return kombis.dj_ids()
+    except Exception as e:
+        log("Tasten-Kombinationen:", e)
+        return []
 
 
 def uebergang_takte():

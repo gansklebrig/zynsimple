@@ -53,6 +53,7 @@ TON_DATEI = "/run/zynsimple-dj-ton.txt"
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 import tastenbelegung as tb  # noqa: E402   eigene Tastenbelegung (Einstellungen → Bedienung → Tasten belegen)
+import kombis  # noqa: E402   eigene Tasten-Kombinationen (Zentrale → Tasten, ☰ → Hotkeys)
 _menue = {"proc": None}
 
 
@@ -275,6 +276,10 @@ def dauertest_laeuft():
         return False
 
 
+import queue  # noqa: E402
+DT_EINGABE = queue.Queue(maxsize=200)        # Dauertest: Tasten/Regler für die Hauptschleife
+
+
 def befehle_empfangen(v):
     """Befehle von der Handy-Bibliothek (dj-web.py): „CC <nr> <wert>“ → an Mixxx."""
     import socket
@@ -291,10 +296,13 @@ def befehle_empfangen(v):
             if len(teile) == 3 and teile[0] == "CC":
                 v.send(0xB0, max(0, min(127, int(teile[1]))), max(0, min(127, int(teile[2]))))
             elif len(teile) == 3 and teile[0] == "T" and dauertest_laeuft():
-                # Dauertest: Taste wie am Gerät gedrückt/losgelassen (BACK, MENU und REC nie – kein Menü, keine Aufnahme)
+                # Dauertest: Taste wie am Gerät gedrückt/losgelassen (BACK, MENU und REC nie – kein Menü, keine Aufnahme).
+                # Geht wie eine echte Taste durch den Hotkey-Erkenner (Hauptschleife).
                 nr = int(teile[1])
                 if TASTEN.get(nr) and TASTEN[nr] not in SELBST and TASTEN[nr] != "REC":
-                    v.send(0x90 if teile[2] == "1" else 0x80, nr, 127 if teile[2] == "1" else 0)
+                    DT_EINGABE.put(("T", TASTEN[nr], teile[2] == "1"))
+            elif len(teile) == 3 and teile[0] == "D" and dauertest_laeuft():
+                DT_EINGABE.put(("D", max(1, min(4, int(teile[1]))), max(-12, min(12, int(teile[2])))))
         except Exception as e:
             log("Befehl:", e)
 
@@ -757,6 +765,42 @@ def main():
     notaus = set()
     gesperrt = set()
     benutzt = set()                 # gehaltene Tasten, während derer etwas anderes bedient wurde
+    erk = kombis.Erkenner("dj")
+    ids = kombis.dj_ids()
+    kombi_benutzt = set()           # Tasten, die Teil einer ausgelösten Kombination waren
+
+    def ausgeben(ereignisse):
+        """Was der Kombi-Erkenner sagt, an Mixxx (oder ans Menü) weitergeben."""
+        for e in ereignisse:
+            art = e[0]
+            if art == "taste":
+                n, an = e[1], e[2]
+                if n == "MENU":                     # MENU wertet der Helfer selbst aus (beim Loslassen)
+                    if not an:
+                        if n in kombi_benutzt:
+                            kombi_benutzt.discard(n)
+                        elif not an_menue("BACK"):
+                            menue_zeigen()
+                    continue
+                if not an:
+                    kombi_benutzt.discard(n)
+                v.send(0x90 if an else 0x80, NUMMER[n], 127 if an else 0)
+            elif art == "benutzt":
+                kombi_benutzt.add(e[1])
+                if e[1] in NUMMER:
+                    v.send(0xB0, 121, NUMMER[e[1]])
+            elif art == "aktion":
+                if e[1] == "aufnahme" and dauertest_laeuft():
+                    continue                        # Dauertest: keine Aufnahme
+                if e[1] in ids:
+                    v.send(0xB0, 119 if e[2] else 120, ids.index(e[1]))
+            elif art == "drehen":
+                if e[1] in ids:
+                    v.send(0xB0, 122, ids.index(e[1]))
+                    v.send(0xB0, 123, max(1, min(127, 64 + int(e[2]))))
+            elif art == "regler":
+                v.send(0xB0, e[1], max(1, min(127, 64 + int(e[2]))))
+
     while True:
         jetzt = time.monotonic()
         for idx in range(4, letzter + 1):
@@ -773,13 +817,19 @@ def main():
                     benutzt.update(seit)            # andere Taste gedrückt → gehaltene Tasten sind „benutzt“
                     seit[idx] = jetzt
                     # Menü offen? Dann steuern die Tasten das Menü, nicht Mixxx
-                    if name in NAV and menue_offen():
-                        an_menue(NAV[name])
+                    if menue_offen() and name != "BACK" and os.path.exists(kombis.LERNEN):
+                        an_menue(f"K:{name}:1")         # Hotkey belegen: rohe Tasten ans Menü
                         gesperrt.add(idx)
-                    elif name not in SELBST and not menue_offen():
+                    elif menue_offen():
+                        erk.los()
+                        if name in NAV:
+                            an_menue(NAV[name])
+                        if name not in SELBST:
+                            gesperrt.add(idx)
+                    elif name.startswith("DREH"):
                         v.send(0x90, nr, 127)
-                    elif name not in SELBST:
-                        gesperrt.add(idx)
+                    elif name != "BACK":
+                        ausgeben(erk.druck(name, True, jetzt))
             elif d > 0:
                 t0_ = seit.pop(idx, None)
                 kurz = t0_ is not None and idx not in erledigt
@@ -787,13 +837,14 @@ def main():
                 benutzt.discard(idx)
                 if idx in gesperrt:
                     gesperrt.discard(idx)
-                elif name not in SELBST:
+                    if os.path.exists(kombis.LERNEN):
+                        an_menue(f"K:{name}:0")
+                elif name.startswith("DREH"):
                     v.send(0x80, nr, 0)
-                elif kurz and name == "BACK":
+                elif name != "BACK":
+                    ausgeben(erk.druck(name, False, jetzt))
+                elif kurz:
                     an_menue("BACK")                    # BACK kurz: im Menü zurück / Menü schließen
-                elif kurz and name == "MENU":
-                    if not an_menue("BACK"):            # MENU kurz: Menü auf (oder wieder zu)
-                        menue_zeigen()
             t0 = seit.get(idx)
             if t0 is None:
                 notaus.discard(idx)
@@ -822,14 +873,30 @@ def main():
                 else:
                     scharf.pop(ziel, None)
                     umschalten(ziel)
+        while not DT_EINGABE.empty():
+            try:
+                art_, a1, a2 = DT_EINGABE.get_nowait()
+            except queue.Empty:
+                break
+            if art_ == "T":
+                if a1.startswith("DREH"):
+                    v.send(0x90 if a2 else 0x80, NUMMER[a1], 127 if a2 else 0)
+                else:
+                    ausgeben(erk.druck(a1, a2, jetzt))
+            else:
+                ausgeben(erk.drehen(a1, a2, jetzt))
+        if erk.wartet():
+            ausgeben(erk.tick(jetzt))
         for i in range(npots):
             d = lib.get_value_zynpot(i)
             if d:
                 benutzt.update(seit)                # gedreht, während eine Taste gehalten wird
-                if menue_offen():
+                if menue_offen() and os.path.exists(kombis.LERNEN):
+                    an_menue(f"KD:{i + 1}:{int(d)}")
+                elif menue_offen():
                     an_menue(f"DREH:{int(d)}")
                 else:
-                    v.send(0xB0, 1 + i, max(1, min(127, 64 + int(d))))
+                    ausgeben(erk.drehen(i + 1, int(d), jetzt))
         time.sleep(0.008)
 
 

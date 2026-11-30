@@ -115,6 +115,18 @@ def schritt(scr, zyngui, zufall=random):
             if zufall.random() < 0.15 and hasattr(scr, "on_motion"):
                 scr.on_motion(_Ev(x + zufall.uniform(-80, 80), y + zufall.uniform(-80, 80)))
             scr.on_release(_Ev(x, y))
+        elif r < 0.52:
+            # mehrere Tasten zusammen (eigene Hotkeys, ALT-Ebene), manchmal mit Drehregler dazu
+            tasten = zufall.sample(TASTEN[:20], zufall.choice([2, 2, 3]))
+            for i in tasten:
+                was = f"Kombination {scr.mode} {tasten} (drücken {i})"
+                scr.switch(i, "P")
+            if zufall.random() < 0.3:
+                was = f"Kombination {scr.mode} {tasten} + Regler"
+                scr.zynpot_cb(zufall.randrange(4), zufall.choice([-3, 1, 2]))
+            for i in reversed(tasten):
+                was = f"Kombination {scr.mode} {tasten} (los {i})"
+                scr.switch(i, zufall.choice("SSBL"))
         elif r < 0.70:
             i = zufall.choice(TASTEN)
             for t in zufall.choice([["P", "S"], ["P", "B"], ["P", "L"], ["S"], ["P"], ["B"], ["L"]]):

@@ -73,6 +73,29 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.68 – Hotkeys: eigene Tasten-Kombinationen (bis zu 3 Tasten, auch Tasten + Drehregler)
+
+Jede Funktion lässt sich auf eine eigene Tasten-Kombination legen – ohne Computer, direkt am Gerät:
+
+- **Mischpult:** Einstellungen → Bedienung → **Hotkeys**. Oben wählst du das Programm (Mischpult, DJ-Pult,
+  Barden Beats, Tekk-Maschine), links die Gruppe, rechts die Funktion.
+- **DJ-Pult:** ☰ → **⌨ Hotkeys**.
+- **So geht's:** Funktion antippen → „Jetzt die Tasten drücken“. Du drückst die Tasten so, wie du sie später drücken
+  willst – bis zu drei zusammen. Die **zuletzt gedrückte löst aus**, die anderen hältst du vorher. Sobald alles
+  losgelassen ist, ist es gespeichert. Die gedrückten Tasten leuchten im Tastenbild mit.
+- **Drehregler:** Funktionen mit „Tasten + Regler“ (Lautstärke, Filter, Tempo, Crossfader …): Tasten halten und dabei
+  den gewünschten Regler drehen – z. B. „REC + Regler 1“ = Lautstärke Deck A.
+- Lag die Kombination schon auf einer anderen Funktion, steht „ersetzt: …“ da – **↶ Rückgängig** stellt alles wie vorher.
+  „✕ Belegung löschen“ = wieder der Standard. Jede Zeile zeigt, was gerade gilt („Standard: PLAY“ oder „⌨ REC + PLAY“).
+- **Fest:** BACK (zurück, 3 s = System-Menü) und STOP (Panik) lassen sich nie belegen. ALT und CTRL sind Ebenen-Tasten
+  und können nur gehalten werden (an den Anfang einer Kombination).
+- Tasten, mit denen eine Kombination beginnt, warten einen Augenblick (bis 0,45 s oder bis zur nächsten Taste) –
+  kommt keine Kombination, tun sie danach ganz normal das Übliche. Alle anderen Tasten wirken sofort wie immer.
+- Im DJ-Pult gelten neue Hotkeys beim nächsten Start des DJ-Pults, im Mischpult sofort.
+- **Dauertest:** drückt jetzt auch mehrere Tasten zusammen und Tasten + Regler. Damit die Hotkey-Erkennung mitgeprüft
+  wird, gelten während des Tests ein paar harmlose Test-Hotkeys (nur in Programmen ohne eigene Hotkeys). Deine Hotkeys
+  werden vorher gesichert und danach zurückgespielt; Aufnahme und Auftritts-Modus lösen im Test nie aus.
+
 ## Neu in Version 6.67 – Zentrale: Analyse repariert, Stems einrichten
 
 - **Fehler gefunden: „alles analysiert“, obwohl BPM und Tonart fehlten.** Zum Dekodieren braucht die Analyse

@@ -168,7 +168,7 @@ class zynsimple_screen(zynthian_gui_base):
     # ------------------------------------------------------------------
     # Bedienung mit den Zynthian-Tasten: Drehregler/Pfeile wählen, SEL löst aus, BACK zurück
     # ------------------------------------------------------------------
-    FOKUS_MODES = ("more", "settings", "track", "newtrack", "autogain", "tuner", "looper", "stick", "lernen", "tasten",
+    FOKUS_MODES = ("more", "settings", "track", "newtrack", "autogain", "tuner", "looper", "stick", "lernen", "tasten", "hotkeys",
                    "speicher", "playlists")
 
     def _fokus_ziele(self):
@@ -382,6 +382,10 @@ class zynsimple_screen(zynthian_gui_base):
             self.draw_lernen()
         elif self.mode == "tasten":
             self.draw_tasten()
+        elif self.mode == "hotkeys":
+            self.draw_hotkeys()
+        elif self.mode == "hklernen":
+            self.draw_hklernen()
         elif self.mode in ("autogain", "tuner", "looper"):
             self.draw_tool()
 
@@ -1526,6 +1530,211 @@ class zynsimple_screen(zynthian_gui_base):
         self.fokus_i = 0 if art in ("u_modus", "u_fkt", "u_ab", "u_ziel") else self.fokus_i
         self.draw_tasten()
 
+    # ------------------------------------------------------------------
+    # Hotkeys: Funktion wählen, dann Tasten drücken (für Mischpult, DJ-Pult, Barden Beats, Tekk-Maschine)
+    # ------------------------------------------------------------------
+    def open_hotkeys(self, programm="mischer"):
+        self.hk = {"programm": programm, "gruppe": None, "seite": 0, "aktion": None, "lerner": None,
+                   "vorher": None, "ersetzt": None}
+        self.mode = "hotkeys"
+        self.fokus_i = 0
+        self.draw_hotkeys()
+
+    def draw_hotkeys(self):
+        from . import dj
+        km = dj.kombis_modul()
+        cv = self.canvas
+        cv.delete("all")
+        self.trk_hits = []
+        W, H = self._geom()
+        h = self.hk
+        cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
+        cv.create_text(20, 26, anchor="w", text="⌨ Hotkeys", font=self.f_big, fill=P["gold"])
+        cv.create_text(170, 26, anchor="w", font=self.f_tiny, fill=P["tx2"], width=W - 340,
+                       text="Funktion antippen, dann die Tasten drücken – bis zu 3 zusammen, oder Tasten halten + Regler drehen")
+        self._tbtn(W - 150, 6, W - 12, 46, "✓ Fertig", "h_zu", fill=P["gold"], fg=P["black"], font=self.f_small)
+        tx, tw = 14, (W - 28 - 24) / 4
+        for p_, name in km.PROGRAMME.items():
+            an = p_ == h["programm"]
+            self._tbtn(tx, 52, tx + tw, 88, name, "h_prog", p_, fill="#2a2014" if an else None,
+                       outline=P["gold"] if an else None, fg=P["gold"] if an else None, font=self.f_small)
+            tx += tw + 8
+        kat = km.katalog(h["programm"])
+        if not kat:
+            cv.create_text(W / 2, H / 2, width=W - 80, justify="center", font=self.f_mid, fill=P["champ"],
+                           text=f"{km.PROGRAMME[h['programm']]} kennt eigene Hotkeys noch nicht – kommt mit seinem nächsten "
+                                "Update. Bis dahin: Einstellungen → Tasten belegen.")
+            return self._fokus_zeichnen()
+        gruppen = []
+        for a_ in kat:
+            if a_["gruppe"] not in gruppen:
+                gruppen.append(a_["gruppe"])
+        if h["gruppe"] not in gruppen:
+            h["gruppe"], h["seite"] = gruppen[0], 0
+        gh = (H - 100) / len(gruppen)
+        for i, g in enumerate(gruppen):
+            y0 = 96 + i * gh
+            an = g == h["gruppe"]
+            self._tbtn(14, y0 + 1, 184, y0 + gh - 1, f"{km.SYMBOL.get(g, '•')} {g}", "h_gruppe", g,
+                       fill="#2a2014" if an else None, outline=P["gold"] if an else None, fg=P["gold"] if an else None,
+                       font=self.f_tiny)
+        liste = [a_ for a_ in kat if a_["gruppe"] == h["gruppe"]]
+        pro = 10
+        seiten = max(1, math.ceil(len(liste) / pro))
+        h["seite"] = min(h["seite"], seiten - 1)
+        x0, x1 = 194, W - 14
+        rh = (H - 100 - (40 if seiten > 1 else 0)) / 5
+        cw = (x1 - x0) / 2
+        std = km.STANDARD.get(h["programm"], {})
+        for j, a_ in enumerate(liste[h["seite"] * pro:(h["seite"] + 1) * pro]):
+            xx, yy = x0 + (j % 2) * cw, 96 + (j // 2) * rh
+            bel = km.belegung(h["programm"], a_["id"])
+            sub = ("⌨ " + km.beschreiben(bel[0])) if bel else (("Standard: " + std[a_["id"]]) if a_["id"] in std
+                                                             else "frei – antippen zum Belegen")
+            sub += {"halten": " · solange gedrückt", "drehen": " · Tasten + Regler"}.get(a_["art"], "")
+            self._tbtn(xx + 3, yy + 2, xx + cw - 3, yy + rh - 2, a_["name"], "h_aktion", a_["id"], sub=sub,
+                       outline=P["gold"] if bel else None, font=self.f_small)
+        if seiten > 1:
+            self._tbtn(x0 + 3, H - 42, x1 - 3, H - 6, f"Seite {h['seite'] + 1}/{seiten} · weiter →", "h_seite",
+                       font=self.f_small)
+        self._fokus_zeichnen()
+
+    def draw_hklernen(self):
+        from . import dj
+        km = dj.kombis_modul()
+        tb = dj.tasten_modul()
+        cv = self.canvas
+        cv.delete("all")
+        self.trk_hits = []
+        W, H = self._geom()
+        h = self.hk
+        L = h["lerner"]
+        cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
+        cv.create_text(W / 2, 28, text=f"„{km.name_von(h['programm'], h['aktion'])}“ · {km.PROGRAMME[h['programm']]}",
+                       font=self.f_big, fill=P["gold"], width=W - 40)
+        drehen = any(x["id"] == h["aktion"] and x["art"] == "drehen" for x in km.katalog(h["programm"]))
+        if L.fertig:
+            text, farbe = "✓ " + km.beschreiben(L.fertig) + " – gespeichert", P["emerald"]
+        elif L.reihe:
+            text, farbe = km.beschreiben(L.reihe) + " …", P["champ"]
+        elif drehen:
+            text, farbe = "Jetzt Tasten halten (1–3) und dabei einen Drehregler drehen", P["champ"]
+        else:
+            text, farbe = "Jetzt die Tasten drücken – bis zu drei zusammen.\nDie zuletzt gedrückte löst aus, die anderen hältst du.", P["champ"]
+        cv.create_text(W / 2, 84, text=text, font=self.f_mid, fill=farbe, justify="center", width=W - 60)
+        if L.fehler:
+            cv.create_text(W / 2, 128, text="⚠ " + L.fehler, font=self.f_small, fill=P["rose"], width=W - 60)
+        elif h["ersetzt"]:
+            cv.create_text(W / 2, 128, text="ersetzt: " + km.name_von(h["programm"], h["ersetzt"]) + " (lag vorher dort)",
+                           font=self.f_small, fill=P["gold"], width=W - 60)
+        gx0, gy0, gx1, gy1 = W * 0.28, 150, W * 0.72, H - 74
+        cw, ch = (gx1 - gx0) / 4, (gy1 - gy0) / 5
+        an = set(L.gehalten) | set(L.fertig or [])
+        for zi, zeile in enumerate(tb.LAYOUT):
+            for si, phys in enumerate(zeile):
+                x0, y0 = gx0 + si * cw, gy0 + zi * ch
+                fest = phys in km.FEST
+                self.rrect(x0 + 2, y0 + 2, x0 + cw - 2, y0 + ch - 2, 8,
+                           fill=P["gold"] if phys in an else (P["bg"] if fest else P["card"]), outline=P["line"])
+                cv.create_text(x0 + cw / 2, y0 + ch / 2, text=tb.ANZEIGE.get(phys, phys), font=self.f_tiny,
+                               fill=P["black"] if phys in an else (P["tx2"] if fest else P["champ"]))
+        y0, y1 = H - 62, H - 8
+        if L.fertig:
+            self._tbtn(14, y0, W / 3 - 4, y1, "✓ Fertig", "h_ok", fill=P["gold"], fg=P["black"], font=self.f_small)
+            self._tbtn(W / 3 + 4, y0, 2 * W / 3 - 4, y1, "↶ Rückgängig", "h_undo", font=self.f_small)
+            self._tbtn(2 * W / 3 + 4, y0, W - 14, y1, "↻ Andere Tasten", "h_neu", font=self.f_small)
+        else:
+            bel = km.belegung(h["programm"], h["aktion"])
+            self._tbtn(14, y0, W / 2 - 4, y1, "✕ Belegung löschen", "h_weg" if bel else "h_nix",
+                       sub="dann gilt wieder der Standard" if bel else "ist nicht belegt", on=bool(bel), font=self.f_small)
+            self._tbtn(W / 2 + 4, y0, W - 14, y1, "← Abbrechen (BACK)", "h_ab", font=self.f_small)
+
+    def _hk_lernen(self, aktion):
+        from . import dj
+        km = dj.kombis_modul()
+        h = self.hk
+        drehen = any(x["id"] == aktion and x["art"] == "drehen" for x in km.katalog(h["programm"]))
+        h.update(aktion=aktion, lerner=km.Lerner(drehen=drehen), ersetzt=None, gespeichert=False)
+        self.mode = "hklernen"
+        self.draw_hklernen()
+
+    def _hk_ende(self):
+        self._erk = None                      # Erkenner neu laden (neue Belegung gilt sofort)
+
+    def _hk_taste(self, i, t):
+        """Im Lern-Bild: rohe Tasten aufnehmen. BACK = abbrechen, STOP bleibt Panik."""
+        from . import dj
+        km = dj.kombis_modul()
+        name = km.NUMMER.get(i - 3)
+        if name in km.FEST or name is None:
+            return self._switch_roh(i, t)
+        L = self.hk["lerner"]
+        if L.fertig:
+            return True
+        try:
+            alt = bool(self.zyngui.get_alt_mode())
+        except Exception:
+            alt = False
+        if alt and "ALT" not in L.gehalten and t == "P":
+            L.druck("ALT", True)
+        L.druck(name, t == "P")
+        if not alt and "ALT" in L.gehalten and not (L.gehalten - {"ALT"}):
+            L.druck("ALT", False)
+        self._hk_pruefen()
+        return True
+
+    def _hk_pruefen(self):
+        from . import dj
+        km = dj.kombis_modul()
+        h = self.hk
+        L = h["lerner"]
+        if L.fertig and not h.get("gespeichert"):
+            h["gespeichert"] = True
+            h["vorher"], h["ersetzt"] = km.setzen(h["programm"], h["aktion"], L.fertig)
+            self._hk_ende()
+            if h["programm"] == "dj":
+                self._flash("Gilt im DJ-Pult beim nächsten Start")
+        self.draw_hklernen()
+
+    def hotkeys_press(self, ev):
+        h_ = next((hh for hh in reversed(self.trk_hits) if hh[0] <= ev.x <= hh[2] and hh[1] <= ev.y <= hh[3]), None)
+        if not h_:
+            return
+        art, extra = h_[4], h_[5]
+        from . import dj
+        km = dj.kombis_modul()
+        h = self.hk
+        if art == "h_zu":
+            self.mode = "settings"
+            return self.draw_settings()
+        if art == "h_prog":
+            h.update(programm=extra, gruppe=None, seite=0)
+        elif art == "h_gruppe":
+            h.update(gruppe=extra, seite=0)
+        elif art == "h_seite":
+            h["seite"] += 1
+            if h["seite"] * 10 >= len([a_ for a_ in km.katalog(h["programm"]) if a_["gruppe"] == h["gruppe"]]):
+                h["seite"] = 0
+        elif art == "h_aktion":
+            return self._hk_lernen(extra)
+        elif art == "h_neu":
+            return self._hk_lernen(h["aktion"])
+        elif art == "h_undo":
+            km.speichern(h["programm"], h["vorher"] or [])
+            self._hk_ende()
+            self._flash("Rückgängig – wie vorher")
+        elif art == "h_weg":
+            km.entfernen(h["programm"], h["aktion"])
+            self._hk_ende()
+            self._flash("Belegung gelöscht")
+        elif art in ("h_ok", "h_ab"):
+            pass
+        else:
+            return
+        self.mode = "hotkeys"
+        self.fokus_i = 0 if art in ("h_prog", "h_gruppe") else self.fokus_i
+        self.draw_hotkeys()
+
     def open_help(self, willkommen=False):
         self.mode = "help"
         self.help_page = 0
@@ -2253,6 +2462,8 @@ class zynsimple_screen(zynthian_gui_base):
             return self.lern_press(ev)
         if self.mode == "tasten":
             return self.tasten_press(ev)
+        if self.mode in ("hotkeys", "hklernen"):
+            return self.hotkeys_press(ev)
         if self.mode == "help":
             if self.help_page == 0:
                 self.help_page = 1
@@ -3853,7 +4064,7 @@ class zynsimple_screen(zynthian_gui_base):
     # Aufbau der Einstellungen: Reiter → Zeilen. ("set", Schlüssel, Symbol) oder ("act", Aktion, Symbol)
     SET_PAGES = [
         ("buehne", "Spielen", [("set", "tonart", "♯"), ("set", "takt", "⏱"), ("set", "start_modus", "⏻"),
-                               ("set", "auftritt_auto_rec", "●"), ("act", "s_gig_merken", "✓"), ("act", "s_gig_laden", "↺"), ("act", "s_tasten", "⌨")]),
+                               ("set", "auftritt_auto_rec", "●"), ("act", "s_gig_merken", "✓"), ("act", "s_gig_laden", "↺"), ("act", "s_tasten", "⌨"), ("act", "s_hotkeys", "⌨")]),
         ("auftritt", "Auftritt", [("act", "s_auftritt", "🎤"), ("act", "s_a_strom", "⚡"), ("act", "s_a_waerme", "♨"), ("act", "s_a_platz", "💾"),
                                   ("act", "s_a_ton", "♪"), ("act", "s_a_geraete", "🎹"), ("act", "s_a_wachhund", "↻")]),
         ("geraete", "Geräte", [("set", "geraet_melden", "🎹"), ("act", "s_keytar", "🎸"), ("act", "s_handpan", "◎"), ("act", "s_thru", "⇢"), ("act", "s_bsp", "🎛"),
@@ -3947,6 +4158,15 @@ class zynsimple_screen(zynthian_gui_base):
                         True, False)
             except Exception as e:
                 return ("Stems", str(e), None, True, False)
+        if art == "s_hotkeys":
+            try:
+                from . import dj
+                km = dj.kombis_modul()
+                n = sum(len(km.laden(p_)) for p_ in km.PROGRAMME)
+            except Exception:
+                n = 0
+            return ("Hotkeys", "eigene Tasten-Kombinationen für alle Programme: Funktion wählen, Tasten drücken – "
+                    "bis zu 3 zusammen, auch Tasten + Drehregler" + (f" · {n} belegt" if n else ""), "Öffnen", True, False)
         if art == "s_tasten":
             try:
                 from . import dj
@@ -4308,6 +4528,8 @@ class zynsimple_screen(zynthian_gui_base):
                 return
             elif art == "s_tasten":
                 return self.open_tasten()
+            elif art == "s_hotkeys":
+                return self.open_hotkeys()
             elif art == "s_bsp":
                 from . import settings as st_
                 st_.save(self.settings, {"bsp_an": True})
@@ -4784,6 +5006,17 @@ class zynsimple_screen(zynthian_gui_base):
             role = list(cfg.layout["ctrl_order"]).index(i)
         except Exception:
             role = i
+        if self.mode == "hklernen":
+            self.hk["lerner"].regler(role + 1)
+            self._hk_pruefen()
+            return True
+        erk = getattr(self, "_erk", None)
+        if self.mode == "mix" and erk is not None and erk.gehalten:
+            ev = erk.drehen(role + 1, dval)
+            if any(e[0] == "drehen" for e in ev):
+                self._kombi_ausgeben(ev)
+                return True
+            self._kombi_ausgeben([e for e in ev if e[0] != "regler"])
         if self.mode == "browse":
             if not self.browser["busy"]:
                 self.browser["page"] += 1 if dval > 0 else -1
@@ -4867,7 +5100,209 @@ class zynsimple_screen(zynthian_gui_base):
         except Exception:
             return self.LED_INDEX[rolle]
 
+    # ------------------------------------------------------------------
+    # Eigene Hotkeys (dj/kombis.py): 1–3 Tasten zusammen, Tasten + Drehregler – Einstellungen → Hotkeys
+    # ------------------------------------------------------------------
+    def _kombi_erk(self):
+        e = getattr(self, "_erk", None)
+        if e is None:
+            from . import dj
+            km = dj.kombis_modul()
+            e = self._erk = km.Erkenner("mischer")
+            self._erk_benutzt = set()
+        return e
+
+    def _alt_abgleichen(self, erk):
+        """ALT wertet der Zynthian selbst aus – gehalten zählt, wenn sein ALT-Modus an ist."""
+        try:
+            alt = bool(self.zyngui.get_alt_mode())
+        except Exception:
+            return
+        da = any(g.name == "ALT" for g in erk.gehalten)
+        if alt and not da:
+            erk.druck("ALT", True)
+        elif not alt and da:
+            erk.druck("ALT", False)
+
     def switch(self, i, t):
+        if self.mode == "hklernen" and i >= 4:
+            return self._hk_taste(i, t)
+        if i < 4 or self.mode != "mix":
+            return self._switch_roh(i, t)
+        try:
+            from . import dj
+            km = dj.kombis_modul()
+            name = km.NUMMER.get(i - 3)
+            erk = self._kombi_erk()
+            if not name or name in km.FEST or not erk.aktiv():
+                return self._switch_roh(i, t)
+            self._alt_abgleichen(erk)
+            ev = erk.druck(name, t == "P")
+        except Exception as e:
+            log.debug(f"Hotkeys: {e}")
+            return self._switch_roh(i, t)
+        erg = self._kombi_ausgeben(ev, eigen=(name, i, t))
+        if erk.wartet():
+            self.canvas.after(80, self._kombi_tick)
+        return True if erg is None else erg
+
+    def _kombi_tick(self):
+        erk = getattr(self, "_erk", None)
+        if erk is None or not erk.wartet():
+            return
+        self._kombi_ausgeben(erk.tick())
+        if erk.wartet():
+            self.canvas.after(80, self._kombi_tick)
+
+    def _kombi_ausgeben(self, ereignisse, eigen=None):
+        """Ereignisse des Erkenners ausführen. Gibt das Ergebnis der Originalbehandlung der eigenen Taste zurück."""
+        from . import dj
+        km = dj.kombis_modul()
+        nummer = {v: k + 3 for k, v in km.NUMMER.items()}
+        erg = None
+        for e in ereignisse:
+            try:
+                if e[0] == "taste":
+                    n, an = e[1], e[2]
+                    idx = nummer.get(n)
+                    if idx is None:
+                        continue
+                    if an:
+                        r = self._switch_roh(idx, "P")
+                    else:
+                        tt = eigen[2] if eigen and eigen[0] == n and eigen[2] != "P" else "S"
+                        if n in self._erk_benutzt:
+                            self._erk_benutzt.discard(n)
+                            # war Teil einer Kombination: nur „Halten“-Tasten sauber beenden, kein Antippen auslösen
+                            r = self._switch_roh(idx, "L") if self._pad_role(idx) in ("REC", "PLAY") else True
+                        else:
+                            r = self._switch_roh(idx, tt)
+                    if eigen and eigen[0] == n:
+                        erg = r
+                elif e[0] == "benutzt":
+                    self._erk_benutzt.add(e[1])
+                elif e[0] == "aktion":
+                    self.kombi_aktion(e[1], e[2])
+                elif e[0] == "drehen":
+                    self.kombi_drehen(e[1], e[2])
+            except Exception as ex:
+                log.warning(f"Hotkey {e}: {ex}")
+        self.sig = None
+        return erg
+
+    def kombi_aktion(self, aid, an):
+        """Eine Hotkey-Aktion des Mischpults (Liste: KATALOG["mischer"] in dj/kombis.py)."""
+        b = self.bridge
+        chain = self._sel_chain()
+        cid = chain.chain_id if chain is not None else None
+        if aid == "freeze":
+            if chain is not None:
+                self.x.set_freeze(chain, bool(an))
+            return
+        if aid == "echowurf":
+            if cid is not None:
+                b.action(cid, "throw", bool(an))
+            return
+        if not an:
+            return
+        self._touch()
+        if self.locked and aid not in ("panik", "kanal_links", "kanal_rechts") and not aid.startswith("szene"):
+            self._flash("Auftritts-Modus – nur Panik, Szenen und Kanalwahl")
+            return
+        if aid == "panik":
+            b.action(None, "panic")
+            return self._flash("Panik – alles beruhigt")
+        if aid == "tap":
+            return self.do_tap()
+        if aid == "aufnahme":
+            r = b.action(None, "hf_rec") or {}
+            return self._flash(r.get("text", "Aufnahme"))
+        if aid == "auftritt":
+            from . import auftritt, dauertest
+            if dauertest.gesperrt("Auftritts-Modus per Hotkey"):
+                return
+            return self._flash("🎤 Auftritts-Modus an" if auftritt.setzen(not auftritt.an()) else "Auftritts-Modus aus")
+        if aid in ("kanal_links", "kanal_rechts"):
+            if self.strips:
+                self.selected = max(0, min(len(self.strips) - 1, self.selected + (-1 if aid == "kanal_links" else 1)))
+            return
+        if aid.startswith("szene"):
+            if aid == "szene_zurueck":
+                b.action(None, "scene_undo")
+                return self._flash("Szene rückgängig")
+            n = int(aid[5])
+            if aid.endswith("_sp"):
+                b.action(None, "scene_save", n)
+                return self._flash(f"Szene {n} gespeichert")
+            try:
+                b.action(None, "scene_load", n)
+            except KeyError:
+                self._flash(f"Szene {n} ist leer")
+            return
+        if aid == "effekte":
+            return self.open_fxview()
+        if aid == "apps":
+            return self.open_apps()
+        if aid == "menue":
+            self.mode = "more"
+            self.fokus_i = 0
+            return self.draw_more()
+        if aid == "prog_dj":
+            return self._ctrl_lang()
+        if aid.startswith("prog_"):
+            import threading
+            from . import start_spiel
+            if aid == "prog_barden":
+                from . import imres
+                threading.Thread(target=imres.system, args=("imres",), daemon=True).start()
+            else:
+                start_spiel(self.zyngui, wer="tekk" if aid == "prog_tekk" else "bardhero")
+            return
+        if chain is None:
+            return
+        if aid in ("stumm", "solo"):
+            b.action(cid, "mute" if aid == "stumm" else "solo", None)
+        elif aid in ("preset_vor", "preset_zurueck"):
+            b.action(cid, "preset_next" if aid == "preset_vor" else "preset_prev")
+        elif aid.startswith("fx") and aid[2:].isdigit():
+            b.action(cid, "fx", int(aid[2:]) - 1)
+        elif aid == "freeze_um":
+            self.x.set_freeze(chain, not self.x.is_frozen(chain))
+        elif aid in ("tiefe_hoch", "tiefe_runter"):
+            self.pf.nudge_slot(chain, 0, 3 if aid == "tiefe_hoch" else -3)
+
+    def kombi_drehen(self, aid, d):
+        b = self.bridge
+        if self.locked:
+            return
+        if aid == "d_kanal":
+            if self.strips:
+                self.selected = max(0, min(len(self.strips) - 1, self.selected + (1 if d > 0 else -1)))
+            return
+        if aid == "d_tempo":
+            bpm = max(40.0, min(240.0, float(self.x.tempo() or 120) + d))
+            try:
+                if hasattr(b.sm, "set_tempo"):
+                    b.sm.set_tempo(bpm)
+                else:
+                    b.sm.zynseq.set_tempo(bpm)
+            except Exception:
+                pass
+            return self._flash(f"Tempo {bpm:.0f} BPM")
+        if aid == "d_summe":
+            return b.nudge_level(b._chain(0), d)
+        chain = self._sel_chain()
+        if chain is None:
+            return
+        if aid == "d_laut":
+            b.nudge_level(chain, d)
+        elif aid == "d_tiefe":
+            self.pf.nudge_slot(chain, 0, d)
+        elif aid == "d_preset":
+            b.action(chain.chain_id, "preset_next" if d > 0 else "preset_prev")
+        self.update_dynamic()
+
+    def _switch_roh(self, i, t):
         if self.mode == "splash":
             if t == "P":
                 self.stop_splash()
@@ -5208,6 +5643,13 @@ class zynsimple_screen(zynthian_gui_base):
             self.mode, self.sig = "mix", None
         elif self.mode == "lernen":
             self.lern_ab()
+        elif self.mode == "hklernen":
+            self._hk_ende()
+            self.mode = "hotkeys"
+            self.draw_hotkeys()
+        elif self.mode == "hotkeys":
+            self.mode = "settings"
+            self.draw_settings()
         elif self.mode == "tasten":
             if self.tst.get("wahl"):
                 self.tst["wahl"] = None

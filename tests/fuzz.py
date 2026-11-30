@@ -22,6 +22,15 @@ SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 random.seed(SEED)
 os.environ["ZS_AUFTRITT"] = os.path.join(tempfile.mkdtemp(), "auftritt-modus")   # nie die echte Datei anfassen
 os.environ.setdefault("HOME", tempfile.mkdtemp())
+# Hotkeys: Übungsdatei mit Kombinationen (2–3 Tasten, Tasten + Regler, einzelne Taste) – so läuft der Erkenner mit
+os.environ["ZS_KOMBIS"] = os.path.join(tempfile.mkdtemp(), "tasten-kombis.json")
+import json as _json  # noqa: E402
+with open(os.environ["ZS_KOMBIS"], "w", encoding="utf-8") as _f:
+    _json.dump({"mischer": [{"tasten": ["F2", "F1"], "aktion": "kanal_rechts"}, {"tasten": ["F3", "F4"], "aktion": "tap"},
+                            {"tasten": ["F2", "F3", "F4"], "aktion": "stumm"}, {"tasten": ["F1", "DREH1"], "aktion": "d_laut"},
+                            {"tasten": ["UP", "F1"], "aktion": "freeze"}, {"tasten": ["ZS3"], "aktion": "kanal_links"},
+                            {"tasten": ["REC", "PLAY"], "aktion": "fx2"}, {"tasten": ["F4", "DREH3"], "aktion": "d_tempo"},
+                            {"tasten": ["ALT", "UP"], "aktion": "szene_zurueck"}, {"tasten": ["DOWN", "DREH4"], "aktion": "d_summe"}]}, _f)
 
 # ---------- Canvas-Ersatz ----------
 from canvas_attrappe import C  # noqa: E402
@@ -251,6 +260,10 @@ class Bridge:
 import zyngui.zynthian_gui_config as cfg  # noqa: E402
 import builtins
 builtins._ZG = ZG()
+HOTKEYS = collections.Counter()           # welche Hotkey-Aktionen der Zufall ausgelöst hat
+_ka, _kd = scr.zynsimple_screen.kombi_aktion, scr.zynsimple_screen.kombi_drehen
+scr.zynsimple_screen.kombi_aktion = lambda self, a, an: (HOTKEYS.update(["A:" + a]), _ka(self, a, an))[1]
+scr.zynsimple_screen.kombi_drehen = lambda self, a, d: (HOTKEYS.update(["D:" + a]), _kd(self, a, d))[1]
 o = scr.zynsimple_screen(Bridge(), dict(DEFAULTS))
 o.settings["splash"] = False
 o.splash_done = True
@@ -323,6 +336,22 @@ def schritt():
         if random.random() < 0.1:
             zeit(random.choice([0.6, 1.2, 2.5]))
         o.on_release(Ev(x, y))
+    elif r < 0.55:
+        # mehrere Tasten zusammen (Hotkeys) – mit Wartezeit dazwischen und manchmal einem Regler
+        tasten = random.sample([t_ for t_ in TASTEN if t_ >= 4][:20], random.choice([2, 2, 3]))
+        for i in tasten:
+            VERLAUF.append(("taste", o.mode, i, "P"))
+            o.switch(i, "P")
+            if random.random() < 0.3:
+                zeit(random.choice([0.1, 0.6]))
+        if random.random() < 0.4:
+            d = random.choice([-3, 1, 2])
+            VERLAUF.append(("regler", o.mode, 0, d))
+            o.zynpot_cb(random.randrange(4), d)
+        for i in reversed(tasten):
+            t = random.choice("SSBL")
+            VERLAUF.append(("taste", o.mode, i, t))
+            o.switch(i, t)
     elif r < 0.70:
         i = random.choice(TASTEN)
         seq = random.choice([["P", "S"], ["P", "B"], ["P", "L"], ["S"], ["P"], ["B"], ["L"]])
@@ -355,7 +384,7 @@ def schritt():
     else:
         # direkt in einen Modus springen (damit alle Seiten oft genug drankommen)
         ziel = random.choice(["track", "newtrack", "settings", "tool_autogain", "tool_tuner", "tool_looper", "xy", "fxview",
-                              "help", "more", "tasten", "editor", "lernen", "geraetneu", "speicher", "speicher_musik",
+                              "help", "more", "tasten", "hotkeys", "hklernen", "editor", "lernen", "geraetneu", "speicher", "speicher_musik",
                               "playlists"])
         VERLAUF.append(("springe", ziel))
         if ziel == "track": o.open_track(1)
@@ -367,6 +396,8 @@ def schritt():
         elif ziel == "help": o.open_help()
         elif ziel == "more": o.open_more()
         elif ziel == "tasten": o.open_tasten(random.choice(["mischer", "dj", "barden"]))
+        elif ziel == "hotkeys": o.open_hotkeys(random.choice(["mischer", "dj", "barden", "tekk"]))
+        elif ziel == "hklernen": o.open_hotkeys(random.choice(["mischer", "dj"])); o._hk_lernen(random.choice(["tap", "d_laut", "playA", "d_lautA", "stumm"]))
         elif ziel == "editor": o.open_editor(1, random.randrange(3))
         elif ziel == "browser": o.open_browser(1)
         elif ziel == "synth": o.open_synth_browser()
@@ -518,6 +549,9 @@ except Exception:
     FEHLER.setdefault("Teil-Neuzeichnen: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
 
 print("Modi besucht:", dict(MODI))
+print("Hotkeys ausgelöst:", dict(HOTKEYS))
+if SCHRITTE >= 2000 and len(HOTKEYS) < 4:
+    FEHLER.setdefault("Hotkeys: der Zufall löst (fast) keine Kombinationen aus – Erkenner kaputt?", ("", []))
 print("Sackgassen (Modus nach 6× BACK nicht Mischer):", dict(SACKGASSE))
 print(f"{len(FEHLER)} verschiedene Fehler")
 for k, (tb, verl) in FEHLER.items():

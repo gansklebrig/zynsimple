@@ -45,13 +45,52 @@ SICHERUNG = os.path.join(DATEN, ".dauertest-sicherung")
 # ZynSimple-Einstellungen/Szenen, Tastenbelegung, Einstellungen und Favoriten von Barden Beats
 SICHERN = ["/zynthian/zynthian-my-data/snapshots/last_state.zss",
            os.path.join(DATEN, "settings.json"), os.path.join(DATEN, "zynsimple_state.json"),
-           "/zynthian/zynthian-my-data/tasten.json", os.path.join(DATEN, "auftritt.zss"),
+           "/zynthian/zynthian-my-data/tasten.json", "/zynthian/zynthian-my-data/tasten-kombis.json",
+           os.path.join(DATEN, "auftritt.zss"),
            "/zynthian/zynthian-my-data/imres/optionen.json",
            "/zynthian/zynthian-my-data/imres/profil/Default/Local Storage",
            "/zynthian/zynthian-my-data/bardhero/einstellungen.json", "/zynthian/zynthian-my-data/bardhero/rekorde.json",
            # Tekk-Maschine: Einstellungen (auch die gemerkte Regler-Wahl), der laufende Track, die Set-Liste
            "/zynthian/zynthian-my-data/tekkmaschine/einstellungen.json", "/zynthian/zynthian-my-data/tekkmaschine/aktuell.json",
            "/zynthian/zynthian-my-data/tekkmaschine/setliste.json"]
+# Damit die Hotkey-Erkennung (dj/kombis.py) mitgeprüft wird, auch wenn noch keine Hotkeys belegt sind: solange der Test
+# läuft, gelten diese harmlosen Test-Hotkeys (die echten werden vorher gesichert und danach zurückgespielt)
+KOMBIS = "/zynthian/zynthian-my-data/tasten-kombis.json"
+TEST_KOMBIS = {
+    "mischer": [{"tasten": ["F2", "F1"], "aktion": "kanal_rechts"}, {"tasten": ["F3", "F4"], "aktion": "tap"},
+                {"tasten": ["F2", "F3", "F4"], "aktion": "stumm"}, {"tasten": ["F1", "DREH1"], "aktion": "d_laut"},
+                {"tasten": ["F4", "DREH2"], "aktion": "d_kanal"}, {"tasten": ["UP", "F1"], "aktion": "freeze"},
+                {"tasten": ["ZS3"], "aktion": "kanal_links"}],
+    "dj": [{"tasten": ["F1", "F2"], "aktion": "loop4"}, {"tasten": ["F3", "F4"], "aktion": "loop_aus"},
+           {"tasten": ["ALT", "PAD", "F2"], "aktion": "hall"}, {"tasten": ["F1", "DREH2"], "aktion": "d_filterA"},
+           {"tasten": ["F4", "DREH1"], "aktion": "d_tempoB"}, {"tasten": ["ZS3", "F3"], "aktion": "pad:echo"},
+           {"tasten": ["TEMPO", "PLAY"], "aktion": "playB"}],
+}
+
+
+def test_hotkeys():
+    """Test-Hotkeys für Programme ohne eigene Hotkeys eintragen (die eigenen bleiben, wie sie sind)."""
+    try:
+        with open(KOMBIS, encoding="utf-8") as f:
+            d = json.load(f)
+        if not isinstance(d, dict):
+            d = {}
+    except Exception:
+        d = {}
+    neu = False
+    for prog, liste in TEST_KOMBIS.items():
+        if not d.get(prog):
+            d[prog] = liste
+            neu = True
+    if neu:
+        try:
+            with open(KOMBIS + ".neu", "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False, indent=1)
+            os.replace(KOMBIS + ".neu", KOMBIS)
+        except OSError:
+            pass
+
+
 WACHE = os.path.join(DATEN, "wache.log")
 SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")
 BEFEHL = "/usr/local/bin/zynsimple-dj"
@@ -328,6 +367,16 @@ def an_app(ziel, text):
 
 
 def app_zufall(ziel):
+    if random.random() < 0.2:                   # mehrere Tasten zusammen (Hotkeys, Ebenen)
+        namen = random.sample(APP_TASTEN, random.choice([2, 2, 3]))
+        for n in namen:
+            an_app(ziel, f"T {n} 1 {time.monotonic():.6f}")
+            time.sleep(random.choice([0.02, 0.1, 0.5]))
+        if random.random() < 0.3:
+            an_app(ziel, f"D {random.randrange(4)} {random.choice([-3, 1, 2])}")
+        for n in reversed(namen):
+            an_app(ziel, f"T {n} 0 {time.monotonic():.6f}")
+        return
     if random.random() < 0.75:
         name = random.choice(APP_TASTEN)
         an_app(ziel, f"T {name} 1 {time.monotonic():.6f}")
@@ -338,7 +387,20 @@ def app_zufall(ziel):
 
 
 def dj_zufall():
-    """Tasten 1–20 und die vier Regler, so wie der DJ-Helfer sie an Mixxx gibt (BACK und MENU lässt der Helfer aus)."""
+    """Tasten 1–20 und die vier Regler, so wie der DJ-Helfer sie an Mixxx gibt (BACK und MENU lässt der Helfer aus).
+    Alles geht durch den Hotkey-Erkenner des Helfers – auch mehrere Tasten zusammen und Tasten + Regler."""
+    erlaubt = [n for n in range(1, 21) if n not in (1, 9, 10, 13)]         # ohne MENU, REC, STOP, BACK
+    if random.random() < 0.25:
+        namen = random.sample(erlaubt, random.choice([2, 2, 3]))
+        for nr in namen:
+            an_helfer(f"T {nr} 1")
+            time.sleep(random.choice([0.02, 0.1, 0.6]))
+        if random.random() < 0.4:
+            for _ in range(random.randint(1, 4)):
+                an_helfer(f"D {random.randint(1, 4)} {random.choice([-3, -1, 1, 2])}")
+        for nr in reversed(namen):
+            an_helfer(f"T {nr} 0")
+        return
     if random.random() < 0.7:
         nr = random.choice([n for n in range(1, 25) if n not in (1, 9, 13)])     # ohne MENU, REC, BACK
         an_helfer(f"T {nr} 1")
@@ -618,6 +680,7 @@ def lauf(stunden, minuten):
         sichern()
     except Exception as x:
         print("Sichern:", x)
+    test_hotkeys()
     marke()
     i = 0
     try:
@@ -630,6 +693,7 @@ def lauf(stunden, minuten):
                     zurueckspielen(behalten=True)
                 except Exception as x:
                     print("Zurückspielen:", x)
+                test_hotkeys()
             e = abschnitt(prog, minuten * 60)
             if "wechsel" in e:
                 liste.append(e)
