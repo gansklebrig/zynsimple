@@ -49,3 +49,30 @@ jobs:
           set +e
           QT_QPA_PLATFORM=offscreen $B --version > aus.txt 2> err.txt; echo "Code $?"; echo "--- stdout"; cat aus.txt; echo "--- stderr"; cat err.txt
           ldd $B | grep "not found"; true
+
+  ablegen:
+    # das soeben geprüfte Paket aus Lauf 46500543223 ablegen, damit nicht nochmal 20 Minuten gebaut werden muss
+    needs: probe
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mixxx26
+          run-id: 46500543223
+          github-token: ${{ github.token }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PAKET: mixxx-2.6-trixie-arm64.tar.xz
+        run: |
+          set -e
+          sed -i 's/^version=$/version=Mixxx 2.6.0-beta/' stand.txt; cat stand.txt
+          [ "$(sha256sum "$PAKET" | cut -d' ' -f1)" = "$(cat "$PAKET.sha256")" ]
+          TEXT="Fertig gebautes Mixxx 2.6 (mit Stems) für den Zynthian – wird vom DJ-Pult selbst geladen, nichts zum Anklicken. $(cat stand.txt | tr '\n' ' ')"
+          gh release view mixxx-2.6-fertig -R "$REPO" >/dev/null 2>&1 \
+            || gh release create mixxx-2.6-fertig -R "$REPO" --prerelease --latest=false --target "$GITHUB_SHA" \
+                 --title "Mixxx 2.6 fertig gebaut (Zynthian)" --notes "$TEXT"
+          gh release upload mixxx-2.6-fertig -R "$REPO" --clobber "$PAKET"
+          gh release upload mixxx-2.6-fertig -R "$REPO" --clobber pakete.txt "$PAKET.sha256" stand.txt
