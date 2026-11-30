@@ -143,5 +143,61 @@ pruef("Setzen ersetzt die alte Belegung", (k.belegung("dj", "playA"), k.belegung
 k.speichern("dj", vorher)
 pruef("Rückgängig", k.belegung("dj", "playA"), [["REC", "PLAY"]])
 
+# Zufall: beliebige Kombinationen, wild gedrückt – jedes Drücken bekommt genau ein Loslassen, nichts bleibt hängen
+import random
+import collections
+for seed in range(150):
+    R = random.Random(seed)
+    tasten = [t for t in k.TASTEN]
+    kombis = []
+    for _ in range(R.randint(0, 12)):
+        n = R.randint(1, 3)
+        t = R.sample(tasten, n)
+        if R.random() < 0.3:
+            t = t[:2] + ["DREH%d" % R.randint(1, 4)]
+            t = t[:max(1, len(t) - 1)] + [t[-1]] if t[-1].startswith("DREH") else t
+        e = {"tasten": t, "aktion": "a%d" % len(kombis)}
+        if k.gueltig(e) is None:
+            kombis.append(e)
+    erk = k.Erkenner("x", kombis=kombis)
+    gedrueckt, jetzt = set(), 0.0
+    offen_t, offen_a = collections.Counter(), collections.Counter()
+    def ausgleich(ev):
+        global fehler
+        for e in ev:
+            if e[0] == "taste":
+                if e[2]: offen_t[e[1]] += 1
+                else:
+                    if offen_t[e[1]] <= 0:
+                        fehler += 1; print("seed", seed, "los ohne druck", e, kombis); return
+                    offen_t[e[1]] -= 1
+            elif e[0] == "aktion":
+                if e[2]: offen_a[e[1]] += 1
+                else:
+                    if offen_a[e[1]] <= 0:
+                        fehler += 1; print("seed", seed, "aktion aus ohne an", e); return
+                    offen_a[e[1]] -= 1
+    for schritt in range(300):
+        jetzt += R.choice([0.01, 0.05, 0.2, 0.5, 1.0])
+        r = R.random()
+        if r < 0.45:
+            t = R.choice(tasten + ["BACK", "STOP"])
+            if t in gedrueckt: gedrueckt.discard(t); ausgleich(erk.druck(t, False, jetzt))
+            else: gedrueckt.add(t); ausgleich(erk.druck(t, True, jetzt))
+        elif r < 0.6 and gedrueckt:
+            t = R.choice(sorted(gedrueckt)); gedrueckt.discard(t); ausgleich(erk.druck(t, False, jetzt))
+        elif r < 0.75:
+            ausgleich(erk.drehen(R.randint(1, 4), R.choice([-2, 1, 3]), jetzt))
+        else:
+            ausgleich(erk.tick(jetzt))
+    for t in sorted(gedrueckt): ausgleich(erk.druck(t, False, jetzt + 5))
+    ausgleich(erk.tick(jetzt + 10))
+    if erk.gehalten:
+        fehler += 1; print("seed", seed, "bleibt gehalten:", [g.name for g in erk.gehalten])
+    if any(v for v in offen_t.values()) or any(v for v in offen_a.values()):
+        fehler += 1; print("seed", seed, "unausgeglichen", dict(+offen_t), dict(+offen_a), kombis); 
+    if fehler > 5: break
+print(("ok   " if not fehler else "FEHLER ") + "Zufall: nichts hängt, alles ausgeglichen")
+
 print("Kombi-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)
