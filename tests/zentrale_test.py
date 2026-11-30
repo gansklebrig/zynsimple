@@ -116,7 +116,7 @@ soll('id="an-pause"' in seite and "pause-60" in seite, "Pause: Knopf in der Seit
 
 # ---- Bandcamp und WLAN: Seiten da, ohne Anmeldung bzw. ohne NetworkManager klare Auskunft statt Fehler ----
 z.bc.ORDNER = os.path.join(T, "bc")
-for n_ in ("KONTO", "SAMMLUNG", "AUFTRAEGE", "GELADEN", "STAND", "SPERRE", "TEIL"):
+for n_ in ("KONTO", "SAMMLUNG", "AUFTRAEGE", "GELADEN", "STAND", "SPERRE", "TEIL", "PLAYLISTS", "PL_OFFEN"):
     setattr(z.bc, n_, os.path.join(z.bc.ORDNER, os.path.basename(getattr(z.bc, n_))))
 z.bc.MUSIK = M
 b = get("/api/bandcamp?sammlung=1")
@@ -124,6 +124,37 @@ soll(b["konto"]["angemeldet"] is False and b["sammlung"]["gesamt"] == 0 and "fla
 soll("anmelden" in post("/api/bandcamp", {"was": "laden", "ids": [1]}).get("fehler", ""), "Bandcamp: laden ohne Anmeldung → Hinweis")
 soll("identity" in post("/api/bandcamp", {"was": "anmelden", "keks": "quatsch"}).get("fehler", ""), "Bandcamp: Unsinn als Keks abgelehnt")
 soll(not os.path.exists(z.bc.KONTO), "Bandcamp: nichts gespeichert")
+# Bandcamp-Playlist im DJ-Pult anlegen: Titel in der Bibliothek suchen, Reihenfolge wie bei Bandcamp, Fehlendes nachziehen
+z.bc._schreiben(z.bc.PL_OFFEN, [{"id": 900, "name": "Abend", "gefunden": 0, "titel": [
+    {"kuenstler": "Ganz Wer Anders", "titel": "Lied 2", "album": "Album"},        # nur über Album + Titel zu finden
+    {"kuenstler": "Noch Nicht", "titel": "Kommt Später", "album": "Neu"},
+    {"kuenstler": "BAND", "titel": "lied 1", "album": ""}]}])                      # über Künstler + Titel
+mixxx["laeuft"] = True
+soll(z.bandcamp_playlists_anlegen() == 0, "Bandcamp-Playlist: nichts anfassen, solange Mixxx läuft")
+mixxx["laeuft"] = False
+z.bandcamp_playlists_anlegen()
+c = sqlite3.connect(DB)
+pid = c.execute("SELECT id FROM Playlists WHERE name = 'Abend'").fetchone()
+soll(pid and [r[0] for r in c.execute("SELECT track_id FROM PlaylistTracks WHERE playlist_id = ? ORDER BY position", pid)] == [2, 1],
+     "Bandcamp-Playlist: im DJ-Pult angelegt, gefundene Titel in der richtigen Reihenfolge")
+soll(z.bc._lesen(z.bc.PL_OFFEN, [])[0]["gefunden"] == 2, "Bandcamp-Playlist: bleibt vorgemerkt, solange ein Titel fehlt")
+neu_pfad = os.path.join(M, "Noch Nicht", "Neu", "Noch Nicht - Neu - 03 Kommt Später.mp3")
+c.execute("INSERT INTO track_locations (id, location, filename, directory, filesize) VALUES (9,?,?,?,1)", (neu_pfad, os.path.basename(neu_pfad), os.path.dirname(neu_pfad)))
+c.execute("INSERT INTO library (id, artist, title, album, location) VALUES (9, '', '', '', 9)")      # eingelesen, aber ohne Tags
+c.commit()
+z.bandcamp_playlists_anlegen()
+soll([r[0] for r in c.execute("SELECT track_id FROM PlaylistTracks WHERE playlist_id = ? ORDER BY position", pid)] == [2, 9, 1],
+     "Bandcamp-Playlist: nach dem Einlesen vollständig (auch ohne Tags, über den Dateinamen)")
+soll(z.bc._lesen(z.bc.PL_OFFEN, ["x"]) == [], "Bandcamp-Playlist: Vormerkung erledigt")
+c.execute("DELETE FROM PlaylistTracks WHERE playlist_id = ?", pid)
+c.execute("DELETE FROM Playlists WHERE id = ?", pid)
+c.execute("DELETE FROM library WHERE id = 9")
+c.execute("DELETE FROM track_locations WHERE id = 9")
+c.commit()
+c.close()
+soll("anmelden" in post("/api/bandcamp", {"was": "playlist", "playlist": 900}).get("fehler", ""), "Bandcamp-Playlist: ohne Anmeldung → Hinweis")
+soll('id="bc-pl-liste"' in seite, "Bandcamp-Playlists: Karte in der Seite")
+
 z.wlan.da = lambda: False
 soll(get("/api/wlan")["da"] is False, "WLAN: ohne NetworkManager klare Auskunft")
 z.wlan.da = lambda: True

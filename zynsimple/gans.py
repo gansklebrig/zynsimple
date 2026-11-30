@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Nacht-Bild: Während der Nacht-Analyse steht im Mischpult eine Gans im schwarzen Anzug – menschliche Gestalt, lange
-Arme und Beine, Gänsekopf mit Kopfhörer, schwere Goldketten und Medaillon. Sie hört jedes Album an (Hülle mit
-herausschauender Schallplatte), nickt im Takt und schiebt es ins passende Fach im Regal. Darüber ein kleiner
-Equalizer und ein paar Noten – mehr Musik-Anzeige braucht es nicht.
+Nacht-Bild: Während Analyse und Stems laufen, steht im Mischpult eine Gans im schwarzen Anzug – menschliche Gestalt,
+lange Arme und Beine, schwere Goldketten und Medaillon. Sie nimmt ein Album, legt die Platte auf den Plattenspieler
+(dahinter stehen zwei große Boxen, die im Takt pumpen), hört nickend zu und stellt es dann ins passende Fach der
+Vitrine (Darkpsy, Hiphop, Downtempo, Bands, Jazz, Tekk).
 
 Nur Tk-Grundformen (Linien, Ovale, Vielecke, Bögen), rund 170 Teile, 8 Bilder pro Sekunde – kostet kaum Rechenzeit.
 Farben aus der Glut-Familie, kein Blau.
@@ -89,16 +89,32 @@ def album(cv, x, y, g, nr, platte=0.45):
                           width=max(1, int(g / 14)))
 
 
-def zeichnen(cv, x0, y0, w, h, t, kisten=("8A", "124", "Chill"), arbeitet=True):
+FAECHER = ("Darkpsy", "Hiphop", "Downtempo", "Bands", "Jazz", "Tekk")
+ZYKLUS = 7.0            # Sekunden je Album: auflegen, anhören, einsortieren
+
+
+def _weg(p, punkte):
+    """Hand-Position zur Phase p (0–1) aus Stützpunkten [(p, (x, y)), …], weich dazwischen."""
+    for (p0, a), (p1, b) in zip(punkte, punkte[1:]):
+        if p <= p1:
+            u = 0.0 if p1 <= p0 else max(0.0, min(1.0, (p - p0) / (p1 - p0)))
+            e = u * u * (3 - 2 * u)
+            return a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e, e
+    return punkte[-1][1][0], punkte[-1][1][1], 1.0
+
+
+def zeichnen(cv, x0, y0, w, h, t, kisten=FAECHER, arbeitet=True):
     """Szene in das Rechteck (x0, y0, w, h) zeichnen. t = Zeit in Sekunden (für die Bewegung).
-    kisten: Aufschriften der oberen drei Fächer (unten: 9A, 128, ★)."""
+    kisten: Aufschriften der sechs Fächer (oben drei, unten drei)."""
     s = min(w / 430.0, h / 430.0)
     gx, gy = x0 + w * 0.22, y0 + h * 0.95             # zwischen den Füßen
 
     def P(dx, dy):
         return gx + dx * s, gy + dy * s
 
-    takt = math.sin(t * 2 * math.pi * 1.05) if arbeitet else 0.0   # Kopfnicken (~63 BPM)
+    phase = (t % ZYKLUS) / ZYKLUS if arbeitet else 0.05
+    spielt = arbeitet and 0.25 <= phase < 0.68          # die Platte liegt auf und läuft
+    takt = math.sin(t * 2 * math.pi * 1.05) if spielt else 0.0     # Kopfnicken und Boxen (~63 BPM)
 
     # Licht hinter der Figur, damit der schwarze Anzug sich abhebt
     for k in range(5, 0, -1):
@@ -108,21 +124,27 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=("8A", "124", "Chill"), arbeitet=True):
     cv.create_line(x0 + 6, gy, x0 + w - 6, gy, fill=HOLZ, width=2)
     _ov(cv, *P(0, 0), 62 * s, 7 * s, fill="#060504", outline="")
 
-    # ---------------- Regal (rechts): 2 Böden × 3 Fächer
-    zyklus = 3.6
-    phase = (t % zyklus) / zyklus if arbeitet else 0.1
-    n_album = int(t // zyklus)
+    # ---------------- zwei große Boxen (stehen hinter der Vitrine und ragen darüber hinaus)
+    pump = max(0.0, takt) * 2.5 * s
+    for bx in (100, 232):
+        cv.create_rectangle(*P(bx, -304), *P(bx + 56, 0), fill="#120e0b", outline=ANZUG_KANTE, width=2)
+        mx, my = P(bx + 28, -262)
+        _ov(cv, mx, my, 21 * s + pump, 21 * s + pump, fill="#060504", outline=GOLD if spielt else HOLZ2, width=2)
+        _ov(cv, mx, my, 8 * s + pump * 0.6, 8 * s + pump * 0.6, fill="#2a1c10", outline="")
+        _ov(cv, *P(bx + 28, -224), 7 * s, 7 * s, fill="#060504", outline=HOLZ2)
+
+    # ---------------- Vitrine (rechts): 2 Böden × 3 Fächer
+    n_album = int(t // ZYKLUS) if arbeitet else 0
     ziel = n_album % 6
     rx0, rx1 = gx + 86 * s, gx + 300 * s
     ry0, ry1 = gy - 196 * s, gy
     fw, fh = (rx1 - rx0) / 3, (ry1 - ry0) / 2
     cv.create_rectangle(rx0 - 6 * s, ry0 - 6 * s, rx1 + 6 * s, ry1, fill=HOLZ, outline="#6a5232", width=2)
     mitten = []
-    lab_unten = ("9A", "128", "★")
     for i in range(6):
         zeile, spalte = divmod(i, 3)
         fx0, fy0 = rx0 + spalte * fw, ry0 + zeile * fh
-        neu = i == ziel and 0.72 < phase
+        neu = arbeitet and i == ziel and 0.86 < phase
         cv.create_rectangle(fx0 + 3 * s, fy0 + 3 * s, fx0 + fw - 3 * s, fy0 + fh - 3 * s,
                             fill=HOLZ2 if neu else "#211810", outline=GOLD if neu else HOLZ, width=2 if neu else 1)
         # stehende Alben (Rücken in Hüllenfarben), vorne eins mit dem Cover nach vorn
@@ -134,18 +156,25 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=("8A", "124", "Chill"), arbeitet=True):
             grund = HUELLEN[(i + k) % len(HUELLEN)][0]
             cv.create_rectangle(bx, fy0 + 24 * s, bx + 5 * s, fy0 + fh - 5 * s, fill=grund, outline="#0b0908")
         album(cv, fx0 + fw * 0.76, fy0 + fh * 0.58, 26 * s, i + 2 + (n_album // 6 if i == ziel else 0), platte=0)
-        lab = kisten[i] if i < 3 and i < len(kisten) else lab_unten[i - 3] if i >= 3 else ""
-        cv.create_rectangle(fx0 + fw / 2 - 20 * s, fy0 + 6 * s, fx0 + fw / 2 + 20 * s, fy0 + 19 * s, fill="#0b0908", outline="")
+        lab = kisten[i] if i < len(kisten) else ""
+        cv.create_rectangle(fx0 + 5 * s, fy0 + 6 * s, fx0 + fw - 5 * s, fy0 + 19 * s, fill="#0b0908", outline="")
         cv.create_text(fx0 + fw / 2, fy0 + 12.5 * s, text=lab, fill=GOLD2 if neu else GOLD,
-                       font=("DejaVu Sans", max(7, int(9 * s)), "bold"))
+                       font=("DejaVu Sans", max(6, int(8 * s)), "bold"))
         mitten.append((fx0 + fw * 0.76, fy0 + fh * 0.58))
 
-    # ---------------- kleiner Equalizer über dem Regal (die „Musik“)
-    for k in range(9):
-        hoehe = (0.25 + 0.75 * abs(math.sin(t * (2.1 + k * 0.37) + k * 1.7))) if arbeitet else 0.15
-        bx = rx0 + k * (rx1 - rx0) / 9 + 4 * s
-        cv.create_rectangle(bx, ry0 - 12 * s - hoehe * 26 * s, bx + (rx1 - rx0) / 9 - 8 * s, ry0 - 12 * s,
-                            fill=_misch(GOLD, RUBIN, k / 8.0), outline="")
+    # ---------------- Plattenspieler auf der Vitrine
+    cv.create_rectangle(*P(140, -214), *P(214, -202), fill=HOLZ2, outline=GOLD, width=1)
+    tx, ty = P(172, -217)
+    _ov(cv, tx, ty, 27 * s, 9 * s, fill="#060504", outline=ANZUG_KANTE)                       # Teller
+    if 0.25 <= phase < 0.68 or not arbeitet:
+        _ov(cv, tx, ty - 1 * s, 24 * s, 8 * s, fill="#0b0908", outline="#3a2e24")             # die Platte
+        _ov(cv, tx, ty - 1 * s, 8 * s, 2.8 * s, fill=HUELLEN[n_album % len(HUELLEN)][0], outline="")
+        w_ = t * 2 * math.pi * 0.55 if spielt else 0.6                                       # dreht sich (33 Touren)
+        cv.create_line(tx + math.cos(w_) * 9 * s, ty - 1 * s + math.sin(w_) * 3 * s, tx + math.cos(w_) * 22 * s,
+                       ty - 1 * s + math.sin(w_) * 7.3 * s, fill="#5e4a34", width=1)
+    arm = P(188, -219) if spielt else P(204, -214)                                            # Tonarm: auf der Platte / geparkt
+    cv.create_line(*P(207, -228), *arm, fill=GOLD2, width=max(2, int(2.5 * s)), capstyle="round")
+    _ov(cv, *P(207, -228), 3 * s, 3 * s, fill=GOLD, outline="")
 
     # ---------------- Beine (lange Anzughose) und Schuhe
     for dx, fuss in ((-15, -26), (15, 24)):
@@ -195,18 +224,13 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=("8A", "124", "Chill"), arbeitet=True):
     cv.create_line(*P(0, -262), *P(-10, -282), *P(-6, -302), *P(kx_ - 4, ky_ + 14), fill=FEDER, width=max(8, int(21 * s)),
                    smooth=True, capstyle="round")
     kx, ky = P(kx_, ky_)
-    # Kopfhörer-Bügel: läuft über den Scheitel und verschwindet HINTER dem Kopf – die zweite Muschel sitzt auf der
-    # abgewandten Seite und ist nicht zu sehen (früher saß sie vorn auf dem Auge)
-    cv.create_arc(kx - 22 * s, ky - 31 * s, kx - 2 * s, ky - 3 * s, start=0, extent=180, style="arc", outline="#0b0908",
-                  width=max(3, int(8 * s)))
     _ov(cv, kx, ky, 28 * s, 22 * s, fill=FEDER, outline=FEDER2, width=1)
     cv.create_polygon(kx + 20 * s, ky - 7 * s, kx + 58 * s, ky + 3 * s, kx + 54 * s, ky + 8 * s, kx + 20 * s, ky + 10 * s,
                       fill=SCHNABEL, outline=SCHNABEL2)
     cv.create_line(kx + 23 * s, ky + 2 * s, kx + 53 * s, ky + 5 * s, fill=SCHNABEL2, width=1)      # Schnabelspalt
-    _ov(cv, kx + 54 * s, ky + 4 * s, 3.5 * s, 3.5 * s, fill="#2a1a10", outline="")               # Nagel
-    _ov(cv, kx + 21 * s, ky - 8 * s, 6 * s, 5 * s, fill="#2a1a10", outline="")                   # Höcker
-    offen = arbeitet and (t % 5.0) > 4.55                                                       # blinzelt ab und zu
-    if offen:
+    # Auge: beim Zuhören genießerisch geschlossen (mit Wimpern), sonst offen – und ab und zu ein Blinzeln
+    zu = (spielt and (t % 4.6) < 4.1) or (arbeitet and not spielt and (t % 3.7) > 3.45)
+    if not zu:
         _ov(cv, kx + 8 * s, ky - 6 * s, 4 * s, 4 * s, fill="#0b0908", outline="")
         _ov(cv, kx + 9 * s, ky - 7 * s, 1.2 * s, 1.2 * s, fill=FEDER, outline="")
     else:
@@ -214,56 +238,52 @@ def zeichnen(cv, x0, y0, w, h, t, kisten=("8A", "124", "Chill"), arbeitet=True):
                       outline="#0b0908", width=2)
         for k in range(3):                                                                  # lange Wimpern
             cv.create_line(kx + (4 + k * 4) * s, ky - 4 * s, kx + (2 + k * 5) * s, ky - 10 * s, fill="#0b0908", width=1)
-    # Kopfhörer, sichtbare Seite: Bügel vom Scheitel herunter zur Muschel am Ohr (hinter dem Auge, weit weg davon),
-    # Goldnaht, Muschel mit Goldring, kleines rotes Licht
-    cv.create_arc(kx - 22 * s, ky - 31 * s, kx - 2 * s, ky - 3 * s, start=90, extent=90, style="arc", outline="#0b0908",
-                  width=max(3, int(8 * s)))
-    cv.create_line(kx - 22 * s, ky - 17 * s, kx - 21 * s, ky - 8 * s, fill="#0b0908", width=max(3, int(8 * s)), capstyle="round")
-    cv.create_arc(kx - 22 * s, ky - 31 * s, kx - 2 * s, ky - 3 * s, start=95, extent=85, style="arc", outline=GOLD, width=1)
-    _ov(cv, kx - 19 * s, ky + 2 * s, 9 * s, 13 * s, fill="#0b0908", outline=GOLD, width=2)
-    _ov(cv, kx - 19 * s, ky + 2 * s, 2.5 * s, 2.5 * s, fill=RUBIN if (t * 2) % 2 < 1.6 else "#5a1a1a", outline="")
 
-    # ---------------- vorderer Arm mit dem Album: anhören → hinüberreichen → ins Fach schieben → zurück
+    # ---------------- vorderer Arm: Album zeigen → Platte auflegen → zuhören → Platte zurück → ins Fach → zurück
     sx, sy = P(36, -262)
-    nahe = P(48, -296)                                  # Album am Ohr (hört rein)
+    nahe = P(58, -248)                                  # Album vor der Brust
+    spieler = P(146, -226)                              # Hand am Plattenspieler
     zx, zy = mitten[ziel]
     weit = (min(zx, sx + 128 * s), zy)                  # so weit reicht der Arm
-    u = 0.0
-    if phase < 0.40:
-        hx, hy = nahe[0] + math.sin(t * 3) * 1.5 * s, nahe[1] + takt * 2 * s
-        ax, ay, platte, groesse = hx + 18 * s, hy - 6 * s, 0.45, 38 * s
+    hx, hy, _ = _weg(phase, [(0.0, nahe), (0.10, nahe), (0.22, spieler), (0.27, spieler), (0.36, nahe), (0.60, nahe),
+                             (0.68, spieler), (0.72, spieler), (0.84, weit), (0.92, weit), (1.0, nahe)])
+    if spielt:
+        hy += takt * 2 * s
+    ax, ay, groesse = hx + 18 * s, hy - 6 * s, 38 * s
+    if phase < 0.22:
+        platte = 0.45                                   # die Platte schaut aus der Hülle
+    elif phase < 0.27:
+        platte = 0.45 * (1 - (phase - 0.22) / 0.05)     # … und gleitet heraus auf den Teller
     elif phase < 0.68:
-        u = (phase - 0.40) / 0.28
-        e = u * u * (3 - 2 * u)
-        hx, hy = nahe[0] + (weit[0] - nahe[0]) * e, nahe[1] + (weit[1] - nahe[1]) * e - math.sin(e * math.pi) * 24 * s
-        ax, ay, platte, groesse = hx + 18 * s, hy - 6 * s, 0.45 * (1 - e), 38 * s
-    elif phase < 0.82:
-        u = (phase - 0.68) / 0.14                       # Hand stupst, Album gleitet ins Fach
-        hx, hy = weit
+        platte = 0.0
+    elif phase < 0.72:
+        platte = 0.3 * (phase - 0.68) / 0.04            # zurück in die Hülle
+    elif phase < 0.84:
+        platte = 0.3 * (1 - (phase - 0.72) / 0.12)
+    elif phase < 0.92:
+        u = (phase - 0.84) / 0.08                       # Hand stupst, Album gleitet ins Fach
         ax, ay = weit[0] + 14 * s + (zx - weit[0] - 14 * s) * u, weit[1] - 4 * s + (zy - weit[1] + 4 * s) * u
         platte, groesse = 0.0, 38 * s - 10 * s * u
     else:
-        u = (phase - 0.82) / 0.18
-        e = u * u * (3 - 2 * u)
-        hx, hy = weit[0] + (nahe[0] - weit[0]) * e, weit[1] + (nahe[1] - weit[1]) * e
+        u = (phase - 0.92) / 0.08
         ax = ay = platte = groesse = None
     ex, ey = _ellbogen(sx, sy, hx, hy, 66 * s, 66 * s, unten=True)
     cv.create_line(sx, sy, ex, ey, hx, hy, fill=ANZUG_KANTE, width=max(8, int(17 * s)), capstyle="round", joinstyle="round")
     cv.create_line(sx, sy, ex, ey, hx, hy, fill=ANZUG, width=max(6, int(15 * s)), capstyle="round", joinstyle="round")
     if ax is not None:
         album(cv, ax, ay, groesse, n_album, platte=platte)
-    elif u > 0.6:
+    elif u > 0.4:
         # das nächste Album taucht in der Hand auf
-        f = (u - 0.6) / 0.4
+        f = (u - 0.4) / 0.6
         album(cv, hx + 18 * s, hy - 6 * s, 38 * s * f, n_album + 1, platte=0.45 * f)
     _ov(cv, hx, hy, 7 * s, 8 * s, fill=FEDER, outline=FEDER2)                                  # Hand (weißer Handschuh)
     cv.create_line(hx - 6 * s, hy - 7 * s, hx + 5 * s, hy - 8 * s, fill=HEMD, width=max(2, int(3 * s)))  # Manschette
     _ov(cv, hx - 2 * s, hy + 3 * s, 2 * s, 2 * s, fill=GOLD, outline="")
 
-    # ---------------- Noten steigen aus dem Kopfhörer
-    if arbeitet:
+    # ---------------- Noten steigen aus der linken Box, solange die Platte läuft
+    if spielt:
+        nx0, ny0 = P(128, -300)
         for k in range(3):
             v = (t * 0.4 + k / 3.0) % 1.0
-            nx = kx - 26 * s - v * 46 * s + math.sin(v * 6 + k) * 6 * s
-            ny = ky - 6 * s - v * 92 * s
-            cv.create_text(nx, ny, text="♪♫♩"[k], fill=_misch(GOLD, BODEN, v), font=("DejaVu Sans", max(8, int(15 * s))))
+            cv.create_text(nx0 + (k - 1) * 16 * s + math.sin(v * 6 + k) * 6 * s, ny0 - v * 60 * s, text="♪♫♩"[k],
+                           fill=_misch(GOLD, BODEN, v), font=("DejaVu Sans", max(8, int(15 * s))))

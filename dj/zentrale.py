@@ -387,6 +387,11 @@ def _tags_in_datei(pfad, felder):
 
 def aenderungen_anwenden(con=None):
     """Gemerkte Tag-Änderungen in die Mixxx-Bibliothek schreiben (nur wenn Mixxx nicht läuft)."""
+    if con is None:
+        try:
+            bandcamp_playlists_anlegen()              # vorgemerkte Bandcamp-Playlists (dj/bandcamp.py)
+        except Exception:
+            pass
     offen = _aenderungen()
     if not offen:
         return 0
@@ -880,13 +885,64 @@ def _bibliothek_alben():
         con = _db()
         if con is None:
             return []
-        rows = con.execute("SELECT DISTINCT IFNULL(artist, ''), IFNULL(album, '') FROM library WHERE mixxx_deleted = 0 "
-                           "UNION SELECT DISTINCT IFNULL(album_artist, ''), IFNULL(album, '') FROM library "
-                           "WHERE mixxx_deleted = 0").fetchall()
+        rows = con.execute("SELECT DISTINCT IFNULL(artist, ''), IFNULL(album, '') FROM library WHERE mixxx_deleted = 0").fetchall()
+        try:
+            rows += con.execute("SELECT DISTINCT IFNULL(album_artist, ''), IFNULL(album, '') FROM library "
+                                "WHERE mixxx_deleted = 0").fetchall()
+        except sqlite3.Error:
+            pass
         con.close()
         return rows
     except Exception:
         return []
+
+
+_bc_pl = {"t": 0}
+
+
+def bandcamp_playlists_anlegen(con=None):
+    """Vorgemerkte Bandcamp-Playlists im DJ-Pult anlegen: jeden Titel in der DJ-Bibliothek suchen (Künstler + Titel,
+    sonst Titel im passenden Album bzw. im Dateinamen) und die Playlist in der richtigen Reihenfolge schreiben.
+    Neue Dateien kennt die Bibliothek erst, nachdem das DJ-Pult sie einmal eingelesen hat – darum bleibt eine Playlist
+    vorgemerkt, bis alle Titel gefunden sind. Nur wenn Mixxx nicht läuft. → Zahl der bearbeiteten Playlists"""
+    offen = bc._lesen(bc.PL_OFFEN, [])
+    if not offen or (con is None and speicher._mixxx_laeuft()):
+        return 0
+    eigen = con is None
+    con = con or _db(rw=True)
+    if con is None:
+        return 0
+    try:
+        nach_kt, nach_at, nach_datei = {}, {}, []
+        for tid, kuenstler, titel, album, ort in con.execute(
+                "SELECT l.id, IFNULL(l.artist, ''), IFNULL(l.title, ''), IFNULL(l.album, ''), IFNULL(t.location, '') FROM library l "
+                "JOIN track_locations t ON l.location = t.id WHERE l.mixxx_deleted = 0 AND t.fs_deleted = 0"):
+            nach_kt.setdefault((bc.norm(kuenstler), bc.norm(titel)), tid)
+            nach_at.setdefault((bc.norm(album), bc.norm(titel)), tid)
+            nach_datei.append((bc.norm(os.path.splitext(os.path.basename(ort))[0]), bc.norm(os.path.basename(os.path.dirname(ort))), tid))
+        bleibt = []
+        for o in offen:
+            ids = []
+            for t in o["titel"]:
+                k, ti, al = bc.norm(t["kuenstler"]), bc.norm(t["titel"]), bc.norm(t.get("album", ""))
+                tid = nach_kt.get((k, ti)) or (nach_at.get((al, ti)) if al else None)
+                if not tid and ti:                     # ohne brauchbare Tags: Dateiname endet auf den Titel, Ordner = Album
+                    tid = next((i for stamm, ordner, i in nach_datei if stamm.endswith(ti) and (not al or ordner.startswith(al))), None)
+                if tid and tid not in ids:
+                    ids.append(tid)
+            if ids and len(ids) != o.get("gefunden"):
+                pid = _playlist_id(con, {"name": o["name"]})
+                con.execute("DELETE FROM PlaylistTracks WHERE playlist_id = ?", (pid,))
+                _playlist_anwenden(con, {"was": "neu", "playlist": pid, "ids": ids})
+            o["gefunden"] = len(ids)
+            if len(ids) < len(o["titel"]):
+                bleibt.append(o)
+        con.commit()
+    finally:
+        if eigen:
+            con.close()
+    bc._schreiben(bc.PL_OFFEN, bleibt)
+    return len(offen)
 
 
 def bandcamp_stand(mit_sammlung=False):
@@ -897,7 +953,16 @@ def bandcamp_stand(mit_sammlung=False):
     except OSError:
         d["frei"] = 0
     if mit_sammlung:
-        d["sammlung"] = bc.sammlung(_bibliothek_alben())
+        alben = _bibliothek_alben()
+        d["sammlung"] = bc.sammlung(alben)
+        d["playlists"] = bc.playlists(alben)
+        if time.time() - _bc_pl["t"] > 60:            # vorgemerkte Playlists nachziehen (höchstens einmal pro Minute)
+            _bc_pl["t"] = time.time()
+            try:
+                with _lock:
+                    bandcamp_playlists_anlegen()
+            except Exception:
+                pass
     return d
 
 
@@ -929,6 +994,16 @@ def bandcamp_befehl(d):
             return "Nichts Neues eingereiht (schon in der Warteschlange oder ohne Download)"
         return f"✓ {n} eingereiht ({fmt}) – wird nacheinander geladen" + (
             " · gerade wird gespielt, es geht danach los" if bc.wird_gespielt() else "")
+    if was == "playlist":
+        fmt = str(d.get("format") or bc.konto()["format"])
+        n = bc.playlist_einreihen(d.get("playlist"), fmt, ganze_alben=bool(d.get("ganz")))
+        bc.format_merken(fmt)
+        if n and os.path.exists(AUFTRITT):
+            return f"✓ {n} Käufe vorgemerkt – im Auftritts-Modus wird nichts geladen, es geht danach weiter"
+        bandcamp_lader_starten()
+        _bc_pl["t"] = 0
+        return (f"✓ {n} Käufe eingereiht ({fmt})" if n else "✓ Alles dafür ist schon da") + \
+            " – die Playlist erscheint im DJ-Pult, sobald es die Titel eingelesen hat"
     if was == "weiter":
         return "Es geht weiter" if bandcamp_lader_starten() else "Es wartet nichts – oder es wird schon geladen"
     if was == "leeren":

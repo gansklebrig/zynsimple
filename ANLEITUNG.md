@@ -73,6 +73,29 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.78 – Bandcamp-Playlists im Ganzen holen · die Gans legt jetzt Platten auf
+
+**Bandcamp-Playlists** (Zentrale → ◈ Bandcamp → „Deine Bandcamp-Playlists“)
+
+- Die Playlists aus der Bandcamp-App erscheinen mit: wie viele Titel, aus wie vielen Käufen, was davon auf dem Zynthian fehlt.
+- **„⬇ Playlist laden“** holt alles, was dafür fehlt, im gewählten Format – wahlweise **nur die Titel der Playlist**
+  (Standard, spart Platz) oder **ganze Alben** (Häkchen). Ist schon alles da, heißt der Knopf „♪ Ins DJ-Pult übernehmen“.
+- **Im DJ-Pult** entsteht eine Playlist gleichen Namens, in der Reihenfolge von Bandcamp. Sie füllt sich, sobald das
+  DJ-Pult die neuen Titel einmal eingelesen hat (also nach dem nächsten Start des DJ-Pults; solange steht „vorgemerkt“ da).
+- Liegt von einem Album nur ein Teil da, steht in der Liste „x Titel da (Playlist)“. Lädst du später das ganze Album im
+  selben Format, ersetzt es den Teil im selben Ordner.
+- Titel, die nicht (mehr) als Kauf mit Download in deiner Sammlung sind, werden gezählt und übersprungen.
+- Wie der ganze Abgleich: ohne offizielle Schnittstelle. Die Playlist-Abfrage ist bei Bandcamp noch jung – klappt sie
+  nicht, steht der Grund in der Karte, und die Sammlung funktioniert trotzdem.
+
+**Die Gans** (Bild bei Analyse und Stems)
+
+- Sie legt die Platte jetzt auf einen **Plattenspieler**, dahinter stehen **zwei große Boxen**, die im Takt pumpen; danach
+  stellt sie das Album in die Vitrine. Der Kopfhörer ist weg.
+- Die Fächer heißen **Darkpsy, Hiphop, Downtempo, Bands, Jazz, Tekk**.
+- Schnabel ohne die beiden dunklen Punkte; beim Zuhören sind die Augen genießerisch zu, sonst offen – mit Blinzeln.
+- Kostet nicht mehr Rechenzeit als vorher (150 statt rund 170 Zeichenteile, weiter 8 Bilder pro Sekunde).
+
 ## Neu in Version 6.77 – Die Gans trägt den Kopfhörer richtig
 
 - Im Bild, in dem die Gans die Alben ins Regal sortiert (Nacht-Analyse und Stems), saß die zweite Kopfhörer-Muschel

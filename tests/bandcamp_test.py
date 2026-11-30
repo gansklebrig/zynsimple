@@ -71,6 +71,12 @@ class Bandcamp(BaseHTTPRequestHandler):
                             "application/json")
         if u.path == "/":
             return self.aus(200, b"<html><div id=\"HomepageApp\" data-blob=\"" + html.escape(json.dumps({"pageContext": {"identity": None}})).encode() + b"\"></div></html>")
+        if u.path == "/gans/playlist/abend":
+            blob = {"appData": {"playlistId": 900, "title": "Abend", "tracks": [
+                {"id": 11, "title": "Eins", "artistName": "Die Gänse", "album": {"id": 1, "title": "Federlesen", "url": "x"}},
+                {"id": 2, "title": "Schnatter/Tanz?", "artistName": "Die Gänse", "album": None}],
+                "additionalTrackIds": [11, 41, 99]}}
+            return self.aus(200, ("<html><div data-blob=\"" + html.escape(json.dumps(blob)) + "\" id=\"PlaylistPage\"></div></html>").encode())
         if u.path == "/download/album":
             i = int(q["id"][0])
             basis = f"http://127.0.0.1:{self.server.server_port}"
@@ -92,6 +98,17 @@ class Bandcamp(BaseHTTPRequestHandler):
         gesehen["anfragen"] += 1
         self.keks()
         d = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+        if urlparse(self.path).path == "/api/fan_collection/1/playlists":
+            basis = f"http://127.0.0.1:{self.server.server_port}"
+            return self.aus(200, json.dumps({"items": [] if d.get("next_cursor") else [
+                {"itemId": 900, "itemUrl": basis + "/gans/playlist/abend", "title": "Abend", "isPrivate": True,
+                 "tracksSummary": {"totalCount": 4, "totalDuration": 1}}], "nextCursor": None, "totalCount": 1}).encode(), "application/json")
+        if urlparse(self.path).path == "/api/playlist/1/load_web_tracks_async":
+            gesehen["nachgeladen"] = d
+            return self.aus(200, json.dumps([
+                {"id": 41, "title": "Zwei", "artistName": "Schon Da", "album": {"id": 4, "title": "Altes Album", "url": "x"}},
+                {"id": 99, "title": "Fremd", "artistName": "Wer Anders", "album": {"id": 4711, "title": "Nicht gekauft", "url": "x"}}]).encode(),
+                "application/json")
         if urlparse(self.path).path != "/api/fancollection/1/collection_items" or d.get("fan_id") != 77:
             return self.aus(400, b"{}", "application/json")
         basis = f"http://127.0.0.1:{self.server.server_port}"
@@ -155,6 +172,38 @@ pruef("Abgleich: Bibliothek (Tags) zählt auch", bc.sammlung([("die gänse", "FE
 pruef("Kauf ohne Download ist nicht wählbar, zählt nicht als fehlend", not e[3]["ladbar"] and s["fehlen"] == 2)
 pruef("Einzeltitel erkannt, Bild-Adresse gebaut", e[2]["art"] == "titel" and e[1]["bild"].endswith("/a0000001235_3.jpg"))
 pruef("Download-Adressen verlassen den Zynthian nicht", "sig=" not in json.dumps(s))
+
+# ---- Playlists aus der Bandcamp-App ----
+pl = bc.playlists()["playlists"]
+pruef("Playlist geholt, lange Liste nachgeladen (ohne Doppelte)", len(pl) == 1 and pl[0]["name"] == "Abend" and pl[0]["anzahl"] == 4
+      and gesehen["nachgeladen"] == {"playlist_id": 900, "track_ids": [41, 99]})
+pruef("Playlist: 3 Käufe nötig, 2 fehlen, 1 Titel nicht in der Sammlung", (pl[0]["kaeufe"], pl[0]["fehlen"], pl[0]["fremd"]) == (3, 2, 1))
+pruef("Meldung nennt Käufe und Playlists", "5 Käufe und 1 Playlists" in bc.stand()["text"])
+pruef("Playlist einreihen: nur Fehlendes, Album nur mit den Playlist-Titeln", bc.playlist_einreihen(900, "mp3-320") == 2
+      and bc._lesen(bc.AUFTRAEGE, [])[0] == {"id": 1, "format": "mp3-320", "nur": ["Eins"]} and bc._lesen(bc.AUFTRAEGE, [])[1]["nur"] is None)
+pruef("Playlist ist fürs DJ-Pult vorgemerkt, in der Reihenfolge von Bandcamp", [x["titel"] for x in bc._lesen(bc.PL_OFFEN, [])[0]["titel"]] == ["Eins", "Schnatter/Tanz?", "Zwei", "Fremd"])
+pruef("zweimal einreihen verdoppelt nichts", bc.playlist_einreihen(900, "mp3-320") == 0 and len(bc._lesen(bc.PL_OFFEN, [])) == 1)
+bc.arbeiten()
+teil_ordner = os.path.join(MUSIK, "Die Gänse", "Federlesen")
+pruef("vom Album liegt nur der Playlist-Titel da (plus Cover)", sorted(os.listdir(teil_ordner)) == ["Die Gänse - Federlesen - 01 Eins.mp3", "cover.jpg"])
+s = {x["id"]: x for x in bc.sammlung()["eintraege"]}
+pruef("Teil-Album gilt nicht als vorhanden, ist aber gekennzeichnet", not s[1]["da"] and s[1]["teil"] == 1 and s[1]["ladbar"])
+pruef("Playlist danach: nichts fehlt mehr", bc.playlists()["playlists"][0]["fehlen"] == 0)
+d = bc._lesen(bc.PLAYLISTS, {})
+d["playlists"][0]["titel"].append({"id": 12, "titel": "Zwei", "kuenstler": "Die Gänse", "album_id": 1, "album": "Federlesen"})
+bc._schreiben(bc.PLAYLISTS, d)
+pruef("neuer Titel in der Playlist → das Album fehlt wieder", bc.playlists()["playlists"][0]["fehlen"] == 1 and bc.playlist_einreihen(900, "mp3-320") == 1)
+bc.arbeiten()
+pruef("weiterer Titel wird dazugelegt, der erste bleibt", sorted(f for f in os.listdir(teil_ordner) if f.endswith(".mp3")) == ["02 Zwei.mp3", "Die Gänse - Federlesen - 01 Eins.mp3"])
+bc.einreihen([1], "mp3-320")
+bc.arbeiten()
+s = {x["id"]: x for x in bc.sammlung()["eintraege"]}
+pruef("ganzes Album nachgeladen: ersetzt das Teil-Album im selben Ordner", s[1]["da"] and not s[1]["teil"] and "boese.mp3" in os.listdir(teil_ordner)
+      and not os.path.isdir(teil_ordner + " (mp3-320)"))
+import shutil as _sh  # noqa: E402
+_sh.rmtree(os.path.join(MUSIK, "Die Gänse"))             # Ausgangslage für die folgenden Prüfungen wiederherstellen
+bc._schreiben(bc.GELADEN, {})
+bc._schreiben(bc.PL_OFFEN, [])
 
 # ---- Warteschlange ----
 try:

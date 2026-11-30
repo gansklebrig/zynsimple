@@ -404,6 +404,14 @@
         </div>
         <div class="klein" id="bc-gescheitert" style="margin-top:8px"></div>
       </div>
+      <div class="karte" id="bc-pl-karte" style="margin-top:14px" hidden>
+        <h2>Deine Bandcamp-Playlists</h2>
+        <p class="klein">Eine Playlist im Ganzen holen: Der Zynthian lädt, was dafür fehlt (im Format unten), und legt sie im DJ-Pult als Playlist an.
+          Dort erscheint sie, sobald das DJ-Pult die neuen Titel einmal eingelesen hat.</p>
+        <div class="reihe"><label class="klein"><input type="checkbox" id="bc-pl-ganz"> ganze Alben laden (sonst nur die Titel der Playlist – spart Platz)</label></div>
+        <div id="bc-pl-liste" style="margin-top:6px"></div>
+        <p class="klein" id="bc-pl-fehler" style="color:#ffb3bf"></p>
+      </div>
       <div class="karte" id="bc-liste-karte" style="margin-top:14px" hidden>
         <div class="reihe">
           <input id="bc-suche" type="search" placeholder="Künstler oder Album suchen …" style="flex:1;min-width:200px">
@@ -1321,7 +1329,7 @@ function bcZeichnen() {
       <input type="checkbox" data-bc="${e.id}" ${BC_WAHL.has(e.id) ? "checked" : ""} ${e.ladbar && !e.wartet ? "" : "disabled"}>
       ${e.bild ? `<img src="${esc(e.bild)}" loading="lazy" width="44" height="44" style="border-radius:6px;object-fit:cover" alt="">` : `<span style="width:44px"></span>`}
       <span style="flex:1;min-width:0"><b>${esc(e.titel)}</b>${e.art === "titel" ? ` <span class="klein">(Einzeltitel)</span>` : ""}<br><span class="klein">${esc(e.kuenstler)}${e.gekauft ? " · gekauft " + esc(e.gekauft.slice(0, 11)) : ""}</span></span>
-      <span class="klein" style="text-align:right;color:${e.wartet ? "var(--gold)" : e.da ? "var(--gruen)" : "var(--tx2)"}">${e.wartet ? "wird geladen (" + esc(e.wartet) + ")" : e.da ? "✓ auf dem Zynthian" + (e.format ? " (" + esc(e.format) + ")" : "") : e.ladbar ? "fehlt" : "kein Download"}</span>
+      <span class="klein" style="text-align:right;color:${e.wartet ? "var(--gold)" : e.da ? "var(--gruen)" : "var(--tx2)"}">${e.wartet ? "wird geladen (" + esc(e.wartet) + ")" : e.da ? "✓ auf dem Zynthian" + (e.format ? " (" + esc(e.format) + ")" : "") : e.teil ? e.teil + " Titel da (Playlist)" : e.ladbar ? "fehlt" : "kein Download"}</span>
     </label>`).join("") || `<p class="klein">Nichts gefunden.</p>`;
   $("#bc-mehr").hidden = l.length <= BC_ZEIGEN;
   $("#bc-mehr").textContent = `Mehr zeigen (${l.length - BC_ZEIGEN} weitere)`;
@@ -1350,6 +1358,15 @@ async function bcLaden(mitSammlung) {
   $("#bc-balken").hidden = !(s.laeuft && s.aktuell); $("#bc-balken i").style.width = (s.prozent || 0) + "%";
   $("#bc-weiter").hidden = !(s.wartend && !s.laeuft) || d.auftritt; $("#bc-leeren").hidden = !s.wartend;
   $("#bc-gescheitert").innerHTML = (s.gescheitert || []).map(g => `✗ ${esc(g.name)}: ${esc(g.grund)}`).join("<br>");
+  const pl = d.playlists || { playlists: [] };
+  $("#bc-pl-karte").hidden = !k.angemeldet || (!pl.playlists.length && !pl.fehler);
+  $("#bc-pl-fehler").textContent = pl.fehler || "";
+  $("#bc-pl-liste").innerHTML = pl.playlists.map(p => `<div class="reihe" style="padding:6px 0;border-top:1px solid var(--line)">
+      <span style="flex:1;min-width:150px"><b>${esc(p.name)}</b><br><span class="klein">${p.anzahl} Titel aus ${p.kaeufe} Käufen · ` +
+      (p.fehlen ? `<span style="color:var(--gold)">${p.fehlen} davon fehlen auf dem Zynthian</span>` : `<span style="color:var(--gruen)">alles da</span>`) +
+      (p.fremd ? ` · ${p.fremd} Titel ohne Download in deiner Sammlung` : "") + (p.voll ? "" : " · Titelliste unvollständig") +
+      (p.im_pult ? ` · vorgemerkt: ${esc(p.im_pult)}` : "") + `</span></span>
+      <button data-bcpl="${p.id}" ${d.auftritt && p.fehlen ? "disabled" : ""}>${p.fehlen ? "⬇ Playlist laden" : "♪ Ins DJ-Pult übernehmen"}</button></div>`).join("");
   if (k.angemeldet) bcZeichnen();
   clearTimeout(bcTakt);
   if (bcWarLaeuft && !laeuft) { bcWarLaeuft = false; return bcLaden(true); }      // fertig → Abgleich frisch holen
@@ -1362,6 +1379,8 @@ $("#bc-weiter").onclick = async () => { await tu("/api/bandcamp", { was: "weiter
 $("#bc-leeren").onclick = function () { doppelt(this, "Nochmal tippen = leeren", async () => { await tu("/api/bandcamp", { was: "leeren" }); bcLaden(true); }); };
 $("#bc-ab").onclick = function () { doppelt(this, "Nochmal tippen = abmelden", async () => { await tu("/api/bandcamp", { was: "abmelden" }); BC = null; BC_WAHL.clear(); bcLaden(true); }); };
 $("#bc-laden").onclick = async () => { if (await tu("/api/bandcamp", { was: "laden", ids: [...BC_WAHL], format: $("#bc-format").value })) { BC_WAHL.clear(); bcWarLaeuft = true; bcLaden(true); } };
+$("#bc-pl-liste").onclick = async e => { const b = e.target.closest("[data-bcpl]"); if (!b) return; b.disabled = true;
+  await tu("/api/bandcamp", { was: "playlist", playlist: +b.dataset.bcpl, format: $("#bc-format").value, ganz: $("#bc-pl-ganz").checked }); bcWarLaeuft = true; bcLaden(true); };
 $("#bc-format").onchange = e => tu("/api/bandcamp", { was: "format", format: e.target.value });
 $("#bc-suche").oninput = $("#bc-filter").onchange = $("#bc-sort").onchange = () => { BC_ZEIGEN = 150; bcZeichnen(); };
 $("#bc-mehr").onclick = () => { BC_ZEIGEN += 300; bcZeichnen(); };

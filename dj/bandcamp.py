@@ -48,6 +48,8 @@ GELADEN = os.path.join(ORDNER, "geladen.json")
 STAND = os.path.join(ORDNER, "stand.json")
 SPERRE = os.path.join(ORDNER, "lader.sperre")
 TEIL = os.path.join(ORDNER, "teil")
+PLAYLISTS = os.path.join(ORDNER, "playlists.json")            # Playlists aus der Bandcamp-App (Titel-Listen)
+PL_OFFEN = os.path.join(ORDNER, "playlists-offen.json")       # sollen im DJ-Pult angelegt werden (macht die Zentrale)
 
 # Format-Kennung bei Bandcamp → (Anzeige, Datei-Endung)
 FORMATE = {
@@ -145,7 +147,7 @@ def format_merken(fmt):
 
 def abmelden():
     """Keks und Sammlungsliste weg. Was schon geladen wurde, bleibt (Musik und die Merkliste)."""
-    for p in (KONTO, SAMMLUNG, AUFTRAEGE, STAND):
+    for p in (KONTO, SAMMLUNG, AUFTRAEGE, STAND, PLAYLISTS):
         try:
             os.remove(p)
         except OSError:
@@ -199,15 +201,88 @@ def sammlung(bibliothek=()):
         i = str(e["id"])
         g = geladen.get(i)
         ordner_da = bool(g) and os.path.exists(os.path.join(MUSIK, g.get("pfad", "\0")))
+        teil = ordner_da and bool(g.get("teil"))          # nur die Titel einer Playlist liegen da, nicht das ganze Album
         eintraege.append({
             "id": e["id"], "kuenstler": e["kuenstler"], "titel": e["titel"], "art": e["art"], "bild": e.get("bild", ""),
             "gekauft": e.get("gekauft", ""), "seite": e.get("seite", ""), "ladbar": bool(e.get("laden")),
-            "da": ordner_da or (norm(e["kuenstler"]), norm(e["titel"])) in da_,
+            "da": not teil and (ordner_da or (norm(e["kuenstler"]), norm(e["titel"])) in da_),
+            "teil": len(g.get("titel") or []) if teil else 0,
             "format": g.get("format", "") if ordner_da else "",
             "wartet": wartet.get(i, {}).get("format", ""),
         })
     return {"eintraege": eintraege, "geholt": s.get("geholt", 0), "gesamt": len(eintraege),
             "fehlen": sum(1 for e in eintraege if not e["da"] and e["ladbar"])}
+
+
+def playlists(bibliothek=()):
+    """Die Playlists aus der Bandcamp-App – je Playlist: welche Käufe dafür nötig sind und was davon fehlt."""
+    s = sammlung(bibliothek)
+    kauf = {e["id"]: e for e in s["eintraege"]}
+    geladen = _lesen(GELADEN, {})
+    offen = {str(o["id"]): o for o in _lesen(PL_OFFEN, [])}
+    erg = []
+    for p in _lesen(PLAYLISTS, {}).get("playlists", []):
+        noetig, fremd = {}, 0
+        for t in p.get("titel", []):
+            k = kauf.get(t.get("album_id")) or kauf.get(t["id"])
+            if not k or not k["ladbar"]:
+                fremd += 1                               # nicht (mehr) in der Sammlung oder ohne Download
+                continue
+            noetig.setdefault(k["id"], []).append(norm(t["titel"]))
+        fehlen = 0
+        for i, titel in noetig.items():
+            k = kauf[i]
+            hat = set(geladen.get(str(i), {}).get("titel") or []) if k["teil"] else set()
+            if not k["da"] and not set(titel) <= hat:
+                fehlen += 1
+        o = offen.get(str(p["id"]))
+        erg.append({"id": p["id"], "name": p["name"], "anzahl": len(p.get("titel", [])), "privat": bool(p.get("privat")),
+                    "voll": bool(p.get("titel_liste_voll", True)),
+                    "kaeufe": len(noetig), "fehlen": fehlen, "fremd": fremd,
+                    "im_pult": "" if not o else f"{o.get('gefunden', 0)} von {len(o['titel'])} Titeln im DJ-Pult"})
+    return {"playlists": erg, "geholt": _lesen(PLAYLISTS, {}).get("geholt", 0), "fehler": _lesen(PLAYLISTS, {}).get("fehler", "")}
+
+
+def playlist_einreihen(pid, fmt, ganze_alben=False):
+    """Eine ganze Playlist holen: alles, was dafür fehlt, in die Warteschlange – wahlweise nur die Titel der Playlist
+    (spart Platz) oder die ganzen Alben. Außerdem vormerken, dass sie im DJ-Pult als Playlist angelegt wird."""
+    if fmt not in FORMATE:
+        raise Fehler("Dieses Format gibt es nicht")
+    p = next((x for x in _lesen(PLAYLISTS, {}).get("playlists", []) if str(x["id"]) == str(pid)), None)
+    if not p:
+        raise Fehler("Diese Playlist gibt es nicht (mehr) – Sammlung neu holen")
+    s = sammlung()
+    kauf = {e["id"]: e for e in s["eintraege"]}
+    geladen = _lesen(GELADEN, {})
+    noetig = {}
+    for t in p.get("titel", []):
+        k = kauf.get(t.get("album_id")) or kauf.get(t["id"])
+        if k and k["ladbar"]:
+            noetig.setdefault(k["id"], []).append(t["titel"])
+    q = _lesen(AUFTRAEGE, [])
+    drin = {str(a["id"]): a for a in q}
+    neu = 0
+    for i, titel in noetig.items():
+        k = kauf[i]
+        hat = set(geladen.get(str(i), {}).get("titel") or []) if k["teil"] else set()
+        if k["da"] or {norm(x) for x in titel} <= hat:
+            continue
+        a = drin.get(str(i))
+        nur = None if ganze_alben or k["art"] != "album" else titel
+        if a:                                            # steht schon an: Wünsche zusammenlegen
+            if a.get("nur") is not None:
+                a["nur"] = None if nur is None else sorted(set(a["nur"]) | set(nur))
+            continue
+        a = {"id": i, "format": fmt, "nur": nur}
+        q.append(a)
+        drin[str(i)] = a
+        neu += 1
+    _schreiben(AUFTRAEGE, q)
+    offen = [o for o in _lesen(PL_OFFEN, []) if str(o["id"]) != str(p["id"])]
+    offen.append({"id": p["id"], "name": p["name"], "gefunden": 0,
+                  "titel": [{"kuenstler": t["kuenstler"], "titel": t["titel"], "album": t.get("album", "")} for t in p.get("titel", [])]})
+    _schreiben(PL_OFFEN, offen)
+    return neu
 
 
 def einreihen(ids, fmt):
@@ -459,8 +534,55 @@ def sammlung_holen():
             break
         time.sleep(PAUSE_ZWISCHEN)
     _schreiben(SAMMLUNG, {"geholt": int(time.time()), "eintraege": eintraege}, geheim=True)
-    melden(phase="", text=f"✓ {len(eintraege)} Käufe gefunden", anzahl=len(eintraege))
+    n_pl = 0
+    try:
+        n_pl = playlists_holen()
+    except Exception as e:                           # Playlists sind Zugabe – die Sammlung zählt auch ohne
+        alt = _lesen(PLAYLISTS, {})
+        alt["fehler"] = f"Playlists ließen sich nicht holen: {e}"
+        alt.setdefault("playlists", [])
+        _schreiben(PLAYLISTS, alt)
+    melden(phase="", text=f"✓ {len(eintraege)} Käufe" + (f" und {n_pl} Playlists" if n_pl else "") + " gefunden",
+           anzahl=len(eintraege))
     return len(eintraege)
+
+
+def playlists_holen():
+    """Die Playlists aus der Bandcamp-App holen (Liste, dann je Playlist die Titel). Diese Wege sind noch jünger und
+    wackliger als die Sammlung – scheitert es, bleibt die Sammlung trotzdem heil."""
+    netz, k = _netz()
+    liste, marke = [], None
+    for _ in range(50):
+        frage = {"page_fan_id": k["fan_id"], "page_size": 20, "query": ""}
+        if marke:
+            frage["next_cursor"] = marke
+        d = json.loads(netz.hol(BASIS + "/api/fan_collection/1/playlists", frage))
+        liste += d.get("items") or []
+        marke = d.get("nextCursor")
+        if not marke or not d.get("items"):
+            break
+        time.sleep(PAUSE_ZWISCHEN)
+    erg = []
+    for n, it in enumerate(liste, 1):
+        melden(text=f"Playlists werden geholt … {n} von {len(liste)}")
+        seite = it.get("itemUrl") or ""
+        b = _blob(netz.hol(seite), "PlaylistPage") if seite else None
+        app = (b or {}).get("appData") or {}
+        titel = list(app.get("tracks") or [])
+        mehr = [i for i in (app.get("additionalTrackIds") or []) if i not in {t.get("id") for t in titel}]
+        for a in range(0, len(mehr), 50):                # lange Playlists kommen in Stücken
+            time.sleep(PAUSE_ZWISCHEN)
+            titel += json.loads(netz.hol(BASIS + "/api/playlist/1/load_web_tracks_async",
+                                         {"playlist_id": app.get("playlistId") or it.get("itemId"), "track_ids": mehr[a:a + 50]})) or []
+        erg.append({"id": it.get("itemId"), "name": it.get("title") or app.get("title") or "Playlist", "seite": seite,
+                    "privat": bool(it.get("isPrivate")),
+                    "titel_liste_voll": len(titel) >= ((it.get("tracksSummary") or {}).get("totalCount") or 0),
+                    "titel": [{"id": t.get("id"), "titel": t.get("title") or "", "kuenstler": t.get("artistName") or "",
+                               "album_id": (t.get("album") or {}).get("id"), "album": (t.get("album") or {}).get("title") or ""}
+                              for t in titel if t.get("id") and t.get("title")]})
+        time.sleep(PAUSE_ZWISCHEN)
+    _schreiben(PLAYLISTS, {"geholt": int(time.time()), "playlists": erg, "fehler": ""})
+    return len(erg)
 
 
 def _sauber(name, laenge=90):
@@ -500,16 +622,29 @@ def _datei_adresse(netz, e, fmt):
     return adresse, f
 
 
-def _auspacken(zip_pfad, ziel):
-    """ZIP flach in den Zielordner – nie aus dem Ordner heraus."""
+def _passt(dateiname, titel):
+    """Gehört diese Datei aus dem Album-ZIP zu einem der gewünschten Titel? (Bandcamp: „Künstler - Album - 03 Titel.mp3“)"""
+    stamm = norm(os.path.splitext(os.path.basename(dateiname.replace("\\", "/")))[0])
+    return next((t for t in titel if norm(t) and stamm.endswith(norm(t))), None)
+
+
+def _auspacken(zip_pfad, ziel, nur=None):
+    """ZIP flach in den Zielordner – nie aus dem Ordner heraus. nur = Liste von Titeln: dann nur diese (und das Cover).
+    Lässt sich einer der gewünschten Titel im ZIP nicht finden, wird lieber alles ausgepackt (→ None statt der Liste)."""
     n = 0
     with zipfile.ZipFile(zip_pfad) as z:
         if z.testzip() is not None:
             raise Fehler("Die geladene Datei ist beschädigt")
+        if nur is not None:
+            gefunden = {_passt(i.filename, nur) for i in z.infolist() if i.filename.lower().endswith(AUDIO)}
+            if not all(t in gefunden for t in nur):
+                nur = None
         os.makedirs(ziel, exist_ok=True)
         benutzt = set()
         for info in z.infolist():
             if info.is_dir():
+                continue
+            if nur is not None and info.filename.lower().endswith(AUDIO) and not _passt(info.filename, nur):
                 continue
             name = _sauber(os.path.basename(info.filename.replace("\\", "/")), 150)
             stamm, endung = os.path.splitext(name)
@@ -521,7 +656,7 @@ def _auspacken(zip_pfad, ziel):
             with z.open(info) as q, open(os.path.join(ziel, name), "wb") as zf:
                 shutil.copyfileobj(q, zf, 1 << 20)
             n += 1
-    return n
+    return nur
 
 
 def _hat_musik(ordner):
@@ -531,8 +666,9 @@ def _hat_musik(ordner):
         return False
 
 
-def laden(e, fmt, netz):
-    """Einen Kauf laden und in den Musik-Ordner legen. → (Pfad relativ zum Musik-Ordner, benutztes Format)"""
+def laden(e, fmt, netz, nur=None, vorher=None):
+    """Einen Kauf laden und in den Musik-Ordner legen. nur = nur diese Titel des Albums behalten (für Playlists);
+    vorher = der bisherige Merk-Eintrag dieses Kaufs. → (Pfad relativ zum Musik-Ordner, Format, behaltene Titel oder None)"""
     adresse, fmt = _datei_adresse(netz, e, fmt)
     os.makedirs(TEIL, exist_ok=True)
     tmp = os.path.join(TEIL, f"{e['id']}.teil")
@@ -572,20 +708,31 @@ def laden(e, fmt, netz):
         kuenstler = _sauber(e["kuenstler"])
         if zipfile.is_zipfile(tmp):
             ziel = os.path.join(MUSIK, kuenstler, _sauber(e["titel"]))
-            if _hat_musik(ziel):                      # dasselbe Album liegt schon da (anderes Format) → daneben
+            teil_da = bool(vorher and vorher.get("teil") and vorher.get("format") == fmt
+                           and os.path.isdir(os.path.join(MUSIK, vorher.get("pfad", "\0"))))
+            if teil_da:                               # ein Teil dieses Albums liegt schon da → ergänzen bzw. ersetzen
+                ziel = os.path.join(MUSIK, vorher["pfad"])
+            elif _hat_musik(ziel):                    # dasselbe Album liegt schon da (anderes Format) → daneben
                 ziel += f" ({fmt})"
             melden(text=f"Packe aus: {e['kuenstler']} – {e['titel']}")
             neu = ziel + ".neu"
             shutil.rmtree(neu, ignore_errors=True)
-            _auspacken(tmp, neu)
-            shutil.rmtree(ziel, ignore_errors=True)
-            os.replace(neu, ziel)
+            behalten = _auspacken(tmp, neu, nur)
+            if behalten is not None and teil_da:      # weitere Titel zu den schon vorhandenen legen
+                for f in os.listdir(neu):
+                    os.replace(os.path.join(neu, f), os.path.join(ziel, f))
+                shutil.rmtree(neu, ignore_errors=True)
+                behalten = sorted(set(behalten) | set(vorher.get("titel_roh") or []))
+            else:
+                shutil.rmtree(ziel, ignore_errors=True)
+                os.replace(neu, ziel)
+            return os.path.relpath(ziel, MUSIK), fmt, behalten
         else:                                         # ein einzelner Titel kommt als Datei
             endung = os.path.splitext(info.get("name") or "")[1] or "." + FORMATE[fmt][1]
             os.makedirs(os.path.join(MUSIK, kuenstler), exist_ok=True)
             ziel = os.path.join(MUSIK, kuenstler, _sauber(f"{e['kuenstler']} - {e['titel']}", 150) + endung)
             shutil.move(tmp, ziel)
-        return os.path.relpath(ziel, MUSIK), fmt
+        return os.path.relpath(ziel, MUSIK), fmt, None
     finally:
         try:
             os.remove(tmp)
@@ -624,9 +771,11 @@ def arbeiten():
         try:
             if not e or not e.get("laden"):
                 raise Fehler("nicht mehr in der Sammlung – Sammlung neu holen")
-            pfad, fmt = laden(e, a.get("format", "mp3-320"), netz)
             g = _lesen(GELADEN, {})
+            pfad, fmt, behalten = laden(e, a.get("format", "mp3-320"), netz, a.get("nur"), g.get(str(e["id"])))
             g[str(e["id"])] = {"format": fmt, "pfad": pfad, "zeit": int(time.time())}
+            if behalten is not None:                  # nur einzelne Titel des Albums (für eine Playlist)
+                g[str(e["id"])].update(teil=True, titel_roh=behalten, titel=sorted({norm(t) for t in behalten}))
             _schreiben(GELADEN, g)
             fertig += 1
         except Fehler as f:
