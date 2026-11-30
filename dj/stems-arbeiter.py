@@ -33,9 +33,9 @@ AUSGABE = os.path.join(MUSIK, "Stems")
 EINGANG = os.path.join(MUSIK, "Stems erzeugen")
 DB = os.path.join(DATEN, ".mixxx", "mixxxdb.sqlite")
 ZS_JSON = "/zynthian/zynthian-my-data/zynsimple/zynsimple.json"
-VENV = "/opt/zynsimple-stems/venv"
+VENV = os.environ.get("ZS_STEMS_VENV", "/opt/zynsimple-stems/venv")
 STATUS = "/tmp/zynsimple-stems.json"
-GEMERKT = os.path.join(DATEN, ".stems-erledigt.json")
+GEMERKT = os.environ.get("ZS_STEMS_GEMERKT", os.path.join(DATEN, ".stems-erledigt.json"))
 KISTE = "Stems vorbereiten"
 ENDUNGEN = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".aif", ".aiff", ".opus")
 # Farben der Spuren in Mixxx – ohne Blau
@@ -348,7 +348,7 @@ def gescheitert():
 _gemeldet = set()
 
 
-def fehler_melden(name, ex):
+def fehler_melden(name, ex, werkzeug=False):
     """Jeder neue Fehlergrund einmal als Bericht in den Diagnose-Ordner (geht mit den Meldungen an GitHub)."""
     grund = re.sub(r"\d+", "#", str(ex))[:120]
     if grund in _gemeldet:
@@ -360,8 +360,133 @@ def fehler_melden(name, ex):
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, time.strftime("stems-fehler-%Y-%m-%d_%H%M%S.txt")), "w", encoding="utf-8") as f:
             f.write(f"Stems für „{name}“ gescheitert: {time.strftime('%F %T')}\n{ex}\n\n{traceback.format_exc()}")
+            if werkzeug:
+                f.write("\n" + werkzeug_bericht() + "\n")
     except OSError:
         pass
+
+
+# ---------------------------------------------------------------------------------------------
+# Das Stem-Werkzeug selbst (Demucs + PyTorch in einer eigenen Python-Umgebung). Ist es unvollständig, scheitert
+# JEDER Titel auf dieselbe Weise – dann wird nicht die ganze Warteschlange als „gescheitert“ abgehakt, sondern
+# das Werkzeug einmal von selbst neu eingerichtet und danach weitergemacht.
+WERKZEUG_TEILE = ("demucs", "torch", "torchaudio")
+INSTALL_LOG = "/zynthian/zynthian-my-data/zynsimple/stems-install.log"
+BEFEHL = os.environ.get("ZS_DJ_BEFEHL", "/usr/local/bin/zynsimple-dj")
+WERKZEUG_FEHLER = re.compile(r"No module named|ModuleNotFoundError|ImportError|cannot import name|libtorch|"
+                             r"No such file or directory: .*/venv/|Exec format error|Illegal instruction", re.I)
+
+
+def werkzeug_ok():
+    """Sind Demucs und PyTorch in der Umgebung wirklich da? (ohne sie zu laden – dauert einen Wimpernschlag)"""
+    py = os.path.join(VENV, "bin", "python")
+    if not os.path.exists(py):
+        return False
+    probe = ("import importlib.util as u, sys; "
+             f"sys.exit(0 if all(u.find_spec(m) for m in {WERKZEUG_TEILE!r}) else 3)")
+    try:
+        return subprocess.run([py, "-c", probe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def ist_werkzeug_fehler(ex):
+    """Liegt der Fehler am Werkzeug (und nicht an diesem einen Titel)?"""
+    return bool(WERKZEUG_FEHLER.search(str(ex))) or not werkzeug_ok()
+
+
+def _aus(cmd, zeit=30):
+    try:
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=zeit)
+        return r.stdout.decode("utf-8", "replace").strip()
+    except (OSError, subprocess.SubprocessError) as ex:
+        return f"({ex})"
+
+
+def werkzeug_bericht():
+    """Alles, was man zur Fehlersuche am Werkzeug braucht – kommt in den Fehlerbericht."""
+    py = os.path.join(VENV, "bin", "python")
+    z = ["--- Stem-Werkzeug ---",
+         f"python: {py} -> {os.path.realpath(py)} · {_aus([py, '--version'])}",
+         f"System-Python: {_aus(['/usr/bin/python3', '--version'])}"]
+    try:
+        with open(os.path.join(VENV, "pyvenv.cfg"), encoding="utf-8") as f:
+            z.append("pyvenv.cfg: " + " | ".join(x.strip() for x in f if x.strip()))
+    except OSError as ex:
+        z.append(f"pyvenv.cfg: fehlt ({ex})")
+    for lib in sorted(glob.glob(os.path.join(VENV, "lib", "python*"))):
+        sp = os.path.join(lib, "site-packages")
+        try:
+            inhalt = sorted(os.listdir(sp))
+        except OSError:
+            inhalt = []
+        da = [m for m in WERKZEUG_TEILE if m in inhalt]
+        z.append(f"{sp}: {len(inhalt)} Einträge · vorhanden: {', '.join(da) or 'nichts vom Werkzeug'}")
+    z.append("Teile ladbar: " + _aus([py, "-c", "import importlib.util as u; print({m: bool(u.find_spec(m)) for m in "
+                                                  f"{WERKZEUG_TEILE!r}" + "})"]))
+    z.append("--- pip list (Auszug) ---")
+    z.append("\n".join(x for x in _aus([py, "-m", "pip", "list", "--disable-pip-version-check"], 60).splitlines()
+                       if re.match(r"(?i)(demucs|torch|torchaudio|numpy|soundfile|lameenc|julius|openunmix|dora|pip)\b", x)) or "(leer)")
+    z.append("--- Platz ---")
+    z.append(_aus(["df", "-h", "/", "/opt"]))
+    z.append("--- Einrichtungs-Protokoll (Ende) ---")
+    try:
+        with open(INSTALL_LOG, encoding="utf-8", errors="replace") as f:
+            z.append("".join(f.readlines()[-60:]).strip())
+    except OSError as ex:
+        z.append(f"(nicht lesbar: {ex})")
+    return "\n".join(z)
+
+
+def werkzeug_fehler_vergessen():
+    """Titel, die nur wegen des kaputten Werkzeugs als gescheitert gemerkt sind, kommen wieder dran."""
+    e = gemerkt()
+    weg = [k for k, v in e.items() if isinstance(v, dict) and v.get("fehler") and WERKZEUG_FEHLER.search(str(v["fehler"]))]
+    for k in weg:
+        del e[k]
+    if weg:
+        merken(e)
+    return len(weg)
+
+
+def reparatur_starten():
+    """Stem-Werkzeug neu einrichten (derselbe Weg wie der Knopf „Stem-Werkzeug einrichten“). Nicht im Auftritts-Modus."""
+    if os.path.exists(AUFTRITT):
+        return False
+    cmd = (["systemd-run", "--quiet", "--collect", "--no-block"] if shutil.which("systemd-run") else ["setsid"]) + [BEFEHL, "stems-einrichten"]
+    try:
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return True
+    except OSError:
+        return False
+
+
+def auf_werkzeug_warten(repariert, schlaf=120):
+    """Das Werkzeug ist kaputt: einmal von selbst neu einrichten, dann warten, bis es wieder da ist.
+    Liefert True, sobald es wieder geht (auch wenn der Nutzer selbst „einrichten“ getippt hat)."""
+    if repariert and werkzeug_ok():
+        # frisch eingerichtet, alle Teile da – und Demucs scheitert trotzdem: nicht im Minutentakt dagegen anrennen
+        schreiben(aktuell="", prozent=0.0, eta_s=None, werkzeug=False,
+                  fehler="Stem-Werkzeug startet nicht – ein Bericht ging an die Diagnose; nächster Versuch in 30 Minuten")
+        time.sleep(1 if os.environ.get("ZS_STEMS_TEST") else 1800)
+        return False
+    if not repariert and reparatur_starten():
+        text = "Stem-Werkzeug ist unvollständig – wird von selbst neu eingerichtet (≈ 1 GB, braucht Internet)"
+    elif os.path.exists(AUFTRITT):
+        text = "Stem-Werkzeug ist unvollständig – nach dem Auftritts-Modus „Stem-Werkzeug einrichten“ tippen"
+    else:
+        text = "Stem-Werkzeug ist unvollständig – „Stem-Werkzeug einrichten“ tippen (Grund steht im Fehlerbericht)"
+    schreiben(aktuell="", prozent=0.0, eta_s=None, fehler=text, werkzeug=False)
+    print(text, flush=True)
+    while True:
+        time.sleep(schlaf)
+        if werkzeug_ok():
+            n = werkzeug_fehler_vergessen()
+            schreiben(fehler=None, werkzeug=True)
+            print(f"Stem-Werkzeug ist wieder da – {n} Titel kommen noch einmal dran", flush=True)
+            return True
+        if os.environ.get("ZS_STEMS_TEST"):
+            return False
 
 
 # ---------------------------------------------------------------------------------------------
@@ -370,6 +495,8 @@ def main():
         schreiben(aktiv=False, fehler="Stem-Werkzeug fehlt – in den Einstellungen „Stems einrichten“ tippen")
         return
     erledigt_jetzt = []
+    repariert = False        # höchstens ein selbst gestarteter Reparaturversuch je Lauf des Dienstes
+    werkzeug_geprueft = False
     while True:
         if not einstellung_an():
             schreiben(pause=True, aktuell="", prozent=0.0, warteschlange=len(warteschlange()))
@@ -381,6 +508,16 @@ def main():
             continue
         kiste_aufraeumen(erledigt_jetzt)
         erledigt_jetzt = []
+        if not werkzeug_geprueft:
+            # einmal beim Start: geht das Werkzeug, kommen früher daran gescheiterte Titel wieder dran;
+            # geht es nicht, wird es repariert, bevor irgendein Titel angefasst wird
+            if werkzeug_ok():
+                werkzeug_fehler_vergessen()
+            else:
+                fehler_melden("(Prüfung beim Start)", RuntimeError("Stem-Werkzeug unvollständig"), werkzeug=True)
+                auf_werkzeug_warten(repariert)
+                repariert = True
+            werkzeug_geprueft = True
         q = warteschlange()
         schreiben(pause=False, warteschlange=len(q), aktuell="", prozent=0.0, eta_s=None, gescheitert=gescheitert())
         if not q:
@@ -404,6 +541,13 @@ def main():
                 os.remove(quelle)
         except Exception as ex:
             print("Fehler:", ex, flush=True)
+            if ist_werkzeug_fehler(ex):
+                # nicht der Titel ist schuld: nichts abhaken, Werkzeug reparieren, dann denselben Titel nochmal
+                fehler_melden(name, ex, werkzeug=True)
+                status["letzte"] = ([f"✕ Stem-Werkzeug: {str(ex)[:80]}"] + status["letzte"])[:5]
+                auf_werkzeug_warten(repariert)
+                repariert = True
+                continue
             e = gemerkt()
             e[schl] = {"fehler": str(ex)[:200], "t": int(time.time())}
             fehler_melden(name, ex)

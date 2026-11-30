@@ -269,7 +269,7 @@ def system(aktion):
 # ---------------------------------------------------------------------------------------------
 MIXXX26 = "/opt/mixxx-2.6/bin/mixxx"
 MIXXX26_LOG = os.environ.get("ZS_M26_LOG", "/zynthian/zynthian-my-data/zynsimple/mixxx26.log")   # auf der Karte: übersteht den Neustart
-STEMS_PY = "/opt/zynsimple-stems/venv/bin/python"
+STEMS_PY = os.path.join(os.environ.get("ZS_STEMS_VENV", "/opt/zynsimple-stems/venv"), "bin", "python")
 STEMS_INSTALL_LOG = "/zynthian/zynthian-my-data/zynsimple/stems-install.log"   # früher /tmp (zu klein, weg nach Neustart)
 STEMS_STATUS = "/tmp/zynsimple-stems.json"
 
@@ -370,7 +370,19 @@ def mixxx26_stand():
 
 
 def stems_bereit():
-    return os.path.exists(STEMS_PY)
+    """Eingerichtet heißt: Die Python-Umgebung ist da UND Demucs + PyTorch liegen darin – passend zu genau dem Python,
+    das die Umgebung benutzt. (Früher zählte nur die Datei „python“; ein halb eingerichtetes Werkzeug galt als fertig,
+    und jeder Titel scheiterte mit „No module named demucs“.)"""
+    if not os.path.exists(STEMS_PY):
+        return False
+    import re
+    lib = os.path.join(os.path.dirname(os.path.dirname(STEMS_PY)), "lib")
+    echt = os.path.basename(os.path.realpath(STEMS_PY))          # z. B. python3.13
+    try:
+        ordner = [echt] if re.fullmatch(r"python3\.\d+", echt) else os.listdir(lib)
+    except OSError:
+        return False
+    return any(all(os.path.isdir(os.path.join(lib, o, "site-packages", m)) for m in ("demucs", "torch")) for o in ordner)
 
 
 def stems_einrichten():

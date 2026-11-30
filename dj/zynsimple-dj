@@ -338,7 +338,8 @@ case "$1" in
         || fehler "Demucs startet nicht (Modell nicht ladbar – Internet?)"
       cp "$SRC/zynsimple-stems.service" /etc/systemd/system/zynsimple-stems.service
       systemctl daemon-reload
-      systemctl enable --now zynsimple-stems.service >/dev/null 2>&1
+      systemctl enable zynsimple-stems.service >/dev/null 2>&1
+      systemctl restart zynsimple-stems.service >/dev/null 2>&1
       rm -rf "$ZW"
       echo "FERTIG"
     } > "$SLOG" 2>&1

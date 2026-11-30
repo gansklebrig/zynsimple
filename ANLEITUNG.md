@@ -73,6 +73,20 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.74 – Stems: „jeder Titel scheitert“ behoben, Werkzeug repariert sich selbst
+
+- **Was los war:** Dem Stem-Werkzeug fehlte sein wichtigster Teil (Demucs). Die Zentrale zeigte trotzdem
+  „eingerichtet ✓“, weil sie nur nachsah, ob es den Ordner gibt – und der Dienst hakte Titel für Titel als gescheitert ab.
+- **„Eingerichtet ✓“ stimmt jetzt:** Es steht nur noch da, wenn Demucs und PyTorch wirklich vorhanden sind. Sonst
+  erscheint wieder der Knopf „≋ Stem-Werkzeug einrichten“.
+- **Repariert sich selbst:** Merkt der Dienst, dass das Werkzeug unvollständig ist, richtet er es einmal von selbst neu
+  ein (≈ 1 GB, braucht Internet; nicht im Auftritts-Modus) und macht danach weiter. In der Übersicht steht solange
+  „Stem-Werkzeug ist unvollständig – wird von selbst neu eingerichtet“.
+- **Nichts geht verloren:** Titel, die nur wegen des Werkzeugs gescheitert waren, kommen von selbst noch einmal dran.
+  Liegt es am Werkzeug, wird kein Titel mehr als gescheitert abgehakt.
+- **Besserer Bericht:** Der Fehlerbericht nennt jetzt, welches Python die Umgebung benutzt, was in ihr liegt und wie
+  die Einrichtung endete.
+
 ## Neu in Version 6.73 – Mixxx 2.6 kommt fertig gebaut von GitHub
 
 - **Kein stundenlanges Bauen mehr.** „Mixxx 2.6 einbauen“ (Zentrale → Stems, Handy-Seite oder am Zynthian unter
