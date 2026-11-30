@@ -347,17 +347,93 @@ def demucs_laufen(quelle, tmp, sekunden):
     return ordner
 
 
+# Stems am PC rechnen (dj/stems_pc.py, dj/pc/zynstems.py): der PC legt hier je Titel vier Spuren ab
+PC_EINGANG = os.environ.get("ZS_STEMS_PC", os.path.join(DATEN, ".stems-pc"))
+PC_AKTIV = os.environ.get("ZS_STEMS_PC_AKTIV", "/run/zynsimple-stems-pc")
+PC_AKTIV_S = 150
+
+
+def pc_aktiv():
+    """Meldet sich gerade ein PC, der die Stems rechnet? Dann rechnet der Zynthian nicht selbst."""
+    try:
+        return time.time() - os.path.getmtime(PC_AKTIV) < PC_AKTIV_S
+    except OSError:
+        return False
+
+
+def pc_fertige():
+    """Vom PC abgelieferte Titel: [(Ordner, Auftrag)] – älteste zuerst."""
+    erg = []
+    try:
+        namen = sorted(os.listdir(PC_EINGANG))
+    except OSError:
+        return erg
+    for h in namen:
+        ordner = os.path.join(PC_EINGANG, h)
+        if not os.path.exists(os.path.join(ordner, "fertig")):
+            continue
+        try:
+            with open(os.path.join(ordner, "auftrag.json"), encoding="utf-8") as f:
+                erg.append((ordner, json.load(f)))
+        except (OSError, ValueError):
+            shutil.rmtree(ordner, ignore_errors=True)
+    return sorted(erg, key=lambda x: x[1].get("t", 0))
+
+
+def pc_eingang_abarbeiten(erledigt_jetzt):
+    """Einen vom PC gelieferten Titel zur Stem-Datei zusammenbauen. → True, wenn einer bearbeitet wurde."""
+    fertige = pc_fertige()
+    if not fertige:
+        return False
+    ordner, auftrag = fertige[0]
+    quelle, schl = auftrag.get("quelle", ""), auftrag.get("schluessel", "")
+    name = os.path.basename(quelle)
+    e = gemerkt()
+    try:
+        if not os.path.isfile(quelle) or schluessel(quelle) != schl:
+            return True                                   # Titel inzwischen geändert oder weg → Lieferung verwerfen
+        schreiben(pause=False, grund="", aktuell=name, prozent=99.0, eta_s=5, fehler=None)
+        t0 = time.monotonic()
+        ziel = stem_packen(quelle, [os.path.join(ordner, n + ".flac") for n in DEMUCS_NAMEN])
+        e[schl] = {"ziel": ziel, "t": int(time.time()), "sek": int(time.monotonic() - t0), "pc": auftrag.get("wer") or True}
+        status["fertig_heute"] += 1
+        status["letzte"] = ([f"✓ {name} (vom PC)"] + status["letzte"])[:5]
+        erledigt_jetzt.append(quelle)
+        if quelle.startswith(EINGANG + os.sep):
+            os.remove(quelle)
+    except Exception as ex:
+        print("PC-Lieferung:", ex, flush=True)
+        e[schl] = {"fehler": str(ex)[:200], "t": int(time.time())}
+        fehler_melden(name, ex)
+        status["letzte"] = ([f"✕ {name} (vom PC): {str(ex)[:70]}"] + status["letzte"])[:5]
+        schreiben(fehler=f"{name}: {ex}")
+    finally:
+        shutil.rmtree(ordner, ignore_errors=True)
+    merken(e)
+    schreiben(aktuell="", prozent=0.0, eta_s=None)
+    return True
+
+
 def stem_bauen(quelle):
-    os.makedirs(AUSGABE, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="zs-stems-", dir=DATEN)
     try:
         sek = dauer(quelle)
         ordner = demucs_laufen(quelle, tmp, sek)
         spuren = [os.path.join(ordner, n + ".wav") for n in DEMUCS_NAMEN]
+        schreiben(prozent=99.0, eta_s=5)
+        return stem_packen(quelle, spuren)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def stem_packen(quelle, spuren):
+    """Original + vier Spuren (WAV vom Zynthian oder FLAC vom PC) zur Stem-Datei für Mixxx zusammenbauen."""
+    os.makedirs(AUSGABE, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix="zs-stems-", dir=DATEN)
+    try:
         for s in spuren:
             if not os.path.exists(s):
                 raise RuntimeError(f"Spur fehlt: {os.path.basename(s)}")
-        schreiben(prozent=99.0, eta_s=5)
         ziel = ziel_fuer(quelle)
         zwischen = os.path.join(tmp, "stem.mp4")
         cmd = ["nice", "-n", "19", "ffmpeg", "-v", "error", "-y", "-i", quelle]
@@ -530,23 +606,32 @@ def auf_werkzeug_warten(repariert, schlaf=120):
 
 # ---------------------------------------------------------------------------------------------
 def main():
-    if not os.path.exists(os.path.join(VENV, "bin", "python")):
-        schreiben(aktiv=False, fehler="Stem-Werkzeug fehlt – in den Einstellungen „Stems einrichten“ tippen")
-        return
     erledigt_jetzt = []
     repariert = False        # höchstens ein selbst gestarteter Reparaturversuch je Lauf des Dienstes
     werkzeug_geprueft = False
     while True:
-        if not einstellung_an():
-            schreiben(pause=True, grund=warum_pause(), aktuell="", prozent=0.0, warteschlange=len(warteschlange()))
-            time.sleep(30)
-            continue
         if dj_laeuft():
             schreiben(pause=True, grund=warum_pause())
             time.sleep(15)
             continue
+        if pc_eingang_abarbeiten(erledigt_jetzt):         # was der PC gerechnet hat, geht vor – und braucht kein Stem-Werkzeug
+            continue
         kiste_aufraeumen(erledigt_jetzt)
         erledigt_jetzt = []
+        if pc_aktiv():                                    # ein PC rechnet: der Zynthian schont sich
+            schreiben(aktiv=True, pause=True, grund="der PC rechnet die Stems", aktuell="", prozent=0.0,
+                      warteschlange=len(warteschlange()))
+            time.sleep(20)
+            continue
+        if not os.path.exists(os.path.join(VENV, "bin", "python")):
+            schreiben(aktiv=False, pause=False, aktuell="",
+                      fehler="Stem-Werkzeug fehlt – in den Einstellungen „Stems einrichten“ tippen (oder die Stems am PC rechnen)")
+            time.sleep(30)
+            continue
+        if not einstellung_an():
+            schreiben(pause=True, grund=warum_pause(), aktuell="", prozent=0.0, warteschlange=len(warteschlange()))
+            time.sleep(30)
+            continue
         if not werkzeug_geprueft:
             # einmal beim Start: geht das Werkzeug, kommen früher daran gescheiterte Titel wieder dran;
             # geht es nicht, wird es repariert, bevor irgendein Titel angefasst wird

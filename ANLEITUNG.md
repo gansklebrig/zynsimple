@@ -73,6 +73,32 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.80 – Stems am PC rechnen (Windows)
+
+Das Trennen eines Titels dauert auf dem Zynthian 10–20 Minuten. Ein PC – am besten mit NVIDIA-Grafikkarte – schafft
+das viel schneller. Dafür gibt es jetzt ein kleines Programm für Windows.
+
+- **Holen:** Zentrale → Übersicht → Karte „Stems“ → **„🖥 Stems am PC rechnen (Windows)“**. Es lädt die Datei
+  `Zynthian-Stems.bat`. Irgendwo ablegen (z. B. Desktop) und doppelklicken. Fragt Windows nach („Der Computer wurde
+  durch Windows geschützt“): „Weitere Informationen“ → „Trotzdem ausführen“.
+- **Erster Start:** Das Programm richtet sich selbst ein – Python, PyTorch für die Grafikkarte, Demucs. Das sind mehrere
+  GB und dauert 5–20 Minuten. Bricht es ab, einfach noch einmal starten: es geht dort weiter. Die geladenen
+  Installationsdateien räumt es danach selbst weg. Alles liegt in `%LOCALAPPDATA%\ZynStems` (zum Entfernen: Ordner löschen).
+- **Danach:** Fenster offen lassen. Es holt Titel aus der Stems-Warteschlange (Zentrale → Musik → „≋ Stems erzeugen“
+  oder „Ganze Bibliothek in Stems zerlegen“), trennt sie und schickt vier Spuren zurück. Der Zynthian baut daraus
+  dieselbe Stem-Datei wie sonst. Ist nichts zu tun, wartet es.
+- **Der Zynthian schont sich:** Solange der PC sich meldet, rechnet der Zynthian selbst keine Stems („der PC rechnet die
+  Stems“). Ist der PC aus, macht er nach gut zwei Minuten wie gewohnt allein weiter. Das Stem-Werkzeug auf dem Zynthian
+  braucht man dafür nicht einmal.
+- **Rücksicht wie überall:** Im Auftritts-Modus, bei „❚❚ Pausieren“ und solange am Zynthian gespielt wird, bekommt der PC
+  keine Titel; fertige Lieferungen baut der Zynthian zusammen, sobald Ruhe ist.
+- **Updates von selbst:** Der Starter holt das Programm bei jedem Start frisch vom Zynthian. Kommt mit einem
+  Zynthian-Update eine neue Fassung, erneuert sich das laufende Programm selbst.
+- **Ohne NVIDIA-Karte** rechnet es am Prozessor – geht, dauert länger. Reicht der Grafikspeicher für einen sehr langen
+  Titel nicht, rechnet es diesen einen am Prozessor.
+- Hat der Zynthian eine neue Adresse, fragt das Programm danach und merkt sie sich. Ist in der Zentrale eine PIN
+  gesetzt, fragt es einmal danach.
+
 ## Neu in Version 6.79 – Die Gans arbeitet einen Stapel ab
 
 - **Links neben der Gans liegt ein Stapel Alben.** Jedes Mal nimmt sie das oberste, reicht es in die andere Hand, legt die

@@ -217,6 +217,11 @@
             <button id="st-mixxx26" hidden>◆ Mixxx 2.6 einbauen</button>
             <button data-geh="musik">Titel auswählen → „≋ Stems erzeugen“</button>
           </div>
+          <div class="reihe" style="margin-top:8px"><a href="/starter/stems"><button title="Lädt Zynthian-Stems.bat – doppelklicken, den Rest macht es selbst">🖥 Stems am PC rechnen (Windows)</button></a>
+            <span class="klein" id="stems-pc"></span></div>
+          <div class="klein">Am PC geht das Trennen viel schneller als am Zynthian (am besten mit NVIDIA-Grafikkarte). Die geladene Datei
+            starten: Sie richtet beim ersten Mal alles ein (mehrere GB), holt dann die Titel aus der Warteschlange und schickt die Spuren zurück.
+            Solange sie läuft, rechnet der Zynthian nicht selbst.</div>
           <div class="klein">Stems brauchen das Stem-Werkzeug (≈ 1 GB) und Mixxx 2.6. Mit Stems regeln im DJ-Pult Höhen, Mitten,
             Tiefen die Spuren Gesang, Melodie und Bass.</div>
         </div>
@@ -721,7 +726,8 @@ async function statusLaden() {
     $("#platte").classList.toggle("knapp", frei < 3e9); $("#platte i").style.width = (anteil * 100).toFixed(1) + "%";
     $("#platte-t").textContent = `${gr(frei)} frei von ${gr(p.gesamt)}`;
   }
-  const s = ST.stems, a = ST.analyse, hp = ST.hand_pause;
+  const s = ST.stems, a = ST.analyse, hp = ST.hand_pause, pc = ST.stems_pc;
+  $("#stems-pc").textContent = pc && pc.aktiv ? `● ${pc.wer || "PC"} rechnet mit` + (pc.beim_pc ? ` · ${pc.beim_pc} Titel dort` : "") + (pc.abgeliefert ? ` · ${pc.abgeliefert} warten aufs Zusammenbauen` : "") : "";
   const hpText = hp ? "❚❚ von dir pausiert" + (hp.bis ? " bis " + new Date(hp.bis * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "") : "";
   $("#an-pause").textContent = hp ? "▶ Weitermachen" : "❚❚ Pausieren";
   $("#an-pause").classList.toggle("haupt", !!hp);

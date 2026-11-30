@@ -37,6 +37,7 @@ import speicher  # noqa: E402
 import zentrale_extra as extra  # noqa: E402   Tasten, Sichern, Protokoll, Dauertest
 import bandcamp as bc  # noqa: E402          Bandcamp-Abgleich (Netz-Befehle laufen als eigener Prozess)
 import wlan  # noqa: E402                    WLAN-Netze verwalten (nmcli)
+import stems_pc  # noqa: E402                Stems am PC rechnen lassen (dj/pc/zynstems.py)
 
 WWW = os.path.join(HIER, "www")
 ZS_DIR = os.path.dirname(HIER)
@@ -175,6 +176,10 @@ def status():
     except Exception:
         pass
     d["nacht_analyse"] = os.path.exists(NACHT)
+    try:
+        d["stems_pc"] = stems_pc.stand()
+    except Exception:
+        d["stems_pc"] = None
     bis = hand_pause()
     d["hand_pause"] = None if bis is None else {"bis": bis}
     try:
@@ -1939,6 +1944,12 @@ STARTER = {
                 "2>nul || start http://{h}:{p}/\r\n"),
     "mac": ("Zynthian-Zentrale.command", "#!/bin/sh\nopen -na 'Google Chrome' --args --app=http://{h}:{p}/ 2>/dev/null "
             "|| open http://{h}:{p}/\n"),
+    # Stems am PC: der Starter holt bei jedem Start das eigentliche Programm frisch vom Zynthian (dj/pc/)
+    "stems": ("Zynthian-Stems.bat", "@echo off\r\ntitle Zynthian-Stems\r\nset \"ZS=%LOCALAPPDATA%\\ZynStems\"\r\n"
+              "set \"ADR={h}:{p}\"\r\nif not exist \"%ZS%\" mkdir \"%ZS%\"\r\ncd /d \"%ZS%\"\r\n"
+              "curl -fsS -m 20 -o lauf.cmd.neu \"http://%ADR%/pc/lauf.cmd\" && move /y lauf.cmd.neu lauf.cmd >nul\r\n"
+              "if not exist lauf.cmd (\r\n  echo Der Zynthian ist unter %ADR% nicht erreichbar. Bitte einschalten und noch einmal starten.\r\n"
+              "  pause\r\n  exit /b 1\r\n)\r\ncall lauf.cmd %ADR%\r\n"),
     "linux": ("zynthian-zentrale.desktop", "[Desktop Entry]\nType=Application\nName=Zynthian-Zentrale\n"
               "Exec=sh -c 'chromium --app=http://{h}:{p}/ || google-chrome --app=http://{h}:{p}/ || xdg-open http://{h}:{p}/'\n"
               "Icon=audio-x-generic\n"),
@@ -2043,6 +2054,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.antwort(200, f.read(), "text/html; charset=utf-8")
             if p in ("/manifest.webmanifest", "/zentrale-icon.svg"):
                 return self.seite(p.lstrip("/"))
+            if p in ("/pc/zynstems.py", "/pc/lauf.cmd"):          # das Programm „Stems am PC“ (nichts Geheimes, darum ohne PIN)
+                with open(os.path.join(stems_pc.PC_ORDNER, p.split("/")[-1]), "rb") as f:
+                    return self.antwort(200, f.read(), "application/octet-stream")
             if p.startswith("/starter/"):
                 art = p.split("/")[-1]
                 if art not in STARTER:
@@ -2059,6 +2073,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, stems_stand())
             if p == "/api/bandcamp":
                 return self.antwort(200, bandcamp_stand(q.get("sammlung", [""])[0] == "1"))
+            if p == "/api/stems/pc/naechster":
+                return self.antwort(200, stems_pc.naechster(q.get("wer", [""])[0]))
+            if p == "/api/stems/pc/quelle":
+                return self.datei_senden(stems_pc.quelle(q.get("auftrag", [""])[0]))
             if p == "/api/wlan":
                 return self.antwort(200, wlan.stand(q.get("suchen", [""])[0] == "1"))
             if p == "/api/musik":
@@ -2139,6 +2157,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": stems_auftrag(d.get("pfade") or [])})
             if p == "/api/bandcamp":
                 return self.antwort(200, {"ok": True, "text": bandcamp_befehl(d)})
+            if p == "/api/stems/pc/abgeben":
+                return self.antwort(200, {"ok": True, "text": stems_pc.abgeben(str(d.get("auftrag", "")), str(d.get("grund", "")))})
             if p == "/api/wlan":
                 return self.antwort(200, {"ok": True, "text": wlan_befehl(d)})
             if p == "/api/analyse":
@@ -2220,6 +2240,36 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(400, {"fehler": str(e)})
             except Exception as e:
                 return self.antwort(500, {"fehler": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/stems/pc/spur":                       # eine vom PC gerechnete Spur (FLAC)
+            if not self.erlaubt():
+                return self.antwort(401, {"fehler": "pin"})
+            ziel = None
+            try:
+                q = parse_qs(u.query)
+                h = q.get("auftrag", [""])[0]
+                ziel = stems_pc.spur_ziel(h, q.get("spur", [""])[0])
+                n = int(self.headers.get("Content-Length") or -1)
+                if n <= 0 or n > stems_pc.SPUR_MAX:
+                    raise ValueError("Die Spur ist leer oder zu groß")
+                with open(ziel + ".teil", "wb") as f:
+                    while n > 0:
+                        s = self.rfile.read(min(1024 * 1024, n))
+                        if not s:
+                            raise ValueError("Die Übertragung brach ab")
+                        f.write(s)
+                        n -= len(s)
+                os.replace(ziel + ".teil", ziel)
+                fertig = stems_pc.spur_fertig(h)
+                if fertig:                                       # der Stem-Dienst baut die Datei (läuft er nicht, anstoßen)
+                    subprocess.call(["systemctl", "start", "--no-block", "zynsimple-stems"], stderr=subprocess.DEVNULL)
+                return self.antwort(200, {"ok": True, "fertig": fertig})
+            except ValueError as e:
+                return self.antwort(400, {"fehler": str(e)})
+            except Exception as e:
+                return self.antwort(500, {"fehler": f"{type(e).__name__}: {e}"})
+            finally:
+                if ziel and os.path.exists(ziel + ".teil"):
+                    os.remove(ziel + ".teil")
         if u.path != "/api/upload":
             return self.antwort(404, {"fehler": "nicht gefunden"})
         if not self.erlaubt():
