@@ -114,6 +114,25 @@ with open(os.path.join(HIER, "..", "dj", "www", "zentrale.html"), encoding="utf-
     seite = f.read()
 soll('id="an-pause"' in seite and "pause-60" in seite, "Pause: Knopf in der Seite")
 
+# ---- Bandcamp und WLAN: Seiten da, ohne Anmeldung bzw. ohne NetworkManager klare Auskunft statt Fehler ----
+z.bc.ORDNER = os.path.join(T, "bc")
+for n_ in ("KONTO", "SAMMLUNG", "AUFTRAEGE", "GELADEN", "STAND", "SPERRE", "TEIL"):
+    setattr(z.bc, n_, os.path.join(z.bc.ORDNER, os.path.basename(getattr(z.bc, n_))))
+z.bc.MUSIK = M
+b = get("/api/bandcamp?sammlung=1")
+soll(b["konto"]["angemeldet"] is False and b["sammlung"]["gesamt"] == 0 and "flac" in b["formate"], "Bandcamp: Stand ohne Anmeldung")
+soll("anmelden" in post("/api/bandcamp", {"was": "laden", "ids": [1]}).get("fehler", ""), "Bandcamp: laden ohne Anmeldung → Hinweis")
+soll("identity" in post("/api/bandcamp", {"was": "anmelden", "keks": "quatsch"}).get("fehler", ""), "Bandcamp: Unsinn als Keks abgelehnt")
+soll(not os.path.exists(z.bc.KONTO), "Bandcamp: nichts gespeichert")
+z.wlan.da = lambda: False
+soll(get("/api/wlan")["da"] is False, "WLAN: ohne NetworkManager klare Auskunft")
+z.wlan.da = lambda: True
+z.wlan._nm = lambda *a, zeit=20: (0, "Heim:uuid-1:802-11-wireless:yes:3:yes\n") if a[-2:] == ("con", "show") else (0, "Heim\ninfrastructure\n0\n")
+w = get("/api/wlan")
+soll(w["da"] and w["netze"][0]["name"] == "Heim" and w["netze"][0]["hartnaeckig"], "WLAN: gespeicherte Netze")
+soll("gerade verbunden" in post("/api/wlan", {"was": "loeschen", "netz": "uuid-1"}).get("fehler", ""), "WLAN: verbundenes Netz bleibt")
+soll(all(x in seite for x in ('id="s-bandcamp"', 'id="s-wlan"', 'data-s="bandcamp"', 'data-s="wlan"')), "Bandcamp und WLAN: Seiten in der Zentrale")
+
 m = get("/api/musik")
 soll(m["gesamt"] == 3 and any(t.get("neu") for t in m["titel"]), "Musik: 2 bekannte + 1 neue Datei")
 soll(get("/api/musik?q=lied%202")["gesamt"] == 1, "Suche")

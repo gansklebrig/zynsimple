@@ -35,6 +35,8 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 import speicher  # noqa: E402
 import zentrale_extra as extra  # noqa: E402   Tasten, Sichern, Protokoll, Dauertest
+import bandcamp as bc  # noqa: E402          Bandcamp-Abgleich (Netz-Befehle laufen als eigener Prozess)
+import wlan  # noqa: E402                    WLAN-Netze verwalten (nmcli)
 
 WWW = os.path.join(HIER, "www")
 ZS_DIR = os.path.dirname(HIER)
@@ -824,6 +826,129 @@ def analyse_befehl(was):
     if speicher._mixxx_laeuft() and was != "nacht-aus":
         text += " · gerade ist das DJ-Pult offen – los geht es, sobald es zu ist"
     return text
+
+
+# ---- Bandcamp: eigene Sammlung durchsuchen, mit dem Zynthian abgleichen, Ausgewähltes im Wunschformat laden ----
+BC_SKRIPT = os.path.join(HIER, "bandcamp.py")
+_bc = {"faden": None, "lader": None}
+
+
+def _bc_aufruf(was, zeit=3600):
+    """Einen Netz-Befehl von bandcamp.py ausführen (eigener Prozess, niedrige Priorität) → dessen Antwort."""
+    try:
+        r = subprocess.run(["nice", "-n", "15", bc.python(), BC_SKRIPT, was], capture_output=True, text=True, timeout=zeit)
+        return json.loads((r.stdout or "").strip().splitlines()[-1])
+    except Exception as e:
+        return {"ok": False, "fehler": f"{type(e).__name__}: {e}"}
+
+
+def _bc_kette(*schritte):
+    """Mehrere Befehle nacheinander im Hintergrund; der Stand steht in bc.stand(). Nur eine Kette zugleich."""
+    if _bc["faden"] is not None and _bc["faden"].is_alive():
+        raise ValueError("Bandcamp arbeitet gerade – einen Moment")
+
+    def lauf():
+        for s in schritte:
+            if s == "einrichten":
+                if not bc.stand().get("umgebung"):
+                    _bc_aufruf("einrichten", zeit=1500)        # scheitert das, wird es ohne versucht
+                continue
+            a = _bc_aufruf(s)
+            if not a.get("ok"):
+                if a.get("abgewiesen") and not bc.stand().get("umgebung") and "einrichten" not in schritte:
+                    _bc_aufruf("einrichten", zeit=1500)
+                    a = _bc_aufruf(s)
+                if not a.get("ok"):
+                    return
+    _bc["faden"] = threading.Thread(target=lauf, name="bandcamp", daemon=True)
+    _bc["faden"].start()
+
+
+def bandcamp_lader_starten():
+    """Die Warteschlange abarbeiten lassen (falls etwas wartet und nicht schon geladen wird)."""
+    if os.path.exists(AUFTRITT) or not bc.konto()["angemeldet"] or not bc.stand()["wartend"] or bc.lader_laeuft():
+        return False
+    if _bc["lader"] is not None and _bc["lader"].poll() is None:
+        return False
+    _bc["lader"] = subprocess.Popen(["nice", "-n", "15", bc.python(), BC_SKRIPT, "arbeiten"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
+
+
+def _bibliothek_alben():
+    try:
+        con = _db()
+        if con is None:
+            return []
+        rows = con.execute("SELECT DISTINCT IFNULL(artist, ''), IFNULL(album, '') FROM library WHERE mixxx_deleted = 0 "
+                           "UNION SELECT DISTINCT IFNULL(album_artist, ''), IFNULL(album, '') FROM library "
+                           "WHERE mixxx_deleted = 0").fetchall()
+        con.close()
+        return rows
+    except Exception:
+        return []
+
+
+def bandcamp_stand(mit_sammlung=False):
+    d = {"konto": bc.konto(), "stand": bc.stand(), "formate": {k: v[0] for k, v in bc.FORMATE.items()},
+         "auftritt": os.path.exists(AUFTRITT), "arbeitet": _bc["faden"] is not None and _bc["faden"].is_alive()}
+    try:
+        d["frei"] = shutil.disk_usage(MUSIK if os.path.isdir(MUSIK) else DATEN).free
+    except OSError:
+        d["frei"] = 0
+    if mit_sammlung:
+        d["sammlung"] = bc.sammlung(_bibliothek_alben())
+    return d
+
+
+def bandcamp_befehl(d):
+    was = str(d.get("was", ""))
+    if was == "anmelden":
+        bc.konto_speichern(d.get("keks", ""))
+        _bc_kette("einrichten", "pruefen", "sammlung")
+        return "Anmeldung wird geprüft, danach wird deine Sammlung geholt …"
+    if was == "abmelden":
+        bc.abmelden()
+        return "Abgemeldet – der Anmelde-Keks ist vom Zynthian gelöscht. Geladene Musik bleibt."
+    if not bc.konto()["angemeldet"]:
+        raise ValueError("Erst bei Bandcamp anmelden")
+    if was == "neu":
+        _bc_kette("sammlung")
+        return "Sammlung wird neu geholt …"
+    if was == "format":
+        bc.format_merken(str(d.get("format", "")))
+        return "✓ Format gemerkt"
+    if was == "laden":
+        if os.path.exists(AUFTRITT):
+            raise ValueError("Im Auftritts-Modus wird nichts geladen – erst den Auftritts-Modus ausschalten")
+        fmt = str(d.get("format") or bc.konto()["format"])
+        n = bc.einreihen(d.get("ids") or [], fmt)
+        bc.format_merken(fmt)
+        bandcamp_lader_starten()
+        if not n:
+            return "Nichts Neues eingereiht (schon in der Warteschlange oder ohne Download)"
+        return f"✓ {n} eingereiht ({fmt}) – wird nacheinander geladen" + (
+            " · gerade wird gespielt, es geht danach los" if bc.wird_gespielt() else "")
+    if was == "weiter":
+        return "Es geht weiter" if bandcamp_lader_starten() else "Es wartet nichts – oder es wird schon geladen"
+    if was == "leeren":
+        return f"Warteschlange geleert ({bc.warteschlange_leeren()} gestrichen) – der laufende Kauf wird noch fertig"
+    raise ValueError("unbekannt")
+
+
+def wlan_befehl(d):
+    was = str(d.get("was", ""))
+    if was == "eintragen":
+        return wlan.eintragen(d.get("name", ""), d.get("passwort", ""))
+    if was == "bevorzugen":
+        return wlan.bevorzugen(str(d.get("netz", "")))
+    if was == "hartnaeckig":
+        return wlan.hartnaeckig()
+    if was == "loeschen":
+        return wlan.loeschen(str(d.get("netz", "")))
+    if was == "verbinden":
+        return wlan.verbinden(str(d.get("netz", "")))
+    raise ValueError("unbekannt")
 
 
 def _dj_modul():
@@ -1857,6 +1982,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, status())
             if p == "/api/stems":
                 return self.antwort(200, stems_stand())
+            if p == "/api/bandcamp":
+                return self.antwort(200, bandcamp_stand(q.get("sammlung", [""])[0] == "1"))
+            if p == "/api/wlan":
+                return self.antwort(200, wlan.stand(q.get("suchen", [""])[0] == "1"))
             if p == "/api/musik":
                 return self.antwort(200, musik(q.get("q", [""])[0], q.get("sort", ["az"])[0], int(q.get("start", ["0"])[0]),
                                                int(q.get("limit", ["200"])[0]), q.get("ordner", [""])[0], q.get("kiste", [""])[0],
@@ -1933,6 +2062,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": verschieben(d.get("pfade") or [], d.get("ziel", ""))})
             if p == "/api/musik/stems":
                 return self.antwort(200, {"ok": True, "text": stems_auftrag(d.get("pfade") or [])})
+            if p == "/api/bandcamp":
+                return self.antwort(200, {"ok": True, "text": bandcamp_befehl(d)})
+            if p == "/api/wlan":
+                return self.antwort(200, {"ok": True, "text": wlan_befehl(d)})
             if p == "/api/analyse":
                 return self.antwort(200, {"ok": True, "text": analyse_befehl(d.get("was", ""))})
             if p == "/api/stems":
@@ -2101,6 +2234,9 @@ def main():
     port = int(einstellungen().get("zentrale_port", 8091))
     os.makedirs(MUSIK, exist_ok=True)
     extra.auto_sicherung_faden()
+    t = threading.Timer(90, lambda: bandcamp_lader_starten())     # abgebrochene Bandcamp-Downloads fortsetzen
+    t.daemon = True
+    t.start()
     srv = ThreadingHTTPServer(("", port), Handler)
     srv.daemon_threads = True
     print(f"Zynthian-Zentrale: http://{socket.gethostname()}.local:{port}/", flush=True)

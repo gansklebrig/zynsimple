@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Prüft den Bandcamp-Abgleich gegen ein nachgestelltes Bandcamp (ohne Internet): anmelden, Sammlung holen,
+Abgleich mit dem Musik-Ordner, laden im Wunschformat, auspacken, Warteschlange, Auftritts-Modus, Abweisung."""
+import html
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+T = tempfile.mkdtemp()
+fehler = 0
+
+
+def pruef(text, ok):
+    global fehler
+    print(("ok   " if ok else "FEHLER ") + text)
+    fehler += 0 if ok else 1
+
+
+def zip_bytes(namen):
+    p = io.BytesIO()
+    with zipfile.ZipFile(p, "w") as z:
+        for n in namen:
+            z.writestr(n, b"ton" * 100)
+    return p.getvalue()
+
+
+KAEUFE = [   # (id, art, künstler, titel, hat download)
+    (1, "album", "Die Gänse", "Federlesen", True), (2, "track", "Die Gänse", "Schnatter/Tanz?", True),
+    (3, "album", "Vinyl Only", "Nur Platte", False), (4, "album", "Schon Da", "Altes Album", True),
+    (5, "album", "Bindestrich", "Im Ordner", True),
+]
+gesehen = {"kekse": [], "anfragen": 0}
+
+
+class Bandcamp(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def aus(self, code, roh, typ="text/html", kopf=None):
+        self.send_response(code)
+        self.send_header("Content-Type", typ)
+        self.send_header("Content-Length", str(len(roh)))
+        for k, v in (kopf or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(roh)
+
+    def keks(self):
+        k = self.headers.get("Cookie", "")
+        gesehen["kekse"].append((self.path.split("?")[0], k))
+        return k
+
+    def do_GET(self):
+        gesehen["anfragen"] += 1
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        k = self.keks()
+        if "AUTOMAT" in k:
+            return self.aus(200, b"<html><title>Client Challenge</title><script src='/_fs-ch-1/x.js'></script></html>")
+        if u.path == "/api/fan/2/collection_summary":
+            ok = "identity=GUTER%09KEKS%7Bxyz%7D" in k
+            return self.aus(200, json.dumps({"fan_id": 77 if ok else None, "collection_summary": {"username": "gans"} if ok else None}).encode(),
+                            "application/json")
+        if u.path == "/":
+            return self.aus(200, b"<html><div id=\"HomepageApp\" data-blob=\"" + html.escape(json.dumps({"pageContext": {"identity": None}})).encode() + b"\"></div></html>")
+        if u.path == "/download/album":
+            i = int(q["id"][0])
+            basis = f"http://127.0.0.1:{self.server.server_port}"
+            fmt = {f: {"url": f"{basis}/download/datei?id={i}&enc={f}&sig=geheim"} for f in (("mp3-320", "flac") if i != 2 else ("mp3-320",))}
+            blob = {"digital_items": [{"item_id": 999, "downloads": {}}, {"item_id": i, "downloads": fmt if KAEUFE[i - 1][4] else None}]}
+            return self.aus(200, ("<html><div id=\"pagedata\" data-blob=\"" + html.escape(json.dumps(blob)) + "\"></div></html>").encode())
+        if u.path == "/statdownload/datei":
+            return self.aus(200, b"var _statDL_result = { result: 'ok'};", "application/javascript")
+        if u.path == "/download/datei":
+            i, enc = int(q["id"][0]), q["enc"][0]
+            if i == 2:
+                return self.aus(200, b"ID3" + b"x" * 500, "audio/mpeg", {"Content-Disposition": 'attachment; filename="Die Ganse - Schnatter.mp3"'})
+            end = "flac" if enc == "flac" else "mp3"
+            return self.aus(200, zip_bytes([f"Die Gänse - Federlesen - 01 Eins.{end}", f"../../boese.{end}", "cover.jpg", f"unter/02 Zwei.{end}"]),
+                            "application/zip")
+        self.aus(404, b"nix")
+
+    def do_POST(self):
+        gesehen["anfragen"] += 1
+        self.keks()
+        d = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+        if urlparse(self.path).path != "/api/fancollection/1/collection_items" or d.get("fan_id") != 77:
+            return self.aus(400, b"{}", "application/json")
+        basis = f"http://127.0.0.1:{self.server.server_port}"
+        seite = KAEUFE[:3] if d["older_than_token"].endswith("::a::") and not d["older_than_token"].startswith("marke") else \
+            (KAEUFE[3:] if d["older_than_token"] == "marke3::a::" else [])
+        items = [{"item_id": i, "item_type": art, "band_name": k, "item_title": t, "item_art_id": 1234 + i, "token": f"marke{i}::a::",
+                  "purchased": "09 Oct 2024 12:00:00 GMT", "sale_item_type": "a", "sale_item_id": 100 + i,
+                  "item_url": f"https://x.bandcamp.com/album/{i}"} for i, art, k, t, _ in seite]
+        adr = {f"a{100 + i}": f"{basis}/download/album?id={i}&sig=abc" for i, _, _, _, hat in seite if hat or i == 3}
+        if seite and seite[0][0] == 1:
+            adr.pop("a103")                              # Nur-Platte-Kauf: gar keine Download-Adresse
+        self.aus(200, json.dumps({"items": items, "redownload_urls": adr, "more_available": bool(seite)}).encode(), "application/json")
+
+
+srv = ThreadingHTTPServer(("127.0.0.1", 0), Bandcamp)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASIS = f"http://127.0.0.1:{srv.server_port}"
+MUSIK = os.path.join(T, "MUSIK gekauft")
+os.environ.update(ZS_MEIN=T, ZS_BANDCAMP=os.path.join(T, "bc"), ZS_BC_MUSIK=MUSIK, ZS_BC_BASIS=BASIS, ZS_BC_PAUSE="0",
+                  ZS_AUFTRITT=os.path.join(T, "auftritt"), ZS_SPIELT=os.path.join(T, "spielt"), ZS_BC_VENV=os.path.join(T, "kein-venv"))
+sys.path.insert(0, os.path.join(HIER, "..", "dj"))
+import bandcamp as bc  # noqa: E402
+
+bc.subprocess.call = lambda *a, **k: 3                  # kein Programm läuft
+os.makedirs(os.path.join(MUSIK, "Schon Da", "Altes Album"))
+os.makedirs(os.path.join(MUSIK, "Bindestrich - Im Ordner"))
+
+# ---- Keks erkennen ----
+pruef("Keks: reiner Wert", bc.keks_aus("  7%09abcdefghijklmnopqrstuvwxyz%7B%7D ") == "7%09abcdefghijklmnopqrstuvwxyz%7B%7D")
+pruef("Keks: aus einem Cookie-Kopf", bc.keks_aus("client_id=1; identity=ABC%09DEF; session=2") == "ABC%09DEF")
+pruef("Keks: aus cookies.txt", bc.keks_aus("# Netscape\n.bandcamp.com\tTRUE\t/\tTRUE\t0\tidentity\tXYZ%09123") == "XYZ%09123")
+for unsinn in ("", "hallo", "das ist kein keks sondern ein satz"):
+    try:
+        bc.keks_aus(unsinn)
+        pruef(f"Unsinn abgelehnt ({unsinn[:8]!r})", False)
+    except bc.Fehler:
+        pruef(f"Unsinn abgelehnt ({unsinn[:8]!r})", True)
+
+# ---- Anmelden ----
+pruef("am Anfang nicht angemeldet", not bc.konto()["angemeldet"])
+bc.konto_speichern("identity=FALSCHER%09KEKS%7Bxyz%7D")
+try:
+    bc.pruefen()
+    pruef("falscher Keks → klare Meldung", False)
+except bc.Fehler as e:
+    pruef("falscher Keks → klare Meldung", "erkennt die Anmeldung nicht" in str(e))
+bc.konto_speichern("GUTER%09KEKS%7Bxyz%7D")
+pruef("Keks-Datei nur für den Besitzer lesbar", oct(os.stat(bc.KONTO).st_mode)[-3:] == "600")
+a = bc.pruefen()
+pruef("guter Keks → Konto erkannt", a == {"fan_id": 77, "name": "gans"} and bc.konto()["name"] == "gans")
+pruef("der Keks steht nie in der Anzeige", "GUTER" not in json.dumps(bc.konto()) + json.dumps(bc.stand()))
+
+# ---- Sammlung und Abgleich ----
+n = bc.sammlung_holen()
+s = bc.sammlung()
+e = {x["id"]: x for x in s["eintraege"]}
+pruef("Sammlung über mehrere Seiten geholt", n == 5 and s["gesamt"] == 5)
+pruef("Abgleich: Ordner „Künstler/Album“ erkannt", e[4]["da"] and not e[1]["da"])
+pruef("Abgleich: Ordner „Künstler - Album“ erkannt", e[5]["da"])
+pruef("Abgleich: Bibliothek (Tags) zählt auch", bc.sammlung([("die gänse", "FEDERLESEN")])["eintraege"][0]["da"])
+pruef("Kauf ohne Download ist nicht wählbar, zählt nicht als fehlend", not e[3]["ladbar"] and s["fehlen"] == 2)
+pruef("Einzeltitel erkannt, Bild-Adresse gebaut", e[2]["art"] == "titel" and e[1]["bild"].endswith("/a0000001235_3.jpg"))
+pruef("Download-Adressen verlassen den Zynthian nicht", "sig=" not in json.dumps(s))
+
+# ---- Warteschlange ----
+try:
+    bc.einreihen([1], "mp4")
+    pruef("unbekanntes Format abgelehnt", False)
+except bc.Fehler:
+    pruef("unbekanntes Format abgelehnt", True)
+pruef("einreihen: nur Ladbares, nichts doppelt", bc.einreihen([1, 2, 3, 1, 4711], "flac") == 2 and bc.einreihen([1], "flac") == 0)
+pruef("Auswahl ist als „wartet“ markiert", bc.sammlung()["eintraege"][0]["wartet"] == "flac")
+
+# ---- Auftritts-Modus: nichts laden, Auswahl bleibt ----
+open(bc.AUFTRITT, "w").close()
+vorher = gesehen["anfragen"]
+pruef("Auftritts-Modus: nichts geladen, Auswahl bleibt", bc.arbeiten() == 0 and bc.stand()["wartend"] == 2 and gesehen["anfragen"] == vorher)
+os.remove(bc.AUFTRITT)
+
+# ---- Laden ----
+gesehen["kekse"].clear()
+pruef("zwei Käufe geladen", bc.arbeiten() == 2 and bc.stand()["wartend"] == 0)
+album = os.path.join(MUSIK, "Die Gänse", "Federlesen")
+dateien = sorted(os.listdir(album)) if os.path.isdir(album) else []
+pruef("Album im Wunschformat ausgepackt (flach, mit Cover)", dateien == ["02 Zwei.flac", "Die Gänse - Federlesen - 01 Eins.flac", "boese.flac", "cover.jpg"])
+pruef("nichts landet außerhalb des Album-Ordners", not os.path.exists(os.path.join(T, "boese.flac")) and not os.path.exists(os.path.join(MUSIK, "boese.flac")))
+titel = [f for f in os.listdir(os.path.join(MUSIK, "Die Gänse")) if f.endswith(".mp3")]
+pruef("Einzeltitel als Datei, Name ohne verbotene Zeichen, Ersatzformat MP3", titel == ["Die Gänse - Schnatter_Tanz_.mp3"])
+pruef("keine Reste im Zwischenordner", not os.path.isdir(bc.TEIL) or not os.listdir(bc.TEIL))
+s = {x["id"]: x for x in bc.sammlung()["eintraege"]}
+pruef("danach als vorhanden geführt, mit Format", s[1]["da"] and s[1]["format"] == "flac" and s[2]["da"] and s[2]["format"] == "mp3-320")
+pruef("Stand meldet das Ergebnis", "2 geladen" in bc.stand().get("text", ""))
+pruef("jede Anfrage an Bandcamp trägt den Keks", all("identity=GUTER" in k for _, k in gesehen["kekse"]) and len(gesehen["kekse"]) >= 6)
+
+# dasselbe Album in anderem Format → daneben, nichts überschrieben
+bc.einreihen([1], "mp3-320")
+bc.arbeiten()
+pruef("zweites Format liegt daneben", os.path.isdir(album + " (mp3-320)") and "02 Zwei.flac" in os.listdir(album))
+pruef("Abgleich kennt den Format-Ordner", (bc.norm("Die Gänse"), bc.norm("Federlesen")) in bc.auf_dem_geraet())
+
+# ---- Kauf ohne Download: Grund statt Absturz, die Schlange läuft weiter ----
+d = bc._lesen(bc.SAMMLUNG, {})
+d["eintraege"][2]["laden"] = BASIS + "/download/album?id=3"
+bc._schreiben(bc.SAMMLUNG, d)
+bc.einreihen([3], "flac")
+pruef("Kauf ohne Download: gescheitert mit Grund, Schlange leer", bc.arbeiten() == 0 and bc.stand()["wartend"] == 0
+      and "keinen Download" in bc.stand()["gescheitert"][0]["grund"])
+
+# ---- Zu wenig Platz ----
+echt = bc.shutil.disk_usage
+bc.shutil.disk_usage = lambda p: type("P", (), {"free": 1000, "total": 1, "used": 1})()
+bc.einreihen([4], "flac")
+bc.arbeiten()
+pruef("zu wenig Platz: abgelehnt mit Grund", "Zu wenig Platz" in bc.stand()["gescheitert"][0]["grund"])
+bc.shutil.disk_usage = echt
+
+# ---- Bandcamp weist ab: aufhören, Auswahl bleibt ----
+k = bc._lesen(bc.KONTO, {})
+k["keks"] = "AUTOMAT"
+bc._schreiben(bc.KONTO, k, geheim=True)
+bc.einreihen([4, 5], "flac")
+bc.arbeiten()
+pruef("Abweisung: Lader hört auf, Auswahl bleibt gemerkt", bc.stand()["wartend"] == 2 and "abgewiesen" in bc.stand()["fehler"])
+r = subprocess.run([sys.executable, os.path.join(HIER, "..", "dj", "bandcamp.py"), "pruefen"], capture_output=True, text=True)
+a = json.loads(r.stdout.strip().splitlines()[-1])
+pruef("Befehlszeile: Abweisung wird gemeldet", r.returncode == 1 and a["ok"] is False and a["abgewiesen"] is True)
+
+# ---- Abmelden ----
+bc.abmelden()
+pruef("Abmelden: Keks und Liste weg, Musik bleibt", not os.path.exists(bc.KONTO) and not bc.konto()["angemeldet"] and os.path.isdir(album))
+
+print("Bandcamp-Test: " + ("alles in Ordnung" if not fehler else f"{fehler} Fehler"))
+sys.exit(1 if fehler else 0)

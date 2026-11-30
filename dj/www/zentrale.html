@@ -141,12 +141,14 @@
     <div class="unter" id="kopf">verbinde …</div>
     <button data-s="uebersicht" class="an">⌂ Übersicht</button>
     <button data-s="musik">♪ Musik</button>
+    <button data-s="bandcamp">◈ Bandcamp</button>
     <button data-s="hochladen">⇪ Hochladen</button>
     <button data-s="aufnahmen">● Aufnahmen</button>
     <button data-s="speicher">💾 Speicher</button>
     <button data-s="tasten">⌨ Tasten</button>
     <button data-s="sichern">🛟 Sichern</button>
     <button data-s="stabil">📈 Stabilität</button>
+    <button data-s="wlan">📶 WLAN</button>
     <button data-s="system">⚙ System &amp; Updates</button>
     <div class="rest" id="fuss"></div>
   </nav>
@@ -370,6 +372,76 @@
         <h2>Sicherungen auf dem Zynthian</h2>
         <p class="klein">Jeden Tag entsteht von selbst eine Sicherung (die letzten 5 bleiben). Zurückspielen und Löschen: zweimal tippen.</p>
         <table><thead><tr><th>Name</th><th>Art</th><th>Wann</th><th>Größe</th><th></th></tr></thead><tbody id="si-liste"></tbody></table>
+      </div>
+    </section>
+
+    <!-- BANDCAMP -->
+    <section class="seite" id="s-bandcamp">
+      <h1>Bandcamp</h1>
+      <div class="karte" id="bc-anmelden">
+        <h2>Mit deinem Bandcamp-Konto verbinden</h2>
+        <p class="klein">Der Zynthian braucht dafür deinen Anmelde-Keks von Bandcamp – ein Passwort wird nie abgefragt.
+          So kommst du am Computer daran:</p>
+        <ol class="klein">
+          <li>Im Browser auf <b>bandcamp.com</b> anmelden.</li>
+          <li><b>F12</b> drücken → Reiter <b>Anwendung</b> (Chrome, Edge) bzw. <b>Web-Speicher</b> (Firefox) → <b>Cookies</b> → <b>https://bandcamp.com</b>.</li>
+          <li>In der Zeile <b>identity</b> den <b>Wert</b> kopieren und hier einfügen.</li>
+        </ol>
+        <div class="reihe"><input id="bc-keks" type="password" placeholder="Wert von „identity“" style="flex:1;min-width:220px" autocomplete="off">
+          <button id="bc-an" class="haupt">Verbinden</button></div>
+        <p class="klein">Gut zu wissen: Wer diesen Keks hat, ist bei Bandcamp als du angemeldet. Er bleibt nur auf dem Zynthian (nicht in
+          Sicherungen, nicht in Berichten) und lässt sich hier jederzeit löschen. Bandcamp bietet für all das keine offizielle
+          Schnittstelle – ändert Bandcamp seine Seite, kann der Abgleich vorübergehend ausfallen.</p>
+      </div>
+      <div class="karte" id="bc-kopf" hidden>
+        <div class="werte" id="bc-werte"></div>
+        <div class="balken" id="bc-balken" style="margin-top:8px" hidden><i></i></div>
+        <div class="reihe" style="margin-top:10px">
+          <button id="bc-neu">↻ Sammlung neu holen</button>
+          <button id="bc-weiter" hidden>▶ Weiterladen</button>
+          <button id="bc-leeren" class="gefahr" hidden>✕ Warteschlange leeren</button>
+          <button id="bc-ab" class="gefahr">Abmelden</button>
+        </div>
+        <div class="klein" id="bc-gescheitert" style="margin-top:8px"></div>
+      </div>
+      <div class="karte" id="bc-liste-karte" style="margin-top:14px" hidden>
+        <div class="reihe">
+          <input id="bc-suche" type="search" placeholder="Künstler oder Album suchen …" style="flex:1;min-width:200px">
+          <select id="bc-filter"><option value="fehlt">fehlt auf dem Zynthian</option><option value="alle">alle Käufe</option>
+            <option value="da">schon auf dem Zynthian</option><option value="wahl">meine Auswahl</option></select>
+          <select id="bc-sort"><option value="neu">neueste Käufe zuerst</option><option value="az">Künstler A–Z</option></select>
+        </div>
+        <div class="reihe" style="margin-top:8px">
+          <label class="klein">Format</label><select id="bc-format"></select>
+          <button id="bc-laden" class="haupt" disabled>⬇ Auswahl laden</button>
+          <button id="bc-alle">Alle Sichtbaren wählen</button><button id="bc-keine">Auswahl aufheben</button>
+          <span class="klein" id="bc-zahl"></span>
+        </div>
+        <div id="bc-liste" style="margin-top:10px"></div>
+        <div class="reihe" style="margin-top:10px"><button id="bc-mehr" hidden>Mehr zeigen</button></div>
+      </div>
+    </section>
+
+    <!-- WLAN -->
+    <section class="seite" id="s-wlan">
+      <h1>WLAN</h1>
+      <div class="raster">
+        <div class="karte">
+          <h2>Gespeicherte Netze</h2>
+          <p class="klein">Der Zynthian verbindet sich von selbst mit dem bevorzugten Netz, das in Reichweite ist. Wechseln und Löschen: zweimal tippen.</p>
+          <div id="wl-netze"></div>
+          <div class="reihe" style="margin-top:10px"><button id="wl-hart" title="Nach Fehlversuchen nicht aufgeben, sondern immer wieder versuchen">∞ Hartnäckig verbinden</button></div>
+          <p class="klein">„Hartnäckig“: Verliert der Zynthian das WLAN, gibt er nicht nach ein paar Versuchen auf, sondern versucht es immer wieder.
+            Neu eingetragene Netze sind es von selbst.</p>
+        </div>
+        <div class="karte">
+          <h2>Netz eintragen</h2>
+          <p class="klein">Auch im Voraus – z. B. den Hotspot deines Handys oder das WLAN im Proberaum. Das Netz muss gerade nicht in Reichweite sein.</p>
+          <div class="reihe"><input id="wl-name" placeholder="Netzname" style="flex:1;min-width:150px" autocomplete="off">
+            <input id="wl-pw" type="password" placeholder="Passwort (leer = offenes Netz)" style="flex:1;min-width:150px" autocomplete="new-password"></div>
+          <div class="reihe" style="margin-top:8px"><button id="wl-neu" class="haupt">Speichern</button><button id="wl-suchen">Netze in der Nähe suchen</button></div>
+          <div id="wl-naehe" style="margin-top:10px"></div>
+        </div>
       </div>
     </section>
 
@@ -602,6 +674,8 @@ function geh(s) {
   if (s === "tasten") tastenLaden();
   if (s === "sichern") sichernLaden();
   if (s === "stabil") stabilLaden();
+  if (s === "bandcamp") bcLaden(true);
+  if (s === "wlan") wlanLaden(false);
   $("#auswahl").classList.toggle("da", s === "musik" && WAHL.size > 0);
 }
 $$("nav button").forEach(b => b.onclick = () => geh(b.dataset.s));
@@ -1229,6 +1303,97 @@ $("#hk-standard").onclick = function () {
   this.classList.remove("frage"); this.textContent = "↺ Alle Hotkeys dieses Programms löschen";
   hkSpeichern([], "Alle Hotkeys gelöscht – Rückgängig möglich");
 };
+
+// ---- Bandcamp
+let BC = null, BC_WAHL = new Set(), BC_ZEIGEN = 150, bcTakt = null, bcWarLaeuft = false;
+function bcSichtbar() {
+  if (!BC || !BC.sammlung) return [];
+  const q = $("#bc-suche").value.trim().toLowerCase(), f = $("#bc-filter").value;
+  let l = BC.sammlung.eintraege.filter(e =>
+    (f === "alle" || (f === "fehlt" && !e.da) || (f === "da" && e.da) || (f === "wahl" && BC_WAHL.has(e.id))) &&
+    (!q || (e.kuenstler + " " + e.titel).toLowerCase().includes(q)));
+  if ($("#bc-sort").value === "az") l = l.slice().sort((a, b) => (a.kuenstler + a.titel).localeCompare(b.kuenstler + b.titel, "de"));
+  return l;
+}
+function bcZeichnen() {
+  const l = bcSichtbar();
+  $("#bc-liste").innerHTML = l.slice(0, BC_ZEIGEN).map(e => `<label class="reihe" style="padding:5px 0;border-top:1px solid var(--line);flex-wrap:nowrap">
+      <input type="checkbox" data-bc="${e.id}" ${BC_WAHL.has(e.id) ? "checked" : ""} ${e.ladbar && !e.wartet ? "" : "disabled"}>
+      ${e.bild ? `<img src="${esc(e.bild)}" loading="lazy" width="44" height="44" style="border-radius:6px;object-fit:cover" alt="">` : `<span style="width:44px"></span>`}
+      <span style="flex:1;min-width:0"><b>${esc(e.titel)}</b>${e.art === "titel" ? ` <span class="klein">(Einzeltitel)</span>` : ""}<br><span class="klein">${esc(e.kuenstler)}${e.gekauft ? " · gekauft " + esc(e.gekauft.slice(0, 11)) : ""}</span></span>
+      <span class="klein" style="text-align:right;color:${e.wartet ? "var(--gold)" : e.da ? "var(--gruen)" : "var(--tx2)"}">${e.wartet ? "wird geladen (" + esc(e.wartet) + ")" : e.da ? "✓ auf dem Zynthian" + (e.format ? " (" + esc(e.format) + ")" : "") : e.ladbar ? "fehlt" : "kein Download"}</span>
+    </label>`).join("") || `<p class="klein">Nichts gefunden.</p>`;
+  $("#bc-mehr").hidden = l.length <= BC_ZEIGEN;
+  $("#bc-mehr").textContent = `Mehr zeigen (${l.length - BC_ZEIGEN} weitere)`;
+  $("#bc-zahl").textContent = `${l.length} gezeigt · ${BC_WAHL.size} gewählt`;
+  $("#bc-laden").disabled = !BC_WAHL.size || BC.auftritt;
+  $("#bc-laden").textContent = BC_WAHL.size ? `⬇ ${BC_WAHL.size} laden` : "⬇ Auswahl laden";
+}
+async function bcLaden(mitSammlung) {
+  let d; try { d = await api("/api/bandcamp" + (mitSammlung || !BC || !BC.sammlung ? "?sammlung=1" : "")); } catch (e) { return; }
+  if (!d.sammlung && BC) d.sammlung = BC.sammlung;
+  BC = d;
+  const k = d.konto, s = d.stand || {}, sa = d.sammlung || { eintraege: [], gesamt: 0, fehlen: 0 };
+  $("#bc-anmelden").hidden = k.angemeldet; $("#bc-kopf").hidden = !k.angemeldet; $("#bc-liste-karte").hidden = !k.angemeldet || !sa.gesamt;
+  if ($("#bc-format").options.length === 0) $("#bc-format").innerHTML = Object.entries(d.formate).map(([w, t]) => `<option value="${w}">${esc(t)}</option>`).join("");
+  if (document.activeElement !== $("#bc-format")) $("#bc-format").value = k.format;
+  const laeuft = s.laeuft || d.arbeitet;
+  $("#bc-werte").innerHTML =
+    `<span>Konto</span><b>${k.name ? esc(k.name) : (k.fan_id ? "verbunden" : "wird geprüft …")}</b>` +
+    `<span>Sammlung</span><b>${sa.gesamt} Käufe · ${sa.fehlen} fehlen auf dem Zynthian${sa.geholt ? " · Stand " + new Date(sa.geholt * 1000).toLocaleString() : ""}</b>` +
+    `<span>Frei</span><b>${gr(d.frei)}</b>` +
+    (s.wartend || s.laeuft ? `<span>Warteschlange</span><b>${s.wartend} wartend${s.aktuell ? " · gerade: " + esc(s.aktuell) + (s.prozent ? " – " + Math.round(s.prozent) + " %" : "") : ""}</b>` : "") +
+    (s.text ? `<span>Stand</span><b>${esc(s.text)}</b>` : "") +
+    (s.fehler ? `<span>Fehler</span><b style="color:#ffb3bf">${esc(s.fehler)}</b>` : "") +
+    (s.werkzeug_fehler ? `<span>Werkzeug</span><b class="klein" style="color:#ffb3bf">${esc(s.werkzeug_fehler)}</b>` : "") +
+    (d.auftritt ? `<span>Auftritts-Modus</span><b style="color:var(--gold)">an – es wird nichts geladen</b>` : "");
+  $("#bc-balken").hidden = !(s.laeuft && s.aktuell); $("#bc-balken i").style.width = (s.prozent || 0) + "%";
+  $("#bc-weiter").hidden = !(s.wartend && !s.laeuft) || d.auftritt; $("#bc-leeren").hidden = !s.wartend;
+  $("#bc-gescheitert").innerHTML = (s.gescheitert || []).map(g => `✗ ${esc(g.name)}: ${esc(g.grund)}`).join("<br>");
+  if (k.angemeldet) bcZeichnen();
+  clearTimeout(bcTakt);
+  if (bcWarLaeuft && !laeuft) { bcWarLaeuft = false; return bcLaden(true); }      // fertig → Abgleich frisch holen
+  bcWarLaeuft = laeuft;
+  if ($("#s-bandcamp").classList.contains("an") && (laeuft || s.wartend)) bcTakt = setTimeout(() => bcLaden(false), 2000);
+}
+$("#bc-an").onclick = async () => { if (await tu("/api/bandcamp", { was: "anmelden", keks: $("#bc-keks").value })) { $("#bc-keks").value = ""; bcWarLaeuft = true; setTimeout(() => bcLaden(true), 800); } };
+$("#bc-neu").onclick = async () => { await tu("/api/bandcamp", { was: "neu" }); bcWarLaeuft = true; setTimeout(() => bcLaden(false), 800); };
+$("#bc-weiter").onclick = async () => { await tu("/api/bandcamp", { was: "weiter" }); setTimeout(() => bcLaden(false), 800); };
+$("#bc-leeren").onclick = function () { doppelt(this, "Nochmal tippen = leeren", async () => { await tu("/api/bandcamp", { was: "leeren" }); bcLaden(true); }); };
+$("#bc-ab").onclick = function () { doppelt(this, "Nochmal tippen = abmelden", async () => { await tu("/api/bandcamp", { was: "abmelden" }); BC = null; BC_WAHL.clear(); bcLaden(true); }); };
+$("#bc-laden").onclick = async () => { if (await tu("/api/bandcamp", { was: "laden", ids: [...BC_WAHL], format: $("#bc-format").value })) { BC_WAHL.clear(); bcWarLaeuft = true; bcLaden(true); } };
+$("#bc-format").onchange = e => tu("/api/bandcamp", { was: "format", format: e.target.value });
+$("#bc-suche").oninput = $("#bc-filter").onchange = $("#bc-sort").onchange = () => { BC_ZEIGEN = 150; bcZeichnen(); };
+$("#bc-mehr").onclick = () => { BC_ZEIGEN += 300; bcZeichnen(); };
+$("#bc-alle").onclick = () => { bcSichtbar().forEach(e => { if (e.ladbar && !e.wartet) BC_WAHL.add(e.id); }); bcZeichnen(); };
+$("#bc-keine").onclick = () => { BC_WAHL.clear(); bcZeichnen(); };
+$("#bc-liste").onchange = e => { const i = e.target.dataset.bc; if (!i) return; e.target.checked ? BC_WAHL.add(+i) : BC_WAHL.delete(+i); $("#bc-zahl").textContent = `${bcSichtbar().length} gezeigt · ${BC_WAHL.size} gewählt`; $("#bc-laden").disabled = !BC_WAHL.size || BC.auftritt; $("#bc-laden").textContent = BC_WAHL.size ? `⬇ ${BC_WAHL.size} laden` : "⬇ Auswahl laden"; };
+
+// ---- WLAN
+async function wlanLaden(suchen) {
+  if (suchen) $("#wl-naehe").innerHTML = `<p class="klein">Suche … (ein paar Sekunden)</p>`;
+  let d; try { d = await api("/api/wlan" + (suchen ? "?suchen=1" : "")); } catch (e) { return; }
+  if (!d.da) { $("#wl-netze").innerHTML = `<p class="klein" style="color:#ffb3bf">WLAN-Verwaltung nicht möglich: ${esc(d.grund || "")}</p>`; return; }
+  $("#wl-netze").innerHTML = d.netze.map(n => `<div class="reihe" style="padding:6px 0;border-top:1px solid var(--line)">
+      <span style="flex:1;min-width:120px"><b>${esc(n.name)}</b>${n.art !== "netz" ? ` <span class="klein">(eigenes Netz des Zynthian)</span>` : ""}<br>
+        <span class="klein">${n.aktiv ? `<span style="color:var(--gruen)">● verbunden</span>` : "gespeichert"}${n.art === "netz" ? (n.hartnaeckig ? " · hartnäckig" : "") + (n.auto ? "" : " · verbindet nicht von selbst") : ""}</span></span>
+      ${n.art === "netz" ? `<button data-wl="bevorzugen" data-netz="${esc(n.uuid)}" title="Gewinnt, wenn mehrere bekannte Netze in Reichweite sind">★ Bevorzugen</button>` : ""}
+      ${n.aktiv ? "" : `<button data-wl="verbinden" data-netz="${esc(n.uuid)}" data-frage="Nochmal tippen = wechseln">Verbinden</button>
+      <button class="gefahr" data-wl="loeschen" data-netz="${esc(n.uuid)}" data-frage="Nochmal tippen = löschen">🗑</button>`}
+    </div>`).join("") || `<p class="klein">Noch kein Netz gespeichert.</p>`;
+  if (suchen) $("#wl-naehe").innerHTML = d.suche_fehler ? `<p class="klein" style="color:#ffb3bf">${esc(d.suche_fehler)}</p>` :
+    (d.naehe.map(e => `<div class="reihe" style="padding:4px 0"><span style="flex:1"><b>${esc(e.ssid)}</b> <span class="klein">${e.staerke} %${e.offen ? " · offen" : ""}${e.verbunden ? " · verbunden" : e.bekannt ? " · gespeichert" : ""}</span></span>
+      ${e.bekannt ? "" : `<button data-wlname="${esc(e.ssid)}">Übernehmen</button>`}</div>`).join("") || `<p class="klein">Kein Netz gefunden.</p>`);
+}
+$("#wl-netze").onclick = e => {
+  const b = e.target.closest("[data-wl]"); if (!b) return;
+  const los = async () => { await tu("/api/wlan", { was: b.dataset.wl, netz: b.dataset.netz }); setTimeout(() => wlanLaden(false), b.dataset.wl === "verbinden" ? 6000 : 400); };
+  b.dataset.frage ? doppelt(b, b.dataset.frage, los) : los();
+};
+$("#wl-naehe").onclick = e => { const b = e.target.closest("[data-wlname]"); if (b) { $("#wl-name").value = b.dataset.wlname; $("#wl-pw").focus(); } };
+$("#wl-neu").onclick = async () => { if (await tu("/api/wlan", { was: "eintragen", name: $("#wl-name").value, passwort: $("#wl-pw").value })) { $("#wl-name").value = $("#wl-pw").value = ""; wlanLaden(false); } };
+$("#wl-suchen").onclick = () => wlanLaden(true);
+$("#wl-hart").onclick = async () => { await tu("/api/wlan", { was: "hartnaeckig" }); wlanLaden(false); };
 
 // ---- Sichern
 function mitPin(u) { return u + (PIN ? (u.includes("?") ? "&" : "?") + "pin=" + encodeURIComponent(PIN) : ""); }

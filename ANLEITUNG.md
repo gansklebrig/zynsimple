@@ -73,6 +73,38 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.76 – Zentrale: Bandcamp-Abgleich und WLAN verwalten
+
+**◈ Bandcamp** (neue Seite in der Zentrale, am PC und am Handy)
+
+- **Verbinden:** einmal den Anmelde-Keks „identity“ aus dem Browser einfügen (die Seite erklärt, wo er steht). Ein Passwort
+  wird nie abgefragt. Der Keks liegt nur auf dem Zynthian, nicht in Sicherungen und nicht in Berichten; „Abmelden“ löscht ihn.
+- **Sammlung durchsuchen:** alle Käufe mit Cover, Suche nach Künstler oder Album, Filter „fehlt auf dem Zynthian“ ·
+  „alle“ · „schon da“ · „meine Auswahl“, sortiert nach Kaufdatum oder Künstler.
+- **Abgleich:** Als „✓ auf dem Zynthian“ gilt, was als Ordner („Künstler/Album“ oder „Künstler - Album“) oder mit passenden
+  Tags in der DJ-Bibliothek da ist. Kleine Abweichungen im Namen können ein Album fälschlich als „fehlt“ zeigen.
+- **Einzeln auswählen und laden:** Häkchen setzen, **Format wählen** (MP3 320, MP3 V0, FLAC, AAC, Ogg, ALAC, WAV, AIFF –
+  das zuletzt gewählte wird gemerkt), „⬇ laden“. Es wird nie von selbst alles geladen.
+- **Wohin:** Alben nach „MUSIK gekauft/Künstler/Album“, Einzeltitel nach „MUSIK gekauft/Künstler“. Gibt es das Album
+  schon in einem anderen Format, landet das neue daneben („Album (flac)“). Neue Titel erscheinen beim nächsten Start des DJ-Pults.
+- **Rücksicht:** Geladen wird nacheinander, mit Platzprüfung vorher. Solange gespielt wird, wartet der Lader; im
+  Auftritts-Modus lädt er gar nicht. Die Auswahl bleibt gemerkt und wird nach einem Neustart oder Abbruch fortgesetzt
+  („▶ Weiterladen“).
+- **Ehrlich gesagt:** Bandcamp bietet dafür keine offizielle Schnittstelle. Der Zynthian nutzt dieselben Wege wie die
+  Bandcamp-Seite. Weist Bandcamp ihn als Automaten ab, richtet er einmal ein Hilfspaket ein (curl_cffi, braucht Internet)
+  und versucht es noch einmal. Ändert Bandcamp seine Seite, kann der Abgleich ausfallen, bis ein Update kommt.
+- **Noch nicht dabei:** Playlists aus der Bandcamp-App.
+
+**📶 WLAN** (neue Seite in der Zentrale)
+
+- **Gespeicherte Netze** sehen, eines **bevorzugen** (gewinnt, wenn mehrere in Reichweite sind), **wechseln** und
+  **löschen** (zweimal tippen). Das Netz, über das der Zynthian gerade verbunden ist, lässt sich nicht löschen.
+- **Netz eintragen – auch im Voraus:** z. B. den Handy-Hotspot oder das WLAN im Proberaum; es muss nicht in Reichweite
+  sein. „Netze in der Nähe suchen“ zeigt, was der Zynthian gerade sieht.
+- **„∞ Hartnäckig verbinden“:** Der Zynthian gibt nach ein paar Fehlversuchen nicht mehr auf, sondern versucht es immer
+  wieder. Das kann helfen, wenn er das WLAN „vergisst“. Neu eingetragene Netze sind von selbst hartnäckig.
+- Nach einem Wechsel ist die Zentrale nur noch aus dem neuen Netz erreichbar, eventuell unter einer neuen Adresse.
+
 ## Neu in Version 6.75 – Analyse und Stems pausieren (Zentrale, am PC und am Handy)
 
 - **Zentrale → Übersicht → „Im Hintergrund“ → „❚❚ Pausieren“** hält die BPM/Tonart-Analyse und das Stem-Trennen an –
