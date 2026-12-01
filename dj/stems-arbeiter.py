@@ -39,7 +39,9 @@ KISTE = "Stems vorbereiten"
 ENDUNGEN = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".aif", ".aiff", ".opus")
 # Bau der Stem-Datei (Spurnamen, Farben, Verzeichnis): gemeinsam mit dem PC-Programm in dj/pc/stemdatei.py
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pc"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stemdatei  # noqa: E402
+import stems_liste  # noqa: E402   eingereihte Titel (Liste statt Verknüpfungen im Musik-Ordner)
 from stemdatei import DEMUCS_NAMEN  # noqa: E402
 
 status = {"aktiv": True, "pause": False, "warteschlange": 0, "fertig_heute": 0, "aktuell": "", "prozent": 0.0,
@@ -219,14 +221,51 @@ def aus_ordner():
 def warteschlange():
     erledigt = gemerkt()
     q = []
-    for p in aus_kiste() + aus_ordner():
-        if not os.path.isfile(p) or p.lower().endswith((".stem.mp4", ".stem.m4a")):
+    liste = stems_liste.lesen()
+    raus = []
+    for p in aus_kiste() + liste + aus_ordner():
+        if not os.path.isfile(p) or p.lower().endswith((".stem.mp4", ".stem.m4a")) or os.path.exists(ziel_fuer(p)):
+            if p in liste:
+                raus.append(p)                            # verschwunden oder schon fertig → aus der Liste
             continue
-        if schluessel(p) in erledigt or os.path.exists(ziel_fuer(p)):
+        if schluessel(p) in erledigt:
             continue
         if p not in q:
             q.append(p)
+    if raus:
+        stems_liste.weg(raus)
     return q
+
+
+# Speicher: Stem-Dateien sind groß (fünf Tonspuren, etwa 4× ein MP3 mit 320 kbit/s). Wird es knapp, wird angehalten.
+RESERVE = float(os.environ.get("ZS_STEMS_RESERVE_GB", "4")) * 1e9
+
+
+def platz_frei():
+    try:
+        return shutil.disk_usage(MUSIK if os.path.isdir(MUSIK) else DATEN).free
+    except OSError:
+        return float("inf")
+
+
+def platz_knapp():
+    """Text, wenn so wenig frei ist, dass keine Stems mehr gemacht werden sollen – sonst leer."""
+    frei = platz_frei()
+    if frei >= RESERVE:
+        return ""
+    return (f"Speicher fast voll ({frei / 1e9:.1f} GB frei) – Stems angehalten, bis wieder mehr als "
+            f"{RESERVE / 1e9:.0f} GB frei sind (Zentrale → Speicher)")
+
+
+def reste_aufraeumen():
+    """Zwischenordner früherer Läufe (nach Absturz, Stromausfall oder voller Karte) wegräumen."""
+    try:
+        for n in os.listdir(DATEN):
+            p = os.path.join(DATEN, n)
+            if n.startswith("zs-stems-") and os.path.isdir(p) and time.time() - os.path.getmtime(p) > 3600:
+                shutil.rmtree(p, ignore_errors=True)
+    except OSError:
+        pass
 
 
 # ---------------------------------------------------------------------------------------------
@@ -350,6 +389,7 @@ def pc_eingang_abarbeiten(erledigt_jetzt):
         schreiben(pause=False, grund="", aktuell=name, prozent=99.0, eta_s=5, fehler=None)
         t0 = time.monotonic()
         fertig = os.path.join(ordner, "stem.mp4")
+        stems_liste.weg([quelle])
         if os.path.exists(fertig):                        # der PC hat die Stem-Datei schon gebaut → nur noch ablegen
             os.makedirs(AUSGABE, exist_ok=True)
             ziel = ziel_fuer(quelle)
@@ -558,6 +598,14 @@ def auf_werkzeug_warten(repariert, schlaf=120):
 
 # ---------------------------------------------------------------------------------------------
 def main():
+    reste_aufraeumen()
+    try:                                                  # alte Verknüpfungen aus „Stems erzeugen“ in die Liste umziehen
+        n = len(stems_liste.links_umziehen(MUSIK, EINGANG))
+        if n:
+            print(f"{n} Verknüpfungen aus „Stems erzeugen“ in die Warteschlange umgezogen", flush=True)
+    except Exception as ex:
+        print("Umzug der Warteschlange:", ex, flush=True)
+    knapp_gemeldet = False
     pc_gezaehlt = 0.0
     erledigt_jetzt = []
     repariert = False        # höchstens ein selbst gestarteter Reparaturversuch je Lauf des Dienstes
@@ -597,6 +645,15 @@ def main():
                 auf_werkzeug_warten(repariert)
                 repariert = True
             werkzeug_geprueft = True
+        knapp = platz_knapp()
+        if knapp:
+            schreiben(pause=True, grund=knapp, aktuell="", prozent=0.0, eta_s=None)
+            if not knapp_gemeldet:
+                fehler_melden("(Speicher)", RuntimeError(knapp))
+                knapp_gemeldet = True
+            time.sleep(120)
+            continue
+        knapp_gemeldet = False
         q = warteschlange()
         schreiben(pause=False, grund="", warteschlange=len(q), aktuell="", prozent=0.0, eta_s=None, gescheitert=gescheitert())
         if not q:
@@ -615,7 +672,8 @@ def main():
             status["fertig_heute"] += 1
             status["letzte"] = ([f"✓ {name}"] + status["letzte"])[:5]
             erledigt_jetzt.append(quelle)
-            # aus dem Eingangsordner: Original ist jetzt in der Stem-Datei enthalten
+            stems_liste.weg([quelle])
+            # selbst in den Eingangsordner gelegt: das Original steckt jetzt in der Stem-Datei
             if quelle.startswith(EINGANG + os.sep):
                 os.remove(quelle)
         except ZumPC:

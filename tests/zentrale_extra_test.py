@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import tempfile
+os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(tempfile.mkdtemp(), "stems-liste.json"))   # nie die echte Liste
 import time
 import zipfile
 

@@ -10,6 +10,7 @@ import os
 import random
 import sys
 import tempfile
+os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(tempfile.mkdtemp(), "stems-liste.json"))   # nie die echte Liste
 import threading
 import time
 import traceback

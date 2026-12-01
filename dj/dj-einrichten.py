@@ -626,6 +626,15 @@ def stem_kiste():
         os.makedirs(os.path.join(MUSIK, d), exist_ok=True)
 
 
+def bibliothek_pflegen():
+    """Stem-Dateien „[Stems]“ im Titel, Reste aus „Stems erzeugen“ ohne Datei austragen (dj/duplikate.py)."""
+    sys.path.insert(0, HIER)
+    import duplikate
+    n_stem, n_weg = duplikate.bibliothek_pflegen(laeuft=lambda: False)     # Mixxx startet erst danach
+    if n_stem or n_weg:
+        log(f"Bibliothek: {n_stem} Stem-Titel markiert, {n_weg} Einträge ohne Datei ausgetragen")
+
+
 def favoriten_kiste():
     """Kiste „★ Favoriten“: alle Tracks mit mindestens vier Sternen (vor jedem Start neu gefüllt)."""
     db = os.path.join(MIXXX, "mixxxdb.sqlite")
@@ -829,7 +838,7 @@ def main():
         log("Auto-DJ:", e)
     for schritt in (lambda: config_js(s), wiederauf_leeren, lambda: bibliothek(ordner), zentrale_aenderungen,
                     lambda: passende_kiste(s),
-                    stem_kiste, favoriten_kiste, stick_status, spalten_einrichten):
+                    stem_kiste, favoriten_kiste, stick_status, spalten_einrichten, bibliothek_pflegen):
         try:
             schritt()
         except Exception as e:

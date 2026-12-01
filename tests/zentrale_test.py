@@ -6,6 +6,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(tempfile.mkdtemp(), "stems-liste.json"))   # nie die echte Liste
 import threading
 import time
 import urllib.parse
@@ -219,17 +220,20 @@ soll([x[0] for x in c2.execute("SELECT track_id FROM PlaylistTracks WHERE playli
 c2.close()
 soll(get("/api/musik?sort=groesse")["titel"][0]["groesse"] >= get("/api/musik?sort=groesse")["titel"][-1]["groesse"], "Sortieren nach Größe")
 r = post("/api/musik/stems", {"pfade": ["Band/Album/Lied 1.mp3"]})
-soll(os.path.exists(os.path.join(M, "Stems erzeugen", "Lied 1.mp3")), "Stems eingereiht")
+lied1 = os.path.realpath(os.path.join(M, "Band", "Album", "Lied 1.mp3"))
+soll(z.stems_liste.lesen() == [lied1] and not os.listdir(os.path.join(M, "Stems erzeugen")) if os.path.isdir(os.path.join(M, "Stems erzeugen")) else z.stems_liste.lesen() == [lied1],
+     "Stems eingereiht – in die Liste, nicht als zweite Datei in „Stems erzeugen“ (das DJ-Pult las sie doppelt ein)")
 z.STEMS_GEMERKT = os.path.join(T, "stems-gemerkt.json")
 r = post("/api/musik/stems", {"pfade": ["Band/Album/Lied 1.mp3"]})
 soll("0 Titel neu" in r.get("text", "") and "1 warten schon" in r.get("text", ""), "nochmal einreihen: sagt, dass er schon wartet")
-ziel1 = os.path.join(M, "Stems erzeugen", "Lied 1.mp3")
+ziel1 = lied1
 with open(z.STEMS_GEMERKT, "w") as f:
     json.dump({ziel1 + "|5003|1": {"fehler": "Demucs: kaputt"}}, f)
 r = post("/api/musik/stems", {"pfade": ["Band/Album/Lied 1.mp3"]})
 soll("noch einmal" in r.get("text", "") and not json.load(open(z.STEMS_GEMERKT)), "gescheiterte Titel kommen noch einmal dran")
 r = post("/api/stems", {"was": "alle"})
-soll("Lied 2" and os.path.exists(os.path.join(M, "Stems erzeugen", "Lied 2.mp3")), "ganze Bibliothek eingereiht: " + r.get("text", ""))
+soll(any(p.endswith("Lied 2.mp3") for p in z.stems_liste.lesen()) and "braucht etwa" in r.get("text", ""),
+     "ganze Bibliothek eingereiht, mit Platzbedarf: " + r.get("text", ""))
 r = post("/api/musik/loeschen", {"pfade": ["../../etc/passwd"]})
 soll("fehler" in r, "kein Zugriff außerhalb des Musik-Ordners")
 r = post("/api/upload?pfad=Neu/Ordner/stueck.mp3", None, "PUT", b"ID3" + bytes(1000))

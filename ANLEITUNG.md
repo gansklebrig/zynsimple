@@ -73,6 +73,49 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.84 – Doppelte Titel nach „Ganze Bibliothek in Stems“ behoben · Duplikat-Suche · Platzgrenze
+
+**Was in der Nacht zum 1.12. passiert ist** (aus den Berichten des Zynthian):
+
+- **Doppelte Titel:** „Stems erzeugen“ legte jeden eingereihten Titel als Verknüpfung in den Ordner
+  „MUSIK gekauft/Stems erzeugen“. Diesen Ordner liest aber auch das DJ-Pult ein – so stand jeder eingereihte Titel
+  zweimal in der Bibliothek. Die Verknüpfungen kosteten keinen Platz, aber nach „Ganze Bibliothek“ war fast alles doppelt.
+- **„Nicht gefunden“ beim Löschen:** Nach dem Rechnen wird die Verknüpfung gelöscht – der Eintrag in der Bibliothek blieb,
+  ohne Datei. Wählte man ihn zum Löschen mit aus, brach das ganze Löschen ab.
+- **Stems „doppelt“:** Eine Stem-Datei bekam dieselben Angaben (Künstler, Titel) wie ihr Original und sah in der Liste
+  aus wie ein Duplikat.
+- **Karte voll:** Eine Stem-Datei ist etwa viermal so groß wie ein MP3 mit 320 kbit/s (fünf Tonspuren). Um 22:48 Uhr waren
+  noch 7 GB frei, um 1:51 Uhr nichts mehr – danach scheiterte alles, was schreiben wollte.
+
+**Was jetzt anders ist:**
+
+- **Warteschlange als Liste** außerhalb des Musik-Ordners – nichts landet mehr doppelt in der Bibliothek. Alte
+  Verknüpfungen in „Stems erzeugen“ zieht der Stem-Dienst beim Start von selbst um (die Originale bleiben unberührt).
+  Selbst hineingelegte Dateien in „Stems erzeugen“ gehen weiter wie bisher.
+- **Platzgrenze:** Sind weniger als 4 GB frei, hält der Stem-Dienst an („Speicher fast voll – Stems angehalten“), der PC
+  bekommt keine Titel mehr, Lieferungen werden abgelehnt. „Stems erzeugen“ und „Ganze Bibliothek“ sagen vorher, wie viel
+  Platz es ungefähr braucht und ob es passt.
+- **Stem-Dateien heißen „Titel [Stems]“** – neue von Anfang an, vorhandene ab dem nächsten Start des DJ-Pults.
+- **Löschen** klappt auch, wenn ein Eintrag keine Datei mehr hat: er wird dann aus der Bibliothek genommen.
+  Löschen eines Duplikats nimmt nicht mehr die Stem-Datei gleichen Namens mit.
+- **Einträge ohne Datei** werden in der Musik-Liste der Zentrale nicht mehr gezeigt.
+- Zwischenordner abgebrochener Läufe räumt der Stem-Dienst beim Start weg.
+
+**⧉ Duplikate** (Zentrale → Speicher):
+
+- **„Ganzen Zynthian nach Duplikaten durchsuchen“** prüft den ganzen Musik-Ordner (auch Stems) und die DJ-Bibliothek:
+  gleiche Datei an zwei Stellen, Dateien mit exakt gleichem Inhalt (Prüfsumme), Einträge ohne Datei.
+- Die Liste zeigt je Duplikat, welche Fassung bleibt (✓) und welche geht (✕). **„Alle Duplikate löschen“** (zweimal
+  tippen) räumt alles auf einmal auf. Behalten wird die beste Fassung: im Ordner Künstler/Album, ohne „(2)“ im Namen, mit
+  den meisten Angaben (Tempo, Tonart, Sterne). Playlists und Kisten zeigen danach auf sie.
+- **Ähnliche Titel** (gleicher Künstler, Titel und Länge, aber andere Datei – z. B. MP3 und FLAC) stehen nur als
+  Hinweis da und werden nur gelöscht, wenn man sie ankreuzt.
+- Vor dem Löschen wird jede Datei noch einmal geprüft; hat sie sich seit der Suche geändert, bleibt sie.
+- Gelöscht wird nur, wenn das DJ-Pult zu ist.
+
+**Wenn die Karte gerade voll ist:** Ein Update braucht etwas Platz. Erst unter Zentrale → Speicher ein paar große
+Dateien löschen (z. B. einige Stems), dann aktualisieren, dann die Duplikat-Suche.
+
 ## Neu in Version 6.83 – Zynthian rechnet nicht mehr doppelt, wenn der PC übernimmt
 
 - **Fehler:** Hatte der Zynthian einen Titel schon angefangen, als sich das PC-Programm meldete, hat er ihn trotzdem zu Ende

@@ -38,6 +38,8 @@ import zentrale_extra as extra  # noqa: E402   Tasten, Sichern, Protokoll, Dauer
 import bandcamp as bc  # noqa: E402          Bandcamp-Abgleich (Netz-Befehle laufen als eigener Prozess)
 import wlan  # noqa: E402                    WLAN-Netze verwalten (nmcli)
 import stems_pc  # noqa: E402                Stems am PC rechnen lassen (dj/pc/zynstems.py)
+import stems_liste  # noqa: E402             eingereihte Titel für die Stems (Liste statt Verknüpfungen)
+import duplikate  # noqa: E402               Duplikate finden und aufräumen, Bibliothek pflegen
 
 WWW = os.path.join(HIER, "www")
 ZS_DIR = os.path.dirname(HIER)
@@ -191,7 +193,8 @@ def status():
     d["ton"] = _lesen(TON) if m == "dj" else ""
     d["mixxx"] = speicher._mixxx_laeuft()
     try:
-        d["warteschlange_stems"] = sum(1 for _, _, fs in os.walk(EINGANG) for f in fs if f.lower().endswith(ENDUNGEN))
+        d["warteschlange_stems"] = len(stems_liste.lesen()) + \
+            sum(1 for _, _, fs in os.walk(EINGANG) for f in fs if f.lower().endswith(ENDUNGEN))
     except OSError:
         d["warteschlange_stems"] = 0
     d["aenderungen_offen"] = len(_aenderungen())
@@ -259,6 +262,7 @@ def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste="", playli
     woerter = [w for w in re.findall(r"[^\W_]+", str(q or ""), re.U)][:8]
     stems = _stem_namen()
     titel, bekannt = [], set()
+    geister = 0
     con = _db()
     if con is not None:
         try:
@@ -284,6 +288,9 @@ def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste="", playli
             bekannt.add(os.path.realpath(r[11]))
             if rel is None:
                 continue                                   # USB-Stick o. ä. – nicht auf dem Zynthian
+            if not os.path.exists(r[11]):
+                geister += 1                               # steht noch in der Bibliothek, Datei ist weg → nicht zeigen
+                continue
             titel.append({"id": r[0], "artist": r[1] or "", "title": r[2] or "", "album": r[3] or "", "genre": r[4] or "",
                           "year": r[5] or "", "bpm": round(r[6] or 0, 1), "key": TONARTEN[r[7]] if 0 < (r[7] or 0) < 25 else "", "key_id": r[7] or 0,
                           "rating": r[8] or 0, "dauer": int(r[9] or 0), "comment": r[10] or "", "pfad": rel,
@@ -336,7 +343,7 @@ def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste="", playli
         wl = w.lower()
         alle = [t for t in alle if wl in " ".join(str(t[k]) for k in ("artist", "title", "album", "genre", "pfad")).lower()]
     gesamt = len(alle)
-    return {"titel": alle[int(start):int(start) + int(limit)], "gesamt": gesamt, "mixxx": speicher._mixxx_laeuft(),
+    return {"titel": alle[int(start):int(start) + int(limit)], "gesamt": gesamt, "mixxx": speicher._mixxx_laeuft(), "ohne_datei": geister,
             "ordner": ordner_liste(), "kisten": kisten(), "playlists": playlists()}
 
 
@@ -674,9 +681,21 @@ def tags_setzen(eintraege):
 
 
 def loeschen(pfade):
-    abs_ = [_sicher(p) for p in pfade]
+    """Titel löschen. Steht ein Titel nur noch in der Bibliothek (Datei schon weg), wird er dort ausgetragen statt mit
+    „nicht gefunden“ abzubrechen – früher scheiterte daran die ganze Auswahl."""
+    abs_, fehlen = [], []
+    for p in pfade:
+        q = _sicher(p, muss_da_sein=False)
+        (abs_ if os.path.exists(q) else fehlen).append(q)
     _dateien_cache["t"] = 0
-    return speicher.loeschen("musik", abs_)
+    erg = speicher.loeschen("musik", abs_) if abs_ else {"titel": 0, "bytes": 0, "text": ""}
+    if fehlen:
+        speicher._bibliothek_austragen(fehlen)
+        extra = f"{len(fehlen)} Eintrag/Einträge ohne Datei aus der Bibliothek genommen"
+        if speicher._mixxx_laeuft():
+            extra += " (wirkt, sobald das DJ-Pult zu ist)"
+        erg["text"] = (erg["text"] + " · " if erg["text"] else "🗑 ") + extra
+    return erg
 
 
 def verschieben(pfade, ziel):
@@ -706,13 +725,14 @@ STEMS_GEMERKT = os.path.join(DATEN, ".stems-erledigt.json")      # schreibt dj/s
 
 
 def stems_auftrag(pfade):
-    """Titel in den Ordner „Stems erzeugen“ verlinken – der Stem-Dienst arbeitet sie nacheinander ab.
+    """Titel für die Stems einreihen – als Liste außerhalb des Musik-Ordners (früher: Verknüpfungen in „Stems erzeugen“,
+    die das DJ-Pult als zweiten Titel einlas). Der Stem-Dienst arbeitet sie nacheinander ab.
     Titel, die schon warten, aber einmal gescheitert sind, kommen noch einmal dran (sonst blieben sie für immer liegen)."""
-    os.makedirs(EINGANG, exist_ok=True)
     gem = _json(STEMS_GEMERKT) or {}
     fertig = _stem_namen()
-    ein, st_ = os.path.realpath(EINGANG), os.path.realpath(STEMS)
-    neu = schon = haben = nochmal = anders = 0
+    st_ = os.path.realpath(STEMS)
+    liste = set(stems_liste.lesen())
+    neu_, schon, haben, nochmal, anders = [], 0, 0, 0, 0
     geaendert = False
     for p in pfade:
         try:
@@ -728,9 +748,8 @@ def stems_auftrag(pfade):
         if os.path.splitext(name)[0].lower() in fertig:
             haben += 1
             continue
-        dst = q if rq.startswith(ein + os.sep) else os.path.join(EINGANG, name)
-        if os.path.exists(dst):
-            alt = [k for k, v in gem.items() if k.split("|")[0] == dst and isinstance(v, dict) and v.get("fehler")]
+        if q in liste or rq.startswith(os.path.realpath(EINGANG) + os.sep):
+            alt = [k for k, v in gem.items() if k.split("|")[0] == q and isinstance(v, dict) and v.get("fehler")]
             for k in alt:
                 del gem[k]
                 geaendert = True
@@ -739,11 +758,8 @@ def stems_auftrag(pfade):
             else:
                 schon += 1
             continue
-        try:
-            os.link(q, dst)              # gleiche Datei, kein zusätzlicher Platz
-        except OSError:
-            shutil.copy2(q, dst)
-        neu += 1
+        neu_.append(q)
+    neu = stems_liste.dazu(neu_)
     if geaendert:
         with open(STEMS_GEMERKT + ".neu", "w", encoding="utf-8") as f:
             json.dump(gem, f, ensure_ascii=False, indent=1)
@@ -757,8 +773,38 @@ def stems_auftrag(pfade):
         teile.append(f"{haben} haben schon Stems")
     if anders:
         teile.append(f"{anders} übersprungen (Stem-Datei, USB-Stick o. ä.)")
+    if neu_:
+        teile.append(_stems_platz(neu_))
     da = os.path.exists("/opt/zynsimple-stems/venv")
     return " · ".join(teile) + ("" if da else " – das Stem-Werkzeug ist noch nicht eingerichtet (Übersicht → Stems)")
+
+
+STEM_BYTES_S = 160_000            # eine Stem-Datei: 5 Tonspuren AAC 256 kbit/s ≈ 160 kB je Sekunde Musik
+
+
+def _stems_platz(pfade):
+    """Wie viel Platz brauchen die Stems dieser Titel ungefähr – und passt das?"""
+    dauer = {}
+    con = _db()
+    if con is not None:
+        try:
+            dauer = {r[0]: r[1] for r in con.execute("SELECT t.location, l.duration FROM library l JOIN track_locations t "
+                                                     "ON l.location = t.id WHERE l.mixxx_deleted = 0")}
+        except sqlite3.Error:
+            pass
+        finally:
+            con.close()
+    noetig = sum((dauer.get(p) or 300) * STEM_BYTES_S for p in pfade)
+    try:
+        frei = shutil.disk_usage(MUSIK).free
+    except OSError:
+        return ""
+    reserve = float(os.environ.get("ZS_STEMS_RESERVE_GB", "4")) * 1e9
+    text = f"braucht etwa {speicher.groesse(noetig)} – frei sind {speicher.groesse(frei)}"
+    if noetig > frei - reserve:
+        text += (f" ⚠ passt nicht ganz: die Stems halten von selbst an, wenn nur noch {reserve / 1e9:.0f} GB frei sind "
+                 "(mehr Platz: USB-Stick oder SSD, oder nur ausgewählte Titel)")
+    return text
 
 
 def stems_alle():
@@ -1019,6 +1065,51 @@ def bandcamp_befehl(d):
         return "Es geht weiter" if bandcamp_lader_starten() else "Es wartet nichts – oder es wird schon geladen"
     if was == "leeren":
         return f"Warteschlange geleert ({bc.warteschlange_leeren()} gestrichen) – der laufende Kauf wird noch fertig"
+    raise ValueError("unbekannt")
+
+
+_dup = {"faden": None, "stand": {}}
+
+
+def duplikate_stand():
+    laeuft = _dup["faden"] is not None and _dup["faden"].is_alive()
+    erg = None if laeuft else duplikate.letztes()
+    return {"laeuft": laeuft, "stand": _dup["stand"], "ergebnis": erg, "mixxx": speicher._mixxx_laeuft()}
+
+
+def duplikate_befehl(d):
+    was = str(d.get("was", ""))
+    if was == "suchen":
+        if _dup["faden"] is not None and _dup["faden"].is_alive():
+            return "Die Suche läuft schon"
+
+        def lauf():
+            _dup["stand"] = {"schritt": "startet …", "prozent": 0}
+            try:
+                duplikate.suchen(lambda **k: _dup["stand"].update(k))
+            except Exception as e:
+                _dup["stand"] = {"fehler": f"{type(e).__name__}: {e}"}
+        _dup["faden"] = threading.Thread(target=lauf, name="duplikate", daemon=True)
+        _dup["faden"].start()
+        return "Suche läuft – das dauert je nach Bibliothek ein paar Minuten"
+    if was == "loeschen":
+        auswahl = None if d.get("alle") else {"pfade": list(d.get("pfade") or []), "geister": [int(i) for i in d.get("geister") or []]}
+        with _lock:
+            r = duplikate.aufraeumen(auswahl)
+            try:
+                duplikate.bibliothek_pflegen()
+            except Exception:
+                pass
+        _dateien_cache["t"] = 0
+        speicher._cache["daten"] = None
+        t = f"🗑 {r['dateien']} Datei(en) gelöscht"
+        if r["bytes"]:
+            t += f" · {speicher.groesse(r['bytes'])} frei geworden"
+        if r["geister"]:
+            t += f" · {r['geister']} Einträge ohne Datei aus der Bibliothek genommen"
+        if r["uebersprungen"]:
+            t += f" · {r['uebersprungen']} übersprungen (hatten sich inzwischen geändert)"
+        return t
     raise ValueError("unbekannt")
 
 
@@ -2085,6 +2176,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.datei_senden(stems_pc.quelle(q.get("auftrag", [""])[0]))
             if p == "/api/wlan":
                 return self.antwort(200, wlan.stand(q.get("suchen", [""])[0] == "1"))
+            if p == "/api/duplikate":
+                return self.antwort(200, duplikate_stand())
             if p == "/api/musik":
                 return self.antwort(200, musik(q.get("q", [""])[0], q.get("sort", ["az"])[0], int(q.get("start", ["0"])[0]),
                                                int(q.get("limit", ["200"])[0]), q.get("ordner", [""])[0], q.get("kiste", [""])[0],
@@ -2167,6 +2260,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": stems_pc.abgeben(str(d.get("auftrag", "")), str(d.get("grund", "")))})
             if p == "/api/wlan":
                 return self.antwort(200, {"ok": True, "text": wlan_befehl(d)})
+            if p == "/api/duplikate":
+                return self.antwort(200, {"ok": True, "text": duplikate_befehl(d)})
             if p == "/api/analyse":
                 return self.antwort(200, {"ok": True, "text": analyse_befehl(d.get("was", ""))})
             if p == "/api/stems":
@@ -2258,6 +2353,8 @@ class Handler(BaseHTTPRequestHandler):
                 n = int(self.headers.get("Content-Length") or -1)
                 if n <= 0 or n > (stems_pc.STEM_MAX if ganz else stems_pc.SPUR_MAX):
                     raise ValueError("Die Datei ist leer oder zu groß")
+                if not stems_pc.platz_fuer(n):
+                    raise ValueError("Speicher des Zynthian fast voll – Stems angehalten")
                 with open(ziel + ".teil", "wb") as f:
                     while n > 0:
                         s = self.rfile.read(min(1024 * 1024, n))
@@ -2366,6 +2463,13 @@ def main():
     port = int(einstellungen().get("zentrale_port", 8091))
     os.makedirs(MUSIK, exist_ok=True)
     extra.auto_sicherung_faden()
+    def pflegen():                                             # Stem-Titel markieren, Reste von „Stems erzeugen“ austragen
+        try:
+            with _lock:
+                duplikate.bibliothek_pflegen()
+        except Exception as e:
+            print("Bibliothek pflegen:", e, flush=True)
+    threading.Thread(target=pflegen, daemon=True).start()
     t = threading.Timer(90, lambda: bandcamp_lader_starten())     # abgebrochene Bandcamp-Downloads fortsetzen
     t.daemon = True
     t.start()

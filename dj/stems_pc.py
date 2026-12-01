@@ -125,6 +125,12 @@ def stem_ziel(h):
     return os.path.join(EINGANG, h, "stem.mp4")
 
 
+def platz_fuer(n):
+    """Passt eine Lieferung von n Bytes noch auf die Karte (mit halber Reserve)?"""
+    a = arbeiter()
+    return a.platz_frei() - n >= a.RESERVE / 2
+
+
 def stem_fertig(h):
     pfad = os.path.join(EINGANG, h, "stem.mp4")
     with open(pfad, "rb") as f:
@@ -153,6 +159,10 @@ def naechster(wer="", nur_melden=False):
         return antwort
     if a.wird_gespielt():
         antwort["pause"] = "am Zynthian wird gerade gespielt"
+        return antwort
+    knapp = a.platz_knapp()
+    if knapp:
+        antwort["pause"] = knapp
         return antwort
     aufraeumen()
     q = a.warteschlange()

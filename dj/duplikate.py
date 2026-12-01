@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""ZynSimple – Duplikate auf dem Zynthian finden und aufräumen (für die Zentrale) und die DJ-Bibliothek pflegen.
+
+Gefunden wird:
+  • gleiche Datei an zwei Stellen   – dieselbe Datei (Verknüpfung), z. B. alte Einträge in „Stems erzeugen“.
+                                      Löschen kostet keinen Ton und gibt keinen Platz frei, nimmt aber den Doppel-Eintrag weg.
+  • gleicher Inhalt                 – zwei Dateien mit exakt denselben Bytes (Prüfsumme). Eine bleibt, die anderen gehen.
+  • Einträge ohne Datei             – stehen in der DJ-Bibliothek, die Datei gibt es nicht mehr („nicht gefunden“).
+  • ähnliche Titel (nur Hinweis)    – gleicher Künstler und Titel, gleiche Länge, aber andere Datei (z. B. MP3 und FLAC).
+                                      Werden nie von selbst gelöscht, nur wenn man sie einzeln ankreuzt.
+
+Behalten wird jeweils die „beste“ Fassung: nicht im Eingangsordner, im Ordner Künstler/Album, ohne „(2)“ im Namen,
+mit den meisten Angaben in der Bibliothek (Tempo, Tonart, Sterne, gespielt). Playlists und Kisten zeigen nach dem
+Aufräumen auf die behaltene Fassung. Stem-Dateien zählen nicht als Duplikat ihres Originals.
+
+Aufgeräumt wird nur, solange das DJ-Pult (Mixxx) nicht läuft – sonst könnte es eine Datei verlieren, die gerade im
+Deck liegt."""
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import time
+
+DATEN = os.environ.get("ZS_DJ_DATEN", "/zynthian/zynthian-my-data/dj")
+MUSIK = os.path.join(DATEN, "MUSIK gekauft")
+STEMS = os.path.join(MUSIK, "Stems")
+EINGANG = os.path.join(MUSIK, "Stems erzeugen")
+DB = os.path.join(DATEN, ".mixxx", "mixxxdb.sqlite")
+ERGEBNIS = os.path.join(DATEN, ".duplikate.json")
+ENDUNGEN = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".aif", ".aiff", ".opus", ".wv", ".alac", ".mp4")
+STEM_MARKE = " [Stems]"
+
+
+class Fehler(ValueError):
+    pass
+
+
+def mixxx_laeuft():
+    try:
+        return subprocess.run(["pgrep", "-x", "mixxx"], stdout=subprocess.DEVNULL, timeout=3).returncode == 0
+    except Exception:
+        return True                                  # im Zweifel die Bibliothek nicht anfassen
+
+
+def _rel(p):
+    return os.path.relpath(p, MUSIK)
+
+
+def _ist_stem(p):
+    return p.lower().endswith((".stem.mp4", ".stem.m4a"))
+
+
+def _im(ordner, p):
+    o = os.path.realpath(ordner)
+    return os.path.realpath(p).startswith(o + os.sep)
+
+
+def norm(t):
+    return re.sub(r"[\W_]+", "", str(t or "").lower(), flags=re.UNICODE)
+
+
+def _hash(p, fortschritt=None):
+    h = hashlib.blake2b(digest_size=20)
+    with open(p, "rb") as f:
+        while True:
+            b = f.read(1 << 20)
+            if not b:
+                break
+            h.update(b)
+    return h.hexdigest()
+
+
+def _dateien():
+    """Alle Musikdateien im Musik-Ordner (auch Stems und Eingang), ohne versteckte Ordner. → {pfad: stat}"""
+    out = {}
+    for wurzel, ordner, dateien in os.walk(MUSIK):
+        ordner[:] = [d for d in ordner if not d.startswith(".") and d != "_Diagnose"]
+        for f in dateien:
+            if f.startswith(".") or not f.lower().endswith(ENDUNGEN):
+                continue
+            p = os.path.join(wurzel, f)
+            try:
+                out[p] = os.stat(p)
+            except OSError:
+                pass
+    return out
+
+
+def _bibliothek():
+    """Einträge der DJ-Bibliothek → {pfad: {id, artist, title, dauer, punkte, deleted, fs_deleted}}"""
+    if not os.path.exists(DB):
+        return {}
+    try:
+        con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error:
+        return {}
+    try:
+        try:
+            rows = con.execute(
+                "SELECT l.id, t.location, l.artist, l.title, l.duration, l.bpm, l.key_id, l.rating, IFNULL(l.timesplayed, 0), "
+                "l.mixxx_deleted, IFNULL(t.fs_deleted, 0) FROM library l JOIN track_locations t ON l.location = t.id").fetchall()
+        except sqlite3.OperationalError:
+            rows = con.execute(
+                "SELECT l.id, t.location, l.artist, l.title, l.duration, l.bpm, l.key_id, l.rating, 0, "
+                "l.mixxx_deleted, IFNULL(t.fs_deleted, 0) FROM library l JOIN track_locations t ON l.location = t.id").fetchall()
+    finally:
+        con.close()
+    out = {}
+    for i, loc, art, tit, dauer, bpm, key, rating, gespielt, deleted, fs_deleted in rows:
+        if not loc:
+            continue
+        punkte = (1 if bpm else 0) + (1 if key else 0) + (rating or 0) + min(gespielt or 0, 5)
+        alt = out.get(loc)
+        if alt and not alt["deleted"] and deleted:
+            continue                                  # derselbe Pfad doppelt: den lebenden Eintrag nehmen
+        out[loc] = {"id": i, "artist": art or "", "title": tit or "", "dauer": dauer or 0, "punkte": punkte,
+                    "deleted": bool(deleted), "fs_deleted": bool(fs_deleted)}
+    return out
+
+
+def _wertung(p, st, bib):
+    """Je höher, desto eher wird diese Fassung behalten."""
+    w = 0
+    if _im(EINGANG, p):
+        w -= 1000
+    name = os.path.splitext(os.path.basename(p))[0]
+    if re.search(r"\(\d+\)$|[ _-]kopie$|[ _-]copy$|\bkopie\b", name, re.I):
+        w -= 200
+    tiefe = _rel(p).count(os.sep)
+    w += 50 if tiefe >= 2 else (20 if tiefe == 1 else 0)      # Künstler/Album/Titel ist der übliche Platz
+    e = bib.get(p)
+    if e and not e["deleted"]:
+        w += 30 + e["punkte"] * 5
+    w -= min(len(p), 300) / 1000                              # bei Gleichstand: der kürzere Pfad
+    w -= (st.st_mtime / 1e10)                                  # … und die ältere Datei
+    return w
+
+
+def suchen(fortschritt=None):
+    """Den ganzen Musik-Ordner und die DJ-Bibliothek durchsuchen. Ergebnis wird auch in ERGEBNIS gemerkt."""
+    melden = fortschritt or (lambda **k: None)
+    t0 = time.time()
+    melden(schritt="Dateien zählen …", prozent=2)
+    dateien = _dateien()
+    bib = _bibliothek()
+    melden(schritt=f"{len(dateien)} Dateien gefunden – vergleiche …", prozent=10)
+
+    # 1) dieselbe Datei an mehreren Stellen (Verknüpfungen)
+    nach_inode = {}
+    for p, st in dateien.items():
+        nach_inode.setdefault((st.st_dev, st.st_ino), []).append(p)
+    gruppen = []
+    vertreter = {}                                    # Inode → ein Pfad (für den Inhaltsvergleich)
+    for k, pfade in nach_inode.items():
+        if len(pfade) > 1:
+            pfade = sorted(pfade, key=lambda p: -_wertung(p, dateien[p], bib))
+            gruppen.append({"art": "link", "behalten": _rel(pfade[0]), "weg": [_rel(p) for p in pfade[1:]],
+                            "bytes": 0, "groesse": dateien[pfade[0]].st_size})
+        vertreter[k] = sorted(pfade, key=lambda p: -_wertung(p, dateien[p], bib))[0]
+
+    # 2) gleicher Inhalt: erst nach Größe, dann Prüfsumme – nur wo die Größe übereinstimmt
+    nach_groesse = {}
+    for k, p in vertreter.items():
+        nach_groesse.setdefault(dateien[p].st_size, []).append(p)
+    zu_pruefen = [g for s, g in nach_groesse.items() if len(g) > 1 and s > 0]
+    gesamt = sum(len(g) for g in zu_pruefen) or 1
+    erledigt = 0
+    summen = {}
+    for g in zu_pruefen:
+        nach_hash = {}
+        for p in g:
+            try:
+                h = _hash(p)
+            except OSError:
+                continue
+            summen[p] = h
+            nach_hash.setdefault(h, []).append(p)
+            erledigt += 1
+            melden(schritt=f"vergleiche Inhalte … {erledigt} von {gesamt}", prozent=10 + 75 * erledigt / gesamt)
+        for h, pfade in nach_hash.items():
+            if len(pfade) < 2:
+                continue
+            pfade = sorted(pfade, key=lambda p: -_wertung(p, dateien[p], bib))
+            gruppen.append({"art": "gleich", "behalten": _rel(pfade[0]), "weg": [_rel(p) for p in pfade[1:]],
+                            "bytes": sum(dateien[p].st_size for p in pfade[1:]), "groesse": dateien[pfade[0]].st_size,
+                            "summe": h})
+    doppelt = {os.path.join(MUSIK, w) for g in gruppen for w in g["weg"]}
+
+    # 3) Einträge ohne Datei (nur im Musik-Ordner – ein abgezogener USB-Stick ist kein Fehler)
+    melden(schritt="prüfe die DJ-Bibliothek …", prozent=88)
+    geister = []
+    for loc, e in bib.items():
+        if e["deleted"] or e["fs_deleted"] or not _im(MUSIK, loc) or os.path.exists(loc):
+            continue
+        geister.append({"id": e["id"], "pfad": _rel(loc), "titel": " – ".join(x for x in (e["artist"], e["title"]) if x)
+                        or os.path.basename(loc), "eingang": _im(EINGANG, loc)})
+
+    # 4) ähnliche Titel (gleicher Künstler + Titel, Länge ± 2 s) in verschiedenen Dateien – nur als Hinweis
+    nach_name = {}
+    for loc, e in bib.items():
+        if e["deleted"] or loc not in dateien or loc in doppelt or _ist_stem(loc) or not norm(e["title"]):
+            continue
+        nach_name.setdefault((norm(e["artist"]), norm(e["title"])), []).append(loc)
+    aehnlich = []
+    for (a, t), pfade in nach_name.items():
+        inodes = {(dateien[p].st_dev, dateien[p].st_ino) for p in pfade}
+        if len(inodes) < 2:
+            continue
+        pfade = sorted({vertreter[(dateien[p].st_dev, dateien[p].st_ino)] for p in pfade},
+                       key=lambda p: -_wertung(p, dateien[p], bib))
+        d0 = bib[pfade[0]]["dauer"] if pfade[0] in bib else 0
+        andere = [p for p in pfade[1:] if not d0 or abs((bib.get(p, {}).get("dauer") or d0) - d0) <= 2]
+        if andere:
+            e = bib[pfade[0]]
+            aehnlich.append({"titel": " – ".join(x for x in (e["artist"], e["title"]) if x), "behalten": _rel(pfade[0]),
+                             "andere": [{"pfad": _rel(p), "groesse": dateien[p].st_size} for p in andere]})
+
+    gruppen.sort(key=lambda g: (g["art"] != "link", g["behalten"].lower()))
+    aehnlich.sort(key=lambda g: g["titel"].lower())
+    erg = {"zeit": int(time.time()), "dauer_s": round(time.time() - t0, 1), "dateien": len(dateien),
+           "gruppen": gruppen, "geister": geister, "aehnlich": aehnlich,
+           "weg_dateien": sum(len(g["weg"]) for g in gruppen), "frei_bytes": sum(g["bytes"] for g in gruppen),
+           "stem_titel": stem_titel_offen(bib)}
+    tmp = ERGEBNIS + ".neu"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(erg, f, ensure_ascii=False)
+    os.replace(tmp, ERGEBNIS)
+    melden(schritt="fertig", prozent=100)
+    return erg
+
+
+def letztes():
+    try:
+        with open(ERGEBNIS, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _umhaengen(con, alt_id, neu_id):
+    """Playlists und Kisten vom gelöschten Eintrag auf den behaltenen zeigen lassen."""
+    if neu_id and neu_id != alt_id:
+        con.execute("UPDATE PlaylistTracks SET track_id = ? WHERE track_id = ?", (neu_id, alt_id))
+        con.execute("UPDATE OR IGNORE crate_tracks SET track_id = ? WHERE track_id = ?", (neu_id, alt_id))
+    con.execute("DELETE FROM crate_tracks WHERE track_id = ?", (alt_id,))
+
+
+def _austragen(con, loc, neu_id=None, endgueltig=True):
+    ids = [r[0] for r in con.execute("SELECT l.id FROM library l JOIN track_locations t ON l.location = t.id "
+                                     "WHERE t.location = ?", (loc,))]
+    for i in ids:
+        if i != neu_id:
+            _umhaengen(con, i, neu_id)
+            if endgueltig:
+                con.execute("UPDATE library SET mixxx_deleted = 1 WHERE id = ?", (i,))
+    con.execute("UPDATE track_locations SET fs_deleted = 1 WHERE location = ?", (loc,))
+    return len(ids)
+
+
+def aufraeumen(auswahl=None, laeuft=mixxx_laeuft):
+    """Aus dem letzten Suchergebnis löschen. auswahl=None: alle Duplikate (Verknüpfungen + gleicher Inhalt) und alle
+    Einträge ohne Datei. Sonst {"pfade": [...], "geister": [ids]} – z. B. angekreuzte ähnliche Titel.
+    Jede Datei wird vorher noch einmal geprüft: ist die behaltene Fassung noch da und (bei gleichem Inhalt) noch gleich?"""
+    if laeuft():
+        raise Fehler("Erst das DJ-Pult schließen – sonst könnte eine Datei verschwinden, die gerade im Deck liegt")
+    erg = letztes()
+    if not erg:
+        raise Fehler("Erst nach Duplikaten suchen")
+    weg, frei, geprueft_anders = [], 0, 0
+    paare = []                                       # (weg-Pfad, behalten-Pfad, Summe oder None)
+    for g in erg["gruppen"]:
+        for w in g["weg"]:
+            if auswahl is None or w in (auswahl.get("pfade") or []):
+                paare.append((os.path.join(MUSIK, w), os.path.join(MUSIK, g["behalten"]), g.get("summe"), g["art"]))
+    for a in erg.get("aehnlich", []):
+        for x in a["andere"]:
+            if auswahl is not None and x["pfad"] in (auswahl.get("pfade") or []):
+                paare.append((os.path.join(MUSIK, x["pfad"]), os.path.join(MUSIK, a["behalten"]), None, "aehnlich"))
+    geister = [g for g in erg["geister"] if auswahl is None or g["id"] in (auswahl.get("geister") or [])]
+    bib = _bibliothek()
+    con = sqlite3.connect(DB, timeout=5) if os.path.exists(DB) else None
+    stems_nachholen = []
+    n_geister = 0
+    try:
+        for p, behalten, summe, art in paare:
+            try:
+                st = os.stat(p)
+                stb = os.stat(behalten)
+            except OSError:
+                geprueft_anders += 1
+                continue
+            if os.path.realpath(p) == os.path.realpath(behalten):
+                continue
+            if art == "link" and (st.st_dev, st.st_ino) != (stb.st_dev, stb.st_ino):
+                geprueft_anders += 1
+                continue
+            if art == "gleich" and (st.st_size != stb.st_size or _hash(p) != summe or _hash(behalten) != summe):
+                geprueft_anders += 1
+                continue
+            if _ist_stem(p) != _ist_stem(behalten):
+                geprueft_anders += 1                      # eine Stem-Datei ist nie das Duplikat ihres Originals
+                continue
+            os.remove(p)
+            if art != "link":
+                frei += st.st_size
+            weg.append(p)
+            if _im(EINGANG, p) and not _ist_stem(p):
+                stems_nachholen.append(behalten)       # war zum Stem-Machen eingereiht → mit dem Original weiter
+            if con is not None:
+                neu = bib.get(behalten)
+                _austragen(con, p, neu["id"] if neu and not neu["deleted"] else None)
+        if con is not None:
+            for g in geister:
+                loc = os.path.join(MUSIK, g["pfad"])
+                if os.path.exists(loc):
+                    continue
+                # aus „Stems erzeugen“: war nur eine Verknüpfung → endgültig weg; sonst nur „fehlt“ (wie es Mixxx selbst
+                # macht) – taucht die Datei woanders wieder auf, findet Mixxx sie samt Cues wieder
+                n_geister += _austragen(con, loc, None, endgueltig=bool(g.get("eingang")))
+            con.commit()
+    finally:
+        if con is not None:
+            con.close()
+    for p in weg:                                    # leer gewordene Ordner mitnehmen (nicht die festen)
+        d = os.path.dirname(p)
+        while _im(MUSIK, d) and d not in (STEMS, EINGANG) and os.path.isdir(d) and not os.listdir(d):
+            try:
+                os.rmdir(d)
+            except OSError:
+                break
+            d = os.path.dirname(d)
+    if stems_nachholen:
+        try:
+            import stems_liste
+            stems_liste.dazu(stems_nachholen)
+        except Exception:
+            pass
+    try:
+        os.remove(ERGEBNIS)                          # veraltet – beim nächsten Mal frisch suchen
+    except OSError:
+        pass
+    return {"dateien": len(weg), "bytes": frei, "geister": n_geister, "uebersprungen": geprueft_anders}
+
+
+def stem_titel_offen(bib=None):
+    bib = _bibliothek() if bib is None else bib
+    return sum(1 for loc, e in bib.items() if _im(STEMS, loc) and not e["deleted"] and not e["title"].endswith(STEM_MARKE))
+
+
+def bibliothek_pflegen(laeuft=mixxx_laeuft):
+    """Vor dem Start des DJ-Pults (und in der Zentrale): Stem-Dateien bekommen „[Stems]“ hinter den Titel (sonst sehen
+    sie aus wie ein Duplikat des Originals), und Einträge aus „Stems erzeugen“ ohne Datei verschwinden.
+    → (markierte Stems, ausgetragene Einträge)"""
+    if laeuft() or not os.path.exists(DB):
+        return 0, 0
+    con = sqlite3.connect(DB, timeout=5)
+    try:
+        st = os.path.realpath(STEMS) + os.sep
+        ein = os.path.realpath(EINGANG) + os.sep
+        n_stem = n_weg = 0
+        for i, loc, titel in con.execute(
+                "SELECT l.id, t.location, IFNULL(l.title, '') FROM library l JOIN track_locations t ON l.location = t.id "
+                "WHERE l.mixxx_deleted = 0").fetchall():
+            if not loc:
+                continue
+            if os.path.realpath(loc).startswith(st) and _ist_stem(loc) and not titel.endswith(STEM_MARKE):
+                basis = titel.strip() or os.path.basename(loc)[:-len(".stem.mp4")]
+                con.execute("UPDATE library SET title = ? WHERE id = ?", (basis + STEM_MARKE, i))
+                n_stem += 1
+            elif os.path.realpath(loc).startswith(ein) and not os.path.exists(loc):
+                n_weg += _austragen(con, loc, None, endgueltig=True)
+        con.commit()
+        return n_stem, n_weg
+    finally:
+        con.close()

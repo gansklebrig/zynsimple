@@ -7,6 +7,7 @@ einem kleinen Verzeichnis („stem“-Box nach dem Vorbild von Native Instrument
 Nur Standardbibliothek; ffmpeg wird als Programm aufgerufen."""
 import json
 import os
+import re
 import struct
 import subprocess
 
@@ -15,7 +16,27 @@ STEMS = [("Drums", "#E0445E"), ("Bass", "#E8B04A"), ("Melodie", "#34C78A"), ("Vo
 DEMUCS_NAMEN = ["drums", "bass", "other", "vocals"]
 
 
-def ffmpeg_befehl(ffmpeg, quelle, spuren, ziel):
+STEM_MARKE = " [Stems]"      # hinter dem Titel – sonst steht die Stem-Datei in der DJ-Bibliothek wie ein Duplikat da
+
+
+def titel_von(ffmpeg, quelle, **kw):
+    """Titel aus den Tags des Originals (nur mit ffmpeg, ohne ffprobe – das hat das PC-Programm nicht);
+    ohne Titel-Tag der Dateiname."""
+    titel = ""
+    try:
+        r = subprocess.run(list(ffmpeg) + ["-v", "error", "-i", quelle, "-f", "ffmetadata", "-"], capture_output=True,
+                           timeout=60, **kw)
+        for z in r.stdout.decode("utf-8", "replace").splitlines():
+            if z.lower().startswith("title="):
+                titel = re.sub(r"\\(.)", r"\1", z[6:]).strip()
+                break
+    except (OSError, subprocess.SubprocessError):
+        pass
+    titel = titel or os.path.splitext(os.path.basename(quelle))[0]
+    return titel if titel.endswith(STEM_MARKE) else titel + STEM_MARKE
+
+
+def ffmpeg_befehl(ffmpeg, quelle, spuren, ziel, titel=None):
     """Aufruf, der Original und vier Spuren zur MP4 zusammenfügt (moov am Ende, damit das Verzeichnis anhängbar ist)."""
     cmd = list(ffmpeg) + ["-v", "error", "-y", "-i", quelle]
     for s in spuren:
@@ -23,7 +44,8 @@ def ffmpeg_befehl(ffmpeg, quelle, spuren, ziel):
     return cmd + ["-map", "0:a:0", "-map", "1:a", "-map", "2:a", "-map", "3:a", "-map", "4:a",
                   "-c:a", "aac", "-b:a", "256k", "-ar", "44100", "-ac", "2", "-map_metadata", "0",
                   "-disposition:a:0", "default", "-disposition:a:1", "0", "-disposition:a:2", "0",
-                  "-disposition:a:3", "0", "-disposition:a:4", "0", "-f", "mp4", ziel]
+                  "-disposition:a:3", "0", "-disposition:a:4", "0"] + (["-metadata", f"title={titel}"] if titel else []) + \
+        ["-f", "mp4", ziel]
 
 
 def bauen(ffmpeg, quelle, spuren, ziel, **kw):
@@ -31,7 +53,8 @@ def bauen(ffmpeg, quelle, spuren, ziel, **kw):
     for s in spuren:
         if not os.path.exists(s):
             raise RuntimeError(f"Spur fehlt: {os.path.basename(s)}")
-    r = subprocess.run(ffmpeg_befehl(ffmpeg, quelle, spuren, ziel), capture_output=True, text=True, errors="replace", **kw)
+    r = subprocess.run(ffmpeg_befehl(ffmpeg, quelle, spuren, ziel, titel_von(ffmpeg, quelle, **kw)), capture_output=True,
+                       text=True, errors="replace", **kw)
     if r.returncode != 0:
         raise RuntimeError("ffmpeg: " + (r.stderr.strip().splitlines() or ["?"])[-1][:160])
     manifest_einfuegen(ziel)

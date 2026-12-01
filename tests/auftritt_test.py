@@ -4,6 +4,7 @@ import importlib.util
 import os
 import sys
 import tempfile
+os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(tempfile.mkdtemp(), "stems-liste.json"))   # nie die echte Liste
 import time
 
 HIER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

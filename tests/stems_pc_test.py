@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(tempfile.mkdtemp(), "stems-liste.json"))   # nie die echte Liste
 import threading
 import time
 import urllib.error
@@ -218,6 +219,14 @@ except a.ZumPC:
     pruef("PC meldet sich mittendrin → Zynthian bricht seinen Titel ab", time.monotonic() - t0 < 6)
 r = subprocess.run(["pgrep", "-f", "exec sleep 60|^sleep 60"], capture_output=True, text=True)
 pruef("vom abgebrochenen Titel läuft nichts mehr weiter", r.stdout.strip() == "")
+
+# ---- Speicher fast voll: der PC bekommt nichts mehr, Lieferungen werden abgelehnt, der Zynthian rechnet nicht ----
+a.RESERVE = 2 * (a.platz_frei() + 10e9)
+n_ = sp.naechster("pc")
+pruef("Speicher knapp → der PC bekommt eine Pause statt Titel", n_["auftrag"] is None and "Speicher fast voll" in n_["pause"])
+pruef("Speicher knapp → Lieferungen passen nicht mehr", not sp.platz_fuer(1000))
+pruef("Speicher knapp → klare Meldung für den Stem-Dienst", "angehalten" in a.platz_knapp())
+a.RESERVE = 4e9
 
 # ---- neue Fassung des PC-Programms: das alte beendet sich mit 3, der Starter holt es neu ----
 sp.version = lambda: "99"

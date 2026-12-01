@@ -315,6 +315,19 @@
         <button id="sp-selten">♪ Selten gespielte Musik</button>
         <span class="klein">– dort auch Tags, Sterne, Playlists, Verschieben und Löschen</span>
       </div>
+      <div class="karte" id="dup-karte" style="margin-bottom:14px">
+        <h2>⧉ Duplikate</h2>
+        <p class="klein">Durchsucht den ganzen Musik-Ordner (auch Stems) und die DJ-Bibliothek: gleiche Dateien an zwei Stellen, Dateien mit
+          exakt gleichem Inhalt und Einträge, deren Datei es nicht mehr gibt. Von jedem Duplikat bleibt die beste Fassung
+          (✓) – Playlists und Kisten zeigen danach auf sie. Stem-Dateien zählen nicht als Duplikat ihres Originals.</p>
+        <div class="reihe">
+          <button id="dup-suchen" class="haupt">⧉ Ganzen Zynthian nach Duplikaten durchsuchen</button>
+          <button id="dup-weg" class="gefahr" hidden>🗑 Alle Duplikate löschen</button>
+          <span class="klein" id="dup-stand"></span>
+        </div>
+        <div class="balken" id="dup-balken" style="margin-top:8px" hidden><i></i></div>
+        <div id="dup-liste" style="margin-top:10px"></div>
+      </div>
       <iframe id="speicher-rahmen" style="width:100%; height:calc(100vh - 120px); border:1px solid var(--line); border-radius:12px; background:var(--bg)"></iframe>
     </section>
 
@@ -683,7 +696,7 @@ function geh(s) {
   if (s === "musik") musikLaden();
   if (s === "aufnahmen") aufnLaden();
   if (s === "system") systemLaden();
-  if (s === "speicher") $("#speicher-rahmen").src = "/speicher";
+  if (s === "speicher") { $("#speicher-rahmen").src = "/speicher"; dupLaden(); }
   if (s === "tasten") tastenLaden();
   if (s === "sichern") sichernLaden();
   if (s === "stabil") stabilLaden();
@@ -1428,6 +1441,57 @@ function doppelt(btn, text, fn) {
   if (!btn.classList.contains("frage")) { const alt = btn.textContent; btn.classList.add("frage", "gefahr"); btn.textContent = text; setTimeout(() => { btn.classList.remove("frage"); btn.textContent = alt; }, 3000); return; }
   fn();
 }
+// ---- Duplikate
+let dupTakt = null, DUP = null;
+async function dupLaden() {
+  let d; try { d = await api("/api/duplikate"); } catch (e) { return; }
+  DUP = d;
+  const st = d.stand || {}, e = d.ergebnis;
+  $("#dup-balken").hidden = !d.laeuft; $("#dup-balken i").style.width = (st.prozent || 0) + "%";
+  $("#dup-suchen").disabled = d.laeuft;
+  clearTimeout(dupTakt);
+  if (d.laeuft) {
+    $("#dup-stand").textContent = st.schritt || "sucht …";
+    if ($("#s-speicher").classList.contains("an")) dupTakt = setTimeout(dupLaden, 1500);
+    return;
+  }
+  if (st.fehler) $("#dup-stand").textContent = "⚠ " + st.fehler;
+  if (!e) { $("#dup-weg").hidden = true; $("#dup-liste").innerHTML = ""; if (!st.fehler) $("#dup-stand").textContent = ""; return; }
+  const n = e.weg_dateien, g = e.geister.length;
+  $("#dup-stand").textContent = `${e.dateien} Dateien durchsucht (${e.dauer_s} s) · ` + (n || g ? `${n} doppelte Dateien` +
+    (e.frei_bytes ? ` (${gr(e.frei_bytes)} frei machbar)` : "") + (g ? ` · ${g} Einträge ohne Datei` : "") : "keine Duplikate ✓") +
+    (d.mixxx ? " · zum Löschen erst das DJ-Pult schließen" : "");
+  $("#dup-weg").hidden = !(n || g);
+  $("#dup-weg").disabled = d.mixxx;
+  $("#dup-weg").textContent = `🗑 Alle ${n + g} Duplikate löschen` + (e.frei_bytes ? ` (${gr(e.frei_bytes)})` : "");
+  const zeile = (ok, pfad, extra) => `<div class="klein" style="padding:1px 0 1px ${ok ? 0 : 18}px;color:${ok ? "var(--gruen)" : "var(--tx2)"}">` +
+    `${ok ? "✓" : "✕"} ${esc(pfad)}${extra ? " · " + extra : ""}</div>`;
+  const teile = [];
+  const links = e.gruppen.filter(x => x.art === "link"), gleich = e.gruppen.filter(x => x.art === "gleich");
+  if (gleich.length) teile.push(`<h3>Gleicher Inhalt (${gleich.length})</h3>` + gleich.slice(0, 300).map(x =>
+    `<div style="padding:4px 0;border-top:1px solid var(--line)">${zeile(true, x.behalten, gr(x.groesse))}${x.weg.map(w => zeile(false, w, "wird gelöscht")).join("")}</div>`).join("") +
+    (gleich.length > 300 ? `<p class="klein">… und ${gleich.length - 300} weitere</p>` : ""));
+  if (links.length) teile.push(`<h3>Gleiche Datei an zwei Stellen (${links.length})</h3><p class="klein">Kostet keinen Platz, steht aber doppelt in der Bibliothek – meist Reste aus „Stems erzeugen“. Noch nicht fertige Stems laufen mit dem Original weiter.</p>` +
+    links.slice(0, 300).map(x => `<div style="padding:4px 0;border-top:1px solid var(--line)">${zeile(true, x.behalten)}${x.weg.map(w => zeile(false, w, "Eintrag weg")).join("")}</div>`).join("") +
+    (links.length > 300 ? `<p class="klein">… und ${links.length - 300} weitere</p>` : ""));
+  if (g) teile.push(`<h3>Einträge ohne Datei (${g})</h3><p class="klein">Stehen in der DJ-Bibliothek, die Datei gibt es nicht mehr – darum ließen sie sich nicht löschen.</p>` +
+    e.geister.slice(0, 300).map(x => zeile(false, x.pfad, esc(x.titel))).join("") + (g > 300 ? `<p class="klein">… und ${g - 300} weitere</p>` : ""));
+  if (e.aehnlich.length) teile.push(`<h3>Ähnliche Titel – nur ein Hinweis (${e.aehnlich.length})</h3><p class="klein">Gleicher Künstler, Titel und Länge, aber andere Dateien (z. B. MP3 und FLAC). Werden nicht mitgelöscht – ankreuzen, was weg soll.</p>` +
+    e.aehnlich.slice(0, 300).map(x => `<div style="padding:4px 0;border-top:1px solid var(--line)"><div class="klein"><b>${esc(x.titel)}</b></div>${zeile(true, x.behalten)}` +
+      x.andere.map(a => `<label class="klein" style="display:block;padding-left:18px"><input type="checkbox" data-dupa="${esc(a.pfad)}"> ${esc(a.pfad)} · ${gr(a.groesse)}</label>`).join("") + `</div>`).join("") +
+    `<div class="reihe" style="margin-top:8px"><button id="dup-aehnlich" class="gefahr" disabled>🗑 Angekreuzte löschen</button></div>`);
+  if (e.stem_titel) teile.push(`<p class="klein">${e.stem_titel} Stem-Dateien bekommen beim nächsten Start des DJ-Pults „[Stems]“ hinter den Titel, damit sie nicht wie ein Duplikat aussehen.</p>`);
+  $("#dup-liste").innerHTML = teile.join("");
+  const ah = $("#dup-aehnlich");
+  if (ah) {
+    $("#dup-liste").onchange = () => { const n_ = $$("#dup-liste [data-dupa]:checked").length; ah.disabled = !n_ || d.mixxx; ah.textContent = n_ ? `🗑 ${n_} angekreuzte löschen` : "🗑 Angekreuzte löschen"; };
+    ah.onclick = function () { doppelt(this, "Nochmal tippen = löschen", async () => {
+      await tu("/api/duplikate", { was: "loeschen", pfade: $$("#dup-liste [data-dupa]:checked").map(x => x.dataset.dupa) }); dupLaden(); }); };
+  }
+}
+$("#dup-suchen").onclick = async () => { await tu("/api/duplikate", { was: "suchen" }); setTimeout(dupLaden, 500); };
+$("#dup-weg").onclick = function () { doppelt(this, "Nochmal tippen = alle löschen", async () => { await tu("/api/duplikate", { was: "loeschen", alle: true }); dupLaden(); $("#speicher-rahmen").src = "/speicher"; }); };
+
 async function sichernLaden() {
   $("#si-laden").href = mitPin("/api/sicherung/neu");
   let j; try { j = await api("/api/sicherungen"); } catch (e) { return toast(e.message, true); }
