@@ -73,6 +73,27 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.85 – Stems am PC: eigenes Fenster, Backup und eigene Musik
+
+Das PC-Programm „Zynthian-Stems“ hat jetzt ein Fenster (bisher nur ein Text-Fenster). Es kommt mit diesem Update von
+selbst – einfach `Zynthian-Stems.bat` wie gewohnt starten.
+
+- **Zynthian:** Adresse steht schon drin, „Verbinden“. Wie bisher holt es Titel aus der Warteschlange und rechnet sie.
+  Abschaltbar mit „Stems für den Zynthian rechnen“ (dann rechnet der Zynthian nach gut zwei Minuten wieder selbst).
+- **Backup:** „Jede fertige Stem-Datei auch hier am PC sichern“ (an) legt jede gerechnete Stem-Datei zusätzlich in den
+  Ablage-Ordner (Standard: `Musik\Zynthian-Stems\Vom Zynthian`).
+  **„⇩ Alle Stems vom Zynthian sichern“** holt alle, die dort noch fehlen (schon vorhandene werden übersprungen).
+  **„⇧ Gesicherte Stems zum Zynthian zurückspielen“** schickt alle, die dem Zynthian fehlen, zurück – ohne neu zu
+  rechnen. Vorhandene werden nie überschrieben; ist der Zynthian fast voll, hört es auf.
+- **Eigene Musik:** „Dateien wählen …“ oder „Ordner wählen …“ (mit Unterordnern) – dann „▶ Umwandeln“. Die Stem-Dateien
+  kommen in `Ablage\Eigene Musik` (Ordner-Aufbau bleibt) oder, wenn angekreuzt, direkt neben die Originale. Schon
+  umgewandelte werden übersprungen. Wahlweise auch auf den Zynthian schicken. Geht auch, wenn der Zynthian aus ist.
+- „■ Anhalten“ hält nach dem laufenden Titel an. Unten steht, was gerade passiert.
+- Die Grafikkarte rechnet immer nur einen Titel zugleich – eigene Musik und Zynthian-Titel wechseln sich ab.
+- Das Fenster schließen beendet alles; ein Zynthian-Titel, der gerade beim PC war, geht nach spätestens 45 Minuten
+  wieder an den Zynthian zurück.
+- Ohne Fenster-Unterstützung (oder mit `--konsole`) läuft das Programm wie bisher im Text-Fenster.
+
 ## Neu in Version 6.84 – Doppelte Titel nach „Ganze Bibliothek in Stems“ behoben · Duplikat-Suche · Platzgrenze
 
 **Was in der Nacht zum 1.12. passiert ist** (aus den Berichten des Zynthian):

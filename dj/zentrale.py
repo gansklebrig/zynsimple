@@ -2174,6 +2174,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, stems_pc.naechster(q.get("wer", [""])[0], q.get("nur_melden", [""])[0] == "1"))
             if p == "/api/stems/pc/quelle":
                 return self.datei_senden(stems_pc.quelle(q.get("auftrag", [""])[0]))
+            if p == "/api/stems/pc/liste":                          # Stems am PC sichern: was hat der Zynthian?
+                return self.antwort(200, {"stems": stems_pc.stem_liste()})
+            if p == "/api/stems/pc/datei":
+                return self.datei_senden(stems_pc.stem_pfad(q.get("name", [""])[0]))
             if p == "/api/wlan":
                 return self.antwort(200, wlan.stand(q.get("suchen", [""])[0] == "1"))
             if p == "/api/duplikate":
@@ -2341,18 +2345,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(400, {"fehler": str(e)})
             except Exception as e:
                 return self.antwort(500, {"fehler": f"{type(e).__name__}: {e}"})
-        if u.path in ("/api/stems/pc/spur", "/api/stems/pc/stem"):   # vom PC: eine Spur (FLAC) oder die fertige Stem-Datei
+        if u.path in ("/api/stems/pc/spur", "/api/stems/pc/stem", "/api/stems/pc/zurueck"):   # vom PC: Spur, fertige oder gesicherte Stem-Datei
             if not self.erlaubt():
                 return self.antwort(401, {"fehler": "pin"})
             ziel = None
             ganz = u.path.endswith("/stem")
+            zurueck = u.path.endswith("/zurueck")
             try:
                 q = parse_qs(u.query)
                 h = q.get("auftrag", [""])[0]
-                ziel = stems_pc.stem_ziel(h) if ganz else stems_pc.spur_ziel(h, q.get("spur", [""])[0])
                 n = int(self.headers.get("Content-Length") or -1)
-                if n <= 0 or n > (stems_pc.STEM_MAX if ganz else stems_pc.SPUR_MAX):
+                if n <= 0 or n > (stems_pc.STEM_MAX if ganz or zurueck else stems_pc.SPUR_MAX):
                     raise ValueError("Die Datei ist leer oder zu groß")
+                if zurueck:
+                    ziel = stems_pc.zurueck_ziel(q.get("name", [""])[0], n)
+                else:
+                    ziel = stems_pc.stem_ziel(h) if ganz else stems_pc.spur_ziel(h, q.get("spur", [""])[0])
                 if not stems_pc.platz_fuer(n):
                     raise ValueError("Speicher des Zynthian fast voll – Stems angehalten")
                 with open(ziel + ".teil", "wb") as f:
@@ -2362,6 +2370,10 @@ class Handler(BaseHTTPRequestHandler):
                             raise ValueError("Die Übertragung brach ab")
                         f.write(s)
                         n -= len(s)
+                if zurueck:                                      # gesicherte Stem-Datei vom PC: prüfen und ablegen
+                    stems_pc.pruefe_stem(ziel + ".teil")
+                    os.replace(ziel + ".teil", ziel)
+                    return self.antwort(200, {"ok": True, "fertig": True})
                 os.replace(ziel + ".teil", ziel)
                 fertig = stems_pc.stem_fertig(h) if ganz else stems_pc.spur_fertig(h)
                 if fertig:                                       # der Stem-Dienst baut die Datei (läuft er nicht, anstoßen)

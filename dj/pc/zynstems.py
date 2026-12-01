@@ -10,8 +10,14 @@ Damit die Grafikkarte nie wartet, laufen drei Dinge nebeneinander:
   Trennen – die Grafikkarte zerlegt einen Titel nach dem anderen
   Sender  – baut die Stem-Datei (am Prozessor) und schickt sie zurück, während schon der nächste Titel getrennt wird
 
+Außerdem (Fenster):
+  • Stems sichern – jede fertige Stem-Datei bleibt auch am PC liegen; „Alle Stems vom Zynthian sichern“ holt die
+    übrigen nach. Geht am Zynthian etwas verloren, spielt „Zurückspielen“ sie wieder hin, ohne neu zu rechnen.
+  • Eigene Musik – Dateien oder Ordner auf der Festplatte auswählen und in Stems umwandeln (auch ganz ohne Zynthian).
+
 Dieses Skript liegt auf dem Zynthian (Zentrale: /pc/zynstems.py). Der Starter am PC holt es bei jedem Start frisch –
-Updates kommen also von selbst mit dem Zynthian-Update. Aufruf:  python zynstems.py <adresse:port>"""
+Updates kommen also von selbst mit dem Zynthian-Update. Ist der Zynthian aus, läuft die zuletzt geholte Fassung.
+Aufruf:  python zynstems.py <adresse:port> [--konsole]"""
 import json
 import os
 import platform
@@ -19,13 +25,14 @@ import queue
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "2"
+VERSION = "3"
 VORAUS = 3              # so viele Titel liegen höchstens fertig geladen bereit
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 EINSTELLUNG = os.path.join(ORDNER, "einstellung.json")
@@ -45,11 +52,23 @@ class PinNoetig(Fehler):
 
 
 _druck = threading.Lock()
+_hoerer = []                 # das Fenster hängt sich hier an, um alle Meldungen mitzulesen
+_gpu = threading.Lock()      # die Grafikkarte trennt immer nur einen Titel – egal ob für den Zynthian oder eigene Musik
+ENDUNGEN = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".aif", ".aiff", ".opus", ".wv")
+STANDARD_ABLAGE = os.path.join(os.path.expanduser("~"), "Music", "Zynthian-Stems")
 
 
 def sag(text=""):
     with _druck:
-        print(text, flush=True)
+        try:
+            print(text, flush=True)
+        except (OSError, ValueError):           # ohne Konsole (pythonw) gibt es nichts zu drucken
+            pass
+    for h in list(_hoerer):
+        try:
+            h(text)
+        except Exception:
+            pass
 
 
 def lesen():
@@ -106,7 +125,7 @@ class Zynthian:
         n = os.path.getsize(datei)
         with open(datei, "rb") as f:
             req = urllib.request.Request(self.basis + pfad, data=f, method="PUT",
-                                         headers=self._kopf({"Content-Length": str(n), "Content-Type": "audio/flac"}))
+                                         headers=self._kopf({"Content-Length": str(n), "Content-Type": "application/octet-stream"}))
             with self._auf(req, zeit=600) as r:
                 return json.loads(r.read())
 
@@ -120,7 +139,12 @@ def geraet_waehlen():
 
 
 def trennen(quelle, ziel_ordner, geraet):
-    """Einen Titel in vier Spuren zerlegen und als FLAC ablegen. → Liste der vier Dateien"""
+    """Einen Titel in vier Spuren zerlegen (immer nur einer zugleich). → Liste der vier WAV-Dateien"""
+    with _gpu:
+        return _trennen(quelle, ziel_ordner, geraet)
+
+
+def _trennen(quelle, ziel_ordner, geraet):
     if PROBE:
         erg = []
         for s in SPUREN:
@@ -199,6 +223,9 @@ class Werk:
         self.fertig = 0
         self.unterwegs = 0                                # Titel, die geholt, aber noch nicht abgeliefert sind
         self.schloss = threading.Lock()
+        self.halt = threading.Event()                     # gesetzt = keine neuen Titel vom Zynthian holen
+        self.nach_lieferung = None                        # Fenster: fertige Stem-Datei auch am PC sichern
+        self.still = False                                # Fenster: Pausen-Meldungen nicht ins Protokoll
 
     def zaehle(self, d):
         with self.schloss:
@@ -216,6 +243,10 @@ class Werk:
         """Titel im Voraus laden, damit die Grafikkarte nie auf das WLAN wartet."""
         gemeldet = 0.0
         while not self.ende.is_set():
+            if self.halt.is_set():                         # „für den Zynthian rechnen“ aus: nicht melden → der Zynthian
+                self.meldung = "Für den Zynthian rechnen ist aus"   # rechnet nach gut zwei Minuten wieder selbst
+                self.ende.wait(2)
+                continue
             try:
                 if self.bereit.full() or self.erneuern:
                     if time.time() - gemeldet > 60:       # „ich bin noch da“ – sonst fängt der Zynthian selbst an zu rechnen
@@ -263,6 +294,11 @@ class Werk:
             try:
                 stem = stem_bauen(quelle, spuren, os.path.join(ordner, "stem.mp4"))
                 mb = os.path.getsize(stem) / 1e6
+                if self.nach_lieferung:
+                    try:
+                        self.nach_lieferung(a, stem)
+                    except Exception as f:
+                        sag(f"  (am PC sichern ging nicht: {f})")
                 self.z.schicken("/api/stems/pc/stem?auftrag=" + a["auftrag"], stem)
                 self.fertig += 1
                 sag(f"✓ {a['name']} – getrennt in {t_trenn:.0f} s, {mb:.0f} MB beim Zynthian abgeliefert")
@@ -285,7 +321,8 @@ class Werk:
                     return 3
                 if self.meldung and self.meldung != gezeigt and self.unterwegs == 0:
                     gezeigt = self.meldung
-                    sag(gezeigt)
+                    if not self.still:
+                        sag(gezeigt)
                 if EINMAL and self.unterwegs == 0 and (self.meldung or self.fertig or self.gescheitert):
                     return 0 if self.erreichbar else 1
                 continue
@@ -355,8 +392,510 @@ def main():
     return Werk(z, wer, geraet).lauf()
 
 
+# =============================================================================================================
+# Stems am PC: sichern, zurückspielen, eigene Musik umwandeln
+# =============================================================================================================
+def stem_name(quelle_name):
+    """So heißt die Stem-Datei zu einem Titel – genau wie auf dem Zynthian."""
+    return os.path.splitext(os.path.basename(quelle_name))[0] + ".stem.mp4"
+
+
+def sichern_alle(z, ordner, stop, melde):
+    """Alle Stem-Dateien des Zynthian in den Ordner holen, die dort noch fehlen. → (neu, gesamt)"""
+    liste = z.frage("/api/stems/pc/liste")["stems"]
+    os.makedirs(ordner, exist_ok=True)
+    neu = 0
+    for i, s in enumerate(liste, 1):
+        if stop.is_set():
+            break
+        ziel = os.path.join(ordner, s["name"])
+        if os.path.exists(ziel) and os.path.getsize(ziel) == s["groesse"]:
+            continue
+        melde(i, len(liste), s["name"])
+        try:
+            z.holen("/api/stems/pc/datei?name=" + urllib.parse.quote(s["name"]), ziel + ".teil", s["groesse"])
+            os.replace(ziel + ".teil", ziel)
+            neu += 1
+        except Fehler as f:
+            sag(f"✕ {s['name']}: {f}")
+            try:
+                os.remove(ziel + ".teil")
+            except OSError:
+                pass
+    return neu, len(liste)
+
+
+def zurueckspielen(z, ordner, stop, melde):
+    """Stem-Dateien aus dem Ordner zum Zynthian schicken, die er nicht (mehr) hat. → (geschickt, fehlten)"""
+    da = {s["name"] for s in z.frage("/api/stems/pc/liste")["stems"]}
+    try:
+        lokal = sorted(f for f in os.listdir(ordner) if f.lower().endswith(".stem.mp4") and f not in da)
+    except OSError:
+        lokal = []
+    n = 0
+    for i, f in enumerate(lokal, 1):
+        if stop.is_set():
+            break
+        melde(i, len(lokal), f)
+        try:
+            z.schicken("/api/stems/pc/zurueck?name=" + urllib.parse.quote(f), os.path.join(ordner, f))
+            n += 1
+        except Fehler as e:
+            sag(f"✕ {f}: {e}")
+            if "fast voll" in str(e):
+                break
+    return n, len(lokal)
+
+
+def eigene_sammeln(dateien=(), ordner=None):
+    """Ausgewählte Dateien und/oder einen Ordner (mit Unterordnern) → [(pfad, relativer Name)]"""
+    out = []
+    for d in dateien:
+        if d.lower().endswith(ENDUNGEN) and not d.lower().endswith(".stem.mp4"):
+            out.append((d, os.path.basename(d)))
+    if ordner:
+        for wurzel, unter, namen in os.walk(ordner):
+            unter[:] = sorted(u for u in unter if not u.startswith("."))
+            for f in sorted(namen):
+                if f.lower().endswith(ENDUNGEN) and not f.lower().endswith(".stem.mp4"):
+                    p = os.path.join(wurzel, f)
+                    out.append((p, os.path.relpath(p, ordner)))
+    return out
+
+
+def eigene_ziel(pfad, rel, ablage, daneben):
+    if daneben:
+        return os.path.join(os.path.dirname(pfad), stem_name(pfad))
+    return os.path.join(ablage, "Eigene Musik", os.path.dirname(rel), stem_name(pfad))
+
+
+def eigene_umwandeln(eintraege, ablage, daneben, geraet, stop, melde, zynthian=None):
+    """Eigene Musik in Stems umwandeln. Schon vorhandene werden übersprungen. → (fertig, übersprungen, gescheitert)"""
+    fertig = uebersprungen = gescheitert = 0
+    os.makedirs(ARBEIT, exist_ok=True)
+    for i, (pfad, rel) in enumerate(eintraege, 1):
+        if stop.is_set():
+            break
+        ziel = eigene_ziel(pfad, rel, ablage, daneben)
+        if os.path.exists(ziel):
+            uebersprungen += 1
+            continue
+        melde(i, len(eintraege), rel)
+        tmp = tempfile.mkdtemp(dir=ARBEIT, prefix="eigen-")
+        t0 = time.time()
+        try:
+            spuren = trennen(pfad, tmp, geraet)
+            os.makedirs(os.path.dirname(ziel), exist_ok=True)
+            stem_bauen(pfad, spuren, ziel + ".teil")
+            os.replace(ziel + ".teil", ziel)
+            fertig += 1
+            sag(f"✓ {rel} – {time.time() - t0:.0f} s")
+            if zynthian is not None:
+                try:
+                    zynthian.schicken("/api/stems/pc/zurueck?name=" + urllib.parse.quote(os.path.basename(ziel)), ziel)
+                except Fehler as e:
+                    sag(f"  (zum Zynthian ging nicht: {e})")
+        except Exception as e:
+            gescheitert += 1
+            sag(f"✕ {rel}: {e}")
+            try:
+                os.remove(ziel + ".teil")
+            except OSError:
+                pass
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return fertig, uebersprungen, gescheitert
+
+
+# =============================================================================================================
+# Fenster
+# =============================================================================================================
+FARBEN = {"bg": "#0b0908", "karte": "#181310", "karte2": "#221b15", "linie": "#3a2e24", "text": "#f3e9d8",
+          "text2": "#a69a8a", "gold": "#e8b04a", "gold2": "#ffd98a", "gruen": "#3dd68c", "rot": "#e5484d"}
+
+
+def fenster(adresse=""):
+    import queue as _q
+    import tkinter as tk
+    from tkinter import filedialog, simpledialog, ttk
+
+    e = lesen()
+    e.setdefault("ablage", STANDARD_ABLAGE)
+    e.setdefault("zynthian_rechnen", True)
+    e.setdefault("sichern", True)
+    e.setdefault("daneben", False)
+    e.setdefault("an_zynthian", False)
+    adresse = adresse or e.get("adresse", "")
+    F = FARBEN
+    root = tk.Tk()
+    root.title(f"Zynthian-Stems {VERSION}")
+    root.configure(bg=F["bg"])
+    root.geometry("860x760")
+    root.minsize(720, 600)
+    st = ttk.Style(root)
+    st.theme_use("clam")
+    st.configure(".", background=F["bg"], foreground=F["text"], fieldbackground=F["karte2"], bordercolor=F["linie"],
+                 lightcolor=F["linie"], darkcolor=F["linie"], troughcolor=F["karte2"], focuscolor=F["gold"],
+                 selectbackground=F["gold"], selectforeground=F["bg"], font=("Segoe UI", 10))
+    st.configure("Karte.TFrame", background=F["karte"])
+    st.configure("Karte.TLabel", background=F["karte"], foreground=F["text"])
+    st.configure("Klein.TLabel", background=F["karte"], foreground=F["text2"], font=("Segoe UI", 9))
+    st.configure("Titel.TLabel", background=F["karte"], foreground=F["gold"], font=("Segoe UI", 12, "bold"))
+    st.configure("Kopf.TLabel", background=F["bg"], foreground=F["gold"], font=("Segoe UI", 16, "bold"))
+    st.configure("Unter.TLabel", background=F["bg"], foreground=F["text2"])
+    st.configure("TButton", background=F["karte2"], foreground=F["text"], padding=(10, 5))
+    st.map("TButton", background=[("active", F["linie"]), ("disabled", F["karte"])], foreground=[("disabled", F["text2"])])
+    st.configure("Haupt.TButton", background=F["gold"], foreground=F["bg"], font=("Segoe UI", 10, "bold"))
+    st.map("Haupt.TButton", background=[("active", F["gold2"]), ("disabled", F["linie"])])
+    st.configure("TCheckbutton", background=F["karte"], foreground=F["text"])
+    st.map("TCheckbutton", background=[("active", F["karte"])], indicatorcolor=[("selected", F["gold"]), ("!selected", F["karte2"])])
+    st.configure("TEntry", fieldbackground=F["karte2"], foreground=F["text"], insertcolor=F["gold"])
+    st.configure("Horizontal.TProgressbar", background=F["gold"], troughcolor=F["karte2"], bordercolor=F["linie"])
+
+    post = _q.Queue()                                   # alles, was Fäden dem Fenster mitteilen wollen
+    _hoerer.append(lambda t: post.put(("log", t)))
+    zustand = {"z": None, "werk": None, "werk_faden": None, "aufgabe": None, "stop": threading.Event(), "auswahl": [],
+               "ende": None}
+    geraet, geraet_name = ("cpu", "Probe") if PROBE else geraet_waehlen()
+
+    def karte(titel, unter=None):
+        f = ttk.Frame(root, style="Karte.TFrame", padding=12)
+        f.pack(fill="x", padx=14, pady=(0, 10))
+        ttk.Label(f, text=titel, style="Titel.TLabel").pack(anchor="w")
+        if unter:
+            ttk.Label(f, text=unter, style="Klein.TLabel", wraplength=780, justify="left").pack(anchor="w", pady=(2, 6))
+        return f
+
+    kopf = ttk.Frame(root, padding=(14, 12, 14, 8))
+    kopf.pack(fill="x")
+    ttk.Label(kopf, text="Zynthian-Stems", style="Kopf.TLabel").pack(side="left")
+    ttk.Label(kopf, text=f"  Version {VERSION} · gerechnet wird mit: {geraet_name}" +
+              ("" if geraet == "cuda" or PROBE else " (keine NVIDIA-Karte – dauert länger)"), style="Unter.TLabel").pack(side="left")
+
+    # ---- Zynthian
+    k1 = karte("Zynthian", "Holt Titel aus der Stems-Warteschlange des Zynthian, rechnet sie hier und schickt die fertige "
+                           "Stem-Datei zurück. Solange das läuft, rechnet der Zynthian nicht selbst.")
+    r = ttk.Frame(k1, style="Karte.TFrame")
+    r.pack(fill="x")
+    ttk.Label(r, text="Adresse", style="Karte.TLabel").pack(side="left")
+    adr_var = tk.StringVar(value=adresse)
+    ttk.Entry(r, textvariable=adr_var, width=28).pack(side="left", padx=8)
+    knopf_verb = ttk.Button(r, text="Verbinden")
+    knopf_verb.pack(side="left")
+    z_stand = ttk.Label(r, text="", style="Klein.TLabel")
+    z_stand.pack(side="left", padx=10)
+    v_rechnen = tk.BooleanVar(value=e["zynthian_rechnen"])
+    v_sichern = tk.BooleanVar(value=e["sichern"])
+    ttk.Checkbutton(k1, text="Stems für den Zynthian rechnen", variable=v_rechnen).pack(anchor="w", pady=(8, 0))
+    ttk.Checkbutton(k1, text="Jede fertige Stem-Datei auch hier am PC sichern (Backup – muss nie neu gerechnet werden)",
+                    variable=v_sichern).pack(anchor="w")
+    r = ttk.Frame(k1, style="Karte.TFrame")
+    r.pack(fill="x", pady=(8, 0))
+    knopf_hol = ttk.Button(r, text="⇩ Alle Stems vom Zynthian sichern")
+    knopf_hol.pack(side="left")
+    knopf_zur = ttk.Button(r, text="⇧ Gesicherte Stems zum Zynthian zurückspielen")
+    knopf_zur.pack(side="left", padx=8)
+
+    # ---- Eigene Musik
+    k2 = karte("Eigene Musik in Stems umwandeln", "Dateien oder einen ganzen Ordner (mit Unterordnern) von der Festplatte "
+                                                 "auswählen. Schon umgewandelte werden übersprungen.")
+    r = ttk.Frame(k2, style="Karte.TFrame")
+    r.pack(fill="x")
+    knopf_dat = ttk.Button(r, text="Dateien wählen …")
+    knopf_dat.pack(side="left")
+    knopf_ord = ttk.Button(r, text="Ordner wählen …")
+    knopf_ord.pack(side="left", padx=8)
+    auswahl_lbl = ttk.Label(r, text="noch nichts ausgewählt", style="Klein.TLabel")
+    auswahl_lbl.pack(side="left", padx=6)
+    v_daneben = tk.BooleanVar(value=e["daneben"])
+    v_anz = tk.BooleanVar(value=e["an_zynthian"])
+    ttk.Checkbutton(k2, text="Stem-Dateien neben die Originale legen (sonst in den Ablage-Ordner unten)",
+                    variable=v_daneben).pack(anchor="w", pady=(8, 0))
+    ttk.Checkbutton(k2, text="Auch auf den Zynthian schicken (braucht dort Platz: etwa 10 MB je Minute Musik)",
+                    variable=v_anz).pack(anchor="w")
+    knopf_los = ttk.Button(k2, text="▶ Umwandeln", style="Haupt.TButton", state="disabled")
+    knopf_los.pack(anchor="w", pady=(8, 0))
+
+    # ---- Ablage
+    k3 = karte("Ablage am PC")
+    r = ttk.Frame(k3, style="Karte.TFrame")
+    r.pack(fill="x")
+    abl_lbl = ttk.Label(r, text=e["ablage"], style="Karte.TLabel")
+    abl_lbl.pack(side="left")
+    knopf_abl = ttk.Button(r, text="Ändern …")
+    knopf_abl.pack(side="right")
+    knopf_auf = ttk.Button(r, text="Öffnen")
+    knopf_auf.pack(side="right", padx=8)
+
+    # ---- Fortschritt und Protokoll
+    unten = ttk.Frame(root, padding=(14, 0, 14, 12))
+    unten.pack(fill="both", expand=True)
+    r = ttk.Frame(unten)
+    r.pack(fill="x")
+    akt_lbl = ttk.Label(r, text="", style="Unter.TLabel")
+    akt_lbl.pack(side="left")
+    knopf_stop = ttk.Button(r, text="■ Anhalten", state="disabled")
+    knopf_stop.pack(side="right")
+    balken = ttk.Progressbar(unten, mode="determinate", maximum=100)
+    balken.pack(fill="x", pady=6)
+    log = tk.Text(unten, height=10, bg=F["karte"], fg=F["text"], insertbackground=F["gold"], relief="flat",
+                  selectbackground=F["gold"], selectforeground=F["bg"], wrap="word", font=("Consolas", 9))
+    log.pack(fill="both", expand=True)
+    log.configure(state="disabled")
+
+    def merken_alles():
+        e.update(adresse=adr_var.get().strip(), zynthian_rechnen=v_rechnen.get(), sichern=v_sichern.get(),
+                 daneben=v_daneben.get(), an_zynthian=v_anz.get())
+        try:
+            merken(e)
+        except OSError:
+            pass
+
+    def zynthian_ordner():
+        return os.path.join(e["ablage"], "Vom Zynthian")
+
+    def sichern_hier(a, stem):
+        if v_sichern.get():
+            ziel = os.path.join(zynthian_ordner(), stem_name(a["name"]))
+            os.makedirs(os.path.dirname(ziel), exist_ok=True)
+            shutil.copyfile(stem, ziel + ".teil")
+            os.replace(ziel + ".teil", ziel)
+
+    def verbinden():
+        merken_alles()
+        adr = adr_var.get().strip()
+        if not adr:
+            z_stand.configure(text="Adresse eintragen (steht in der Zentrale)")
+            return
+
+        def lauf():
+            z = Zynthian(adr, e.get("pin", ""))
+            for _ in range(3):
+                try:
+                    z.frage("/api/stems/pc/naechster?nur_melden=1&wer=" + urllib.parse.quote(platform.node() or "PC"))
+                    post.put(("verbunden", z))
+                    return
+                except PinNoetig:
+                    post.put(("pin", None))
+                    return
+                except Fehler as f:
+                    post.put(("zstand", str(f)))
+                    time.sleep(3)
+            post.put(("zstand", "nicht erreichbar – Zynthian an? Gleiches WLAN? Adresse prüfen"))
+        z_stand.configure(text="verbinde …")
+        threading.Thread(target=lauf, daemon=True).start()
+
+    def werk_starten(z):
+        if zustand["werk"] is not None:
+            zustand["werk"].halt.set()                  # die alte Verbindung ruhen lassen
+        w = Werk(z, platform.node() or "PC", geraet)
+        w.nach_lieferung = sichern_hier
+        w.still = True
+        if not v_rechnen.get():
+            w.halt.set()
+
+        def lauf():
+            rc = w.lauf()
+            post.put(("werk_ende", rc))
+        zustand["werk"] = w
+        zustand["werk_faden"] = threading.Thread(target=lauf, daemon=True)
+        zustand["werk_faden"].start()
+
+    def aufgabe(name, fn):
+        """Eine Arbeit im Hintergrund (Sichern, Zurückspielen, Umwandeln) – immer nur eine zugleich."""
+        if zustand["aufgabe"] is not None and zustand["aufgabe"].is_alive():
+            return
+        zustand["stop"] = threading.Event()
+        stop = zustand["stop"]
+
+        def melde(i, n, was):
+            post.put(("fortschritt", (i, n, was)))
+
+        def lauf():
+            try:
+                post.put(("ergebnis", fn(stop, melde)))
+            except PinNoetig:
+                post.put(("pin", None))
+            except Exception as f:
+                post.put(("ergebnis", f"✕ {name}: {f}"))
+        zustand["aufgabe"] = threading.Thread(target=lauf, daemon=True)
+        zustand["aufgabe"].start()
+        knopf_stop.configure(state="normal")
+        for k in (knopf_hol, knopf_zur, knopf_los, knopf_dat, knopf_ord):
+            k.configure(state="disabled")
+        akt_lbl.configure(text=name + " …")
+
+    def brauche_zynthian():
+        if zustand["z"] is None:
+            sag("Erst mit dem Zynthian verbinden (Adresse oben, „Verbinden“).")
+            return None
+        return zustand["z"]
+
+    def holen():
+        z = brauche_zynthian()
+        if z:
+            aufgabe("Stems vom Zynthian sichern", lambda stop, melde: "⇩ {} neu gesichert · {} Stems hat der Zynthian".format(
+                *sichern_alle(z, zynthian_ordner(), stop, melde)))
+
+    def zurueck():
+        z = brauche_zynthian()
+        if z:
+            aufgabe("Stems zurückspielen", lambda stop, melde: "⇧ {} zum Zynthian geschickt (von {}, die ihm fehlten)".format(
+                *zurueckspielen(z, zynthian_ordner(), stop, melde)))
+
+    def waehle_dateien():
+        d = filedialog.askopenfilenames(title="Musik auswählen", filetypes=[("Musik", " ".join("*" + x for x in ENDUNGEN)),
+                                                                           ("Alle Dateien", "*.*")])
+        if d:
+            zustand["auswahl"] = eigene_sammeln(dateien=list(d))
+            zeige_auswahl()
+
+    def waehle_ordner():
+        d = filedialog.askdirectory(title="Ordner mit Musik auswählen", mustexist=True)
+        if d:
+            zustand["auswahl"] = eigene_sammeln(ordner=d)
+            zeige_auswahl()
+
+    def zeige_auswahl():
+        a = zustand["auswahl"]
+        offen = sum(1 for p, rel in a if not os.path.exists(eigene_ziel(p, rel, e["ablage"], v_daneben.get())))
+        auswahl_lbl.configure(text=f"{len(a)} Titel ausgewählt · {offen} noch ohne Stems" if a else "keine Musik gefunden")
+        knopf_los.configure(state="normal" if offen else "disabled")
+
+    def umwandeln():
+        merken_alles()
+        a = list(zustand["auswahl"])
+        z = zustand["z"] if v_anz.get() else None
+        if v_anz.get() and z is None:
+            sag("Hinweis: nicht mit dem Zynthian verbunden – die Stems bleiben nur am PC.")
+        aufgabe("Eigene Musik umwandeln", lambda stop, melde: "▶ {} umgewandelt · {} hatten schon Stems · {} gescheitert".format(
+            *eigene_umwandeln(a, e["ablage"], v_daneben.get(), geraet, stop, melde, z)))
+
+    def ablage_aendern():
+        d = filedialog.askdirectory(title="Wohin sollen die Stems am PC?", initialdir=e["ablage"])
+        if d:
+            e["ablage"] = d
+            abl_lbl.configure(text=d)
+            merken_alles()
+            zeige_auswahl() if zustand["auswahl"] else None
+
+    def ablage_oeffnen():
+        os.makedirs(e["ablage"], exist_ok=True)
+        try:
+            os.startfile(e["ablage"])                  # nur Windows
+        except AttributeError:
+            subprocess.Popen(["xdg-open", e["ablage"]])
+
+    def rechnen_umschalten(*_):
+        merken_alles()
+        w = zustand["werk"]
+        if w is not None:
+            (w.halt.clear if v_rechnen.get() else w.halt.set)()
+
+    knopf_verb.configure(command=verbinden)
+    knopf_hol.configure(command=holen)
+    knopf_zur.configure(command=zurueck)
+    knopf_dat.configure(command=waehle_dateien)
+    knopf_ord.configure(command=waehle_ordner)
+    knopf_los.configure(command=umwandeln)
+    knopf_abl.configure(command=ablage_aendern)
+    knopf_auf.configure(command=ablage_oeffnen)
+    knopf_stop.configure(command=lambda: (zustand["stop"].set(), akt_lbl.configure(text="hält nach dem laufenden Titel an …")))
+    v_rechnen.trace_add("write", rechnen_umschalten)
+    for v in (v_sichern, v_daneben, v_anz):
+        v.trace_add("write", lambda *_: merken_alles())
+    v_daneben.trace_add("write", lambda *_: zeige_auswahl() if zustand["auswahl"] else None)
+
+    def schreibe(t):
+        log.configure(state="normal")
+        log.insert("end", t + "\n")
+        if int(log.index("end-1c").split(".")[0]) > 500:
+            log.delete("1.0", "100.0")
+        log.see("end")
+        log.configure(state="disabled")
+
+    def takt():
+        try:
+            while True:
+                art, wert = post.get_nowait()
+                if art == "log":
+                    schreibe(wert)
+                elif art == "zstand":
+                    z_stand.configure(text=wert)
+                elif art == "verbunden":
+                    zustand["z"] = wert
+                    z_stand.configure(text="● verbunden")
+                    sag(f"Verbunden mit dem Zynthian ({adr_var.get().strip()})")
+                    werk_starten(wert)
+                elif art == "pin":
+                    pin = simpledialog.askstring("PIN", "PIN der Zentrale:", parent=root, show="•")
+                    if pin:
+                        e["pin"] = pin.strip()
+                        merken(e)
+                        verbinden()
+                elif art == "fortschritt":
+                    i, n, was = wert
+                    balken.configure(value=100 * (i - 1) / max(1, n))
+                    akt_lbl.configure(text=f"{i} von {n}: {was}")
+                elif art == "ergebnis":
+                    sag(str(wert))
+                    balken.configure(value=0)
+                    akt_lbl.configure(text="")
+                    knopf_stop.configure(state="disabled")
+                    for k in (knopf_hol, knopf_zur, knopf_dat, knopf_ord):
+                        k.configure(state="normal")
+                    zeige_auswahl() if zustand["auswahl"] else None
+                elif art == "werk_ende" and wert == 3:
+                    zustand["ende"] = 3                 # neue Fassung: beenden, sobald nichts mehr läuft
+        except _q.Empty:
+            pass
+        w = zustand["werk"]
+        if w is not None and zustand["z"] is not None:
+            if w.erneuern:
+                zustand["ende"] = zustand["ende"] or 3
+            elif not w.erreichbar:
+                z_stand.configure(text="○ Zynthian gerade nicht erreichbar – versucht es weiter")
+            else:
+                z_stand.configure(text=("● verbunden · " + (w.meldung or f"rechnet mit · {w.fertig} geliefert"))[:110])
+        laeuft = zustand["aufgabe"] is not None and zustand["aufgabe"].is_alive()
+        if zustand["ende"] == 3 and not laeuft and (w is None or w.unterwegs == 0):
+            sag("Es gibt eine neue Fassung dieses Programms – sie wird geholt …")
+            root.after(800, lambda: (root.destroy(), os._exit(3)))
+            return
+        root.after(250, takt)
+
+    def schliessen():
+        merken_alles()
+        if zustand["werk"] is not None:
+            zustand["werk"].halt.set()
+            zustand["werk"].ende.set()
+        zustand["stop"].set()
+        root.destroy()
+        os._exit(0)
+
+    root.protocol("WM_DELETE_WINDOW", schliessen)
+    sag("Bereit. " + ("Verbinde mit dem Zynthian …" if adresse else "Adresse des Zynthian eintragen und „Verbinden“ tippen."))
+    root.after(250, takt)
+    if adresse:
+        root.after(300, verbinden)
+    root.mainloop()
+    return 0
+
+
+def start():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    konsole = "--konsole" in sys.argv or PROBE or EINMAL
+    if not konsole:
+        import importlib.util
+        konsole = importlib.util.find_spec("tkinter") is None
+    if konsole:
+        sys.argv = [sys.argv[0]] + args
+        return main()
+    return fenster(args[0] if args else "")
+
+
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        sys.exit(start())
     except KeyboardInterrupt:
         sys.exit(0)

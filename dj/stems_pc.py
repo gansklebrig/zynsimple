@@ -131,15 +131,61 @@ def platz_fuer(n):
     return a.platz_frei() - n >= a.RESERVE / 2
 
 
+def stem_liste():
+    """Alle Stem-Dateien auf dem Zynthian – für „Stems am PC sichern“. → [{name, groesse, zeit}]"""
+    a = arbeiter()
+    out = []
+    try:
+        for n in sorted(os.listdir(a.AUSGABE), key=str.lower):
+            p = os.path.join(a.AUSGABE, n)
+            if n.lower().endswith(".stem.mp4") and not n.startswith(".") and os.path.isfile(p):
+                st = os.stat(p)
+                out.append({"name": n, "groesse": st.st_size, "zeit": int(st.st_mtime)})
+    except OSError:
+        pass
+    return out
+
+
+def _stem_name(name):
+    name = str(name or "")
+    if name != os.path.basename(name) or not name.lower().endswith(".stem.mp4") or name.startswith(".") or "/" in name or "\\" in name or "\x00" in name:
+        raise Fehler("Kein gültiger Name für eine Stem-Datei")
+    return name
+
+
+def stem_pfad(name):
+    """Eine Stem-Datei des Zynthian (zum Sichern am PC)."""
+    p = os.path.join(arbeiter().AUSGABE, _stem_name(name))
+    if not os.path.isfile(p):
+        raise Fehler("Diese Stem-Datei gibt es auf dem Zynthian nicht")
+    return p
+
+
+def zurueck_ziel(name, n):
+    """Wohin eine vom PC zurückgespielte Stem-Datei kommt. Vorhandene werden nie überschrieben."""
+    a = arbeiter()
+    p = os.path.join(a.AUSGABE, _stem_name(name))
+    if os.path.exists(p):
+        raise Fehler("Diese Stem-Datei ist schon auf dem Zynthian")
+    if not platz_fuer(n):
+        raise Fehler("Speicher des Zynthian fast voll")
+    os.makedirs(a.AUSGABE, exist_ok=True)
+    return p
+
+
 def stem_fertig(h):
     pfad = os.path.join(EINGANG, h, "stem.mp4")
+    pruefe_stem(pfad)
+    open(os.path.join(EINGANG, h, "fertig"), "w").close()
+    return True
+
+
+def pruefe_stem(pfad):
     with open(pfad, "rb") as f:
         kopf = f.read(12)
     if len(kopf) < 12 or kopf[4:8] != b"ftyp":
         os.remove(pfad)
         raise Fehler("Das ist keine Stem-Datei")
-    open(os.path.join(EINGANG, h, "fertig"), "w").close()
-    return True
 
 
 def naechster(wer="", nur_melden=False):

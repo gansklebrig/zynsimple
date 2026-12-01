@@ -58,10 +58,11 @@ echo.
 :lauf
 umgebung\Scripts\python.exe zynstems.py %ADR%
 if %errorlevel%==3 goto skript
+if %errorlevel%==0 exit /b 0
 echo.
-echo Das Programm wurde beendet.
+echo Das Programm wurde mit einem Fehler beendet (siehe oben).
 pause
-exit /b 0
+exit /b 1
 
 :fehler
 echo.

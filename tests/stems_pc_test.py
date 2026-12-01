@@ -11,6 +11,7 @@ os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(tempfile.mkdtemp(), "stems-
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import ThreadingHTTPServer
 
@@ -72,7 +73,7 @@ pruef("Einrichtung: Windows-Zeilenenden, nur ASCII, Marke richtig geschrieben", 
       and all(c < 128 for c in cmd) and b">umgebung.ok echo %SOLL%" in cmd)
 st = get("/starter/stems").decode()
 pruef("Starter kennt die Adresse des Zynthian und holt das Programm von dort", f'set "ADR={ADR}"' in st and "/pc/lauf.cmd" in st)
-pruef("PC-Version wird gemeldet", sp.version() == "2")
+pruef("PC-Version wird gemeldet", sp.version() == "3")
 
 # ---- Pausen: der PC bekommt nichts ----
 open(a.AUFTRITT, "w").close()
@@ -227,6 +228,70 @@ pruef("Speicher knapp → der PC bekommt eine Pause statt Titel", n_["auftrag"] 
 pruef("Speicher knapp → Lieferungen passen nicht mehr", not sp.platz_fuer(1000))
 pruef("Speicher knapp → klare Meldung für den Stem-Dienst", "angehalten" in a.platz_knapp())
 a.RESERVE = 4e9
+
+# ---- Stems am PC sichern, zurückspielen, eigene Musik umwandeln (Funktionen des Fensters, Probe-Modus) ----
+os.environ["ZS_STEMS_PROBE"] = "1"
+spec = importlib.util.spec_from_file_location("zynstems_pc", os.path.join(pc_ordner, "zynstems.py"))
+zs = importlib.util.module_from_spec(spec)
+sys.path.insert(0, pc_ordner)
+spec.loader.exec_module(zs)
+zs.ARBEIT = os.path.join(T, "pc-arbeit")
+zp = zs.Zynthian(ADR)
+ablage = os.path.join(T, "ablage")
+halt = threading.Event()
+schritte = []
+neu_, gesamt_ = zs.sichern_alle(zp, os.path.join(ablage, "Vom Zynthian"), halt, lambda i, n, w: schritte.append(w))
+lokal = sorted(os.listdir(os.path.join(ablage, "Vom Zynthian")))
+pruef("alle Stems vom Zynthian am PC gesichert", neu_ == gesamt_ == 2 and lokal == sorted(os.listdir(a.AUSGABE)) and len(schritte) == 2)
+pruef("zweimal sichern holt nichts doppelt", zs.sichern_alle(zp, os.path.join(ablage, "Vom Zynthian"), halt, lambda *x: None) == (0, 2))
+os.remove(os.path.join(a.AUSGABE, "Erster.stem.mp4"))                       # am Zynthian aus Versehen gelöscht
+n_, fehlten = zs.zurueckspielen(zp, os.path.join(ablage, "Vom Zynthian"), halt, lambda *x: None)
+pruef("Fehlendes zurückgespielt, ohne neu zu rechnen", n_ == fehlten == 1 and os.path.exists(os.path.join(a.AUSGABE, "Erster.stem.mp4")))
+try:
+    zp.schicken("/api/stems/pc/zurueck?name=Erster.stem.mp4", os.path.join(ablage, "Vom Zynthian", "Erster.stem.mp4"))
+    pruef("vorhandene Stem-Datei wird nie überschrieben", False)
+except zs.Fehler as f_:
+    pruef("vorhandene Stem-Datei wird nie überschrieben", "schon auf dem Zynthian" in str(f_))
+for unsinn in ("../boese.stem.mp4", "x.mp3", ".versteckt.stem.mp4"):
+    try:
+        zp.schicken("/api/stems/pc/zurueck?name=" + urllib.parse.quote(unsinn), os.path.join(ablage, "Vom Zynthian", "Erster.stem.mp4"))
+        pruef(f"Unsinn als Name abgelehnt ({unsinn})", False)
+    except zs.Fehler:
+        pruef(f"Unsinn als Name abgelehnt ({unsinn})", not os.path.exists(os.path.join(T, "boese.stem.mp4")))
+with open(os.path.join(T, "kein.stem.mp4"), "wb") as f_:
+    f_.write(b"das ist kein mp4")
+try:
+    zp.schicken("/api/stems/pc/zurueck?name=Neu.stem.mp4", os.path.join(T, "kein.stem.mp4"))
+    pruef("kaputte Datei wird beim Zurückspielen abgelehnt", False)
+except zs.Fehler:
+    pruef("kaputte Datei wird beim Zurückspielen abgelehnt", not os.path.exists(os.path.join(a.AUSGABE, "Neu.stem.mp4")))
+try:
+    zp.holen("/api/stems/pc/datei?name=" + urllib.parse.quote("../../etc/passwd"), os.path.join(T, "x"))
+    pruef("Herunterladen nur aus dem Stems-Ordner", False)
+except zs.Fehler:
+    pruef("Herunterladen nur aus dem Stems-Ordner", True)
+
+musik_pc = os.path.join(T, "Meine Musik")
+os.makedirs(os.path.join(musik_pc, "Band", "Album"))
+for n in ("Band/Album/01 Eins.mp3", "Band/Album/02 Zwei.flac", "Lose.wav", "Band/Album/cover.jpg", "Band/Album/alt.stem.mp4"):
+    with open(os.path.join(musik_pc, n), "wb") as f_:
+        f_.write(b"x" * 100)
+auswahl = zs.eigene_sammeln(ordner=musik_pc)
+pruef("Ordner mit Unterordnern: nur Musik, keine Bilder, keine Stem-Dateien", sorted(r for _, r in auswahl) ==
+      [os.path.join("Band", "Album", "01 Eins.mp3"), os.path.join("Band", "Album", "02 Zwei.flac"), "Lose.wav"])
+erg = zs.eigene_umwandeln(auswahl, ablage, False, "cpu", halt, lambda *x: None)
+pruef("eigene Musik umgewandelt, Ordner-Aufbau bleibt", erg == (3, 0, 0) and
+      os.path.exists(os.path.join(ablage, "Eigene Musik", "Band", "Album", "01 Eins.stem.mp4")) and
+      os.path.exists(os.path.join(ablage, "Eigene Musik", "Lose.stem.mp4")))
+pruef("zweimal umwandeln überspringt Fertiges", zs.eigene_umwandeln(auswahl, ablage, False, "cpu", halt, lambda *x: None) == (0, 3, 0))
+erg = zs.eigene_umwandeln(auswahl[:1], ablage, True, "cpu", halt, lambda *x: None, zp)
+pruef("„neben die Originale“ und an den Zynthian geschickt", erg == (1, 0, 0) and
+      os.path.exists(os.path.join(musik_pc, "Lose.stem.mp4")) and os.path.exists(os.path.join(a.AUSGABE, "Lose.stem.mp4")))
+halt.set()
+pruef("Anhalten wirkt", zs.eigene_umwandeln(zs.eigene_sammeln(dateien=[os.path.join(musik_pc, "Lose.wav")]), os.path.join(T, "a2"),
+                                            False, "cpu", halt, lambda *x: None) == (0, 0, 0))
+pruef("keine Arbeitsreste am PC", not [x for x in os.listdir(zs.ARBEIT) if x.startswith("eigen-")])
+del os.environ["ZS_STEMS_PROBE"]
 
 # ---- neue Fassung des PC-Programms: das alte beendet sich mit 3, der Starter holt es neu ----
 sp.version = lambda: "99"
