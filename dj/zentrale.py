@@ -1093,9 +1093,15 @@ def duplikate_befehl(d):
         _dup["faden"].start()
         return "Suche läuft – das dauert je nach Bibliothek ein paar Minuten"
     if was == "loeschen":
-        auswahl = None if d.get("alle") else {"pfade": list(d.get("pfade") or []), "geister": [int(i) for i in d.get("geister") or []]}
+        auswahl = None if d.get("alle") else {"pfade": list(d.get("pfade") or []), "geister": [int(i) for i in d.get("geister") or []],
+                                              "stem_paare": list(d.get("stem_paare") or [])}
+        if d.get("nur_stems"):                           # nur die Paare Titel/Stem-Fassung, alle (auch die nicht gezeigten)
+            auswahl = {"pfade": [], "geister": [], "stem_paare": [x["original"] for x in (duplikate.letztes() or {}).get("stem_paare", [])]}
+        wahl = d.get("stem_behalten") or None
+        if wahl not in (None, "stem", "original"):
+            raise ValueError("Unbekannte Wahl")
         with _lock:
-            r = duplikate.aufraeumen(auswahl)
+            r = duplikate.aufraeumen(auswahl, stem_behalten=wahl)
             try:
                 duplikate.bibliothek_pflegen()
             except Exception:
@@ -1103,6 +1109,9 @@ def duplikate_befehl(d):
         _dateien_cache["t"] = 0
         speicher._cache["daten"] = None
         t = f"🗑 {r['dateien']} Datei(en) gelöscht"
+        if r.get("stem_paare"):
+            t += f" (davon {r['stem_paare']} aus Paaren Titel/Stem-Fassung – " + \
+                ("die Stem-Fassungen sind geblieben)" if wahl == "stem" else "die Originale sind geblieben)")
         if r["bytes"]:
             t += f" · {speicher.groesse(r['bytes'])} frei geworden"
         if r["geister"]:

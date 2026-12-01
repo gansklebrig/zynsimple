@@ -161,5 +161,56 @@ r = dp.aufraeumen(laeuft=lambda: False)
 pruef("geänderte Datei wird übersprungen", r["dateien"] == 0 and r["uebersprungen"] == 1 and os.path.exists(k2))
 shutil.rmtree(os.path.join(M, "Neu"))
 
+# ---- 6) Titel und Stem-Fassung (wie in der Zentrale am 1.12. abends): erkannt, und man wählt, was bleibt ----
+sherpa = datei("Angine de Poitrine/Vol.1/Sherpa.mp3", b"SHER" * 3500)
+sherpa_st = datei("Stems/Sherpa.stem.mp4", b"\x00\x00\x00\x18ftypM4A " + b"S" * 56000)
+tamebsz = datei("Angine de Poitrine/Vol.1/Tamebsz.mp3", b"TAME" * 4750)
+tamebsz_st = datei("Stems/Tamebsz.stem.mp4", b"\x00\x00\x00\x18ftypM4A " + b"T" * 76000)
+intro_a = datei("A/Eins/01 Intro.mp3", b"IA" * 100)
+intro_b = datei("B/Zwei/01 Intro.mp3", b"IB" * 100)
+intro_st = datei("Stems/01 Intro.stem.mp4", b"\x00\x00\x00\x18ftypM4A " + b"I" * 300)    # gleicher Name, zwei Alben
+c = sqlite3.connect(DB)
+for i, p_, t_, d_ in ((30, sherpa, "Sherpa", 343), (31, sherpa_st, "Sherpa [Stems]", 343), (32, tamebsz, "Tamebsz", 476),
+                      (33, tamebsz_st, "Tamebsz [Stems]", 475)):
+    c.execute("INSERT INTO track_locations (id, location, fs_deleted) VALUES (?, ?, 0)", (i, p_))
+    c.execute("INSERT INTO library (id, artist, title, album, duration, location, mixxx_deleted) VALUES (?, 'Angine de Poitrine', ?, 'Vol.1', ?, ?, 0)",
+              (i, t_, d_, i))
+c.execute("INSERT INTO PlaylistTracks (playlist_id, track_id, position) VALUES (1, 30, 5)")
+c.commit()
+c.close()
+e = dp.suchen()
+paare = {x["original"]: x for x in e["stem_paare"]}
+pruef("Titel mit Stem-Fassung erkannt (Sherpa, Tamebsz)", sorted(paare) == ["Angine de Poitrine/Vol.1/Sherpa.mp3", "Angine de Poitrine/Vol.1/Tamebsz.mp3"]
+      and paare["Angine de Poitrine/Vol.1/Sherpa.mp3"]["stem"] == "Stems/Sherpa.stem.mp4")
+pruef("gleicher Name in zwei Alben: lieber nichts als das Falsche", not any("Intro" in k for k in paare))
+pruef("ohne Wahl werden die Paare nicht angefasst", dp.aufraeumen(laeuft=lambda: False)["stem_paare"] == 0 and os.path.exists(sherpa)
+      and os.path.exists(sherpa_st))
+dp.suchen()
+try:
+    dp.aufraeumen(laeuft=lambda: False, stem_behalten="quatsch")
+    pruef("unbekannte Wahl abgelehnt", False)
+except dp.Fehler:
+    pruef("unbekannte Wahl abgelehnt", True)
+r = dp.aufraeumen({"pfade": [], "geister": [], "stem_paare": ["Angine de Poitrine/Vol.1/Sherpa.mp3"]}, laeuft=lambda: False, stem_behalten="stem")
+c = sqlite3.connect(DB)
+pl30 = c.execute("SELECT COUNT(*) FROM PlaylistTracks WHERE track_id = 30").fetchone()[0]
+pl31 = c.execute("SELECT COUNT(*) FROM PlaylistTracks WHERE track_id = 31").fetchone()[0]
+c.close()
+pruef("Stem-Fassung behalten: Original weg, Stem bleibt, Playlist zeigt auf die Stem-Fassung",
+      r["stem_paare"] == 1 and not os.path.exists(sherpa) and os.path.exists(sherpa_st) and pl30 == 0 and pl31 == 1)
+pruef("nur das angekreuzte Paar", os.path.exists(tamebsz) and os.path.exists(tamebsz_st))
+dp.suchen()
+sl.dazu([tamebsz])
+r = dp.aufraeumen({"pfade": [], "geister": [], "stem_paare": ["Angine de Poitrine/Vol.1/Tamebsz.mp3"]}, laeuft=lambda: False, stem_behalten="original")
+pruef("Original behalten: Stem-Datei weg, Original bleibt, nicht wieder für Stems eingereiht",
+      r["stem_paare"] == 1 and os.path.exists(tamebsz) and not os.path.exists(tamebsz_st) and tamebsz not in sl.lesen()
+      and r["bytes"] == os.path.getsize(tamebsz) * 0 + 76000 + 12)
+with open(sherpa_st, "wb") as f:
+    f.write(b"kaputt")
+datei("Angine de Poitrine/Vol.1/Sherpa.mp3", b"SHER" * 3500)
+dp.suchen()
+r = dp.aufraeumen(None, laeuft=lambda: False, stem_behalten="stem")
+pruef("kaputte Stem-Datei: das Original wird nicht gelöscht", os.path.exists(sherpa) and r["uebersprungen"] >= 1)
+
 print("Duplikate-Test: " + ("alles in Ordnung" if not fehler else f"{fehler} Fehler"))
 sys.exit(1 if fehler else 0)

@@ -73,6 +73,24 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.87 – Duplikat-Suche erkennt Titel mit Stem-Fassung
+
+Nach den Stems stand jeder Titel zweimal in der Liste: das Original (mit dem Kästchen „STEMS“) und die Stem-Datei
+(„Titel [Stems]“, etwa viermal so groß). Die Duplikat-Suche hat Stem-Dateien bisher absichtlich nicht mitgezählt –
+darum meldete sie „keine Duplikate“.
+
+- **Zentrale → Speicher → Duplikate** zeigt jetzt den Abschnitt **„Titel und Stem-Fassung“** mit allen Paaren.
+- **Du wählst, was bleibt:**
+  - **Stem-Fassung behalten – die Originale gehen.** Die Stem-Datei enthält das ganze Lied plus die vier Spuren und
+    spielt im DJ-Pult wie ein normaler Titel. Spart wenig Platz (die Originale), Cues, Playlists und Kisten wandern
+    auf die Stem-Fassung. Der Klang ist minimal neu kodiert (AAC 256 kbit/s).
+  - **Original behalten – die Stem-Dateien gehen.** Spart viel Platz, aber die Stems sind weg (am PC gesicherte lassen
+    sich mit Zynthian-Stems zurückspielen). Diese Titel werden nicht wieder von selbst für Stems eingereiht.
+- Ohne Wahl wird bei den Paaren nichts gelöscht. Einzelne Paare lassen sich abwählen.
+- Sicher: Ist die Stem-Datei kaputt, bleibt das Original. Heißen zwei Titel aus verschiedenen Alben gleich
+  (z. B. „01 Intro“), wird das Paar lieber nicht angeboten.
+- Häkchen in der Zentrale sind jetzt gold statt blau.
+
 ## Neu in Version 6.86 – Sicherung am PC · Stresstest für ein einzelnes Programm
 
 **Zynthian-Stems sichert jetzt auch die Arbeit, die man nicht neu laden kann** (Fenster → „Sicherung des Zynthian“):

@@ -8,10 +8,13 @@ Gefunden wird:
   • Einträge ohne Datei             – stehen in der DJ-Bibliothek, die Datei gibt es nicht mehr („nicht gefunden“).
   • ähnliche Titel (nur Hinweis)    – gleicher Künstler und Titel, gleiche Länge, aber andere Datei (z. B. MP3 und FLAC).
                                       Werden nie von selbst gelöscht, nur wenn man sie einzeln ankreuzt.
+  • Titel und Stem-Fassung          – ein Titel und seine Stem-Datei („Titel [Stems]“). Die Stem-Datei enthält das ganze
+                                      Lied plus vier Spuren. Man wählt, was bleibt: die Stem-Fassung (das Original geht,
+                                      wenig Platz gespart) oder das Original (die Stem-Datei geht, viel Platz gespart).
 
 Behalten wird jeweils die „beste“ Fassung: nicht im Eingangsordner, im Ordner Künstler/Album, ohne „(2)“ im Namen,
 mit den meisten Angaben in der Bibliothek (Tempo, Tonart, Sterne, gespielt). Playlists und Kisten zeigen nach dem
-Aufräumen auf die behaltene Fassung. Stem-Dateien zählen nicht als Duplikat ihres Originals.
+Aufräumen auf die behaltene Fassung.
 
 Aufgeräumt wird nur, solange das DJ-Pult (Mixxx) nicht läuft – sonst könnte es eine Datei verlieren, die gerade im
 Deck liegt."""
@@ -217,10 +220,34 @@ def suchen(fortschritt=None):
             aehnlich.append({"titel": " – ".join(x for x in (e["artist"], e["title"]) if x), "behalten": _rel(pfade[0]),
                              "andere": [{"pfad": _rel(p), "groesse": dateien[p].st_size} for p in andere]})
 
+    # 5) Titel und Stem-Fassung: die Stem-Datei heißt wie das Original (Dateiname), Länge passt (± 3 s, wenn bekannt)
+    melden(schritt="suche Titel mit Stem-Fassung …", prozent=94)
+    originale = {}
+    for p, st in dateien.items():
+        if not _ist_stem(p) and p not in doppelt and not _im(EINGANG, p):
+            originale.setdefault(os.path.splitext(os.path.basename(p))[0].lower(), []).append(p)
+    stem_paare = []
+    for p, st in dateien.items():
+        if not _ist_stem(p) or p in doppelt:
+            continue
+        name = os.path.basename(p)
+        basis = name[:-len(".stem.mp4")] if name.lower().endswith(".stem.mp4") else name[:-len(".stem.m4a")]
+        kandidaten = originale.get(basis.lower(), [])
+        ds = (bib.get(p) or {}).get("dauer") or 0
+        passend = [o for o in kandidaten if not ds or not (bib.get(o) or {}).get("dauer") or abs(bib[o]["dauer"] - ds) <= 3]
+        if len(passend) != 1:
+            continue                                      # keins oder mehrdeutig (gleicher Name in zwei Alben) → lieber nichts
+        o = passend[0]
+        eo, es = bib.get(o) or {}, bib.get(p) or {}
+        stem_paare.append({"original": _rel(o), "stem": _rel(p), "groesse_original": dateien[o].st_size,
+                           "groesse_stem": st.st_size, "titel": " – ".join(x for x in (eo.get("artist") or es.get("artist"),
+                                                                                       eo.get("title") or os.path.splitext(os.path.basename(o))[0]) if x)})
+    stem_paare.sort(key=lambda x: x["titel"].lower())
+
     gruppen.sort(key=lambda g: (g["art"] != "link", g["behalten"].lower()))
     aehnlich.sort(key=lambda g: g["titel"].lower())
     erg = {"zeit": int(time.time()), "dauer_s": round(time.time() - t0, 1), "dateien": len(dateien),
-           "gruppen": gruppen, "geister": geister, "aehnlich": aehnlich,
+           "gruppen": gruppen, "geister": geister, "aehnlich": aehnlich, "stem_paare": stem_paare,
            "weg_dateien": sum(len(g["weg"]) for g in gruppen), "frei_bytes": sum(g["bytes"] for g in gruppen),
            "stem_titel": stem_titel_offen(bib)}
     tmp = ERGEBNIS + ".neu"
@@ -259,9 +286,11 @@ def _austragen(con, loc, neu_id=None, endgueltig=True):
     return len(ids)
 
 
-def aufraeumen(auswahl=None, laeuft=mixxx_laeuft):
+def aufraeumen(auswahl=None, laeuft=mixxx_laeuft, stem_behalten=None):
     """Aus dem letzten Suchergebnis löschen. auswahl=None: alle Duplikate (Verknüpfungen + gleicher Inhalt) und alle
-    Einträge ohne Datei. Sonst {"pfade": [...], "geister": [ids]} – z. B. angekreuzte ähnliche Titel.
+    Einträge ohne Datei. Sonst {"pfade": [...], "geister": [ids], "stem_paare": [Original-Pfade]}.
+    stem_behalten = "stem" (Original geht) oder "original" (Stem-Datei geht) gilt für die Paare Titel/Stem-Fassung –
+    bei auswahl=None für alle Paare; ohne stem_behalten bleiben die Paare unangetastet (es muss gewählt werden).
     Jede Datei wird vorher noch einmal geprüft: ist die behaltene Fassung noch da und (bei gleichem Inhalt) noch gleich?"""
     if laeuft():
         raise Fehler("Erst das DJ-Pult schließen – sonst könnte eine Datei verschwinden, die gerade im Deck liegt")
@@ -278,10 +307,19 @@ def aufraeumen(auswahl=None, laeuft=mixxx_laeuft):
         for x in a["andere"]:
             if auswahl is not None and x["pfad"] in (auswahl.get("pfade") or []):
                 paare.append((os.path.join(MUSIK, x["pfad"]), os.path.join(MUSIK, a["behalten"]), None, "aehnlich"))
+    if stem_behalten in ("stem", "original"):
+        gewaehlt = None if auswahl is None else set(auswahl.get("stem_paare") or [])
+        for sp_ in erg.get("stem_paare", []):
+            if gewaehlt is None or sp_["original"] in gewaehlt:
+                o, s_ = os.path.join(MUSIK, sp_["original"]), os.path.join(MUSIK, sp_["stem"])
+                paare.append((o, s_, None, "stem") if stem_behalten == "stem" else (s_, o, None, "stem"))
+    elif stem_behalten is not None:
+        raise Fehler("Bitte wählen, was bei Titel und Stem-Fassung bleiben soll")
     geister = [g for g in erg["geister"] if auswahl is None or g["id"] in (auswahl.get("geister") or [])]
     bib = _bibliothek()
     con = sqlite3.connect(DB, timeout=5) if os.path.exists(DB) else None
     stems_nachholen = []
+    stems_weg = []
     n_geister = 0
     try:
         for p, behalten, summe, art in paare:
@@ -299,13 +337,25 @@ def aufraeumen(auswahl=None, laeuft=mixxx_laeuft):
             if art == "gleich" and (st.st_size != stb.st_size or _hash(p) != summe or _hash(behalten) != summe):
                 geprueft_anders += 1
                 continue
-            if _ist_stem(p) != _ist_stem(behalten):
-                geprueft_anders += 1                      # eine Stem-Datei ist nie das Duplikat ihres Originals
+            if art == "stem":
+                st_datei = behalten if _ist_stem(behalten) else p
+                try:
+                    with open(st_datei, "rb") as f_:
+                        echt = f_.read(12)[4:8] == b"ftyp"
+                except OSError:
+                    echt = False
+                if not echt or _ist_stem(p) == _ist_stem(behalten):
+                    geprueft_anders += 1                  # die Stem-Datei muss heil sein, sonst wird nichts gelöscht
+                    continue
+            elif _ist_stem(p) != _ist_stem(behalten):
+                geprueft_anders += 1                      # sonst ist eine Stem-Datei nie das Duplikat ihres Originals
                 continue
             os.remove(p)
             if art != "link":
                 frei += st.st_size
             weg.append(p)
+            if art == "stem" and _ist_stem(p):
+                stems_weg.append(behalten)             # Stems bewusst gelöscht → das Original nicht wieder einreihen
             if _im(EINGANG, p) and not _ist_stem(p):
                 stems_nachholen.append(behalten)       # war zum Stem-Machen eingereiht → mit dem Original weiter
             if con is not None:
@@ -337,11 +387,29 @@ def aufraeumen(auswahl=None, laeuft=mixxx_laeuft):
             stems_liste.dazu(stems_nachholen)
         except Exception:
             pass
+    if stems_weg:
+        try:
+            import stems_liste
+            stems_liste.weg(stems_weg)
+        except Exception:
+            pass
+        if os.path.exists(DB):
+            con = sqlite3.connect(DB, timeout=5)
+            try:
+                kid = con.execute("SELECT id FROM crates WHERE name = 'Stems vorbereiten'").fetchone()
+                if kid:
+                    for o in stems_weg:
+                        con.execute("DELETE FROM crate_tracks WHERE crate_id = ? AND track_id IN (SELECT l.id FROM library l "
+                                    "JOIN track_locations t ON l.location = t.id WHERE t.location = ?)", (kid[0], o))
+                    con.commit()
+            finally:
+                con.close()
     try:
         os.remove(ERGEBNIS)                          # veraltet – beim nächsten Mal frisch suchen
     except OSError:
         pass
-    return {"dateien": len(weg), "bytes": frei, "geister": n_geister, "uebersprungen": geprueft_anders}
+    return {"dateien": len(weg), "bytes": frei, "geister": n_geister, "uebersprungen": geprueft_anders,
+            "stem_paare": sum(1 for p, b, s, a in paare if a == "stem" and p in weg)}
 
 
 def stem_titel_offen(bib=None):
