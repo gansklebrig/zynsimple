@@ -14,6 +14,8 @@ Außerdem (Fenster):
   • Stems sichern – jede fertige Stem-Datei bleibt auch am PC liegen; „Alle Stems vom Zynthian sichern“ holt die
     übrigen nach. Geht am Zynthian etwas verloren, spielt „Zurückspielen“ sie wieder hin, ohne neu zu rechnen.
   • Eigene Musik – Dateien oder Ordner auf der Festplatte auswählen und in Stems umwandeln (auch ganz ohne Zynthian).
+  • Sicherung – einmal am Tag holt es die Sicherung des Zynthian (Einstellungen, DJ-Bibliothek mit Cues, Tempo,
+    Tonart, Playlists, Kisten, Tekk-Projekte …) auf den PC; die letzten 30 bleiben. Zurückspielen geht von hier aus.
 
 Dieses Skript liegt auf dem Zynthian (Zentrale: /pc/zynstems.py). Der Starter am PC holt es bei jedem Start frisch –
 Updates kommen also von selbst mit dem Zynthian-Update. Ist der Zynthian aus, läuft die zuletzt geholte Fassung.
@@ -32,7 +34,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "3"
+VERSION = "4"
 VORAUS = 3              # so viele Titel liegen höchstens fertig geladen bereit
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 EINSTELLUNG = os.path.join(ORDNER, "einstellung.json")
@@ -447,6 +449,60 @@ def zurueckspielen(z, ordner, stop, melde):
     return n, len(lokal)
 
 
+SICHERUNG_BEHALTEN = 30
+SICHERUNG_ALLE_S = 20 * 3600          # „einmal am Tag“: fällig, wenn die letzte älter als 20 Stunden ist
+
+
+def _sicherungen(ordner):
+    try:
+        return sorted((os.path.join(ordner, f) for f in os.listdir(ordner)
+                       if f.startswith("zynthian-sicherung-") and f.endswith(".zip")), key=os.path.getmtime)
+    except OSError:
+        return []
+
+
+def sicherung_letzte(ordner):
+    """→ (Zeitpunkt, Name) der neuesten Sicherung am PC oder (0, "")"""
+    s_ = _sicherungen(ordner)
+    return (os.path.getmtime(s_[-1]), os.path.basename(s_[-1])) if s_ else (0, "")
+
+
+def sicherung_faellig(ordner, jetzt=None):
+    return (jetzt or time.time()) - sicherung_letzte(ordner)[0] > SICHERUNG_ALLE_S
+
+
+def sicherung_holen(z, ordner, behalten=SICHERUNG_BEHALTEN):
+    """Eine frische Sicherung vom Zynthian holen, prüfen und ablegen; ältere über „behalten“ hinaus wegräumen."""
+    import zipfile
+    os.makedirs(ordner, exist_ok=True)
+    name = time.strftime("zynthian-sicherung-%Y-%m-%d_%H%M.zip")
+    ziel = os.path.join(ordner, name)
+    try:
+        z.holen("/api/sicherung/neu", ziel + ".teil")
+        with zipfile.ZipFile(ziel + ".teil") as zf:
+            if zf.testzip() is not None or "SICHERUNG.txt" not in zf.namelist():
+                raise Fehler("Die Sicherung kam beschädigt an")
+            n = len(zf.namelist()) - 1
+        os.replace(ziel + ".teil", ziel)
+    except zipfile.BadZipFile:
+        raise Fehler("Die Sicherung kam beschädigt an")
+    finally:
+        if os.path.exists(ziel + ".teil"):
+            os.remove(ziel + ".teil")
+    for alt in _sicherungen(ordner)[:-behalten]:
+        try:
+            os.remove(alt)
+        except OSError:
+            pass
+    return name, os.path.getsize(ziel), n
+
+
+def sicherung_zurueck(z, datei):
+    """Eine Sicherung zum Zynthian zurückspielen. Der Zynthian legt vorher selbst eine „vor-…“-Sicherung an
+    (in der Zentrale unter „Sichern“) – so lässt sich das rückgängig machen."""
+    return z.schicken("/api/sicherung/hoch", datei).get("text", "zurückgespielt")
+
+
 def eigene_sammeln(dateien=(), ordner=None):
     """Ausgewählte Dateien und/oder einen Ordner (mit Unterordnern) → [(pfad, relativer Name)]"""
     out = []
@@ -525,13 +581,14 @@ def fenster(adresse=""):
     e.setdefault("sichern", True)
     e.setdefault("daneben", False)
     e.setdefault("an_zynthian", False)
+    e.setdefault("auto_sicherung", True)
     adresse = adresse or e.get("adresse", "")
     F = FARBEN
     root = tk.Tk()
     root.title(f"Zynthian-Stems {VERSION}")
     root.configure(bg=F["bg"])
-    root.geometry("860x760")
-    root.minsize(720, 600)
+    root.geometry("880x900")
+    root.minsize(720, 640)
     st = ttk.Style(root)
     st.theme_use("clam")
     st.configure(".", background=F["bg"], foreground=F["text"], fieldbackground=F["karte2"], bordercolor=F["linie"],
@@ -616,6 +673,20 @@ def fenster(adresse=""):
     knopf_los = ttk.Button(k2, text="▶ Umwandeln", style="Haupt.TButton", state="disabled")
     knopf_los.pack(anchor="w", pady=(8, 0))
 
+    # ---- Sicherung der DJ-Bibliothek
+    k4 = karte("Sicherung des Zynthian", "Einstellungen, DJ-Bibliothek (Cues, Tempo, Tonart, Sterne), Playlists, Kisten, "
+                                          "Tekk-Projekte – die Arbeit, die man nicht neu laden kann. Die letzten 30 bleiben.")
+    v_auto = tk.BooleanVar(value=e["auto_sicherung"])
+    ttk.Checkbutton(k4, text="Einmal am Tag von selbst sichern, solange dieses Programm läuft", variable=v_auto).pack(anchor="w")
+    r = ttk.Frame(k4, style="Karte.TFrame")
+    r.pack(fill="x", pady=(8, 0))
+    knopf_sich = ttk.Button(r, text="Jetzt sichern")
+    knopf_sich.pack(side="left")
+    knopf_szur = ttk.Button(r, text="Sicherung zurückspielen …")
+    knopf_szur.pack(side="left", padx=8)
+    sich_lbl = ttk.Label(r, text="", style="Klein.TLabel")
+    sich_lbl.pack(side="left", padx=6)
+
     # ---- Ablage
     k3 = karte("Ablage am PC")
     r = ttk.Frame(k3, style="Karte.TFrame")
@@ -645,7 +716,7 @@ def fenster(adresse=""):
 
     def merken_alles():
         e.update(adresse=adr_var.get().strip(), zynthian_rechnen=v_rechnen.get(), sichern=v_sichern.get(),
-                 daneben=v_daneben.get(), an_zynthian=v_anz.get())
+                 daneben=v_daneben.get(), an_zynthian=v_anz.get(), auto_sicherung=v_auto.get())
         try:
             merken(e)
         except OSError:
@@ -653,6 +724,29 @@ def fenster(adresse=""):
 
     def zynthian_ordner():
         return os.path.join(e["ablage"], "Vom Zynthian")
+
+    def sicherungs_ordner():
+        return os.path.join(e["ablage"], "Sicherungen")
+
+    def zeige_sicherung():
+        t, n = sicherung_letzte(sicherungs_ordner())
+        sich_lbl.configure(text=("letzte: " + time.strftime("%d.%m.%Y %H:%M", time.localtime(t))) if t else "noch keine Sicherung am PC")
+
+    def sichern_jetzt():
+        z = brauche_zynthian()
+        if z:
+            aufgabe("Sicherung holen", lambda stop, melde: "🛟 Gesichert: {} ({:.1f} MB, {} Dateien)".format(
+                *(lambda r_: (r_[0], r_[1] / 1e6, r_[2]))(sicherung_holen(z, sicherungs_ordner()))))
+
+    def sicherung_zurueckspielen():
+        z = brauche_zynthian()
+        if not z:
+            return
+        d = filedialog.askopenfilename(title="Welche Sicherung zurückspielen?", initialdir=sicherungs_ordner(),
+                                       filetypes=[("Sicherung", "*.zip")])
+        if d:
+            aufgabe("Sicherung zurückspielen", lambda stop, melde: "↩ " + sicherung_zurueck(z, d) +
+                    " · rückgängig: Zentrale → Sichern → die „vor-…“-Sicherung")
 
     def sichern_hier(a, stem):
         if v_sichern.get():
@@ -721,7 +815,7 @@ def fenster(adresse=""):
         zustand["aufgabe"] = threading.Thread(target=lauf, daemon=True)
         zustand["aufgabe"].start()
         knopf_stop.configure(state="normal")
-        for k in (knopf_hol, knopf_zur, knopf_los, knopf_dat, knopf_ord):
+        for k in (knopf_hol, knopf_zur, knopf_los, knopf_dat, knopf_ord, knopf_sich, knopf_szur):
             k.configure(state="disabled")
         akt_lbl.configure(text=name + " …")
 
@@ -799,6 +893,9 @@ def fenster(adresse=""):
     knopf_ord.configure(command=waehle_ordner)
     knopf_los.configure(command=umwandeln)
     knopf_abl.configure(command=ablage_aendern)
+    knopf_sich.configure(command=sichern_jetzt)
+    knopf_szur.configure(command=sicherung_zurueckspielen)
+    v_auto.trace_add("write", lambda *_: merken_alles())
     knopf_auf.configure(command=ablage_oeffnen)
     knopf_stop.configure(command=lambda: (zustand["stop"].set(), akt_lbl.configure(text="hält nach dem laufenden Titel an …")))
     v_rechnen.trace_add("write", rechnen_umschalten)
@@ -842,9 +939,10 @@ def fenster(adresse=""):
                     balken.configure(value=0)
                     akt_lbl.configure(text="")
                     knopf_stop.configure(state="disabled")
-                    for k in (knopf_hol, knopf_zur, knopf_dat, knopf_ord):
+                    for k in (knopf_hol, knopf_zur, knopf_dat, knopf_ord, knopf_sich, knopf_szur):
                         k.configure(state="normal")
                     zeige_auswahl() if zustand["auswahl"] else None
+                    zeige_sicherung()
                 elif art == "werk_ende" and wert == 3:
                     zustand["ende"] = 3                 # neue Fassung: beenden, sobald nichts mehr läuft
         except _q.Empty:
@@ -858,6 +956,14 @@ def fenster(adresse=""):
             else:
                 z_stand.configure(text=("● verbunden · " + (w.meldung or f"rechnet mit · {w.fertig} geliefert"))[:110])
         laeuft = zustand["aufgabe"] is not None and zustand["aufgabe"].is_alive()
+        # einmal am Tag von selbst sichern – nicht im Auftritt, nicht während gespielt wird, nicht neben anderer Arbeit
+        if (v_auto.get() and not laeuft and w is not None and w.erreichbar and zustand["z"] is not None
+                and time.time() - zustand.get("sich_versucht", 0) > 1800 and sicherung_faellig(sicherungs_ordner())
+                and not any(x in (w.meldung or "") for x in ("Auftritt", "gespielt"))):
+            zustand["sich_versucht"] = time.time()
+            sag("Tägliche Sicherung wird geholt …")
+            sichern_jetzt()
+            laeuft = True
         if zustand["ende"] == 3 and not laeuft and (w is None or w.unterwegs == 0):
             sag("Es gibt eine neue Fassung dieses Programms – sie wird geholt …")
             root.after(800, lambda: (root.destroy(), os._exit(3)))
@@ -874,6 +980,7 @@ def fenster(adresse=""):
         os._exit(0)
 
     root.protocol("WM_DELETE_WINDOW", schliessen)
+    zeige_sicherung()
     sag("Bereit. " + ("Verbinde mit dem Zynthian …" if adresse else "Adresse des Zynthian eintragen und „Verbinden“ tippen."))
     root.after(250, takt)
     if adresse:

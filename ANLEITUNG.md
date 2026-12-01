@@ -73,6 +73,28 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.86 – Sicherung am PC · Stresstest für ein einzelnes Programm
+
+**Zynthian-Stems sichert jetzt auch die Arbeit, die man nicht neu laden kann** (Fenster → „Sicherung des Zynthian“):
+
+- **Einmal am Tag von selbst** (solange das Programm läuft) holt es die Sicherung des Zynthian auf den PC: Einstellungen,
+  DJ-Bibliothek mit Cues, Tempo, Tonart und Sternen, Playlists, Kisten, Tekk-Projekte, Bard-Hero-Rekorde, Szenen.
+  Sie liegen in `Ablage\Sicherungen`, die letzten 30 bleiben. Nicht im Auftritt, nicht während gespielt wird.
+- **„Jetzt sichern“** geht jederzeit.
+- **„Sicherung zurückspielen …“** schickt eine gewählte Sicherung zum Zynthian. Vorher legt der Zynthian selbst den
+  jetzigen Stand als „vor-…“ ab (Zentrale → Sichern) – so lässt es sich rückgängig machen. Dafür müssen DJ-Pult,
+  Barden Beats, Tekk-Maschine und Bard Hero zu sein (Mischpult ist in Ordnung).
+- Musik und Stems sind darin nicht enthalten: Musik gibt es bei Bandcamp, Stems sichert dasselbe Programm getrennt.
+
+**Stresstest für ein einzelnes Programm** (Zentrale → Stabilität → Dauertest → „Programme“):
+
+- **„nur Tekk-Maschine“** (oder nur Mischpult, DJ-Pult, Barden Beats, Bard Hero) testet gezielt dieses eine Programm:
+  wahllos Tasten und Regler, und nach jedem Abschnitt wird es ganz beendet und neu gestartet – so werden auch Start
+  und Ende geprüft. „je Abschnitt“ legt fest, wie lange es dazwischen läuft.
+- Der Bericht heißt „Dauertest · nur Tekk-Maschine“ und landet wie gewohnt in der Diagnose.
+- Die Tekk-Maschine kennt den Dauertest und den Auftritts-Modus schon seit ihrer Version 0.45; im bisher einzigen
+  echten Lauf (30.11., 3 Minuten) kam sie nur nicht an die Reihe.
+
 ## Neu in Version 6.85 – Stems am PC: eigenes Fenster, Backup und eigene Musik
 
 Das PC-Programm „Zynthian-Stems“ hat jetzt ein Fenster (bisher nur ein Text-Fenster). Es kommt mit diesem Update von

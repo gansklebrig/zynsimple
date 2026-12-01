@@ -619,8 +619,8 @@ def kurzfassung(liste, beginn, ende):
     return ("✓ " if not fehler and not kern else "⚠ ") + text
 
 
-def bericht(liste, beginn, ende, grund):
-    z = [f"ZynSimple Dauertest · {time.strftime('%F %H:%M', time.localtime(beginn))} bis "
+def bericht(liste, beginn, ende, grund, nur=None):
+    z = [f"ZynSimple Dauertest{' · nur ' + ', '.join(nur) if nur else ''} · {time.strftime('%F %H:%M', time.localtime(beginn))} bis "
          f"{time.strftime('%F %H:%M', time.localtime(ende))} · beendet: {grund}",
          kurzfassung(liste, beginn, ende), ""]
     # je Programm zusammengefasst
@@ -659,19 +659,30 @@ def fehler_lesen(seit):
         return ""
 
 
-def lauf(stunden, minuten):
+def runde_fuer(nur=None, da=None):
+    """Welche Programme kommen dran? nur = Liste von Schlüsseln (z. B. ["tekk"]) für einen gezielten Stresstest,
+    sonst alle eingerichteten. Das Mischpult kommt zuletzt: so ist sein Stand schon gesichert, bevor dort gedrückt wird."""
+    runde = vorhanden() if da is None else da
+    if nur:
+        runde = [p for p in runde if p[0] in nur]
+    return runde[1:] + runde[:1] if runde and runde[0][0] == "zynthian" else runde
+
+
+def lauf(stunden, minuten, nur=None):
     for pfad in (STOPP, FEHLER_LOG):
         try:
             os.remove(pfad)
         except OSError:
             pass
-    runde = vorhanden()
-    # Das Mischpult kommt zuletzt dran: so ist sein Stand schon gesichert, bevor dort die erste Taste gedrückt wird
-    runde = runde[1:] + runde[:1]
+    runde = runde_fuer(nur)
+    if not runde:
+        stand_schreiben({"laeuft": False, "ergebnis": "✗ Dieses Programm ist nicht eingerichtet – nichts getestet",
+                         "grund": "nicht eingerichtet"})
+        return
     beginn = time.time()
     schluss = beginn + stunden * 3600
     liste, grund = [], "Zeit um"
-    basis = {"laeuft": True, "beginn": beginn, "bis": schluss, "runde": [p[2] for p in runde]}
+    basis = {"laeuft": True, "beginn": beginn, "bis": schluss, "runde": [p[2] for p in runde], "nur": bool(nur)}
     stand_schreiben(dict(basis, jetzt="Stand sichern", nr=0, bisher=""))
     # 1) Mischpult ordentlich beenden (es speichert dabei), dann den Stand sichern – erst danach beginnt der Test
     _lauf(["systemctl", "stop", "zynthian"], 60)
@@ -700,8 +711,9 @@ def lauf(stunden, minuten):
             if e.get("abbruch"):
                 grund = e.get("meldung") or "gestoppt (BACK gehalten)"
                 break
-            if len(runde) == 1:                  # nur das Mischpult da: zwischendurch die Oberfläche neu starten
-                _lauf(["systemctl", "restart", "zynthian"], 90)
+            if len(runde) == 1 and time.time() < schluss:
+                # nur ein Programm: zwischendurch ganz beenden und neu starten – prüft auch Start und Ende
+                _lauf(["systemctl", "restart" if prog[0] == "zynthian" else "stop", prog[1]], 90)
     finally:
         ende = time.time()
         # 2) alles anhalten, Stand von vorher zurückspielen, Sperre aufheben, zurück ins Mischpult
@@ -727,7 +739,7 @@ def lauf(stunden, minuten):
             os.makedirs(DIAG, exist_ok=True)
             datei = os.path.join(DIAG, f"dauertest-{time.strftime('%F_%H%M', time.localtime(beginn))}.txt")
             with open(datei, "w", encoding="utf-8") as f:
-                f.write(bericht(liste, beginn, ende, grund))
+                f.write(bericht(liste, beginn, ende, grund, [p[2] for p in runde] if nur else None))
                 if ausnahmen:
                     f.write("\nFehler im Mischpult beim wahllosen Drücken (jede Stelle einmal):\n" + ausnahmen)
         except OSError:
@@ -738,14 +750,20 @@ def lauf(stunden, minuten):
         print(kurz)
 
 
-def start(stunden, minuten):
+def start(stunden, minuten, nur=None):
     if aktiv(EINHEIT):
         return "Der Dauertest läuft schon"
+    nur = [k for k in (nur or []) if k in {p[0] for p in PROGRAMME}]
+    if nur and not runde_fuer(nur):
+        return "Dieses Programm ist nicht eingerichtet – erst einmal starten, dann testen"
     hier = os.path.abspath(__file__)
     r = _lauf(["systemd-run", "--unit", EINHEIT, "--collect", "--quiet", "--nice=5", sys.executable or "/usr/bin/python3",
-               hier, "lauf", "--stunden", str(stunden), "--minuten", str(minuten)], 15)
+               hier, "lauf", "--stunden", str(stunden), "--minuten", str(minuten)] + (["--nur", ",".join(nur)] if nur else []), 15)
     if r is None or r.returncode != 0:
         return "Dauertest ließ sich nicht starten" + (f": {r.stderr.strip()[:80]}" if r else "")
+    if nur:
+        namen = ", ".join(p[2] for p in PROGRAMME if p[0] in nur)
+        return f"Stresstest läuft: {stunden:g} Stunden nur {namen} – alle {minuten:g} Minuten beendet und neu gestartet"
     return f"Dauertest läuft: {stunden:g} Stunden, alle {minuten:g} Minuten das nächste Programm"
 
 
@@ -767,10 +785,11 @@ def _zahl(name, vorgabe):
 if __name__ == "__main__":
     was = sys.argv[1] if len(sys.argv) > 1 else "stand"
     std, mi = _zahl("--stunden", 6.0), max(1.0, _zahl("--minuten", 5.0))
+    nur_ = sys.argv[sys.argv.index("--nur") + 1].split(",") if "--nur" in sys.argv[:-1] else None
     if was == "lauf":
-        lauf(std, mi)
+        lauf(std, mi, nur_)
     elif was == "start":
-        print(start(std, mi))
+        print(start(std, mi, nur_))
     elif was == "stopp":
         print(stopp())
     elif was == "wiederherstellen":

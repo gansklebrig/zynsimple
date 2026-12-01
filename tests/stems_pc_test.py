@@ -17,7 +17,8 @@ from http.server import ThreadingHTTPServer
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 T = tempfile.mkdtemp()
-os.environ.update(ZS_STEMS_PC=os.path.join(T, "pc-eingang"), ZS_STEMS_PC_AKTIV=os.path.join(T, "pc-aktiv"),
+os.environ.update(ZS_MEIN=os.path.join(T, "mein"), ZS_SICHERUNGEN=os.path.join(T, "mein", "sicherungen"),
+                  ZS_STEMS_PC=os.path.join(T, "pc-eingang"), ZS_STEMS_PC_AKTIV=os.path.join(T, "pc-aktiv"),
                   ZS_AUFTRITT=os.path.join(T, "auftritt"), ZS_SPIELT=os.path.join(T, "spielt"),
                   ZS_HAND_PAUSE=os.path.join(T, "hand-pause"), ZS_STEMS_GEMERKT=os.path.join(T, "gemerkt.json"),
                   ZS_STEMS_VENV=os.path.join(T, "kein-venv"), ZS_BANDCAMP=os.path.join(T, "bc"))
@@ -73,7 +74,7 @@ pruef("Einrichtung: Windows-Zeilenenden, nur ASCII, Marke richtig geschrieben", 
       and all(c < 128 for c in cmd) and b">umgebung.ok echo %SOLL%" in cmd)
 st = get("/starter/stems").decode()
 pruef("Starter kennt die Adresse des Zynthian und holt das Programm von dort", f'set "ADR={ADR}"' in st and "/pc/lauf.cmd" in st)
-pruef("PC-Version wird gemeldet", sp.version() == "3")
+pruef("PC-Version wird gemeldet", sp.version() == "4")
 
 # ---- Pausen: der PC bekommt nichts ----
 open(a.AUFTRITT, "w").close()
@@ -291,6 +292,38 @@ halt.set()
 pruef("Anhalten wirkt", zs.eigene_umwandeln(zs.eigene_sammeln(dateien=[os.path.join(musik_pc, "Lose.wav")]), os.path.join(T, "a2"),
                                             False, "cpu", halt, lambda *x: None) == (0, 0, 0))
 pruef("keine Arbeitsreste am PC", not [x for x in os.listdir(zs.ARBEIT) if x.startswith("eigen-")])
+# ---- Sicherung des Zynthian am PC (täglich), zurückspielen ----
+z.extra.MEIN = os.path.join(T, "mein")
+os.makedirs(os.path.join(z.extra.MEIN, "tekkmaschine", "projekte"), exist_ok=True)
+with open(os.path.join(z.extra.MEIN, "tekkmaschine", "projekte", "Rostige Säge.json"), "w") as f_:
+    f_.write('{"bpm": 145}')
+so = os.path.join(ablage, "Sicherungen")
+pruef("ohne Sicherung am PC ist eine fällig", zs.sicherung_faellig(so) and zs.sicherung_letzte(so) == (0, ""))
+name_, groesse_, n_dat = zs.sicherung_holen(zp, so)
+pruef("Sicherung geholt, geprüft, enthält das Tekk-Projekt", os.path.exists(os.path.join(so, name_)) and n_dat >= 1
+      and "tekkmaschine/projekte/Rostige Säge.json" in __import__("zipfile").ZipFile(os.path.join(so, name_)).namelist())
+pruef("danach erst morgen wieder fällig", not zs.sicherung_faellig(so) and zs.sicherung_faellig(so, time.time() + 21 * 3600))
+for k_ in range(4):                                                                       # alte Sicherungen sammeln sich nicht an
+    p_ = os.path.join(so, f"zynthian-sicherung-2026-01-0{k_ + 1}_0000.zip")
+    __import__("shutil").copy(os.path.join(so, name_), p_)
+    os.utime(p_, (1000 + k_, 1000 + k_))
+zs.sicherung_holen(zp, so, behalten=3)
+pruef("nur die neuesten bleiben", len([f_ for f_ in os.listdir(so) if f_.endswith(".zip")]) == 3
+      and not os.path.exists(os.path.join(so, "zynthian-sicherung-2026-01-01_0000.zip")))
+os.remove(os.path.join(z.extra.MEIN, "tekkmaschine", "projekte", "Rostige Säge.json"))      # aus Versehen gelöscht
+text_ = zs.sicherung_zurueck(zp, os.path.join(so, sorted(os.listdir(so))[-1]))
+for _ in range(100):                                                                      # läuft im Hintergrund
+    if not z.extra.zurueck_stand().get("laeuft"):
+        break
+    time.sleep(0.1)
+pruef("Sicherung zurückgespielt: das Projekt ist wieder da", os.path.exists(os.path.join(z.extra.MEIN, "tekkmaschine", "projekte", "Rostige Säge.json")))
+with open(os.path.join(T, "kaputt.zip"), "wb") as f_:
+    f_.write(b"PK kein zip")
+try:
+    zs.sicherung_zurueck(zp, os.path.join(T, "kaputt.zip"))
+    pruef("kaputte Sicherung wird abgelehnt", False)
+except zs.Fehler:
+    pruef("kaputte Sicherung wird abgelehnt", True)
 del os.environ["ZS_STEMS_PROBE"]
 
 # ---- neue Fassung des PC-Programms: das alte beendet sich mit 3, der Starter holt es neu ----

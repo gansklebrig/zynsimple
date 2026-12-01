@@ -419,12 +419,13 @@ def dauertest_stand():
     return d
 
 
-def dauertest_befehl(was, stunden=6, minuten=5):
+def dauertest_befehl(was, stunden=6, minuten=5, nur=None):
     dt = dauertest()
     if was == "start":
         stunden = max(0.1, min(24.0, float(stunden)))
         minuten = max(1.0, min(60.0, float(minuten)))
-        return dt.start(stunden, minuten)
+        nur = [str(nur)] if nur and str(nur) != "alle" else None
+        return dt.start(stunden, minuten, nur)
     if was == "stopp":
         return dt.stopp()
     raise ValueError("Unbekannter Befehl")

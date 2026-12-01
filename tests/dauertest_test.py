@@ -182,5 +182,26 @@ pruef("Stand: fertig, mit Ergebnis", st["laeuft"] is False and "Wechsel" in st["
 pruef("Bericht nennt alle drei Programme", all(n in ber for n in ("Mischpult", "DJ-Pult", "Barden Beats")) and "Verlauf:" in ber)
 pruef("Sicherung zurückgespielt und entfernt", not os.path.exists(dt.SICHERUNG) and open(a).read() == "SPUREN")
 
+# 8) gezielter Stresstest: nur die Tekk-Maschine – zwischen den Abschnitten beenden und neu starten
+alle = [dt.PROGRAMME[0], dt.PROGRAMME[1], dt.PROGRAMME[3]]
+pruef("Runde: alle, Mischpult zuletzt", [p[0] for p in dt.runde_fuer(None, alle)] == ["dj", "tekk", "zynthian"])
+pruef("Runde: nur Tekk-Maschine", [p[0] for p in dt.runde_fuer(["tekk"], alle)] == ["tekk"])
+pruef("Runde: nicht eingerichtet → leer", dt.runde_fuer(["bardhero"], alle) == [])
+w = Welt()
+w.result = "success"
+dt.wechseln = w.wechseln
+dt.vorhanden = lambda: alle
+dt._lauf = lambda cmd, zeit=8: (w.befehle.append(" ".join(cmd[:3])), setattr(w, "an", w.an - {cmd[2]}) if cmd[1] == "stop" else None)[0]
+reihenfolge.clear()
+dt.lauf(1, 1, ["tekk"])
+st = json.load(open(dt.STAND, encoding="utf-8"))
+ber = open(os.path.join(dt.DIAG, st["datei"]), encoding="utf-8").read()
+pruef("nur die Tekk-Maschine kam dran", reihenfolge == ["Tekk-Maschine"] * 4)
+pruef("zwischen den Abschnitten beendet (und dann neu gestartet)", w.befehle.count("systemctl stop tekk-maschine") >= 3)
+pruef("Bericht sagt „nur Tekk-Maschine“", ber.startswith("ZynSimple Dauertest · nur Tekk-Maschine"))
+dt.vorhanden = lambda: alle[:1]
+dt.lauf(1, 1, ["tekk"])
+pruef("nicht eingerichtet → klare Meldung, kein Lauf", "nicht eingerichtet" in json.load(open(dt.STAND, encoding="utf-8"))["ergebnis"])
+
 print("Dauertest-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

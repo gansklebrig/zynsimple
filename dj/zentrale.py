@@ -2241,7 +2241,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, dict(extra.tasten_speichern(str(d.get("programm", "")), d.get("liste") or []), ok=True))
             if p == "/api/dauertest":
                 return self.antwort(200, {"ok": True, "text": extra.dauertest_befehl(str(d.get("was", "")), d.get("stunden", 6),
-                                                                                  d.get("minuten", 5))})
+                                                                                  d.get("minuten", 5), d.get("nur"))})
             if p == "/api/sicherung/zurueck":
                 return self.antwort(200, {"ok": True, "text": extra.zurueckspielen(name=str(d.get("name", "")))})
             if p == "/api/sicherung/loeschen":

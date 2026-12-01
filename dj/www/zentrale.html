@@ -482,7 +482,12 @@
             <label class="klein">Dauer</label>
             <select id="dt-std"><option value="1">1 Stunde</option><option value="2">2 Stunden</option><option value="4">4 Stunden</option>
               <option value="6" selected>6 Stunden</option><option value="8">8 Stunden (über Nacht)</option><option value="12">12 Stunden</option></select>
-            <label class="klein">je Programm</label>
+            <label class="klein">Programme</label>
+            <select id="dt-nur" title="Nur ein Programm: gezielter Stresstest – es wird alle paar Minuten beendet und neu gestartet">
+              <option value="alle" selected>alle reihum</option><option value="tekk">nur Tekk-Maschine</option>
+              <option value="zynthian">nur Mischpult</option><option value="dj">nur DJ-Pult</option>
+              <option value="imres">nur Barden Beats</option><option value="bardhero">nur Bard Hero</option></select>
+            <label class="klein">je Abschnitt</label>
             <select id="dt-min"><option value="3">3 Minuten</option><option value="5" selected>5 Minuten</option><option value="10">10 Minuten</option></select>
             <button class="haupt" id="dt-start">▶ Dauertest starten</button>
           </div>
@@ -1559,7 +1564,7 @@ function prListe() {
     '<p class="klein">Nichts dabei – gut so.</p>';
 }
 $("#pr-filter").onclick = e => { const b = e.target.closest("[data-prf]"); if (!b) return; PR.filter = b.dataset.prf; prListe(); };
-$("#dt-start").onclick = async () => { await tu("/api/dauertest", { was: "start", stunden: +$("#dt-std").value, minuten: +$("#dt-min").value }); setTimeout(stabilLaden, 1500); };
+$("#dt-start").onclick = async () => { await tu("/api/dauertest", { was: "start", stunden: +$("#dt-std").value, minuten: +$("#dt-min").value, nur: $("#dt-nur").value }); setTimeout(stabilLaden, 1500); };
 $("#dt-stopp").onclick = async () => { await tu("/api/dauertest", { was: "stopp" }); setTimeout(stabilLaden, 1500); };
 
 // ---- Start
