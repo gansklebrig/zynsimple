@@ -659,6 +659,38 @@ def fehler_lesen(seit):
         return ""
 
 
+BERICHT_ORDNER = os.environ.get("ZS_DT_BERICHTE", "/zynthian/zynthian-my-data")
+
+
+def app_berichte(seit):
+    """Fehlerberichte, die Programme mit eigenem Bericht-Ordner (Tekk-Maschine …) während des Tests angelegt haben –
+    egal ob schon hochgeladen (gesendet) oder noch wartend (offen). Rückgabe: Text für den Bericht."""
+    z = []
+    try:
+        programme = sorted(os.listdir(BERICHT_ORDNER))
+    except OSError:
+        return ""
+    for prog in programme:
+        for teil in ("offen", "gesendet"):
+            o = os.path.join(BERICHT_ORDNER, prog, "berichte", teil)
+            try:
+                namen = sorted(os.listdir(o))
+            except OSError:
+                continue
+            for n in namen:
+                pf = os.path.join(o, n)
+                try:
+                    if os.path.getmtime(pf) < seit:
+                        continue
+                    with open(pf, encoding="utf-8", errors="replace") as f:
+                        kopf = [x.strip() for x in f.read(3000).splitlines() if x.strip()][:4]
+                except OSError:
+                    continue
+                z.append(f"  {prog}/{n} ({'hochgeladen' if teil == 'gesendet' else 'wartet aufs Hochladen'})")
+                z += [f"      {x[:160]}" for x in kopf]
+    return "\n".join(z)
+
+
 def runde_fuer(nur=None, da=None):
     """Welche Programme kommen dran? nur = Liste von Schlüsseln (z. B. ["tekk"]) für einen gezielten Stresstest,
     sonst alle eingerichteten. Das Mischpult kommt zuletzt: so ist sein Stand schon gesichert, bevor dort gedrückt wird."""
@@ -734,6 +766,9 @@ def lauf(stunden, minuten, nur=None):
         ausnahmen = fehler_lesen(beginn)
         if ausnahmen:
             kurz = kurz.replace("✓ ", "⚠ ") + f" · {ausnahmen.count('=== ')} Fehler im Mischpult"
+        andere = app_berichte(beginn)
+        if andere:
+            kurz = kurz.replace("✓ ", "⚠ ") + f" · {sum(1 for x in andere.splitlines() if x.startswith('  ') and not x.startswith('      '))} Fehlerberichte der Programme"
         datei = ""
         try:
             os.makedirs(DIAG, exist_ok=True)
@@ -742,6 +777,9 @@ def lauf(stunden, minuten, nur=None):
                 f.write(bericht(liste, beginn, ende, grund, [p[2] for p in runde] if nur else None))
                 if ausnahmen:
                     f.write("\nFehler im Mischpult beim wahllosen Drücken (jede Stelle einmal):\n" + ausnahmen)
+                if andere:
+                    f.write("\nFehlerberichte der Programme während des Tests (die ganzen Berichte liegen im Diagnose-Repository"
+                            " bzw. im Ordner berichte des Programms):\n" + andere + "\n")
         except OSError:
             datei = ""
         stand_schreiben({"laeuft": False, "beginn": beginn, "ende": ende, "ergebnis": kurz, "grund": grund,

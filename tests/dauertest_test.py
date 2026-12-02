@@ -203,5 +203,15 @@ dt.vorhanden = lambda: alle[:1]
 dt.lauf(1, 1, ["tekk"])
 pruef("nicht eingerichtet → klare Meldung, kein Lauf", "nicht eingerichtet" in json.load(open(dt.STAND, encoding="utf-8"))["ergebnis"])
 
+# Fehlerberichte der Programme (Tekk-Maschine …) während des Tests landen im Bericht
+bo = tempfile.mkdtemp()
+dt.BERICHT_ORDNER = bo
+os.makedirs(os.path.join(bo, "tekkmaschine", "berichte", "gesendet"))
+with open(os.path.join(bo, "tekkmaschine", "berichte", "gesendet", "absturz-1.txt"), "w", encoding="utf-8") as f:
+    f.write("Art: absturz\nDie Oberfläche ist abgestürzt\n")
+txt = dt.app_berichte(time.time() - 60)
+pruef("Fehlerbericht der Tekk-Maschine steht im Dauertest-Bericht", "tekkmaschine/absturz-1.txt (hochgeladen)" in txt and "abgestürzt" in txt)
+pruef("ältere Berichte bleiben draußen", dt.app_berichte(time.time() + 60) == "")
+
 print("Dauertest-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

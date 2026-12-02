@@ -73,6 +73,11 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.90 – Dauertest-Bericht mit den Fehlerberichten der Programme
+
+- Legt ein Programm während des Dauertests einen Fehlerbericht an (z. B. die Tekk-Maschine bei einem Absturz oder
+  Hänger), steht er jetzt auch im Dauertest-Bericht: welcher, wann, die ersten Zeilen, und ob er schon hochgeladen ist.
+
 ## Neu in Version 6.89 – „Neu suchen“ versucht wirklich alles nochmal
 
 - „↻ Neu suchen“ in der Karte USB-Speicher versucht jetzt auch Sticks neu einzuhängen, bei denen es vorher schon zweimal
