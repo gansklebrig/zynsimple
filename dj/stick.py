@@ -122,14 +122,22 @@ def sticks(warten=False):
         if p not in da:
             _versucht.pop(p, None)            # abgezogen → beim nächsten Einstecken neu versuchen
     out = []
+    try:
+        import usbspeicher
+        ist_speicher = usbspeicher.ist_speicher
+    except Exception:
+        def ist_speicher(p_):
+            return os.path.exists(os.path.join(p_, ".zynthian-speicher"))
     for t in usb_laufwerke():
+        if t["eingehaengt"] and ist_speicher(t["eingehaengt"]):
+            continue                                    # der Zynthian-Speicher ist kein Stick zum Importieren
         if t["eingehaengt"] and t["eingehaengt"] not in [s["pfad"] for s in out]:
             out.append({"pfad": t["eingehaengt"], "name": os.path.basename(t["eingehaengt"]) or t["name"]})
     for base in ("/media/root", "/media"):
         try:
             for d in sorted(os.listdir(base)):
                 p = os.path.join(base, d)
-                if os.path.ismount(p) and p not in [s["pfad"] for s in out]:
+                if os.path.ismount(p) and p not in [s["pfad"] for s in out] and not ist_speicher(p):
                     out.append({"pfad": p, "name": d})
         except OSError:
             pass

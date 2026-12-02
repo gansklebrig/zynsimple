@@ -39,6 +39,7 @@ import bandcamp as bc  # noqa: E402          Bandcamp-Abgleich (Netz-Befehle lau
 import wlan  # noqa: E402                    WLAN-Netze verwalten (nmcli)
 import stems_pc  # noqa: E402                Stems am PC rechnen lassen (dj/pc/zynstems.py)
 import stems_liste  # noqa: E402             eingereihte Titel für die Stems (Liste statt Verknüpfungen)
+import usbspeicher  # noqa: E402             USB-Stick/Festplatte als Speicher-Erweiterung
 import duplikate  # noqa: E402               Duplikate finden und aufräumen, Bibliothek pflegen
 
 WWW = os.path.join(HIER, "www")
@@ -2230,6 +2231,8 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/diagnose/datei":
                 name = os.path.basename(q.get("name", [""])[0])
                 return self.datei_senden(os.path.join(DIAG, name), "text/plain; charset=utf-8")
+            if p == "/api/usb":
+                return self.antwort(200, usbspeicher.status())
             if p in ("/api/speicher", "/api/speicher/liste"):
                 if p == "/api/speicher":
                     return self.antwort(200, {"platte": speicher.platte(), "bereiche": speicher.bereiche(q.get("frisch", ["0"])[0] == "1")})
@@ -2273,6 +2276,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": stems_pc.abgeben(str(d.get("auftrag", "")), str(d.get("grund", "")))})
             if p == "/api/wlan":
                 return self.antwort(200, {"ok": True, "text": wlan_befehl(d)})
+            if p == "/api/usb":
+                return self.antwort(200, {"ok": True, "text": usb_befehl(d), "stand": usbspeicher.status()})
             if p == "/api/duplikate":
                 return self.antwort(200, {"ok": True, "text": duplikate_befehl(d)})
             if p == "/api/analyse":
@@ -2480,9 +2485,32 @@ class Handler(BaseHTTPRequestHandler):
             n -= len(s)
 
 
+def usb_befehl(d):
+    was, pfad = str(d.get("was", "")), str(d.get("pfad", ""))
+    if was == "suchen":
+        return usbspeicher.neu_suchen()
+    if was == "einrichten":
+        return usbspeicher.einrichten(pfad)
+    if was == "trennen":
+        return usbspeicher.trennen()
+    if was == "verbinden":
+        return usbspeicher.wieder_verbinden()
+    if was == "zurueck":
+        return usbspeicher.zurueck_auf_sd()
+    if was == "ok":
+        usbspeicher.arbeit_quittieren()
+        return ""
+    raise ValueError("unbekannt: " + was)
+
+
 def main():
     port = int(einstellungen().get("zentrale_port", 8091))
+    try:
+        usbspeicher.verbinden()                                # vor allem anderen: die Musik liegt evtl. auf dem USB-Speicher
+    except Exception as e:
+        print("USB-Speicher:", e, flush=True)
     os.makedirs(MUSIK, exist_ok=True)
+    usbspeicher.waechter_starten()
     extra.auto_sicherung_faden()
     def pflegen():                                             # Stem-Titel markieren, Reste von „Stems erzeugen“ austragen
         try:

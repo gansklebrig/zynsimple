@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Prüft den USB-Speicher gegen nachgestellte Laufwerke (kein echtes lsblk/mount/mkfs nötig): einrichten (leer → formatieren,
+mit Daten → Ordner benutzen, Mac → nie anfassen), Umzug, Nachziehen nach dem Abziehen, sicher trennen, zurück auf die SD-Karte."""
+import json
+import os
+import sys
+import tempfile
+
+TMP = tempfile.mkdtemp(prefix="usbspeicher-")
+os.environ.update(ZS_MEIN=os.path.join(TMP, "mein"), ZS_USB_ZIEL=os.path.join(TMP, "ziel"),
+                  ZS_HAND_PAUSE=os.path.join(TMP, "mein", "dj", ".hintergrund-pause"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dj"))
+import usbspeicher as U  # noqa: E402
+import stick  # noqa: E402
+
+fehler = 0
+
+
+def pruef(text, ok):
+    global fehler
+    print(("ok   " if ok else "FEHLER ") + text)
+    fehler += 0 if ok else 1
+
+
+MEIN, ZIEL = U.MEIN, U.ZIEL
+# ---- nachgestellte Welt: Laufwerke, Einhängepunkte, Einbindungen ----
+welt = {"disks": [], "eingehaengt": set(), "aufrufe": []}
+geraet_inhalt = {}                     # Teil-Pfad → Ordner, der „auf dem Laufwerk“ liegt
+echt_ismount = os.path.ismount
+
+
+def ismount(p):
+    return os.path.realpath(p) in welt["eingehaengt"] or os.path.abspath(p) in welt["eingehaengt"] or echt_ismount(p)
+
+
+os.path.ismount = ismount
+
+
+def lsblk():
+    out = []
+    for d in welt["disks"]:
+        kinder = [{"name": os.path.basename(t["pfad"]), "path": t["pfad"], "type": "part", "fstype": t["format"] or None,
+                   "label": t.get("name"), "uuid": t.get("uuid"), "size": t["groesse"], "mountpoint": t.get("mp")}
+                  for t in d["teile"]]
+        out.append({"name": os.path.basename(d["pfad"]), "path": d["pfad"], "type": "disk", "tran": "usb", "size": d["groesse"],
+                    "vendor": d.get("vendor", "SanDisk"), "model": d.get("model", "Ultra"), "fstype": None, "children": kinder or None})
+    out.append({"name": "mmcblk0", "path": "/dev/mmcblk0", "type": "disk", "tran": None, "size": 32 << 30})
+    return json.dumps({"blockdevices": out})
+
+
+def teil_von(pfad):
+    for d in welt["disks"]:
+        for t in d["teile"]:
+            if t["pfad"] == pfad:
+                return t
+    return None
+
+
+def lauf(befehl, timeout=60, eingabe=None):
+    welt["aufrufe"].append(list(befehl))
+    b = befehl
+    if b[0] == "lsblk":
+        return 0, lsblk()
+    if b[0] == "mount" and b[1] == "--bind":
+        welt["eingehaengt"].add(os.path.realpath(b[3]))
+        return 0, ""
+    if b[0] == "mount":
+        dev, mp = b[-2], b[-1]
+        t = teil_von(dev)
+        if t is None:
+            return 32, "kein Gerät"
+        welt["eingehaengt"].add(os.path.realpath(mp))
+        welt["eingehaengt"].add(os.path.abspath(mp))
+        t["mp"] = mp
+        # Inhalt des „Laufwerks“ sichtbar machen: ZIEL zeigt auf den Ordner des Teils
+        if os.path.realpath(mp) == os.path.realpath(ZIEL):
+            if os.path.islink(ZIEL) or os.path.isdir(ZIEL):
+                if os.path.islink(ZIEL):
+                    os.remove(ZIEL)
+                else:
+                    os.rmdir(ZIEL)
+            os.symlink(geraet_inhalt[dev], ZIEL)
+        return 0, ""
+    if b[0] == "umount":
+        mp = os.path.realpath(b[-1]) if not os.path.islink(b[-1]) else os.path.realpath(ZIEL)
+        if os.path.islink(b[-1]):
+            welt["eingehaengt"].discard(os.path.realpath(b[-1]))
+            welt["eingehaengt"].discard(os.path.abspath(b[-1]))
+            os.remove(b[-1])
+            os.makedirs(b[-1], exist_ok=True)
+            for d in welt["disks"]:
+                for t in d["teile"]:
+                    t["mp"] = None
+            return 0, ""
+        welt["eingehaengt"].discard(mp)
+        for d in welt["disks"]:
+            for t in d["teile"]:
+                if t.get("mp") and os.path.realpath(t["mp"]) == mp:
+                    t["mp"] = None
+        return 0, ""
+    if b[0] == "sfdisk":
+        d = next(x for x in welt["disks"] if x["pfad"] == b[-1])
+        d["teile"] = [{"pfad": d["pfad"] + "1", "format": "", "groesse": d["groesse"]}]
+        return 0, ""
+    if b[0] == "mkfs.ext4":
+        t = teil_von(b[-1])
+        t.update(format="ext4", uuid="neu-uuid-1", name="ZYNTHIAN")
+        geraet_inhalt[t["pfad"]] = tempfile.mkdtemp(prefix="geraet-", dir=TMP)
+        return 0, ""
+    return 0, ""
+
+
+U._lauf = lauf
+U.time.sleep = lambda s: None
+
+
+def datei(pfad, inhalt="x" * 100):
+    os.makedirs(os.path.dirname(pfad), exist_ok=True)
+    with open(pfad, "w") as f:
+        f.write(inhalt)
+
+
+musik = os.path.join(MEIN, "dj", "MUSIK gekauft")
+datei(os.path.join(musik, "Künstler", "Album", "01 Titel.flac"), "a" * 5000)
+datei(os.path.join(musik, "Stems", "Titel [Stems].stem.mp4"), "s" * 3000)
+datei(os.path.join(MEIN, "capture", "auftritt.wav"), "w" * 2000)
+datei(os.path.join(MEIN, "zynsimple", "zynsimple.json"), "{}")
+
+# ---- 1) nichts eingesteckt
+st = U.status()
+pruef("ohne Laufwerk: keine Laufwerke, kein Speicher", st["laufwerke"] == [] and st["speicher"] is None)
+pruef("Neu suchen meldet: kein Laufwerk", "Kein USB-Laufwerk" in U.neu_suchen())
+
+# ---- 2) ein Mac-Stick und ein Stick mit Daten werden nie formatiert
+mac = {"pfad": "/dev/sdb", "groesse": 64 << 30, "teile": [{"pfad": "/dev/sdb1", "format": "hfsplus", "groesse": 64 << 30, "uuid": "mac"}]}
+voll_ord = tempfile.mkdtemp(prefix="vollstick-", dir=TMP)
+datei(os.path.join(voll_ord, "Urlaub.jpg"))
+voll = {"pfad": "/dev/sdc", "groesse": 16 << 30, "teile": [{"pfad": "/dev/sdc1", "format": "exfat", "groesse": 16 << 30, "uuid": "voll", "mp": voll_ord}]}
+welt["disks"] = [mac, voll]
+st = U.status()
+r = {lw["pfad"]: lw for lw in st["laufwerke"]}
+pruef("Mac-Stick: nicht anfassen", r["/dev/sdb"]["rolle"] == "mac" and r["/dev/sdb"]["kann"] == [])
+pruef("Stick mit Daten: nur „so nutzen“, nie formatieren", r["/dev/sdc"]["rolle"] == "daten" and r["/dev/sdc"]["kann"] == ["einrichten_so"])
+try:
+    U.einrichten("/dev/sdb", warten=True)
+    pruef("Mac-Stick einrichten wird abgelehnt", False)
+except RuntimeError:
+    pruef("Mac-Stick einrichten wird abgelehnt", True)
+
+# ---- 3) frischer Stick ohne Format: formatieren, umziehen, einbinden
+neu = {"pfad": "/dev/sda", "groesse": 32 << 30, "teile": []}
+welt["disks"] = [neu]
+st = U.status()
+pruef("frischer Stick ohne Format wird angezeigt", st["laufwerke"] and st["laufwerke"][0]["rolle"] == "unlesbar"
+      and st["laufwerke"][0]["kann"] == ["einrichten"])
+U.einrichten("/dev/sda", warten=True)
+st = U.status()
+pruef("Einrichten ohne Fehler: " + (st["arbeit"]["fehler"] or "–"), not st["arbeit"]["fehler"] and st["arbeit"]["fertig"])
+befehle = [a[0] for a in welt["aufrufe"]]
+pruef("formatiert mit wipefs, sfdisk und mkfs.ext4", {"wipefs", "sfdisk", "mkfs.ext4"} <= set(befehle))
+basis = os.path.join(geraet_inhalt["/dev/sda1"], "Zynthian")
+pruef("Musik und Stems liegen auf dem USB-Speicher",
+      os.path.getsize(os.path.join(basis, "dj", "MUSIK gekauft", "Künstler", "Album", "01 Titel.flac")) == 5000
+      and os.path.isfile(os.path.join(basis, "dj", "MUSIK gekauft", "Stems", "Titel [Stems].stem.mp4")))
+pruef("Aufnahmen liegen auf dem USB-Speicher", os.path.isfile(os.path.join(basis, "capture", "auftritt.wav")))
+pruef("SD-Karte ist leer geräumt, die Ordner bleiben", os.path.isdir(musik) and os.listdir(musik) == [])
+pruef("Einstellungen bleiben auf der SD-Karte", os.path.isfile(os.path.join(MEIN, "zynsimple", "zynsimple.json")))
+pruef("Marke liegt auf dem Laufwerk", os.path.isfile(os.path.join(geraet_inhalt["/dev/sda1"], U.MARKE)))
+pruef("Ordner sind eingebunden", all(os.path.realpath(os.path.join(MEIN, r)) in welt["eingehaengt"] for r, _ in U.ORDNER))
+pruef("Speicher gemerkt (UUID)", U.konf().get("uuid") == "neu-uuid-1" and U.konf().get("format") == "ext4")
+pruef("Analyse-Pause wieder aufgehoben", not os.path.exists(U.HAND_PAUSE))
+sp = st["speicher"]
+pruef("Status: verbunden, alle Ordner ✓", sp["text"] == "verbunden" and all(o["eingebunden"] for o in sp["ordner"]))
+pruef("Speicher erscheint nicht als Import-Stick", all(s_["pfad"] != ZIEL for s_ in stick.sticks()))
+try:
+    U.einrichten("/dev/sdc", warten=True)
+    pruef("zweiter Speicher wird abgelehnt", False)
+except RuntimeError:
+    pruef("zweiter Speicher wird abgelehnt", True)
+
+# ---- 4) abgezogen: Einbindungen lösen; Download landet auf der SD-Karte; eingesteckt: zieht nach
+welt["disks"] = []
+U.verbinden()
+pruef("abgezogen: Einbindungen gelöst", not any(os.path.realpath(os.path.join(MEIN, r)) in welt["eingehaengt"] for r, _ in U.ORDNER))
+pruef("abgezogen: Status sagt es", "nicht eingesteckt" in U.status()["speicher"]["text"])
+datei(os.path.join(musik, "Neu", "Bandcamp-Kauf.flac"), "n" * 700)
+datei(os.path.join(musik, "Künstler", "Album", "01 Titel.flac"), "doppelt")
+welt["disks"] = [neu]
+U.verbinden()
+pruef("eingesteckt: Bandcamp-Kauf zieht nach", os.path.isfile(os.path.join(basis, "dj", "MUSIK gekauft", "Neu", "Bandcamp-Kauf.flac")))
+pruef("gleicher Name: SD-Fassung bleibt mit „(SD)“", os.path.isfile(os.path.join(basis, "dj", "MUSIK gekauft", "Künstler", "Album", "01 Titel (SD).flac"))
+      and os.path.getsize(os.path.join(basis, "dj", "MUSIK gekauft", "Künstler", "Album", "01 Titel.flac")) == 5000)
+pruef("eingesteckt: wieder eingebunden", all(os.path.realpath(os.path.join(MEIN, r)) in welt["eingehaengt"] for r, _ in U.ORDNER))
+
+# ---- 5) sicher trennen: bleibt getrennt, bis neu eingesteckt
+pruef("Sicher abziehen", "abgezogen" in U.trennen())
+U.verbinden()
+pruef("getrennt bleibt getrennt", not ismount(ZIEL) and U.status()["speicher"]["getrennt"])
+pruef("Wieder verbinden", U.wieder_verbinden() == "Verbunden")
+
+# ---- 6) zurück auf die SD-Karte
+U.zurueck_auf_sd(warten=True)
+st = U.status()
+pruef("zurück ohne Fehler: " + (st["arbeit"]["fehler"] or "–"), not st["arbeit"]["fehler"])
+pruef("Musik wieder auf der SD-Karte", os.path.getsize(os.path.join(musik, "Künstler", "Album", "01 Titel.flac")) == 5000
+      and os.path.isfile(os.path.join(MEIN, "capture", "auftritt.wav")))
+pruef("Speicher abgemeldet, Kopie bleibt auf dem Laufwerk", st["speicher"] is None
+      and os.path.isfile(os.path.join(basis, "capture", "auftritt.wav")))
+
+# ---- 7) Stick mit Daten als Speicher nutzen: Ordner „Zynthian“, nichts gelöscht
+geraet_inhalt["/dev/sdc1"] = voll_ord
+welt["disks"] = [voll]
+U.arbeit_quittieren()
+U.einrichten("/dev/sdc", warten=True)
+st = U.status()
+pruef("Stick mit Daten eingerichtet: " + (st["arbeit"]["fehler"] or "–"), not st["arbeit"]["fehler"] and U.konf().get("format") == "exfat")
+pruef("seine Dateien bleiben", os.path.isfile(os.path.join(voll_ord, "Urlaub.jpg")))
+pruef("Musik im Ordner Zynthian", os.path.isfile(os.path.join(voll_ord, "Zynthian", "dj", "MUSIK gekauft", "Künstler", "Album", "01 Titel.flac")))
+pruef("nicht formatiert", sum(1 for a in welt["aufrufe"] if a[0] == "mkfs.ext4") == 1)
+
+print()
+if fehler:
+    print(f"{fehler} Fehler")
+    sys.exit(1)
+print("USB-Speicher-Test: alles in Ordnung")

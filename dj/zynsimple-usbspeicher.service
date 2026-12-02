@@ -1,0 +1,13 @@
+[Unit]
+Description=ZynSimple USB-Speicher: Stick/Festplatte einhängen und Musik, Aufnahmen, Sicherungen einbinden (vor Mixxx, Analyse, Stems)
+After=local-fs.target systemd-udev-settle.service
+Before=zynsimple-analyse.service zynsimple-stems.service zynsimple-dj.service zynsimple-zentrale.service zynthian.service tekk-maschine.service bard-hero.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 /zynthian/zynthian-my-data/zynsimple/dj/usbspeicher.py start
+TimeoutStartSec=45
+
+[Install]
+WantedBy=multi-user.target

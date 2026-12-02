@@ -8,6 +8,7 @@ Einfache Mischer-Ansicht für den **Zynthian** (V5, ZynthianOS Oram & Vangelis) 
 - Tasten-LEDs ohne Blau, Barden Beats direkt erreichbar
 - Hilfe auf Knopfdruck (?), leerer Start mit Vorschlägen, Auto-Gain, Stimmgerät, Looper, Set-Aufnahme, Sicherung
 - DJ-Pult: Mixxx im Vollbild mit dem DDJ-200 und den Zynthian-Reglern, TR-8S im Takt, Musik per WLAN („MUSIK gekauft“)
+- USB-Speicher: ein Stick oder eine Festplatte als Speicher-Erweiterung (Musik, Stems, Aufnahmen, Sicherungen) – einrichten in der Zentrale
 - DJ + Instrumente: Mixxx als Kanal im Mischer, Instrumente und Looper laufen daneben; gemeinsamer Takt (auch mit der TR-8S als Taktgeber)
 - Looper im Takt (1/2/4 Takte, mehrere Loops), Auftritts-Stand, Startmodus, Strom-Warnung, Musik am Handy suchen und laden
 - Bard Hero: Rhythmusspiel mit der Keytar – 13 eigene Lieder, zu zweit, Mikrofon, Beamer

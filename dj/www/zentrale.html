@@ -190,6 +190,13 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
           <div class="klein" id="platte-t">…</div>
           <div class="reihe" style="margin-top:8px"><button data-geh="speicher">Platz schaffen</button></div>
         </div>
+        <div class="karte" id="k-usb">
+          <h2>USB-Speicher</h2>
+          <div id="usb" class="klein">…</div>
+          <div class="reihe" style="margin-top:8px"><button id="usb-suchen" title="Laufwerke neu einlesen – auch frisch eingesteckte, leere und unformatierte">↻ Neu suchen</button></div>
+          <div class="klein">Ein Stick oder eine Festplatte als Speicher-Erweiterung: Musik, Bandcamp-Käufe, Stems, Aufnahmen und Sicherungen
+            liegen dann dort, auf der SD-Karte bleibt nur die Software. Alles funktioniert wie vorher.</div>
+        </div>
         <div class="karte">
           <h2>Im Hintergrund</h2>
           <div class="werte" id="hintergrund"></div>
@@ -1604,6 +1611,45 @@ $("#dt-stopp").onclick = async () => { await tu("/api/dauertest", { was: "stopp"
 function laden() { statusLaden(); const s = (location.hash || "#uebersicht").slice(1); geh($("#s-" + s) ? s : "uebersicht"); }
 laden();
 setInterval(() => { if (!document.hidden) statusLaden(); }, 3000);
+
+// ---- USB-Speicher
+async function usbLaden() {
+  let d; try { d = await api("/api/usb"); } catch (e) { return; }
+  const a = d.arbeit || {}, sp = d.speicher;
+  let h = "";
+  if (a.laeuft) h += `<div class="balken"><i style="width:${((a.anteil || 0) * 100).toFixed(1)}%"></i></div><div>${esc(a.text)}</div>`;
+  if (a.fehler || a.fertig) h += `<div style="color:${a.fehler ? "var(--rot)" : "var(--gruen, #3dd68c)"}; margin:6px 0">${esc(a.fehler || a.fertig)}</div>
+    <div class="reihe"><button data-usb="ok">OK</button></div>`;
+  if (sp) {
+    const anteil = sp.gesamt ? 1 - sp.frei / sp.gesamt : 0;
+    h += `<div class="werte"><span>Speicher</span><b>${esc(sp.name || "USB")} · ${esc(sp.format)}</b><span>Stand</span><b>${esc(sp.text)}</b></div>`;
+    if (sp.gesamt) h += `<div class="balken${sp.frei < 3e9 ? " knapp" : ""}"><i style="width:${(anteil * 100).toFixed(1)}%"></i></div><div>${gr(sp.frei)} frei von ${gr(sp.gesamt)}</div>`;
+    h += `<div>${sp.ordner.map(o => `${o.eingebunden ? "✓" : "–"} ${esc(o.name)}`).join(" · ")}</div><div class="reihe" style="margin-top:8px">` +
+      (sp.eingehaengt ? `<button data-usb="trennen">⏏ Sicher abziehen</button>` : "") +
+      (sp.getrennt && sp.da ? `<button data-usb="verbinden" class="haupt">Wieder verbinden</button>` : "") +
+      (sp.eingehaengt && !a.laeuft ? `<button data-usb="zurueck" title="Kopiert alles zurück (wenn der Platz reicht) und meldet den Speicher ab. Auf dem USB-Speicher bleibt alles liegen.">Zurück auf die SD-Karte</button>` : "") + `</div>`;
+  }
+  const andere = (d.laufwerke || []).filter(l => l.rolle !== "speicher");
+  for (const l of andere) {
+    h += `<div style="margin-top:8px"><b>${esc(l.name)}</b> · ${esc(l.groesse_text)}` +
+      (l.teile.length ? " · " + l.teile.map(t => esc(t.format_name)).join(", ") : "") + `<br>${esc(l.text)}</div>`;
+    if (!sp && !a.laeuft && l.kann.length) h += `<div class="reihe" style="margin-top:4px">` +
+      (l.kann.includes("einrichten") ? `<button class="haupt" data-usb="einrichten" data-pfad="${esc(l.pfad)}">Als Zynthian-Speicher einrichten</button>` : "") +
+      (l.kann.includes("einrichten_so") ? `<button data-usb="einrichten" data-pfad="${esc(l.pfad)}" title="Nichts wird gelöscht: auf dem Laufwerk entsteht ein Ordner „Zynthian“">Als Speicher nutzen (Dateien bleiben)</button>` : "") + `</div>`;
+  }
+  if (!sp && !andere.length) h += `<div>Kein USB-Laufwerk eingesteckt.</div>`;
+  $("#usb").innerHTML = h;
+  return d;
+}
+$("#usb").addEventListener("click", async e => {
+  const b = e.target.closest("[data-usb]"); if (!b) return;
+  b.disabled = true;
+  await tu("/api/usb", { was: b.dataset.usb, pfad: b.dataset.pfad || "" });
+  usbLaden();
+});
+$("#usb-suchen").onclick = async e => { e.target.disabled = true; await tu("/api/usb", { was: "suchen" }); e.target.disabled = false; usbLaden(); };
+usbLaden();
+setInterval(() => { if (!document.hidden && $("#k-usb").offsetParent) usbLaden(); }, 3000);
 </script>
 </body>
 </html>

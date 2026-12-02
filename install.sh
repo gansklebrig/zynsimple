@@ -130,7 +130,7 @@ if [ -f "$DEST/dj/zynsimple-notfall" ] && [ -w /usr/local/bin ]; then
         && echo "Notausgang: BACK 10 s in jeder App → Mischpult"
 fi
 if [ -d /run/systemd/system ]; then
-    for D in analyse wache zentrale leistung; do
+    for D in analyse wache zentrale leistung usbspeicher; do
         [ -f "$DEST/dj/zynsimple-$D.service" ] && cp "$DEST/dj/zynsimple-$D.service" /etc/systemd/system/ 2>/dev/null
     done
     # Zynthian-Oberfläche: erst starten, wenn der Ton-Server bereit ist; zügig beenden statt bis zu 40 s zu hängen
@@ -142,7 +142,7 @@ if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
     systemctl disable --now imres-knopf.service >/dev/null 2>&1 || true
     systemctl enable zynsimple-analyse.service zynsimple-wache.service zynsimple-zentrale.service \
-        zynsimple-leistung.service >/dev/null 2>&1
+        zynsimple-leistung.service zynsimple-usbspeicher.service >/dev/null 2>&1
     # im Hintergrund neu starten – darauf muss die Installation nicht warten
     systemctl restart --no-block zynsimple-analyse.service zynsimple-wache.service zynsimple-zentrale.service \
         zynsimple-leistung.service >/dev/null 2>&1

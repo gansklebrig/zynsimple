@@ -73,6 +73,29 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.88 – USB-Stick oder Festplatte als Speicher-Erweiterung
+
+In der Zentrale (Übersicht) gibt es die Karte **USB-Speicher**. Sie zeigt jedes eingesteckte USB-Laufwerk, auch fabrikneue
+ohne Format, leere und solche, die der Zynthian nicht lesen kann. **↻ Neu suchen** liest alles neu ein. Vorher am PC
+formatieren ist nicht nötig.
+
+- **Als Zynthian-Speicher einrichten** gibt es bei leeren oder unformatierten Laufwerken. Das Laufwerk bekommt das
+  Zynthian-Format (ext4: Dateinamen mit Sonderzeichen gehen, und ein Stromausfall schadet ihm kaum). Danach ziehen Musik
+  (mit Bandcamp-Käufen und Stems), Aufnahmen und Sicherungen um, mit Fortschritt. Auf der SD-Karte bleiben nur die
+  Software und die Einstellungen. Am Windows-PC lässt sich ein so eingerichtetes Laufwerk nicht direkt öffnen; alles geht
+  über die Zentrale.
+- **Als Speicher nutzen (Dateien bleiben)** gibt es bei Laufwerken mit Dateien. Darauf entsteht ein Ordner „Zynthian“,
+  nichts wird gelöscht. Laufwerke mit Daten werden nie formatiert, Mac-Laufwerke werden nicht angefasst.
+- Alles funktioniert wie vorher: DJ-Pult, Analyse, Stems, Bandcamp-Abgleich, Aufnahmen und Sicherungen schreiben
+  automatisch auf den USB-Speicher, die Pfade bleiben dieselben.
+- **Abgezogen?** Neue Musik landet solange auf der SD-Karte. Beim nächsten Einstecken zieht sie von selbst um.
+- **⏏ Sicher abziehen** vor dem Herausziehen tippen. **Zurück auf die SD-Karte** kopiert alles zurück (wenn der Platz
+  reicht) und meldet den Speicher ab. Die Dateien auf dem USB-Speicher bleiben als Kopie.
+- Später auf eine größere Festplatte wechseln: erst „Zurück auf die SD-Karte“ (oder bei zu wenig Platz: Musik vorher
+  sichern), dann die Festplatte einrichten.
+- Festplatten ohne eigenes Netzteil brauchen oft mehr Strom, als der Pi liefert. Am besten eine mit Netzteil oder einen
+  aktiven USB-Hub nehmen und die blauen USB-3-Anschlüsse benutzen.
+
 ## Neu in Version 6.87 – Duplikat-Suche erkennt Titel mit Stem-Fassung
 
 Nach den Stems stand jeder Titel zweimal in der Liste: das Original (mit dem Kästchen „STEMS“) und die Stem-Datei
