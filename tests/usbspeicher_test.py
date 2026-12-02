@@ -218,6 +218,76 @@ pruef("seine Dateien bleiben", os.path.isfile(os.path.join(voll_ord, "Urlaub.jpg
 pruef("Musik im Ordner Zynthian", os.path.isfile(os.path.join(voll_ord, "Zynthian", "dj", "MUSIK gekauft", "Künstler", "Album", "01 Titel.flac")))
 pruef("nicht formatiert", sum(1 for a in welt["aufrufe"] if a[0] == "mkfs.ext4") == 1)
 
+
+# ---- 8) Abbruch mitten im Kopieren: beim nächsten Mal geht es dort weiter
+echt_kopieren = U._datei_kopieren
+gezaehlt = []
+
+
+def bricht_ab_nach(n):
+    def f(q, z, block=4 << 20):
+        if len(gezaehlt) >= n:
+            raise OSError(5, "Eingabe-/Ausgabefehler (Stick gezogen?)")
+        gezaehlt.append(q)
+        return echt_kopieren(q, z, block)
+    return f
+
+
+U.arbeit_quittieren()
+U._datei_kopieren = bricht_ab_nach(1)
+U.zurueck_auf_sd(warten=True)
+st = U.status()
+pruef("Abbruch beim Zurückkopieren wird gemeldet", bool(st["arbeit"]["fehler"]))
+pruef("Umzug bleibt als unterbrochen gemerkt", U.konf().get("umzug") == "zurueck" and "unterbrochen" in st["speicher"]["text"])
+gezaehlt.clear()
+U._datei_kopieren = bricht_ab_nach(99)
+U.arbeit_quittieren()
+U.fortsetzen(warten=True)
+st = U.status()
+pruef("Weitermachen schließt das Zurückkopieren ab: " + (st["arbeit"]["fehler"] or "–"), not st["arbeit"]["fehler"] and st["speicher"] is None)
+pruef("Weitermachen kopiert nur, was noch fehlte (4 von 5)", len(gezaehlt) == 4)
+
+# Umzug auf den Stick: Abbruch nach der ersten Datei, eine große Datei war halb kopiert
+U.arbeit_quittieren()
+gross = os.path.join(musik, "Stems", "Gross [Stems].stem.mp4")
+datei(gross, "".join(chr(65 + i % 26) for i in range(300000)))
+gezaehlt.clear()
+U._datei_kopieren = bricht_ab_nach(0)                     # die große Datei ist die einzige neue: gleich die erste bricht ab
+for b_ in list(welt["eingehaengt"]):
+    welt["eingehaengt"].discard(b_)
+if os.path.islink(ZIEL):
+    os.remove(ZIEL)
+    os.makedirs(ZIEL, exist_ok=True)
+for t_ in voll["teile"]:
+    t_["mp"] = voll_ord
+U.einrichten("/dev/sdc", warten=True)
+st = U.status()
+pruef("Abbruch beim Umzug wird gemeldet, SD-Karte unverändert", bool(st["arbeit"]["fehler"]) and os.path.isfile(gross)
+      and os.path.isfile(os.path.join(MEIN, "capture", "auftritt.wav")))
+pruef("Umzug bleibt als unterbrochen gemerkt (hin)", U.konf().get("umzug") == "hin")
+ziel_gross = os.path.join(voll_ord, "Zynthian", "dj", "MUSIK gekauft", "Stems", "Gross [Stems].stem.mp4")
+with open(gross, "rb") as f_:
+    halb = f_.read(150000)
+with open(ziel_gross + ".teil", "wb") as f_:
+    f_.write(halb[:149000] + b"MUELL" * 200)            # halb kopiert, das Ende kaputt (Abbruch mitten im Schreiben)
+pruef("ohne Einbindung, solange der Umzug nicht fertig ist", not any(os.path.realpath(os.path.join(MEIN, r)) in welt["eingehaengt"]
+                                                                     for r, _ in U.ORDNER))
+gezaehlt.clear()
+U._datei_kopieren = bricht_ab_nach(99)
+U.arbeit_quittieren()
+U._zustand["fortgesetzt"] = None
+U.verbinden()                                              # wie beim Einstecken: setzt von selbst fort
+for _ in range(200):
+    if not U.status()["arbeit"]["laeuft"] and U.status()["arbeit"]["fertig"]:
+        break
+    import time as _t
+    _t.sleep(0.02)
+st = U.status()
+pruef("Einstecken setzt den Umzug von selbst fort: " + (st["arbeit"]["fehler"] or "–"), st["arbeit"]["fertig"] and not U.konf().get("umzug"))
+pruef("halb kopierte große Datei ist danach vollständig und richtig",
+      open(ziel_gross, "rb").read() == "".join(chr(65 + i % 26) for i in range(300000)).encode())
+pruef("fertig kopierte Dateien wurden nicht nochmal kopiert", len(gezaehlt) == 1)
+
 print()
 if fehler:
     print(f"{fehler} Fehler")

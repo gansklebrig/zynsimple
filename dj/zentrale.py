@@ -2497,6 +2497,8 @@ def usb_befehl(d):
         return usbspeicher.wieder_verbinden()
     if was == "zurueck":
         return usbspeicher.zurueck_auf_sd()
+    if was == "weiter":
+        return usbspeicher.fortsetzen()
     if was == "ok":
         usbspeicher.arbeit_quittieren()
         return ""

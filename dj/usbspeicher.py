@@ -10,6 +10,7 @@ gewohnte Stelle gelegt – alle Programme (Mixxx, Analyse, Stems, Bandcamp, Zent
   neu_suchen()         Laufwerke neu einlesen, Lesbares einhängen
   einrichten(pfad)     als Zynthian-Speicher einrichten (leere/unlesbare werden formatiert), Daten umziehen – im Hintergrund
   verbinden()          beim Start und alle paar Sekunden: einhängen, was auf der SD-Karte liegt nachziehen, Ordner einbinden
+  fortsetzen()         abgebrochenen Umzug dort weitermachen, wo er stand (geschieht beim Einstecken/Start auch von selbst)
   trennen()            sicher abziehen
   zurueck_auf_sd()     Daten zurück auf die SD-Karte, Speicher abmelden (die Dateien auf dem USB-Speicher bleiben)
 
@@ -42,7 +43,7 @@ UNWICHTIG = {"System Volume Information", "$RECYCLE.BIN", ".Trashes", ".fsevents
 
 _lock = threading.RLock()
 _arbeit = {"laeuft": False, "text": "", "anteil": 0.0, "fehler": "", "fertig": ""}
-_zustand = {"getrennt": None, "letzt": 0.0}
+_zustand = {"getrennt": None, "letzt": 0.0, "fortgesetzt": None}
 
 
 def _lauf(befehl, timeout=60, eingabe=None):
@@ -151,6 +152,8 @@ def status():
             kann = ["einrichten_so"]
         lws.append(dict(lw, teile=teile, rolle=rolle, text=text, kann=kann, groesse_text=groesse(lw["groesse"])))
     sp = None
+    with _lock:
+        arbeit_laeuft = _arbeit["laeuft"]
     if uuid:
         da = any(t["uuid"] == uuid for lw in lws for t in lw["teile"])
         eingehaengt = os.path.ismount(ZIEL)
@@ -162,10 +165,13 @@ def status():
             du = shutil.disk_usage(ZIEL) if eingehaengt else None
         except OSError:
             du = None
-        sp = {"name": k.get("name", ""), "format": FORMAT_NAME.get(k.get("format", ""), k.get("format", "")), "da": da,
+        sp = {"umzug": k.get("umzug", ""), "name": k.get("name", ""), "format": FORMAT_NAME.get(k.get("format", ""), k.get("format", "")), "da": da,
               "eingehaengt": eingehaengt, "getrennt": bool(_zustand["getrennt"]), "ordner": ordner,
               "frei": du.free if du else 0, "gesamt": du.total if du else 0,
-              "text": ("verbunden" if eingehaengt and all(o["eingebunden"] for o in ordner) else
+              "text": (("Umzug auf den USB-Speicher unterbrochen" if k.get("umzug") == "hin" else "Umzug zurück auf die SD-Karte unterbrochen")
+                       + (" – geht beim Einstecken von selbst weiter" if not da else " – „Weitermachen“ setzt dort fort, wo er stand")
+                       if k.get("umzug") and not arbeit_laeuft else
+                       "verbunden" if eingehaengt and all(o["eingebunden"] for o in ordner) else
                        "sicher getrennt – kann abgezogen werden" if _zustand["getrennt"] else
                        "nicht eingesteckt – neue Musik landet solange auf der SD-Karte und zieht beim Einstecken um" if not da else
                        "wird verbunden …")}
@@ -269,8 +275,13 @@ def verbinden():
         teil = _uuid_da(uuid)
         if teil is None:
             _zustand["getrennt"] = None                   # abgezogen: beim nächsten Einstecken wieder verbinden
+            _zustand["fortgesetzt"] = None
             if os.path.ismount(ZIEL) or any(_eingebunden(os.path.join(MEIN, r)) for r, _ in ORDNER):
                 _loesen(faul=True)
+            return
+        if k.get("umzug"):                               # abgebrochener Umzug: einmal je Einstecken/Start von selbst weitermachen
+            if _zustand.get("fortgesetzt") != uuid:
+                threading.Thread(target=lambda: _still(fortsetzen), daemon=True).start()
             return
         if _zustand["getrennt"]:
             return
@@ -279,6 +290,13 @@ def verbinden():
         for rel, _ in ORDNER:
             if rel in k.get("ordner", [r for r, _ in ORDNER]):
                 _binden(rel)
+
+
+def _still(f):
+    try:
+        f()
+    except Exception as e:
+        print("USB-Speicher:", e, flush=True)
 
 
 def _loesen(faul=False):
@@ -378,6 +396,51 @@ def _formatieren(lw):
     raise RuntimeError("Nach dem Formatieren nicht wiedergefunden – abziehen, neu einstecken und nochmal")
 
 
+def _datei_kopieren(q, z, block=4 << 20):
+    """Eine Datei kopieren – über „<name>.teil“. Liegt von einem abgebrochenen Lauf schon ein Teil da, geht es
+    an dessen Ende weiter statt von vorn (wichtig bei großen Stem-Dateien)."""
+    teil = z + ".teil"
+    groesse_q = os.path.getsize(q)
+    try:
+        da = os.path.getsize(teil)
+    except OSError:
+        da = 0
+    if da > groesse_q:
+        da = 0
+    with open(q, "rb") as fq, open(teil, "r+b" if da else "wb") as fz:
+        if da:
+            # die letzten paar KB nochmal schreiben: was beim Abbruch nur halb auf dem Laufwerk ankam, wird überschrieben
+            da = max(0, da - (64 << 10))
+            fq.seek(da)
+            fz.seek(da)
+            fz.truncate()
+        while True:
+            b = fq.read(block)
+            if not b:
+                break
+            fz.write(b)
+        fz.flush()
+        os.fsync(fz.fileno())
+    shutil.copystat(q, teil)
+    os.replace(teil, z)
+
+
+def _offen_bytes(quelle, ziel):
+    """Wie viel von quelle noch nicht (vollständig) in ziel liegt."""
+    n = 0
+    for w, _, fs in os.walk(quelle):
+        zw = os.path.join(ziel, os.path.relpath(w, quelle))
+        for f in fs:
+            q, z = os.path.join(w, f), os.path.join(zw, f)
+            try:
+                g = os.lstat(q).st_size
+                if not (os.path.exists(z) and os.path.getsize(z) == g):
+                    n += g
+            except OSError:
+                pass
+    return n
+
+
 def _kopieren(quelle, ziel, gesamt, schon, text):
     """Ordner rekursiv kopieren (Fortschritt über Bytes). Rückgabe: kopierte Bytes. Fehler → RuntimeError."""
     n = 0
@@ -391,8 +454,7 @@ def _kopieren(quelle, ziel, gesamt, schon, text):
                 continue
             try:
                 if not (os.path.exists(z) and os.path.getsize(z) == os.path.getsize(q)):
-                    shutil.copy2(q, z + ".teil")
-                    os.replace(z + ".teil", z)
+                    _datei_kopieren(q, z)
                 n += os.path.getsize(q)
             except OSError as e:
                 raise RuntimeError(f"„{f}“ ließ sich nicht kopieren ({e.strerror or e}). Auf der SD-Karte ist nichts verändert.")
@@ -441,7 +503,10 @@ def einrichten(pfad, warten=False):
     with _lock:
         if _arbeit["laeuft"]:
             raise RuntimeError("Läuft schon")
-        if konf().get("uuid"):
+        k = konf()
+        if k.get("umzug"):
+            return fortsetzen()
+        if k.get("uuid"):
             raise RuntimeError("Es ist schon ein USB-Speicher eingerichtet – erst „Zurück auf die SD-Karte“")
         lw = next((x for x in laufwerke() if x["pfad"] == pfad or any(t["pfad"] == pfad for t in x["teile"])), None)
         if lw is None:
@@ -457,10 +522,12 @@ def einrichten(pfad, warten=False):
     return "Wird eingerichtet – der Fortschritt steht in der Karte"
 
 
-def _einrichten_lauf(lw, rolle):
+def _einrichten_lauf(lw, rolle, weiter=None):
     pause = _pause_an()
     try:
-        if rolle in ("leer", "unlesbar"):
+        if weiter is not None:                            # abgebrochener Umzug: nicht nochmal formatieren
+            teil, fmt = weiter
+        elif rolle in ("leer", "unlesbar"):
             _arbeit_setzen(text="Wird formatiert (Zynthian-Format) …", anteil=0.02)
             teil = _formatieren(lw)
             fmt = "ext4"
@@ -478,10 +545,14 @@ def _einrichten_lauf(lw, rolle):
         except OSError:
             pass
         gesamt = sum(_bytes(os.path.join(MEIN, r)) for r, _ in ORDNER if os.path.isdir(os.path.join(MEIN, r)))
+        rest = sum(_offen_bytes(os.path.join(MEIN, r), os.path.join(_basis(), r)) for r, _ in ORDNER if os.path.isdir(os.path.join(MEIN, r)))
         frei = shutil.disk_usage(ZIEL).free
-        if gesamt > frei * 0.98:
+        if rest > frei * 0.98:
             _lauf(["umount", ZIEL], 30)
-            raise RuntimeError(f"Zu wenig Platz: {groesse(gesamt)} müssten umziehen, frei sind {groesse(frei)}")
+            raise RuntimeError(f"Zu wenig Platz: {groesse(rest)} müssten noch umziehen, frei sind {groesse(frei)}")
+        # ab hier merken: bricht etwas ab (Strom weg, Stick gezogen), geht es beim nächsten Mal hier weiter
+        _konf_speichern({"uuid": teil["uuid"], "name": teil.get("name") or lw["name"], "format": fmt,
+                         "ordner": [r for r, _ in ORDNER], "umzug": "hin"})
         schon = 0
         for rel, name in ORDNER:
             q = os.path.join(MEIN, rel)
@@ -512,10 +583,15 @@ def zurueck_auf_sd(warten=False):
     with _lock:
         if _arbeit["laeuft"]:
             raise RuntimeError("Läuft schon")
-        if not konf().get("uuid"):
+        k = konf()
+        if not k.get("uuid"):
             raise RuntimeError("Es ist kein USB-Speicher eingerichtet")
-        if not os.path.ismount(ZIEL):
+        if k.get("umzug") == "hin":
+            raise RuntimeError("Der Umzug auf den USB-Speicher ist noch nicht fertig – erst „Weitermachen“")
+        teil = _uuid_da(k["uuid"])
+        if teil is None or not _einhaengen(teil, k.get("format", "")):
             raise RuntimeError("Der USB-Speicher muss dafür eingesteckt sein")
+        _konf_speichern(dict(k, umzug="zurueck"))
         _arbeit.update(laeuft=True, text="Wird vorbereitet …", anteil=0.0, fehler="", fertig="")
     t = threading.Thread(target=_zurueck_lauf, name="usbspeicher-zurueck", daemon=True)
     t.start()
@@ -532,11 +608,15 @@ def _zurueck_lauf():
             if _eingebunden(z):
                 _lauf(["umount", z], 30)
         gesamt = sum(_bytes(os.path.join(_basis(), r)) for r, _ in ORDNER if os.path.isdir(os.path.join(_basis(), r)))
+        rest = sum(_offen_bytes(os.path.join(_basis(), r), os.path.join(MEIN, r)) for r, _ in ORDNER if os.path.isdir(os.path.join(_basis(), r)))
         frei = shutil.disk_usage(MEIN if os.path.isdir(MEIN) else "/").free
-        if gesamt > frei - 2 * 2 ** 30:
+        if rest > frei - 2 * 2 ** 30:
+            k = konf()
+            k.pop("umzug", None)
+            _konf_speichern(k)                            # bleibt auf dem USB-Speicher – wieder wie vorher einbinden
             for rel, _ in ORDNER:
                 _binden(rel)
-            raise RuntimeError(f"Zu wenig Platz auf der SD-Karte: {groesse(gesamt)} bräuchte es, frei sind {groesse(frei)}"
+            raise RuntimeError(f"Zu wenig Platz auf der SD-Karte: {groesse(rest)} bräuchte es noch, frei sind {groesse(frei)}"
                                " (2 GB bleiben fürs System frei). Erst Platz schaffen.")
         schon = 0
         for rel, name in ORDNER:
@@ -556,6 +636,35 @@ def _zurueck_lauf():
         _arbeit_setzen(laeuft=False, fehler=str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}: {e}", text="")
     finally:
         _pause_aus(pause)
+
+
+def fortsetzen(warten=False):
+    """Einen abgebrochenen Umzug dort fortsetzen, wo er stand (fertig kopierte Dateien werden übersprungen,
+    eine halb kopierte Datei wird an ihrem Ende weitergeschrieben)."""
+    with _lock:
+        if _arbeit["laeuft"]:
+            raise RuntimeError("Läuft schon")
+        k = konf()
+        if not k.get("umzug"):
+            raise RuntimeError("Es gibt nichts fortzusetzen")
+        teil = _uuid_da(k.get("uuid", ""))
+        if teil is None:
+            raise RuntimeError("Der USB-Speicher steckt nicht – einstecken, dann geht es von selbst weiter")
+        _arbeit.update(laeuft=True, text="Geht weiter, wo es aufgehört hat …", anteil=0.0, fehler="", fertig="")
+        _zustand["fortgesetzt"] = k["uuid"]
+    if k["umzug"] == "zurueck":
+        if not _einhaengen(teil, k.get("format", "")):
+            _arbeit_setzen(laeuft=False, fehler="Ließ sich nicht einhängen – abziehen, neu einstecken", text="")
+            return "Ließ sich nicht einhängen"
+        t = threading.Thread(target=_zurueck_lauf, name="usbspeicher-zurueck", daemon=True)
+    else:
+        lw = {"name": k.get("name", ""), "teile": [teil]}
+        t = threading.Thread(target=_einrichten_lauf, args=(lw, "weiter", (teil, k.get("format", ""))),
+                             name="usbspeicher-einrichten", daemon=True)
+    t.start()
+    if warten:
+        t.join()
+    return "Geht weiter, wo es aufgehört hat – der Fortschritt steht in der Karte"
 
 
 def arbeit_quittieren():

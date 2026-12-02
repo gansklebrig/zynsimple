@@ -73,6 +73,14 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.91 – USB-Umzug geht nach einem Abbruch dort weiter, wo er stand
+
+- Bricht das Umziehen auf den USB-Speicher (oder zurück auf die SD-Karte) ab – Strom weg, Stick gezogen, Neustart –,
+  merkt sich der Zynthian das. Beim nächsten Einstecken bzw. Start geht es von selbst weiter, sonst mit **▶ Weitermachen**
+  in der Karte. Fertig kopierte Dateien werden übersprungen, eine halb kopierte große Datei wird an ihrem Ende
+  weitergeschrieben (die letzten 64 KB werden zur Sicherheit neu geschrieben).
+- Solange der Umzug nicht fertig ist, bleibt alles auf der SD-Karte in Gebrauch – nichts fehlt zwischendurch.
+
 ## Neu in Version 6.90 – Dauertest-Bericht mit den Fehlerberichten der Programme
 
 - Legt ein Programm während des Dauertests einen Fehlerbericht an (z. B. die Tekk-Maschine bei einem Absturz oder

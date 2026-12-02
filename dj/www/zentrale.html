@@ -1625,9 +1625,10 @@ async function usbLaden() {
     h += `<div class="werte"><span>Speicher</span><b>${esc(sp.name || "USB")} · ${esc(sp.format)}</b><span>Stand</span><b>${esc(sp.text)}</b></div>`;
     if (sp.gesamt) h += `<div class="balken${sp.frei < 3e9 ? " knapp" : ""}"><i style="width:${(anteil * 100).toFixed(1)}%"></i></div><div>${gr(sp.frei)} frei von ${gr(sp.gesamt)}</div>`;
     h += `<div>${sp.ordner.map(o => `${o.eingebunden ? "✓" : "–"} ${esc(o.name)}`).join(" · ")}</div><div class="reihe" style="margin-top:8px">` +
+      (sp.umzug && sp.da && !a.laeuft ? `<button data-usb="weiter" class="haupt">▶ Weitermachen</button>` : "") +
       (sp.eingehaengt ? `<button data-usb="trennen">⏏ Sicher abziehen</button>` : "") +
       (sp.getrennt && sp.da ? `<button data-usb="verbinden" class="haupt">Wieder verbinden</button>` : "") +
-      (sp.eingehaengt && !a.laeuft ? `<button data-usb="zurueck" title="Kopiert alles zurück (wenn der Platz reicht) und meldet den Speicher ab. Auf dem USB-Speicher bleibt alles liegen.">Zurück auf die SD-Karte</button>` : "") + `</div>`;
+      (sp.eingehaengt && !a.laeuft && !sp.umzug ? `<button data-usb="zurueck" title="Kopiert alles zurück (wenn der Platz reicht) und meldet den Speicher ab. Auf dem USB-Speicher bleibt alles liegen.">Zurück auf die SD-Karte</button>` : "") + `</div>`;
   }
   const andere = (d.laufwerke || []).filter(l => l.rolle !== "speicher");
   for (const l of andere) {
