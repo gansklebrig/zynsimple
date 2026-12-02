@@ -181,13 +181,15 @@ def neu_suchen():
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import stick
+        stick._versucht.clear()                           # auch Sticks, deren Einhängen schon zweimal schiefging, nochmal versuchen
+        stick._eingehaengt["t"] = 0
         stick.einhaengen()
     except Exception:
         pass
     verbinden()
     n = len(laufwerke())
     return f"{n} USB-Laufwerk{'' if n == 1 else 'e'} gefunden" if n else \
-        "Kein USB-Laufwerk gefunden – anderen USB-Anschluss probieren (Festplatten: blauer USB-3-Anschluss, ggf. eigenes Netzteil)"
+        "Kein USB-Laufwerk gefunden – abziehen und neu einstecken (manchmal bemerkt der Pi das Einstecken nicht), sonst anderen Anschluss probieren"
 
 
 # ------------------------------------------------------------------ einhängen, einbinden

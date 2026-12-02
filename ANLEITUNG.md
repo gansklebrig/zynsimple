@@ -73,6 +73,12 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.89 – „Neu suchen“ versucht wirklich alles nochmal
+
+- „↻ Neu suchen“ in der Karte USB-Speicher versucht jetzt auch Sticks neu einzuhängen, bei denen es vorher schon zweimal
+  nicht geklappt hat (bisher ging das nur durch Abziehen und Einstecken). Taucht ein Stick gar nicht auf, hat der Pi das
+  Einstecken nicht bemerkt: dann hilft nur Umstecken.
+
 ## Neu in Version 6.88 – USB-Stick oder Festplatte als Speicher-Erweiterung
 
 In der Zentrale (Übersicht) gibt es die Karte **USB-Speicher**. Sie zeigt jedes eingesteckte USB-Laufwerk, auch fabrikneue
