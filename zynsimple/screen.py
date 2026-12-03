@@ -5031,6 +5031,9 @@ class zynsimple_screen(zynthian_gui_base):
             r = R * f
             cv.create_oval(cx - r * 1.4, cy - r, cx + r * 1.4, cy + r, fill=col, outline="")
 
+        # Der Teich: Mond, Hügel, Schilf, Seerosenblätter und eine Ente, die gemächlich hin und her schwimmt
+        tx, ty, trx, try_ = self._teich(cv, W, H, t, g)
+
         # Hall: Ringe wie auf Wasser
         if "reverb" in kinds:
             every = 1.6 - 0.9 * tiefe
@@ -5042,9 +5045,10 @@ class zynsimple_screen(zynthian_gui_base):
                 age = (now - born) / (4.0 * life)
                 if age < 1:
                     keep.append([born, life])
-                    r = 20 + age * min(W, H) * 0.75 * life
-                    col = _mix(P["gold"], P["bg"], age)
-                    cv.create_oval(cx - r * 1.3, cy - r, cx + r * 1.3, cy + r, outline=col, width=2)
+                    r = 14 + age * trx * 0.9 * life           # Hall: Kreise auf dem Wasser, dort, wo die Ente schwimmt
+                    col = _mix("#8a7a4a", "#16211a", age)
+                    ex_ = a.get("ente_x", tx)
+                    cv.create_oval(ex_ - r, ty - r * 0.28, ex_ + r, ty + r * 0.28, outline=col, width=1)
             a["rings"] = keep
 
         # Delay: Lichtpulse im Takt, die verblassen
@@ -5113,7 +5117,6 @@ class zynsimple_screen(zynthian_gui_base):
                                        fill=col, width=1)
 
         # Schrift
-        cv.create_text(W / 2, H * 0.47, text="✦", font=self.f_huge, fill=_mix(P["gold_dim"], P["gold2"], g))
         sc = self.data.get("last_scene")
         try:
             bpm = self.x.tempo() if self.x is not None else None
@@ -5822,6 +5825,101 @@ class zynsimple_screen(zynthian_gui_base):
     LED_INDEX = {"F1": 4, "F2": 11, "F3": 12, "F4": 19, "REC": 8, "STOP": 9, "PLAY": 10,
                  "UP": 14, "LEFT": 16, "DOWN": 17, "RIGHT": 18}
 
+    # Teich im Ruhebild – dezente, warme Nachtfarben (kein Blau: das Wasser ist dunkles Moosgrün)
+    def _teich(self, cv, W, H, t, g):
+        a = self.anim
+        if "blaetter" not in a:
+            rnd = random.Random(7)
+            a["blaetter"] = [(rnd.uniform(-0.85, 0.85), rnd.uniform(-0.55, 0.55), rnd.uniform(0.7, 1.25), rnd.uniform(0, 6.28),
+                              i == 1) for i in range(6)]
+            a["spur"] = []
+        # Mond mit Hof
+        mx, my = W * 0.80, H * 0.18
+        for k in range(5, 0, -1):
+            cv.create_oval(mx - 18 - k * 9, my - 18 - k * 9, mx + 18 + k * 9, my + 18 + k * 9, fill=_mix(P["bg"], "#3a3020", 0.10 * (6 - k)), outline="")
+        cv.create_oval(mx - 18, my - 18, mx + 18, my + 18, fill="#e9dcb4", outline="")
+        cv.create_oval(mx - 6, my - 11, mx + 2, my - 3, fill="#d8c99c", outline="")
+        # zwei Hügelketten
+        for farbe, hoehe, wellen, phase in (("#1a1510", 0.50, 2.3, 0.4), ("#14110d", 0.56, 3.1, 1.7)):
+            pts = [0, H]
+            for xx in range(0, W + 40, 40):
+                pts += [xx, H * hoehe - 26 * math.sin(xx / W * math.pi * wellen + phase) - 10 * math.sin(xx / 57.0)]
+            pts += [W, H]
+            cv.create_polygon(*pts, fill=farbe, outline="")
+        # Wasser
+        tx, ty, trx, try_ = W / 2, H * 0.72, W * 0.40, H * 0.13
+        cv.create_oval(tx - trx - 8, ty - try_ - 5, tx + trx + 8, ty + try_ + 5, fill="#1b1a12", outline="")
+        cv.create_oval(tx - trx, ty - try_, tx + trx, ty + try_, fill="#122019", outline="")
+        cv.create_oval(mx - W * 0.5 + tx - 14, ty - try_ * 0.55, mx - W * 0.5 + tx + 14, ty - try_ * 0.55 + 6,
+                       fill=_mix("#122019", "#e9dcb4", 0.35 + 0.1 * math.sin(t * 0.8)), outline="")   # Mond im Wasser
+        for k in range(4):                                       # leise Wellenlinien
+            yy = ty - try_ * 0.3 + k * try_ * 0.22
+            x0 = tx - trx * (0.55 - 0.08 * k) + 12 * math.sin(t * 0.4 + k)
+            cv.create_line(x0, yy, x0 + trx * 0.35, yy, fill=_mix("#122019", "#5a6a46", 0.35), width=1)
+        # Seerosenblätter (eins mit Blüte), treiben ganz langsam
+        for bx, by, gr, ph, bluete in a["blaetter"]:
+            x = tx + bx * trx * 0.9 + 6 * math.sin(t * 0.07 + ph)
+            y = ty + by * try_ * 0.8 + 1.5 * math.sin(t * 0.3 + ph)
+            rx, ry = 15 * gr, 6 * gr
+            cv.create_oval(x - rx, y - ry, x + rx, y + ry, fill="#2c4224", outline="#3a5530")
+            cv.create_polygon(x, y, x + rx, y - ry * 0.5, x + rx, y + ry * 0.2, fill="#122019", outline="")
+            if bluete:
+                for w_ in range(5):
+                    ang = w_ * 1.256 + t * 0.05
+                    cv.create_oval(x - 4 + math.cos(ang) * 4, y - 6 + math.sin(ang) * 2, x + 4 + math.cos(ang) * 4, y + math.sin(ang) * 2,
+                                   fill="#e7a3b4", outline="")
+                cv.create_oval(x - 2, y - 5, x + 2, y - 1, fill="#f0d070", outline="")
+        # Schilf links und rechts, wiegt sich
+        for seite in (-1, 1):
+            for k in range(7):
+                bx = tx + seite * (trx - 10 + k * 7)
+                wiegen = 4 * math.sin(t * 0.9 + k * 0.7 + seite)
+                hoch = 46 + 14 * ((k * 37) % 5)
+                cv.create_line(bx, ty + 6, bx + wiegen, ty - hoch, fill="#4a4426", width=2)
+                if k % 2 == 0:
+                    cv.create_oval(bx + wiegen - 3, ty - hoch - 5, bx + wiegen + 3, ty - hoch + 12, fill="#5a3a1c", outline="")
+        # Die Ente: schwimmt hin und her, wendet weich, wippt
+        lauf = math.sin(t * 0.11)
+        ex = tx + lauf * trx * 0.62
+        richtung = 1 if math.cos(t * 0.11) >= 0 else -1
+        ey = ty - try_ * 0.05 + 2 * math.sin(t * 1.7)
+        a["ente_x"] = ex
+        a["spur"].append((ex - richtung * 24, ey + 6, time.monotonic()))
+        a["spur"] = [p_ for p_ in a["spur"] if time.monotonic() - p_[2] < 3.0][-60:]
+        for px, py, tt_ in a["spur"][::6]:                       # Bugwelle: kleines V, das verblasst
+            alt_ = (time.monotonic() - tt_) / 3.0
+            br = 6 + alt_ * 26
+            cv.create_line(px - br, py + alt_ * 3, px, py, px + br, py + alt_ * 3, fill=_mix("#5a6a46", "#122019", alt_), width=1)
+        k_ = richtung
+        cv.create_oval(ex - 24, ey + 4, ex + 24, ey + 10, fill="#0e1813", outline="")                    # Spiegelung
+        cv.create_oval(ex - 22, ey - 14, ex + 20, ey + 8, fill="#e8dcbc", outline="")                     # Körper
+        cv.create_polygon(ex - k_ * 22, ey - 6, ex - k_ * 30, ey - 14, ex - k_ * 18, ey - 2, fill="#e8dcbc", outline="")  # Schwanz
+        cv.create_oval(ex - k_ * 6 - 8, ey - 10, ex - k_ * 6 + 10, ey - 1, fill="#d6c79f", outline="")    # Flügel
+        hx, hy = ex + k_ * 16, ey - 22 + 1.5 * math.sin(t * 0.9)
+        cv.create_oval(hx - 9, hy - 9, hx + 9, hy + 9, fill="#e8dcbc", outline="")                         # Kopf
+        cv.create_polygon(hx + k_ * 7, hy - 1, hx + k_ * 17, hy + 2, hx + k_ * 7, hy + 4, fill="#e79a3a", outline="")  # Schnabel
+        cv.create_oval(hx + k_ * 3 - 1.6, hy - 4, hx + k_ * 3 + 1.6, hy - 1, fill="#1a1410", outline="")  # Auge
+        return tx, ty, trx, try_
+
+    # Tasten im Ruhebild: ein weiches Licht wandert wie die Ente über die 20 Tasten, die Nachbarn glimmen mit
+    GITTER = ((0, 1, 2, 3), (7, 6, 5, 4), (8, 9, 10, 11), (15, 14, 13, 12), (16, 17, 18, 19))   # Lage auf dem V5 → LED-Nummer
+
+    def _ruhe_leds(self, ws, col, t, g):
+        sx = 1.5 + 1.5 * math.sin(t * 0.23)                       # wandernder Lichtpunkt (Spalte 0–3, Reihe 0–4)
+        sy = 2.0 + 2.0 * math.sin(t * 0.17 + 1.1)
+        farben = ((210, 140, 30), (200, 90, 20), (190, 60, 70))   # Gold, Glut, Rosa – je nach Zeit sanft gemischt
+        m = (math.sin(t * 0.05) + 1) / 2
+        c0, c1 = farben[int(t / 40) % 3], farben[(int(t / 40) + 1) % 3]
+        basis = tuple(c0[i] + (c1[i] - c0[i]) * ((t / 40) % 1) for i in range(3))
+        for zi, reihe in enumerate(self.GITTER):
+            for si, led in enumerate(reihe):
+                if led >= ws.num_leds:
+                    continue
+                d2 = (si - sx) ** 2 + (zi - sy) ** 2
+                f = 0.05 + 0.85 * math.exp(-d2 / 0.9) + 0.25 * g * math.exp(-d2 / 3.0) + 0.03 * m
+                f = max(0.03, min(1.0, f))
+                ws.wsleds[led] = col(int(basis[0] * f), int(basis[1] * f), int(basis[2] * f))
+
     def _hook_leds(self):
         ws = getattr(self.zyngui, "wsleds", None)
         if ws is None or getattr(ws, "_zs_leds", False) or not hasattr(ws, "update_wsleds"):
@@ -5888,11 +5986,8 @@ class zynsimple_screen(zynthian_gui_base):
         for k in ("UP", "DOWN", "LEFT", "RIGHT"):
             ws.wsleds[self._led(k)] = col(60, 35, 5)
         if self.mode == "idle" and self.anim:
-            # Im Bühnenbild glimmen die Pads mit der Lautstärke
-            g = self.anim.get("glow", 0)
-            for k, led in enumerate((4, 11, 12, 19, 8, 9, 10)):
-                f = max(0.0, min(1.0, g * 1.4 - k * 0.08))
-                ws.wsleds[led] = col(int(40 + 190 * f), int(12 + 110 * f * f), int(2 + 30 * f * f * f))
+            # Im Ruhebild wandert ein weiches Licht über die Tasten (die Nachbarn glimmen mit), heller, wenn es laut ist
+            self._ruhe_leds(ws, col, time.monotonic() - self.anim.get("t0", 0), self.anim.get("glow", 0))
 
 
 # Fokus-Rahmen nach jedem Zeichnen der Seiten, die sich mit den Zynthian-Tasten bedienen lassen

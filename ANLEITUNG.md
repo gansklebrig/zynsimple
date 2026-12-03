@@ -73,6 +73,14 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.96 – Ruhebild mit Teich
+
+- Das Ruhebild des Mischpults (nach einer Weile ohne Bedienung) zeigt jetzt einen nächtlichen Teich: Mond, Hügel, Schilf,
+  Seerosenblätter (eins blüht) und eine Ente, die gemächlich hin und her schwimmt. Hall zeichnet Kreise ums Wasser,
+  die übrigen Effekte wie bisher. Warme, dezente Farben – das Wasser ist dunkles Moosgrün.
+- Die Tasten-LEDs: ein weiches Licht wandert langsam über alle 20 Tasten, die Nachbarn glimmen mit; die Farbe wechselt
+  sanft zwischen Gold, Glut und Rosa, bei Musik wird es etwas heller.
+
 ## Neu in Version 6.95 – Programme entfernen, Dauertest mit Auswahl
 
 - **Programme entfernen:** Zentrale → System → Updates: unter jedem installierten Programm (Tekk-Maschine, Bard Hero)

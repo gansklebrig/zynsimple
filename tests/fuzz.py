@@ -473,6 +473,22 @@ try:
     open(o.NACHT_AUS, "w").write(str(time.time() + 100)); o._nacht_cache = None; o.draw_nacht()
     o.paint_leds(type("WS", (), {"wsleds": [0] * 20, "num_leds": 20, "create_color": staticmethod(lambda r, g, b: (r, g, b))})())
     o.stop_idle()
+    # Ruhebild ohne Nacht-Analyse: Teich mit Ente, die Tasten-LEDs wandern (die hellste Taste wechselt mit der Zeit)
+    os.remove(o.NACHT); o._nacht_cache = None
+    o.mode = "mix"; o.last_input = 0; o.start_idle()
+    _ws = type("WS", (), {"wsleds": [0] * 20, "num_leds": 20, "create_color": staticmethod(lambda r, g, b: (r, g, b))})()
+    _hellste = set()
+    for _k in range(6):
+        o.anim["t0"] -= 7
+        o.draw_idle()
+        o.paint_leds(_ws)
+        _hellste.add(max(range(20), key=lambda i: sum(_ws.wsleds[i])))
+    if len(_hellste) < 3:
+        fehler_merken("Ruhebild: die hellste Taste wechselt nicht", str(_hellste)) if "fehler_merken" in globals() else print("FEHLER Ruhebild-LEDs", _hellste)
+    if "ente_x" not in o.anim:
+        print("FEHLER Ruhebild: keine Ente")
+    o.stop_idle()
+    open(o.NACHT, "w").close(); o._nacht_cache = None
     if os.path.exists(o.NACHT_AUS):
         FEHLER.setdefault("Nacht-Bild: antippen bricht das Ausschalten nicht ab", ("", []))
     o.start_idle()
