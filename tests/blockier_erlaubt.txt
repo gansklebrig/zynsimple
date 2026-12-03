@@ -1,0 +1,35 @@
+# Bekannte blockierende Aufrufe in Oberflächen-Dateien (tests/blockier_pruefung.py).
+# Format: Datei | Funktion | Aufruf | Anzahl – ohne Zeilennummern, damit Verschieben nichts ändert.
+# Ziel: diese Liste wird kleiner. Behobene Stellen streichen; neue Stellen gehören in einen Faden
+# (oder bekommen „# darf-warten: Grund“). Neu erzeugen: python3 tests/blockier_pruefung.py --erzeugen
+dj/dj-hud.py | mixxx_da | subprocess.run | 2
+dj/dj-knopf.py | mixxx_da | subprocess.run | 2
+dj/dj-menue.py | ausfuehren | subprocess.call | 1
+dj/dj-splash.py | mixxx_fenster_da | subprocess.run | 2
+zynsimple/__init__.py | _programm_laeuft | subprocess.run | 1
+zynsimple/auftritt.py | _aus | subprocess.run | 1
+zynsimple/auftritt.py | _ton | subprocess.call | 1
+zynsimple/bootbild.py | _groesse | subprocess.run | 1
+zynsimple/bootbild.py | bild_bauen | subprocess.run | 1
+zynsimple/dj.py | _diag_lauf | subprocess.run | 1
+zynsimple/dj.py | _losgeloest | subprocess.call | 1
+zynsimple/dj.py | installieren | time.sleep | 1
+zynsimple/dj.py | samba_an | subprocess.run | 1
+zynsimple/dj.py | stems_status | subprocess.run | 1
+zynsimple/extras.py | Extras.create_handpan | .wait | 1
+zynsimple/extras.py | Extras.create_synth | .wait | 1
+zynsimple/helfer.py | auftritt_laden | .wait | 1
+zynsimple/helfer.py | auftritt_merken | subprocess.call | 1
+zynsimple/helfer.py | limiter_setzen | .wait | 1
+zynsimple/helfer.py | strom | subprocess.run | 1
+zynsimple/imres.py | bridge_ok | urlopen | 1
+zynsimple/imres.py | system | urlopen | 1
+zynsimple/screen.py | zynsimple_screen._dauertest | subprocess.run | 1
+zynsimple/spiel.py | app_laden | subprocess.call | 1
+zynsimple/spiel.py | app_laden | urlopen | 1
+zynsimple/spiel.py | bereit | subprocess.call | 1
+zynsimple/spiel.py | installieren | time.sleep | 1
+zynsimple/spiel.py | stand | subprocess.call | 1
+zynsimple/spiel.py | stand | urlopen | 1
+zynsimple/updater.py | check | urlopen | 2
+zynsimple/updater.py | install | urlopen | 2

@@ -6,5 +6,9 @@ for f in dj/*.sh dj/zynsimple-dj dj/zynsimple-notfall install.sh uninstall.sh; d
   [ -f "$f" ] && { bash -n "$f" 2>&1 || FEHLER="$FEHLER
 $f: Syntaxfehler"; }
 done
+# Oberflächen-Dateien (Tk-Hauptfaden): keine neuen blockierenden Aufrufe (Liste der bekannten: tests/blockier_erlaubt.txt)
+BLOCK=$(python3 tests/blockier_pruefung.py 2>&1) || FEHLER="$FEHLER
+$BLOCK"
+[ -z "$FEHLER" ] && echo "$BLOCK"
 if [ -n "$FEHLER" ]; then echo "$FEHLER"; exit 1; fi
 echo "Code-Prüfung: alles sauber"
