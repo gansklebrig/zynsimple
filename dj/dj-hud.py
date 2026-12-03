@@ -23,6 +23,7 @@ import tkinter
 
 SOCK = "/tmp/zynsimple-dj-hud.sock"
 MENUE_SOCK = "/tmp/zynsimple-dj-menue.sock"
+AUFTRITT = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus")   # 🎤 Auftritts-Modus (ganzes Gerät)
 BG, KARTE, LINIE, GOLD, GOLD2, CHAMP, TX2, ROT, GRUEN, GELB = (
     "#0b0908", "#1f1915", "#3a2e22", "#e8b04a", "#ffd98a", "#f3e9d8", "#a69a8a", "#e0445e", "#34c78a", "#e8d24a")
 HOEHE = 60
@@ -78,6 +79,7 @@ class Leiste:
         self.warnung = ""
         self.sichtbar = test
         self.n = 0
+        self.auftritt = os.path.exists(AUFTRITT)
         if not test:
             self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
             try:
@@ -157,7 +159,10 @@ class Leiste:
             cv.create_text(x0 + 4, 52, anchor="w", text=self.f_text, font=(SCHRIFT, 9), fill=CHAMP)
             cv.create_text(W - 8, 52, anchor="e", text="Regler halten + drehen = umbelegen · ☰ Hilfe",
                            font=(SCHRIFT, 7), fill=TX2)
-        cv.create_text(lb / 2 + 1, 52, text="ALT · CTRL = mehr", font=(SCHRIFT, 7), fill=TX2)
+        if self.auftritt:                      # Auftritts-Modus: keine Updates, nichts im Hintergrund
+            cv.create_text(lb / 2 + 1, 52, text="🎤 Auftritt", font=(SCHRIFT, 8, "bold"), fill=GOLD)
+        else:
+            cv.create_text(lb / 2 + 1, 52, text="ALT · CTRL = mehr", font=(SCHRIFT, 7), fill=TX2)
 
     def _kuerzen(self, text, breite, groesse):
         maxz = max(4, int(breite / (groesse * 0.68)))
@@ -243,6 +248,10 @@ class Leiste:
         """Nur zeigen, wenn Mixxx da ist und kein Menü offen ist."""
         self.n += 1
         menue = os.path.exists(MENUE_SOCK)
+        au = os.path.exists(AUFTRITT)
+        if au != self.auftritt:
+            self.auftritt = au
+            self.zeichnen()
         da = self.sichtbar if self.n % 4 else mixxx_da()
         soll = da and not menue
         if soll and not self.sichtbar:

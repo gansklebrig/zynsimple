@@ -45,6 +45,7 @@ import mixxx_analyse  # noqa: E402           Tempo/Beatgrid/Tonart wie Mixxx (wa
 import mixxx_korrektur  # noqa: E402         Mixxx 2.6 mit unseren Korrekturen aktuell halten
 import fern  # noqa: E402                    Fernzugriff von unterwegs (Tailscale Funnel + Anmeldung)
 import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre; Mixxx-DB mit Zeitgrenze
+import auftritt_dienst  # noqa: E402         🎤 Auftritts-Modus (Schalter, Stand, Update-Rückfall-Meldung)
 
 WWW = os.path.join(HIER, "www")
 ZS_DIR = os.path.dirname(HIER)
@@ -212,7 +213,7 @@ def status():
     _frisch("strom", _strom_schwach, alter=30.0, warten=0)          # alle Werkzeug-Fragen gleichzeitig anstoßen
     _mixxx_anzeige(warten=0)
     m = modus()
-    d = {"version": version(), "modus": m, "zeit": int(time.time()), "geraet": geraet()}
+    d = {"version": version(), "modus": m, "zeit": int(time.time()), "geraet": geraet(), "auftritt": os.path.exists(AUFTRITT)}
     try:
         d["platte"] = speicher.platte()
     except Exception:
@@ -1732,8 +1733,11 @@ def app_update(wer):
 
 
 def updates(frisch=False):
-    if not frisch and time.time() - _update["t"] < 600:
-        return _apps_stand(_update["daten"])
+    if (not frisch and time.time() - _update["t"] < 600) or (os.path.exists(AUFTRITT) and _update["daten"]):
+        return _apps_stand(_update["daten"])           # Auftritts-Modus: keine Update-Suche (nur das schon Bekannte)
+    if os.path.exists(AUFTRITT):
+        return _apps_stand({"zynsimple": {"installiert": version(), "online": None, "neu": False}, "barden": {"online": None},
+                            "apps": {w: {"name": a["name"], "online": None} for w, a in APPS.items()}, "auftritt": True})
     s = einstellungen()
     repo, zweig = s.get("update_repo", "gansklebrig/zynsimple"), s.get("update_branch", "main")
     d = {"zynsimple": {"installiert": version(), "online": None}, "barden": {"online": None}}
@@ -1747,6 +1751,11 @@ def updates(frisch=False):
             continue
     on = d["zynsimple"]["online"]
     d["zynsimple"]["neu"] = bool(on and _ver(on) > _ver(version()))
+    try:                                                # ging schon einmal schief (automatischer Rückfall) → nicht anbieten
+        if d["zynsimple"]["neu"] and auftritt_dienst.rf().gesperrt(on):
+            d["zynsimple"].update(neu=False, gesperrt=on)
+    except Exception:
+        pass
     d["internet"] = on is not None
     d["apps"] = {wer: {"name": a["name"], "online": _app_online(wer) if on is not None else None} for wer, a in APPS.items()}
     if on is not None and os.path.exists(BARDEN_BEFEHL):
@@ -2351,6 +2360,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, extra.protokoll(int(q.get("tage", ["14"])[0])))
             if p == "/api/dauertest":
                 return self.antwort(200, extra.dauertest_stand())
+            if p == "/api/auftritt":
+                return self.antwort(200, auftritt_dienst.stand())
             if p == "/api/sicherungen":
                 return self.antwort(200, {"liste": extra.sicherungen(), "zurueck": extra.zurueck_stand()})
             if p == "/api/sicherung/neu":
@@ -2393,7 +2404,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": fern_befehl(d, self.AUSSEN, getattr(self, "_token", ""))})
             if p == "/api/tasten":
                 return self.antwort(200, dict(extra.tasten_speichern(str(d.get("programm", "")), d.get("liste") or []), ok=True))
+            if p == "/api/auftritt":
+                return self.antwort(200, dict(auftritt_dienst.befehl(d), ok=True))
             if p == "/api/dauertest":
+                auftritt_dienst.dauertest_pruefen(d.get("was", ""))          # im Auftritts-Modus kein Dauertest
                 return self.antwort(200, {"ok": True, "text": extra.dauertest_befehl(str(d.get("was", "")), d.get("stunden", 6),
                                                                                   d.get("minuten", 5), d.get("nur"))})
             if p == "/api/sicherung/zurueck":

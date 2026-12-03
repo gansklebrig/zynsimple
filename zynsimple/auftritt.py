@@ -6,6 +6,12 @@ Solange die Datei /zynthian/zynthian-my-data/auftritt-modus da ist (sie überste
   • nach einem Neustart (auch durch den Wachhund) kommt das Gerät im zuletzt benutzten Programm zurück.
 Jedes Programm hat einen Eintrag, der ihn wieder ausschaltet (er löscht nur diese Datei).
 
+Gemeinsamer Zustand: es zählt nur, ob die Datei da ist (so prüfen es alle Programme, auch Tekk-Maschine, Bard Hero
+und Barden Beats). Darin steht als JSON, seit wann und von wo er eingeschaltet wurde. Geschrieben wird atomar
+(Zwischendatei + fsync + os.replace, über dj/sicher_schreiben.py) und nie im Tk-Faden: setzen() merkt sich den neuen
+Stand sofort (an() gibt ihn gleich zurück) und schreibt in einem eigenen Faden. Durchgesetzt wird er außerhalb der
+Oberfläche von dj/auftritt_dienst.py (aus der Wache): Hintergrund-Arbeit leiser stellen, danach Bandcamp fortsetzen.
+
 Dazu der Vorab-Check für Einstellungen → Auftritt: Strom, Wärme, Speicher, Ton, Geräte, Wachhund –
 gemessen im Hintergrund, die Anzeige wartet nie darauf.
 """
@@ -23,20 +29,104 @@ GUT, ACHTUNG, SCHLECHT = "✓", "⚠", "✗"
 _stand = {"zeit": 0.0, "werte": {}, "laeuft": False}
 
 
+_schreib = {"soll": None, "faden": None, "sperre": threading.Lock()}
+
+
 def an():
+    soll = _schreib["soll"]
+    if soll is not None:                 # gerade umgeschaltet, der Faden schreibt noch
+        return soll
     return os.path.exists(DATEI)
 
 
-def setzen(wert):
+def _sicher():
+    """dj/sicher_schreiben.py (atomar, fsync) – per Dateipfad, damit Mischpult und Dienste dieselbe Stelle nutzen."""
+    import importlib.util
+    import sys
+    m = sys.modules.get("zs_sicher_schreiben")
+    if m is None:
+        pfad = os.path.join(HOME_DIR, "dj", "sicher_schreiben.py")
+        spec = importlib.util.spec_from_file_location("zs_sicher_schreiben", pfad)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        sys.modules["zs_sicher_schreiben"] = m
+    return m
+
+
+def _schreiben(wert, von):
+    """Im eigenen Faden: Datei atomar anlegen (mit Inhalt) oder löschen."""
     try:
         if wert:
-            with open(DATEI, "w", encoding="utf-8") as f:
-                f.write(time.strftime("%F %T") + "\n")
-        elif os.path.exists(DATEI):
-            os.remove(DATEI)
+            daten = {"an": True, "seit": time.strftime("%Y-%m-%d %H:%M:%S"), "seit_t": int(time.time()), "von": von}
+            try:
+                _sicher().json_schreiben(DATEI, daten, einrueckung=1, sichern=False)
+            except Exception:              # zur Not einfach (ohne sicher_schreiben.py, z. B. halbes Update)
+                import json
+                tmp = DATEI + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(daten, f, ensure_ascii=False)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, DATEI)
+        else:
+            try:
+                os.remove(DATEI)
+            except FileNotFoundError:
+                pass
     except OSError:
         pass
-    return an()
+
+
+def setzen(wert, von="mischpult", warten=False):
+    """Ein- oder ausschalten. Kehrt sofort zurück (Tk-Faden!); an() kennt den neuen Stand sofort.
+    warten=True (Dienste, Tests): erst zurück, wenn die Datei geschrieben ist."""
+    wert = bool(wert)
+
+    def lauf():
+        with _schreib["sperre"]:
+            w = _schreib["soll"]              # immer der neueste Wunsch (zweimal schnell umgeschaltet = der letzte zählt)
+            if w is None:
+                return
+            _schreiben(w, von)
+            if _schreib["soll"] == w:
+                _schreib["soll"] = None
+
+    _schreib["soll"] = wert
+    t = threading.Thread(target=lauf, name="zynsimple-auftritt-schreiben", daemon=True)
+    _schreib["faden"] = t
+    t.start()
+    if warten:
+        t.join(5)
+    return wert
+
+
+def warten(zeit=5.0):
+    """Bis der letzte Schreib-Faden fertig ist (Tests, Dienste)."""
+    t = _schreib["faden"]
+    if t is not None:
+        t.join(zeit)
+
+
+def info():
+    """{"an", "seit", "von"} – was in der Datei steht (ältere Fassungen schrieben nur eine Zeitzeile)."""
+    if not an():
+        return {"an": False, "seit": "", "von": ""}
+    try:
+        with open(DATEI, encoding="utf-8") as f:
+            roh = f.read(4096).strip()
+    except OSError:
+        roh = ""
+    try:
+        import json
+        d = json.loads(roh)
+        return {"an": True, "seit": str(d.get("seit", "")), "von": str(d.get("von", ""))}
+    except Exception:
+        return {"an": True, "seit": roh[:19], "von": ""}
+
+
+def zeichen():
+    """Kleines Zeichen für die Statusleisten: „🎤“, solange er an ist, sonst leer."""
+    return "🎤" if an() else ""
 
 
 def letztes_programm():

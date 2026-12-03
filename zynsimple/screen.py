@@ -678,7 +678,7 @@ class zynsimple_screen(zynthian_gui_base):
                       s.get("freeze"), s.get("throw"), [(f["name"], f["on"], f.get("sync")) for f in s["fx"]])
                      for s in self.strips]) + \
             f"|{self.selected}|{W}x{H}|{d.get('scenes')}|{d.get('last_scene')}|{d.get('morph')}|" \
-            f"{d.get('morph_beats')}|{self.locked}|{d.get('undo')}|{d.get('szene_undo')}"
+            f"{d.get('morph_beats')}|{self.locked}|{d.get('undo')}|{d.get('szene_undo')}|{self._auftritt_sig()}"
 
     def _sig_teile(self):
         """Signatur aufgeteilt: was den ganzen Bildschirm betrifft · und je Kanal."""
@@ -688,12 +688,25 @@ class zynsimple_screen(zynthian_gui_base):
         # (der gewählte Kanal und die LIVE-Spalte stehen hinten: ändern sich nur sie, wird nur dort neu gezeichnet)
         glob = (self.rec_on, tuple(s["id"] for s in self.strips), pp, W, H,
                 repr(d.get("scenes")), d.get("last_scene"), repr(d.get("morph")), d.get("morph_beats"),
-                self.locked, repr(d.get("undo")), repr(d.get("szene_undo")), self.mode, self.selected, self._live_sig())
+                self.locked, repr(d.get("undo")), repr(d.get("szene_undo")), self._auftritt_sig(), self.mode, self.selected,
+                self._live_sig())
         teile = [repr((s["name"], s["mute"], s["solo"], s["preset"] and s["preset"]["name"], s.get("gain"),
                        s.get("freeze"), s.get("throw"), s.get("kind"),
                        [(f["name"], f["on"], f.get("sync")) for f in s["fx"]]))
                  for s in self.strips]
         return glob, teile
+
+    def _auftritt_sig(self):
+        """Auftritts-Modus an? (für die Statusleiste) – höchstens alle 2 s nachsehen, nie warten."""
+        jetzt = time.monotonic()
+        if jetzt - getattr(self, "_au_zeit", -9.0) > 2.0:
+            self._au_zeit = jetzt
+            try:
+                from . import auftritt as _au
+                self._au_an = _au.an()
+            except Exception:
+                self._au_an = False
+        return getattr(self, "_au_an", False)
 
     def _live_sig(self):
         """Was die LIVE-Spalte rechts vom gewählten Kanal zeigt."""
@@ -2273,8 +2286,12 @@ class zynsimple_screen(zynthian_gui_base):
         self._anchor(W - 2 * (pad + mw), y + pad, W - pad, y + h - pad,
                      "Auftritt: nur Fader, Mute, Szenen, Panik · ⋯ = Mehr: DJ, Barden Beats, Einstellungen", "up")
         try:
+            from . import auftritt as _au
             from . import updater
-            if updater.status.get("available"):
+            if _au.an():                       # 🎤 Auftritts-Modus fürs ganze Gerät (keine Updates, nichts im Hintergrund)
+                cv.create_text(W - 3 * (pad + mw) - (ew - mw) - 8, y + h / 2, anchor="e", font=self.f_mid,
+                               fill=P["gold"], text="🎤")
+            elif updater.status.get("available"):
                 cv.create_text(W - 3 * (pad + mw) - (ew - mw) - 8, y + h / 2, anchor="e", font=self.f_tiny,
                                fill=P["gold"], text=f"Update {updater.status.get('latest')} → ⋯")
         except Exception:
@@ -4225,7 +4242,7 @@ class zynsimple_screen(zynthian_gui_base):
 
     # Aufbau der Einstellungen: Reiter → Zeilen. ("set", Schlüssel, Symbol) oder ("act", Aktion, Symbol)
     SET_PAGES = [
-        ("buehne", "Spielen", [("set", "tonart", "♯"), ("set", "takt", "⏱"), ("set", "start_modus", "⏻"),
+        ("buehne", "Spielen", [("act", "s_auftritt", "🎤"), ("set", "tonart", "♯"), ("set", "takt", "⏱"), ("set", "start_modus", "⏻"),
                                ("set", "auftritt_auto_rec", "●"), ("act", "s_gig_merken", "✓"), ("act", "s_gig_laden", "↺"), ("act", "s_tasten", "⌨"), ("act", "s_hotkeys", "⌨")]),
         ("auftritt", "Auftritt", [("act", "s_auftritt", "🎤"), ("act", "s_a_strom", "⚡"), ("act", "s_a_waerme", "♨"), ("act", "s_a_platz", "💾"),
                                   ("act", "s_a_ton", "♪"), ("act", "s_a_geraete", "🎹"), ("act", "s_a_wachhund", "↻")]),
@@ -4478,6 +4495,9 @@ class zynsimple_screen(zynthian_gui_base):
                    outline=P["gold"] if avail else P["gold_dim"], width=2)
         if avail:
             title, sub = f"Neue Version {us.get('latest')} ist da", f"du hast {VERSION} · antippen zum Installieren, die Oberfläche startet danach neu"
+        elif us.get("gesperrt"):
+            title, sub = (f"ZynSimple {VERSION}", f"Version {us.get('gesperrt')} ging beim letzten Mal schief (automatisch "
+                          "zurückgeholt) – sie wird nicht nochmal installiert, die nächste schon")
         elif us.get("error"):
             title, sub = f"ZynSimple {VERSION}", "kein Internet? Update geht auch per USB-Stick (zynsimple….zip)"
         elif us.get("latest"):
@@ -4640,8 +4660,11 @@ class zynsimple_screen(zynthian_gui_base):
                 self._flash("🎤 Auftritts-Modus an – viel Spaß heute Abend" if an else
                             "Auftritts-Modus aus – Updates und Hintergrund-Arbeit laufen wieder")
             elif art == "s_dauertest":
+                from . import auftritt as _au
                 from . import dauertest as _dt
-                if _dt.aktiv():
+                if not _dt.aktiv() and _au.an():
+                    self._flash("🎤 Auftritts-Modus ist an – kein Dauertest. Erst ausschalten (Einstellungen → 🎤)")
+                elif _dt.aktiv():
                     _dt.stoppen()
                     self._flash("Dauertest wird beendet – der Bericht kommt gleich")
                 elif self.set_armed.get("dauertest", 0) > time.monotonic():

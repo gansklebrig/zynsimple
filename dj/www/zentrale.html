@@ -168,6 +168,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
   <nav>
     <div class="logo">🎛 Zynthian-Zentrale</div>
     <div class="unter" id="kopf">verbinde …</div>
+    <button id="auftritt-knopf" title="Auftritts-Modus fürs ganze Gerät: keine Updates, nichts im Hintergrund">🎤 Auftritt</button>
     <button data-s="uebersicht" class="an">⌂ Übersicht</button>
     <button data-s="musik">♪ Musik</button>
     <button data-s="bandcamp">◈ Bandcamp</button>
@@ -1986,6 +1987,17 @@ $("#fe-alle-ab").onclick = async e => {
   if (!b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = "Wirklich alle?"; setTimeout(() => { b.classList.remove("frage"); b.textContent = "Alle abmelden"; }, 4000); return; }
   await tu("/api/fern", { was: "alle_abmelden" }); fernLaden();
 };
+// ---- 🎤 Auftritts-Modus (eigener Endpunkt /api/auftritt) und Meldung nach einem Update-Rückfall
+async function auftrittLaden() {
+  let d; try { d = await api("/api/auftritt"); } catch (e) { return; }
+  const k = $("#auftritt-knopf");
+  k.textContent = d.an ? "🎤 Auftritt: AN" : "🎤 Auftritt"; k.classList.toggle("haupt", !!d.an);
+  k.title = d.an ? `an seit ${d.seit}${d.von ? " (" + d.von + ")" : ""} – keine Updates, nichts im Hintergrund · tippen = aus` : "Auftritts-Modus fürs ganze Gerät: keine Updates, nichts im Hintergrund";
+  const r = d.rueckfall;
+  if (r && !r.gezeigt_zentrale) { toast(r.text || `Update auf ${r.neu} ging schief – zurück auf ${r.alt}`, true); api("/api/auftritt", { was: "rueckfall_gelesen" }).catch(() => {}); }
+}
+$("#auftritt-knopf").onclick = async () => { await tu("/api/auftritt", { was: "umschalten" }); auftrittLaden(); };
+auftrittLaden(); setInterval(auftrittLaden, 10000);
 </script>
 </body>
 </html>

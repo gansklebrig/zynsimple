@@ -96,7 +96,20 @@ def ton_problem():
         return ""
 
 
-AUFTRITT = "/zynthian/zynthian-my-data/auftritt-modus"
+AUFTRITT = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus")
+
+
+def auftritt_modul():
+    """zynsimple/auftritt.py – derselbe Schalter wie im Mischpult (schreibt atomar, im eigenen Faden)."""
+    import auftritt_dienst
+    return auftritt_dienst.au()
+
+
+def auftritt_an():
+    try:
+        return auftritt_modul().an()
+    except Exception:
+        return os.path.exists(AUFTRITT)
 
 
 ZS_EINST = os.environ.get("ZS_EINST", "/zynthian/zynthian-my-data/zynsimple/zynsimple.json")
@@ -563,8 +576,10 @@ class Menue:
                         ROT if dje.offen() else GOLD, False),
                        ("pads", "◉  Pads", "F1–F4 · ALT: Stotter, Echo …", GOLD, False),
                        ("programme", "⇄  Apps", "Mischpult · Barden Beats · …", GOLD, False)]),
-            ("SYSTEM", [("auftritt-aus", "🎤  Auftritts-Modus ist an", "keine Updates · tippen = ausschalten", GOLD, False)
-                        if os.path.exists(AUFTRITT) else
+            ("SYSTEM", [("auftritt", "🎤  Auftritts-Modus ist AN", "keine Updates, nichts im Hintergrund · tippen = aus", GOLD, True)
+                        if auftritt_an() else
+                        ("auftritt", "🎤  Auftritt", "für den Abend: keine Updates, nichts im Hintergrund", None, False),
+                        None if auftritt_an() else
                         ("updates", "⬇  Updates", "ZynSimple · Zynthian · Barden Beats", None, False),
                         ("handpan", "◎  Handpan: " + ("AN" if handpan_an() else "aus"),
                          "Eingang 1+2 im Mix" if handpan_an() else "einschalten, wenn sie dran ist",
@@ -1280,11 +1295,17 @@ class Menue:
                                 if ok else "DJ-Pult antwortet nicht – läuft Mixxx?")
             self.root.update()
             self.root.after(1600, self.schliessen)
-        elif key == "auftritt-aus":             # Auftritts-Modus (gilt für alle Programme) wieder ausschalten
+        elif key in ("auftritt", "auftritt-aus"):   # Auftritts-Modus (gilt für alle Programme) ein/aus
             try:
-                os.remove(AUFTRITT)
+                dt = time.time() - os.path.getmtime("/run/zynsimple-dauertest.laeuft") < 90
             except OSError:
-                pass
+                dt = False
+            if not dt:                          # Dauertest: nichts Dauerhaftes ändern
+                try:
+                    m = auftritt_modul()
+                    m.setzen(False if key == "auftritt-aus" else not m.an(), von="dj-pult")   # kehrt sofort zurück
+                except Exception:
+                    pass
             self.zeichnen()
         elif key == "pl-zufall":
             self.pl_zufall = not getattr(self, "pl_zufall", False)

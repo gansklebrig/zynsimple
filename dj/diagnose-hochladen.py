@@ -38,6 +38,7 @@ WACHE = os.environ.get("ZS_DIAG_WACHE", "/zynthian/zynthian-my-data/zynsimple/wa
 # Hänger-Bericht des Mischpults (zynsimple/waechter.py): wird hochgeladen, sobald er sich geändert hat
 HAENGER = os.environ.get("ZS_DIAG_HAENGER", os.path.join(WURZEL, "zynsimple", "haenger.log"))
 SPERRE = os.environ.get("ZS_DIAG_SPERRE", "/run/zynsimple-diagnose.lock")
+AUFTRITT = os.environ.get("ZS_AUFTRITT", os.path.join(WURZEL, "auftritt-modus"))
 API = os.environ.get("ZS_DIAG_API", "https://api.github.com")
 MAX_BYTES = 900 * 1024
 TEIL_BYTES = 700 * 1024                # „--alles“: so groß wird eine gebündelte Datei höchstens
@@ -200,6 +201,9 @@ def main():
     if not k:
         print("Diagnose-Upload ist nicht eingerichtet")
         return 2
+    if os.path.exists(AUFTRITT) and "--test" not in sys.argv:    # Auftritts-Modus: nichts ins Netz, es bleibt liegen
+        print("Auftritts-Modus: Upload aufgeschoben – die Berichte bleiben liegen und gehen danach von selbst raus")
+        return 0
     # nicht doppelt laufen
     alles = "--alles" in sys.argv
     for versuch in range(90 if alles else 1):           # „alles“ wartet, bis der Lauf der Wache durch ist – statt still aufzugeben

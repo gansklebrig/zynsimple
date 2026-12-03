@@ -32,7 +32,11 @@ VORHER=""
 LETZT_PROG="$(cat "$DIR/letztes-programm" 2>/dev/null)"
 PROG_KANDIDAT=""; PROG_STABIL=0
 AUFTRITT="${ZS_AUFTRITT:-/zynthian/zynthian-my-data/auftritt-modus}"
+AUFTRITT_VORHER=""
+# Update mit Rückfall: solange diese Datei da ist (install.sh legt sie an), prüft die Wache die neue Version
+PROBE="$DIR/update-probe.json"
 N=0
+TOP=""
 THR_VORHER=""
 # vcgencmd get_throttled in Worte: Bit 0/2 = jetzt, Bit 16/18 = seit dem Einschalten schon einmal
 strom_text() {
@@ -75,7 +79,24 @@ while true; do
     echo "$(date '+%F %T') STROM $thr:$(strom_text "$thr")" >> "$LOG"; THR_VORHER="$thr"
   fi
   swap=$(awk '/SwapTotal/{t=$2} /SwapFree/{f=$2} END{printf "%d", (t-f)/1024}' /proc/meminfo)
-  top=$(ps -eo pcpu,rss,comm --sort=-pcpu --no-headers 2>/dev/null | head -3 | awk '{printf "%s %s%% %dMB | ", $3, $1, $2/1024}')
+  # Auftritts-Modus: umgeschaltet? Dann Hintergrund leiser stellen bzw. wieder anstoßen (dj/auftritt_dienst.py)
+  if [ -e "$AUFTRITT" ]; then au=1; else au=0; fi
+  if [ "$au" != "$AUFTRITT_VORHER" ]; then
+    if [ -n "$AUFTRITT_VORHER" ] || [ "$au" = 1 ]; then
+      echo "$(date '+%F %T') $(timeout 30 /usr/bin/python3 "$HIER/auftritt_dienst.py" wechsel "$au" 2>&1 | tail -n 1)" >> "$LOG"
+    fi
+    AUFTRITT_VORHER="$au"
+  fi
+  # Wer braucht am meisten Rechenzeit? – im Auftritts-Modus nur jede Minute (die Wache selbst soll kaum etwas kosten)
+  if [ "$au" = 0 ] || [ $((N % 6)) -eq 1 ] || [ -z "$TOP" ]; then
+    TOP=$(ps -eo pcpu,rss,comm --sort=-pcpu --no-headers 2>/dev/null | head -3 | awk '{printf "%s %s%% %dMB | ", $3, $1, $2/1024}')
+  fi
+  top="$TOP"
+  # Update mit Rückfall: gesund? sonst zurück auf .vorher (dj/update_rueckfall.py, nur solange geprüft wird)
+  if [ -f "$PROBE" ] && [ -f "$HIER/update_rueckfall.py" ]; then
+    r=$(timeout 40 /usr/bin/python3 "$HIER/update_rueckfall.py" pruefen 2>&1 | tail -n 1)
+    [ -n "$r" ] && echo "$(date '+%F %T') UPDATE $r" >> "$LOG"
+  fi
   dienste=$(for d in zynthian zynsimple-dj imres-buehne tekk-maschine bard-hero zynsimple-stems; do
       systemctl is-active --quiet "$d" 2>/dev/null && printf "%s " "$d"; done)
   aus=$(wc -l < "$AUSSETZER" 2>/dev/null); aus=${aus:-0}
