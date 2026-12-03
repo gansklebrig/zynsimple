@@ -18,8 +18,9 @@ const BEKANNT = [
     /^\[QuickEffectRack1_\[Channel[12]\]\],super1$/,
     /^\[EqualizerRack1_\[Channel[12]\]_Effect1\],(parameter[123]|button_parameter[123])$/,
     /^\[Channel[12]\],(beatlooproll_(0\.03125|0\.0625|0\.125|0\.25|0\.5|1|2|4)_activate|reverseroll)$/,
-    /^\[EffectRack1_EffectUnit4\],(enabled|mix|mix_mode|group_\[Channel[12]\]_enable)$/,
-    /^\[EffectRack1_EffectUnit4_Effect2\],(loaded_effect|enabled|parameter[1-5]|button_parameter[12])$/,
+    /^\[EffectRack1_EffectUnit4\],(enabled|mix|mix_mode|group_\[Channel[12](_Stem[1-4])?\]_enable)$/,
+    /^\[EffectRack1_EffectUnit4_Effect[23]\],(loaded_effect|enabled|parameter[1-5]|button_parameter[12])$/,
+    /^\[QuickEffectRack1_\[Channel[12]_Stem[1-4]\]\],super1$/, /^\[Channel[12]\],beat_distance$/,
     /^\[EffectRack1_EffectUnit[1-3]\],(enabled|mix|super1|focused_effect|group_\[(Channel[12]|Master|Auxiliary1)\]_enable)$/,
     /^\[EffectRack1_EffectUnit[1-3]_Effect1\],(effect_selector|loaded_effect|enabled|loaded)$/,
     /^\[Sampler[1-4]\],(play|play_indicator|track_loaded|cue_gotoandstop|cue_gotoandplay)$/,
@@ -206,9 +207,9 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     w.ebene(); w.ebene(); w.ebene();
     soll(w.letzte("B").startsWith("MISCHEN"), "Handpan aus: drei Ebenen, keine Handpan-Ebene");
     w.tippe(N.PAD);
-    soll(w.letzte("T").includes("Seite 2/3") && w.letzte("B").includes("Klang"), "PAD: Pad-Seite 2 (Klang)");
+    soll(w.letzte("T").includes("Seite 2/3") && w.letzte("B").includes("Flächen"), "PAD: Pad-Seite 2 (Flächen)");
     w.taste(N.F1, true);
-    soll(w.werte["[EffectRack1_EffectUnit4_Effect2],loaded_effect"] === 2, "Seite 2: F1 = Strudel (Flanger)");
+    soll(w.werte["[EffectRack1_EffectUnit4_Effect2],loaded_effect"] === 3, "Seite 2: F1 = Eis (Hall)");
     w.taste(N.F1, false);
     w.tippe(N.PAD); w.tippe(N.PAD);
     soll(w.letzte("T").includes("Seite 1/3"), "PAD dreimal: wieder Seite 1");
@@ -465,28 +466,86 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     const rollen = () => Object.keys(w.werte).filter(k => /beatlooproll_.*_activate|reverseroll/.test(k) && w.werte[k]);
     const kills = () => [1, 2, 3].filter(k => w.werte["[EqualizerRack1_[Channel1]_Effect1],button_parameter" + k]);
     soll(padListe.length >= 25 && padListe.some(p => p[0] === "dubecho"), "Pad-Liste aus dj/pads.py gelesen (" + padListe.length + ")");
-    for (const pause of [400, 40]) {                              // langsam (jeder Effekt springt an) und schnell
-        w.taste(N.F1, true); w.zeit(100);
+    // jeden Effekt einmal spielen (Belegung direkt setzen), danach nichts hängen lassen
+    for (const pause of [400, 40]) {
         let ok = true;
-        for (let i = 0; i < padListe.length * 2; i++) {
-            w.dreh(1, 1); w.zeit(pause);
-            const id = w.Z.padBelegung[0], art = w.Z.PAD_ART[id] || {};
-            if (pause > 300 && !art.roll && !art.wirbel && !art.rueck && rollen().length) { ok = false; console.log("  hängt bei " + id + ": " + rollen()); }
+        for (const [id] of padListe) {
+            w.Z.padBelegung[0] = id;
+            w.taste(N.F1, true); w.zeit(pause); w.taste(N.F1, false); w.zeit(30);
+            if (rollen().length) { ok = false; console.log("  hängt nach " + id + ": " + rollen()); }
         }
-        w.taste(N.F1, false); w.zeit(100);
-        soll(ok, "Durchdrehen (" + pause + " ms je Schritt): kein Stotter läuft unter einem anderen Effekt weiter");
+        w.zeit(1000);
+        soll(ok, "Jeder Pad-Effekt (" + pause + " ms gehalten): nach dem Loslassen hängt kein Stotter");
         soll(!rollen().length && !kills().length && w.werte["[QuickEffectRack1_[Channel1]],super1"] === 0.5,
             "Loslassen: alles wieder normal (" + rollen().concat(kills()) + " Filter " + w.werte["[QuickEffectRack1_[Channel1]],super1"] + ")");
         w.zeit(30000);
         soll(!rollen().length && !kills().length && !w.werte["[EffectRack1_EffectUnit4_Effect2],enabled"], "… und bleibt es, auch 30 s später");
     }
-    // Wirbel halten, weiterdrehen, Wirbel ist sofort weg
+    // Pad gehalten + Regler: der Regler tut seine normale Arbeit, das Pad bleibt, wie es ist
     w.Z.padBelegung[0] = "wirbel";
+    const filterVor = w.werte["[QuickEffectRack1_[Channel1]],super1"];
     w.taste(N.F1, true); w.zeit(1600);
     soll(rollen().length >= 1, "Wirbel läuft und wird schneller");
-    w.dreh(1, 1); w.zeit(200);
-    soll(!rollen().length, "Weitergedreht: Wirbel ist sofort aus (jetzt " + w.Z.padBelegung[0] + ")");
-    w.taste(N.F1, false); w.zeit(5000);
+    for (let i = 0; i < 5; i++) { w.dreh(3, -1); }
+    soll(w.Z.padBelegung[0] === "wirbel" && w.werte["[QuickEffectRack1_[Channel1]],super1"] < filterVor, "Pad gehalten + Regler 3: Filter dreht, Pad bleibt Wirbel");
+    w.taste(N.F1, false); w.zeit(100);
+    soll(!rollen().length, "Wirbel losgelassen: aus");
+    w.befehl(115, 2); w.zeit(5000);
+    // PAD halten + F1 halten: Regler 1 = Effekt, Regler 2 = Spur – dabei klingt nichts, loslassen = gespeichert
+    const vorTexte = w.texte.length;
+    w.taste(N.PAD, true); w.zeit(50); w.taste(N.F1, true); w.zeit(50);
+    w.dreh(1, 1); w.dreh(1, 1); w.zeit(300);
+    soll(!rollen().length && !w.werte["[EffectRack1_EffectUnit4_Effect2],enabled"], "Einstellen: nichts klingt");
+    const neuId = w.Z.padTeile(w.Z.padBelegung[0]).id;
+    soll(neuId !== "wirbel", "Regler 1 = anderer Effekt (" + neuId + ")");
+    w.Z.padBelegung[0] = "hall";
+    w.dreh(2, 1); w.dreh(2, 1); w.dreh(2, 1); w.dreh(2, 1);
+    soll(w.Z.padBelegung[0] === "hall@4", "Regler 2 = Spur: Hall nur auf den Gesang (" + w.Z.padBelegung[0] + ")");
+    w.taste(N.F1, false); w.zeit(50); w.taste(N.PAD, false); w.zeit(50);
+    const neueTexte = w.texte.slice(vorTexte);
+    soll(neueTexte.some(t => t.startsWith("P|") && JSON.parse(t.slice(2))[0] === "hall@4"), "Pad losgelassen: gespeichert");
+    soll(w.Z.padSeite === 0 && !w.werte["[AutoDJ],enabled"], "PAD als Griff benutzt: keine Seite weiter, kein Auto-DJ");
+    w.taste(N.ALT, true); w.taste(N.PAD, true); w.zeit(50); w.taste(N.F2, true); w.dreh(1, 1); w.taste(N.F2, false);
+    w.taste(N.PAD, false); w.taste(N.ALT, false); w.zeit(50);
+    soll(!w.werte["[AutoDJ],enabled"] && w.Z.padBelegung[5] !== w.Z.PAD_STANDARD[5], "ALT + PAD + F2: stellt ALT + F2 ein, Auto-DJ bleibt aus");
+    w.Z.padBelegung[5] = w.Z.PAD_STANDARD[5];
+    w.tippe(N.PAD);
+    soll(w.Z.padSeite === 1, "PAD kurz: nächste Seite");
+    w.tippe(N.PAD); w.tippe(N.PAD);
+    w.taste(N.ALT, true); w.tippe(N.PAD); w.taste(N.ALT, false);
+    soll(w.werte["[AutoDJ],enabled"] === 1, "ALT + PAD kurz: Auto-DJ");
+    w.taste(N.ALT, true); w.tippe(N.PAD); w.taste(N.ALT, false);
+    // Hall auf den Gesang: bei Stem-Titel nur die Spur, sonst der ganze Titel
+    w.werte["[Channel1],stem_count"] = 4;
+    w.taste(N.F1, true); w.zeit(200);
+    soll(w.werte["[EffectRack1_EffectUnit4],group_[Channel1_Stem4]_enable"] === 1 && !w.werte["[EffectRack1_EffectUnit4],group_[Channel1]_enable"],
+        "Hall@Gesang auf Stem-Titel: nur die Gesangsspur geht in den Hall");
+    w.taste(N.F1, false); w.zeit(100);
+    w.Z.padBelegung[0] = "bassweg@4";
+    w.taste(N.F1, true); w.zeit(100);
+    soll(w.werte["[Channel1_Stem4],mute"] === 1 && !kills().length, "Bass weg@Gesang: Gesang stumm, Equalizer bleibt");
+    w.taste(N.F1, false); w.zeit(100);
+    soll(!w.werte["[Channel1_Stem4],mute"], "… loslassen: Gesang wieder da");
+    w.Z.padBelegung[0] = "hall@4";
+    w.taste(N.F1, true); w.zeit(200);
+    w.werte["[Channel1],stem_count"] = 0;
+    w.taste(N.F1, false); w.zeit(100);
+    w.taste(N.F1, true); w.zeit(200);
+    soll(w.werte["[EffectRack1_EffectUnit4],group_[Channel1]_enable"] === 1 && !w.werte["[EffectRack1_EffectUnit4],group_[Channel1_Stem4]_enable"],
+        "Hall@Gesang ohne Stems: ganzer Titel, Spur-Schaltung gelöst");
+    w.taste(N.F1, false); w.zeit(10000);
+    // Stille: sofort weg, zurück genau auf dem nächsten Schlag
+    w.Z.padBelegung[0] = "stille";
+    w.werte["[Channel1],beat_distance"] = 0.5;
+    w.taste(N.F1, true); w.zeit(100);
+    soll(kills().length === 3, "Stille: sofort alles weg");
+    w.taste(N.F1, false); w.zeit(100);
+    soll(kills().length === 3, "losgelassen: noch still bis zum Schlag");
+    w.zeit(300);
+    soll(!kills().length, "… auf dem Schlag wieder da");
+    w.taste(N.F1, true); w.taste(N.F1, false); w.zeit(50); w.taste(N.F1, true); w.zeit(1000); w.taste(N.F1, false); w.zeit(1000);
+    soll(!kills().length, "Stille schnell zweimal: am Ende nichts mehr weg");
+    w.Z.padBelegung[0] = "stotter";
     // Echo: Titel bleibt voll (Trocken + Effekt), klingt nach dem Loslassen aus
     w.Z.padBelegung[1] = "echo";
     w.taste(N.F2, true); w.zeit(200);

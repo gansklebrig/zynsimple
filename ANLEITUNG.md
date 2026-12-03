@@ -73,6 +73,28 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 7.6 – Pads einstellen mit PAD, Effekte auf einzelne Spuren, Flächen und harte Breaks
+
+- **Pad halten + Drehregler = der Regler tut ganz normal seine Arbeit.** Vorher schaltete jeder Regler, solange ein
+  Pad gehalten wurde, den Effekt des Pads durch – jetzt kann man z. B. bei gehaltenem Wirbel den Filter drehen.
+- **Pads einstellen: PAD halten**, dazu ein Pad (F1–F4) halten – mit ALT dazu die Pads ALT + F1–F4.
+  **Regler 1 = Effekt, Regler 2 = Spur.** Dabei klingt nichts; Pad loslassen = gespeichert.
+  **PAD kurz** = nächste Pad-Seite wie bisher, **ALT + PAD kurz** = Auto-DJ (nur noch beim kurzen Tippen – mit PAD
+  als Griff schaltet sich Auto-DJ nie aus Versehen ein).
+- **Effekte nur auf eine Spur** (bei Stem-Titeln): Jedes Pad kann auf den ganzen Titel oder nur auf Drums, Bass,
+  Melodie oder Gesang wirken – z. B. Hall nur auf den Gesang, Echo-Ausstieg nur mit den Drums, Tauchen nur auf die
+  Melodie. „Weg“-Effekte (Bass weg, Break, Stille) schalten dann genau diese Spur stumm. Ist der Titel kein
+  Stem-Titel, wirkt das Pad auf den ganzen Titel. Stotter, Wirbel, Bremse, Spinback und Rückwärts gehen immer aufs
+  ganze Deck. Auch im Menü: ☰ → Pad-Effekte → Pad antippen → oben „Spur: …“.
+- **Neue Flächen** (Seite 2): **Eis** friert den letzten Schlag als Hall-Fläche ein, der Titel ist weg, solange du
+  hältst · **Weltraum** langes Echo in großem Hall · **Wolke** großer Hall durch einen langsamen Phaser. Dazu Ferne,
+  Dub-Echo, Gate, Strudel, Phaser.
+- **Neue harte Breaks** (Seite 3): **Stille** – sofort alles weg, beim Loslassen genau auf dem nächsten Schlag wieder
+  da · **Bass-Schnitt** – dasselbe nur mit dem Bass · **Gate hart** im Sechzehntel-Takt. Dazu Echo-Ausstieg, Aufbau,
+  Break, Rückwärts, Spinback.
+- Die Pad-Seiten heißen jetzt **Live · Flächen · Breaks**. Eigene Belegungen bleiben; „↺ Standard“ unter
+  ☰ → Pad-Effekte holt die neue Werks-Belegung.
+
 ## Neu in Version 7.5 – Playlist als Titelliste (Set-Auswahl)
 
 Im DJ-Pult: ☰ → **♫ Playlist wählen**. Oben schaltest du zwischen
@@ -824,7 +846,7 @@ gerade laufen (beide, wenn beide laufen). Vorher lagen dort die Sampler, die mei
 - **Zur Auswahl:** Stotter, Stotter schnell, Wirbel, Schleife 1 Schlag, Echo, Dub-Echo, Echo-Ausstieg, Hall, Ferne,
   Aufbau, Tauchen, Steigen, Bass weg, Break (nur noch Höhen), Gate, Strudel (Flanger), Phaser, Zerre, Bitcrusher,
   Tremolo, Autopan, Rückwärts, Bandbremse, Spinback.
-- **Umbelegen, ohne das Pult zu verlassen:** Pad halten und einen Drehregler drehen – bleibt man kurz stehen, hört man den neuen Effekt,
+- **Umbelegen, ohne das Pult zu verlassen:** PAD halten, Pad halten und Regler 1 drehen (Regler 2 = Spur),
   loslassen = gespeichert. Oder **☰ → „Pad-Effekte“**: die acht Pads wie am Gerät angeordnet, antippen = Effekt wählen,
   „↺ Standard“ setzt alles zurück. Gilt sofort, ohne Neustart.
 - **Tastenlicht:** Stotter/Bremse rot, Klang-Effekte gold, Filter/Bass gelb, gehaltenes Pad grün, freies Pad aus.

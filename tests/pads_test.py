@@ -37,6 +37,9 @@ pruef("Speichern prüft: Unbekanntes → Standard, frei bleibt frei, Rest aufgef
       pads.laden() == ["hall", "echo", "", "bremse"] + pads.STANDARD[4:])
 open(pads.DATEI, "w").write(json.dumps(["bremse"] * 8))
 pruef("alte Belegung (8 Pads) = Seite 1, Seiten 2 und 3 ab Werk", pads.laden() == ["bremse"] * 8 + pads.STANDARD[8:])
+pruef("Spur: „hall@4“ bleibt, Unsinn wird zum ganzen Titel", pads.pruefen(["hall@4", "stotter@2", "echo@9", "gibts@1"])[:4]
+      == ["hall@4", "stotter", "echo", pads.STANDARD[3]])
+pruef("Spur-Name", pads.name("hall@4") == "Hall · Gesang" and pads.name("") == "frei")
 pruef("Tastenname mit Seite", pads.tastenname(23) == "Seite 3 · ALT + F4" and pads.tastenname(11) == "Seite 2 · F4")
 m = pads.fuer_mixxx()
 pruef("für Mixxx: Belegung und Liste (Kennung, Name)", m["pads"] == pads.laden() and m["padListe"][0] == ["stotter", "Stotter"])
@@ -63,9 +66,11 @@ ZynV5._taste(F1, false);
 r.push(werte["[Channel1]beatlooproll_0.125_activate"] === 0);
 ZynV5._taste(F2, true);
 r.push(werte["[EffectRack1_EffectUnit4_Effect2]loaded_effect"] === 3 && werte["[EffectRack1_EffectUnit4_Effect2]enabled"] === 1);
-ZynV5._regler(1, 1);                          // Pad halten + drehen → nächster Effekt (Kennung nach „hall“)
-var neu = ZynV5.padBelegung[1];
 ZynV5._taste(F2, false);
+ZynV5._taste(ZynV5.N.PAD, true); ZynV5._taste(F2, true);
+ZynV5._regler(1, 1);                          // PAD halten + Pad halten + Regler 1 → nächster Effekt (Kennung nach „hall“)
+var neu = ZynV5.padBelegung[1];
+ZynV5._taste(F2, false); ZynV5._taste(ZynV5.N.PAD, false);
 r.push(neu !== "hall" && werte["[EffectRack1_EffectUnit4_Effect2]parameter4"] === 0);   // Hall klingt aus, nimmt nichts Neues mehr auf
 r.push(gesendet.some(function(s) { return s.indexOf("P|") === 0 && JSON.parse(s.slice(2))[1] === neu; }));
 ZynV5._taste(F4, true); r.push(werte["brake1"] === 1); ZynV5._taste(F4, false); r.push(werte["brake1"] === 0);

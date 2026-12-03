@@ -458,7 +458,7 @@ STANDARD = {
                 "szene4": "ALT + F4", "effekte": "MIXER", "apps": "CTRL", "menue": "MENU"},
     "dj": {"playA": "PLAY", "playB": "ALT + PLAY", "tap": "METRONOM", "syncA": "ALT + METRONOM", "ladenA": "◀",
            "ladenB": "▶", "laden": "SEL", "hoch": "▲", "runter": "▼", "sterne_plus": "ALT + ▲", "sterne_minus": "ALT + ▼",
-           "liste": "ZS3", "uebergang": "MIXER", "autodj": "ALT + PAD", "vorhoeren": "CTRL kurz", "padseite": "PAD",
+           "liste": "ZS3", "uebergang": "MIXER", "autodj": "ALT + PAD kurz", "vorhoeren": "CTRL kurz", "padseite": "PAD kurz",
            "ebene_vor": "ALT + MIXER", "aufnahme": "REC", "panik": "STOP"},
 }
 

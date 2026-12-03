@@ -671,18 +671,29 @@ class Menue:
             i = seite * 8 + j
             x0, yy = 12 + (j % 4) * cw, y0 + (j // 4) * rh
             self.kachel(x0 + 4, yy + 4, x0 + cw - 4, yy + rh - 4, f"pad:{i}",
-                        pads.NAMEN.get(bel[i], bel[i]) if bel[i] else "frei", pads.TASTEN[j], GOLD if bel[i] else None, bool(bel[i]))
+                        pads.name(bel[i]), pads.TASTEN[j], GOLD if bel[i] else None, bool(bel[i]))
         cv.create_text(18, H - 26, anchor="w", font=(SCHRIFT, 9), fill=TX2, width=W - 36,
-                       text="Ebene Mischen: Pad halten = Effekt an, loslassen = aus · PAD = nächste Seite. "
-                            "Umbelegen am Gerät: Pad halten und einen Drehregler drehen – loslassen = gespeichert.")
+                       text="Ebene Mischen: Pad halten = Effekt an, loslassen = aus · PAD kurz = nächste Seite. "
+                            "Am Gerät einstellen: PAD halten + Pad halten, Regler 1 = Effekt, Regler 2 = Spur (Stem-Titel).")
+
+    def pads_senden(self, bel):
+        """Belegung gleich in Mixxx übernehmen – kein Neustart nötig (116 Pad, 117 Effekt, 125 Spur)."""
+        import pads
+        for nr, k in enumerate(bel):
+            kennung, spur = pads.teilen(k)
+            an_mixxx(116, nr)
+            an_mixxx(117, pads.IDS.index(kennung))
+            an_mixxx(125, spur)
 
     def zeichnen_padwahl(self):
         import pads
         cv, W, H = self.cv, self.W, self.H
         i = self.pad_wahl
-        jetzt = pads.laden()[i]
+        jetzt, spur = pads.teilen(pads.laden()[i])
         cv.create_text(18, 26, anchor="w", text=f"{pads.tastenname(i)}: welcher Effekt?", font=(SCHRIFT, 16, "bold"), fill=GOLD)
         self.kachel(W - 170, 8, W - 12, 46, "pads", "← Zurück", None, GOLD)
+        if jetzt not in pads.NUR_GANZ:              # Spur: nur bei Stem-Titeln, sonst wirkt das Pad auf den ganzen Titel
+            self.kachel(W - 380, 8, W - 178, 46, "pspur", "Spur: " + pads.SPUREN[spur], None, GOLD if spur else None, bool(spur))
         n = len(pads.EFFEKTE)
         sp = 4 if n <= 20 else 5
         zeilen = (n + sp - 1) // sp
@@ -1421,6 +1432,13 @@ class Menue:
             self.seite = "padwahl"
             self.fokus = 0
             self.zeichnen()
+        elif key == "pspur":                     # Spur des Pads weiterschalten (ganzer Titel → Drums → … → Gesang)
+            import pads
+            bel = pads.laden()
+            k, sp = pads.teilen(bel[self.pad_wahl])
+            bel[self.pad_wahl] = pads.verbinden(k, (sp + 1) % len(pads.SPUREN))
+            self.pads_senden(pads.speichern(bel))
+            self.zeichnen()
         elif key.startswith("pw:") or key == "preset":
             import pads
             bel = pads.laden()
@@ -1433,11 +1451,8 @@ class Menue:
                 self.scharf = {}
                 bel = list(pads.STANDARD)
             else:
-                bel[self.pad_wahl] = pads.EFFEKTE[int(key[3:])][0]
-            bel = pads.speichern(bel)
-            for nr, k in enumerate(bel):              # gleich in Mixxx übernehmen – kein Neustart nötig
-                an_mixxx(116, nr)
-                an_mixxx(117, pads.IDS.index(k))
+                bel[self.pad_wahl] = pads.verbinden(pads.EFFEKTE[int(key[3:])][0], pads.teilen(bel[self.pad_wahl])[1])
+            self.pads_senden(pads.speichern(bel))
             self.seite = "pads"
             self.fokus = 0
             self.zeichnen()

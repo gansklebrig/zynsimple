@@ -423,6 +423,13 @@
         <group>[Master]</group>
         <key>ZynV5.befehl</key>
         <status>0xB0</status>
+        <midino>0x7D</midino>
+        <options><script-binding/></options>
+      </control>
+      <control>
+        <group>[Master]</group>
+        <key>ZynV5.befehl</key>
+        <status>0xB0</status>
         <midino>0x6E</midino>
         <options><script-binding/></options>
       </control>

@@ -28,11 +28,17 @@ EFFEKTE = [
     ("hall", "Hall", "großer Hall, der Titel bleibt voll – klingt aus"),
     ("ferne", "Ferne", "weit weg: dumpf und viel Hall, klingt lange nach"),
     ("aufbau", "Aufbau", "Rauschen und Hochpass steigen 4 Takte – loslassen = Drop"),
+    ("eis", "Eis", "friert den letzten Schlag als Hall-Fläche ein, der Titel ist weg"),
+    ("weltraum", "Weltraum", "langes Echo in großem Hall – schwebt, klingt lange nach"),
+    ("wolke", "Wolke", "großer Hall durch einen langsamen Phaser – eine wabernde Fläche"),
     ("tauchen", "Tauchen", "Filter geht langsam zu (wird dumpf)"),
     ("steigen", "Steigen", "Filter geht langsam auf (wird dünn)"),
     ("bassweg", "Bass weg", "Tiefen aus, solange gehalten"),
+    ("stille", "Stille", "sofort ganz weg – loslassen = genau auf dem nächsten Schlag wieder da"),
+    ("bass1", "Bass-Schnitt", "Bass sofort weg – kommt genau auf dem nächsten Schlag zurück"),
     ("break", "Break", "Tiefen und Mitten aus – nur noch Höhen"),
     ("gate", "Gate", "hackt den Klang im Achtel-Takt an und aus"),
+    ("gate16", "Gate hart", "hackt im Sechzehntel-Takt – hart und schnell"),
     ("flanger", "Strudel", "Flanger"),
     ("phaser", "Phaser", "Phaser"),
     ("zerre", "Zerre", "Verzerrung"),
@@ -46,10 +52,31 @@ EFFEKTE = [
 ]
 IDS = [e[0] for e in EFFEKTE]
 NAMEN = {e[0]: e[1] for e in EFFEKTE}
-SEITEN = ["Live", "Klang", "Band"]
+SEITEN = ["Live", "Flächen", "Breaks"]
+# Ein Pad kann nur auf eine Spur eines Stem-Titels wirken: Belegung „hall@4“ = Hall nur auf den Gesang
+SPUREN = ["ganzer Titel", "Drums", "Bass", "Melodie", "Gesang"]
+NUR_GANZ = ("stotter", "stotter16", "wirbel", "roll1", "rueck", "bremse", "spinback", "")   # wirken immer aufs ganze Deck
+
+
+def teilen(k):
+    """„hall@4“ → ("hall", 4) · „hall“ → ("hall", 0)"""
+    if isinstance(k, str) and "@" in k:
+        i, _, sp = k.partition("@")
+        return i, int(sp) if sp.isdigit() and 1 <= int(sp) <= 4 else 0
+    return k, 0
+
+
+def verbinden(i, spur):
+    return f"{i}@{spur}" if i and spur and i not in NUR_GANZ else i
+
+
+def name(k):
+    i, sp = teilen(k)
+    n = NAMEN.get(i, i) if i else "frei"
+    return f"{n} · {SPUREN[sp]}" if sp else n
 STANDARD = ["stotter", "echo", "hall", "bremse", "wirbel", "tauchen", "steigen", "bassweg",          # Seite 1 Live
-            "flanger", "phaser", "gate", "ferne", "dubecho", "zerre", "bitcrusher", "autopan",      # Seite 2 Klang
-            "echoraus", "aufbau", "break", "rueck", "roll1", "stotter16", "spinback", "tremolo"]   # Seite 3 Band
+            "eis", "weltraum", "wolke", "ferne", "dubecho", "gate", "flanger", "phaser",           # Seite 2 Flächen
+            "stille", "bass1", "echoraus", "aufbau", "gate16", "break", "rueck", "spinback"]      # Seite 3 Breaks
 ANZAHL = len(STANDARD)
 TASTEN = ["F1", "F2", "F3", "F4", "ALT + F1", "ALT + F2", "ALT + F3", "ALT + F4"]
 
@@ -64,8 +91,9 @@ def pruefen(liste):
     erg = list(STANDARD)
     if isinstance(liste, list):
         for i, k in enumerate(liste[:ANZAHL]):
-            if isinstance(k, str) and k in IDS:
-                erg[i] = k
+            kennung, spur = teilen(k)
+            if isinstance(kennung, str) and kennung in IDS:
+                erg[i] = verbinden(kennung, spur)
     return erg
 
 
