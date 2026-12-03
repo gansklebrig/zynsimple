@@ -192,15 +192,16 @@ def mixxx_laeuft():
         return True
 
 
-def db_verbinden(pfad, schreiben=False, zeitgrenze=5.0, mixxx_pruefen=None):
+def db_verbinden(pfad, schreiben=False, zeitgrenze=5.0, mixxx_pruefen=None, fabrik=sqlite3.Connection):
     """sqlite3-Verbindung mit Zeitgrenze. Lesend: nur lesend geöffnet. Schreibend: verweigert (MixxxLaeuft), solange
-    Mixxx läuft. mixxx_pruefen: eigene Prüf-Funktion (z. B. in Tests umgestellt); Vorgabe mixxx_laeuft()."""
+    Mixxx läuft. mixxx_pruefen: eigene Prüf-Funktion (z. B. in Tests umgestellt); Vorgabe mixxx_laeuft().
+    fabrik: eigene Unterklasse von sqlite3.Connection (z. B. um „gesperrt“ mitzuzählen)."""
     if schreiben:
         if (mixxx_pruefen or mixxx_laeuft)():
             raise MixxxLaeuft()
-        con = sqlite3.connect(pfad, timeout=zeitgrenze)
+        con = sqlite3.connect(pfad, timeout=zeitgrenze, factory=fabrik)
     else:
-        con = sqlite3.connect(f"file:{pfad}?mode=ro", uri=True, timeout=zeitgrenze)
+        con = sqlite3.connect(f"file:{pfad}?mode=ro", uri=True, timeout=zeitgrenze, factory=fabrik)
     try:
         con.execute(f"PRAGMA busy_timeout = {int(max(0.0, float(zeitgrenze)) * 1000)}")
     except sqlite3.Error:

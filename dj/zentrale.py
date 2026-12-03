@@ -71,6 +71,7 @@ TAG_FELDER = {"title": str, "artist": str, "album": str, "genre": str, "year": s
 KEY_TEXT = ["", "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B",
             "Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm"]
 _lock = threading.Lock()
+BIB_BESETZT = "Die DJ-Bibliothek ist gerade belegt – gleich nochmal versuchen"
 DB_ZEITGRENZE = 3.0          # so lange wartet ein Zugriff auf die Mixxx-Bibliothek höchstens, wenn sie gesperrt ist
 
 
@@ -92,6 +93,40 @@ def _ver(v):
 
 
 # ---------------------------------------------------------------------------------------------
+# Werkzeuge, die hängen können (systemctl, vcgencmd, pgrep, nmcli, tailscale …): im Hintergrund fragen
+# ---------------------------------------------------------------------------------------------
+_frisch_stand = {}
+_frisch_lock = threading.Lock()
+
+
+def _frisch(name, funktion, alter=2.0, warten=1.5, sonst=None):
+    """Ergebnis von funktion(), höchstens `alter` Sekunden alt. Die Abfrage läuft in einem eigenen Faden; ist sie nach
+    `warten` Sekunden nicht fertig (Werkzeug hängt), kommt sofort der letzte bekannte Wert – oder `sonst`. So wartet eine
+    Antwort der Zentrale nie auf ein hängendes Programm, und es läuft je Abfrage höchstens ein Faden."""
+    jetzt = time.monotonic()
+    with _frisch_lock:
+        e = _frisch_stand.setdefault(name, {"wert": sonst, "t": -1e9, "faden": None, "da": False})
+        if e["da"] and jetzt - e["t"] < alter:
+            return e["wert"]
+        f = e["faden"]
+        if f is not None and f.is_alive() and e["da"]:
+            return e["wert"]                          # fragt schon (hängt?) – nicht nochmal warten, letzter Stand
+        if f is None or not f.is_alive():
+            def lauf():  # hintergrund
+                try:
+                    w = funktion()
+                except Exception:
+                    w = sonst if not e["da"] else e["wert"]
+                with _frisch_lock:
+                    e.update(wert=w, t=time.monotonic(), da=True)
+            f = e["faden"] = threading.Thread(target=lauf, daemon=True, name="zentrale-" + name)
+            f.start()
+    f.join(warten)
+    with _frisch_lock:
+        return e["wert"] if e["da"] else sonst
+
+
+# ---------------------------------------------------------------------------------------------
 # Zustand
 # ---------------------------------------------------------------------------------------------
 def _aktiv(dienst):
@@ -102,6 +137,16 @@ def _aktiv(dienst):
 
 
 def modus():
+    """Was läuft gerade? (systemctl im Hintergrund – hängt es, gilt der letzte bekannte Stand)"""
+    return _frisch("modus", _modus_jetzt, alter=2.0, warten=1.5, sonst="wechselt")
+
+
+def _mixxx_anzeige(warten=1.0):
+    """Nur für die Anzeige: läuft Mixxx? (Schreib-Schutz fragt immer frisch – sicher_schreiben.mixxx_laeuft)"""
+    return _frisch("mixxx", lambda: speicher._mixxx_laeuft(), alter=2.0, warten=warten, sonst=True)
+
+
+def _modus_jetzt():
     if _aktiv("zynsimple-dj"):
         return "dj"
     if _aktiv("imres-buehne"):
@@ -148,16 +193,24 @@ def geraet():
         d["ram_frei_mb"] = int(m.get("MemAvailable", 0)) // 1024
     except ValueError:
         pass
-    try:
-        out = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=3).stdout
-        d["strom_schwach"] = bool(int(out.strip().split("=")[1], 16) & 0x50005)
-    except Exception:
-        pass
+    schwach = _frisch("strom", _strom_schwach, alter=30.0, warten=0.5)
+    if schwach is not None:
+        d["strom_schwach"] = schwach
     d["name"] = socket.gethostname()
     return d
 
 
+def _strom_schwach():
+    try:
+        out = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=3).stdout
+        return bool(int(out.strip().split("=")[1], 16) & 0x50005)
+    except Exception:
+        return None
+
+
 def status():
+    _frisch("strom", _strom_schwach, alter=30.0, warten=0)          # alle Werkzeug-Fragen gleichzeitig anstoßen
+    _mixxx_anzeige(warten=0)
     m = modus()
     d = {"version": version(), "modus": m, "zeit": int(time.time()), "geraet": geraet()}
     try:
@@ -193,7 +246,7 @@ def status():
     except OSError:
         d["nacht_aus"] = ""
     d["ton"] = _lesen(TON) if m == "dj" else ""
-    d["mixxx"] = speicher._mixxx_laeuft()
+    d["mixxx"] = _mixxx_anzeige()
     try:
         d["warteschlange_stems"] = len(stems_liste.lesen()) + \
             sum(1 for _, _, fs in os.walk(EINGANG) for f in fs if f.lower().endswith(ENDUNGEN))
@@ -252,12 +305,29 @@ def _alle_dateien():
     return out
 
 
+_db_besetzt = {"bis": 0.0}
+
+
+class _BibVerbindung(sqlite3.Connection):
+    """Merkt sich, wenn die Bibliothek gesperrt war: die nächsten Zugriffe warten dann nur kurz (sonst summierten sich
+    mehrere Abfragen einer Seite auf je DB_ZEITGRENZE Sekunden)."""
+
+    def execute(self, *a, **k):
+        try:
+            return super().execute(*a, **k)
+        except sqlite3.OperationalError as e:
+            if "locked" in str(e) or "busy" in str(e):
+                _db_besetzt["bis"] = time.monotonic() + 10
+            raise
+
+
 def _db(rw=False):
     """Mixxx-Bibliothek. Schreibend: verweigert (sicher.MixxxLaeuft), solange das DJ-Pult läuft."""
     if not os.path.exists(DB):
         return None
-    return sicher.db_verbinden(DB, schreiben=rw, zeitgrenze=DB_ZEITGRENZE,
-                               mixxx_pruefen=lambda: speicher._mixxx_laeuft())
+    zeit = 0.3 if time.monotonic() < _db_besetzt["bis"] else DB_ZEITGRENZE
+    return sicher.db_verbinden(DB, schreiben=rw, zeitgrenze=zeit, mixxx_pruefen=lambda: speicher._mixxx_laeuft(),
+                               fabrik=_BibVerbindung)
 
 
 def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste="", playlist=""):
@@ -345,7 +415,7 @@ def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste="", playli
         wl = w.lower()
         alle = [t for t in alle if wl in " ".join(str(t[k]) for k in ("artist", "title", "album", "genre", "pfad")).lower()]
     gesamt = len(alle)
-    return {"titel": alle[int(start):int(start) + int(limit)], "gesamt": gesamt, "mixxx": speicher._mixxx_laeuft(), "ohne_datei": geister,
+    return {"titel": alle[int(start):int(start) + int(limit)], "gesamt": gesamt, "mixxx": _mixxx_anzeige(), "ohne_datei": geister,
             "ordner": ordner_liste(), "kisten": kisten(), "playlists": playlists()}
 
 
@@ -1088,7 +1158,7 @@ _dup = {"faden": None, "stand": {}}
 def duplikate_stand():
     laeuft = _dup["faden"] is not None and _dup["faden"].is_alive()
     erg = None if laeuft else duplikate.letztes()
-    return {"laeuft": laeuft, "stand": _dup["stand"], "ergebnis": erg, "mixxx": speicher._mixxx_laeuft()}
+    return {"laeuft": laeuft, "stand": _dup["stand"], "ergebnis": erg, "mixxx": _mixxx_anzeige()}
 
 
 def duplikate_befehl(d):
@@ -2253,7 +2323,7 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/stems/pc/datei":
                 return self.datei_senden(stems_pc.stem_pfad(q.get("name", [""])[0]))
             if p == "/api/wlan":
-                return self.antwort(200, wlan.stand(q.get("suchen", [""])[0] == "1"))
+                return self.antwort(200, wlan_stand(q.get("suchen", [""])[0] == "1"))
             if p == "/api/duplikate":
                 return self.antwort(200, duplikate_stand())
             if p == "/api/musik":
@@ -2306,6 +2376,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.antwort(404, {"fehler": "nicht gefunden"})
         except (ValueError, RuntimeError) as e:
             return self.antwort(400, {"fehler": str(e)})
+        except sqlite3.OperationalError as e:
+            if "locked" in str(e) or "busy" in str(e):
+                return self.antwort(503, {"fehler": BIB_BESETZT})
+            return self.antwort(500, {"fehler": f"{type(e).__name__}: {e}"})
         except Exception as e:
             return self.antwort(500, {"fehler": f"{type(e).__name__}: {e}"})
 
@@ -2408,6 +2482,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.antwort(404, {"fehler": "nicht gefunden"})
         except (ValueError, RuntimeError, KeyError) as e:
             return self.antwort(400, {"fehler": str(e)})
+        except sqlite3.OperationalError as e:
+            if "locked" in str(e) or "busy" in str(e):
+                return self.antwort(503, {"fehler": BIB_BESETZT})
+            return self.antwort(500, {"fehler": f"{type(e).__name__}: {e}"})
         except Exception as e:
             return self.antwort(500, {"fehler": f"{type(e).__name__}: {e}"})
 
@@ -2578,8 +2656,35 @@ def usb_befehl(d):
 # ---------------------------------------------------------------------------------------------
 # Fernzugriff (dj/fern.py): Seite „Fernzugriff“ und der Eingang für draußen
 # ---------------------------------------------------------------------------------------------
+def _fern_ersatz():
+    """Wenn tailscale nicht antwortet: was ohne tailscale bekannt ist."""
+    d = {"installiert": False, "einstellung": {}, "konten": [], "sitzungen": [], "protokoll": [], "auftritt": False,
+         "einrichten": False, "schritt": "", "fehler": "Tailscale antwortet gerade nicht – gleich nochmal versuchen",
+         "freischalt_url": "", "anmelde_url": "", "zustand": "fehlt", "adresse": "", "offen": False, "soll_offen": False,
+         "ausgabe": [], "funnel_ausgabe": [], "funnel_wartet": False}
+    for k, f in (("einstellung", fern.einstellung), ("konten", fern.konten), ("sitzungen", fern.sitzungen),
+                 ("protokoll", fern.protokoll_lesen), ("soll_offen", fern.soll_offen)):
+        try:
+            d[k] = f()
+        except Exception:
+            pass
+    d["auftritt"] = os.path.exists(fern.AUFTRITT)
+    return d
+
+
+def wlan_stand(suchen=False):
+    """wlan.stand im Hintergrund – hängt nmcli, kommt der letzte Stand bzw. ein Klartext statt eines Hängers."""
+    ersatz = {"da": False, "netze": [], "naehe": [], "grund": "Das WLAN-Programm (nmcli) antwortet gerade nicht – gleich nochmal versuchen"}
+    d = _frisch("wlan-suche" if suchen else "wlan", lambda: wlan.stand(suchen), alter=0, warten=4.0 if suchen else 2.5)
+    if d is None and suchen:
+        d = dict(_frisch("wlan", lambda: wlan.stand(False), alter=0, warten=0.5) or ersatz)
+        d["suche_fehler"] = "Die Suche dauert noch – gleich nochmal tippen"
+    return dict(d) if d is not None else ersatz
+
+
 def fern_stand(aussen=False):
-    d = fern.stand()
+    d = _frisch("fern", fern.stand, alter=0, warten=2.5)            # tailscale kann hängen
+    d = dict(d) if d is not None else _fern_ersatz()
     d["aussen"] = aussen
     if aussen:                                             # von draußen nicht nötig: wer wann von wo
         d["protokoll"] = d["protokoll"][:10]

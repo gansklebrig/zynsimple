@@ -56,6 +56,7 @@ jobs:
           python3 tests/lautheit_test.py
           python3 tests/sicher_schreiben_test.py
           python3 tests/haenger_mischpult_test.py
+          python3 tests/haenger_dienste_test.py
 
   stabil:
     # grün auf main → diese Version bekommen jetzt auch alle im Update-Kanal „Stabil“

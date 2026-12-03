@@ -103,15 +103,9 @@ def _alte_versionen():
 def _system_reste():
     """apt-Downloads und das System-Protokoll (beides wird nicht gebraucht)"""
     apt, _ = _groesse_von("/var/cache/apt/archives")
-    journal = 0
-    try:
-        out = subprocess.run(["journalctl", "--disk-usage"], capture_output=True, text=True, timeout=5).stdout
-        import re
-        m = re.search(r"([\d.]+)\s*([KMGT])", out)
-        if m:
-            journal = int(float(m.group(1)) * {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}[m.group(2)])
-    except Exception:
-        pass
+    # Größe des System-Protokolls direkt aus seinen Ordnern (wie „journalctl --disk-usage“, aber ohne auf
+    # ein Programm zu warten, das hängen kann)
+    journal = sum(_groesse_von(p)[0] for p in ("/var/log/journal", "/run/log/journal") if os.path.isdir(p))
     # vom Protokoll bleiben 64 MB stehen
     return apt + max(0, journal - (64 << 20))
 
@@ -119,10 +113,17 @@ def _system_reste():
 def _bau_reste():
     """Reste vom Einbau/Selbstbau von Mixxx 2.6 und Zwischenspeicher, die nichts mehr tun (oft mehrere GB).
     Nicht, solange gerade eingebaut wird (Sperrdatei belegt)."""
-    try:
-        if subprocess.run(["flock", "-n", "/run/zynsimple-mixxx26.lock", "true"], timeout=5).returncode != 0:
+    try:                                  # wie „flock -n“, nur ohne fremdes Programm (kann nicht hängen)
+        import fcntl
+        fd = os.open("/run/zynsimple-mixxx26.lock", os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
             return []
-    except Exception:
+        finally:
+            os.close(fd)
+    except OSError:
         pass
     kandidaten = [os.path.join(DJ, ".mixxx-quelle"), os.path.join(DJ, ".mixxx26-paket"), "/opt/mixxx-2.6.alt",
                   "/opt/mixxx-2.6.neu", "/root/.cache/pip"]
