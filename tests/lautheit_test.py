@@ -133,7 +133,9 @@ pruef("Faktor wie Mixxx: −18 LUFS → 1, −12 LUFS → ½ (−6 dB)",
 con = sqlite3.connect(an.DB)
 con.executescript("CREATE TABLE track_locations (id INTEGER PRIMARY KEY, location TEXT, fs_deleted INTEGER DEFAULT 0);"
                   "CREATE TABLE library (id INTEGER PRIMARY KEY, location INTEGER, duration REAL, bpm REAL, key_id INTEGER,"
-                  " key TEXT, replaygain REAL DEFAULT 0, mixxx_deleted INTEGER DEFAULT 0, datetime_added TEXT);")
+                  " key TEXT, replaygain REAL DEFAULT 0, mixxx_deleted INTEGER DEFAULT 0, datetime_added TEXT, samplerate INTEGER,"
+                  " beats BLOB, beats_version TEXT, beats_sub_version TEXT, bpm_lock INTEGER DEFAULT 0, keys BLOB,"
+                  " keys_version TEXT, keys_sub_version TEXT);")
 musik = os.path.join(T, "musik")
 os.makedirs(musik)
 for i, (bpm, key_id, rgw) in enumerate([(124, 5, 0), (124, 5, 0.7), (0, 5, 0.7)], 1):
@@ -142,14 +144,19 @@ for i, (bpm, key_id, rgw) in enumerate([(124, 5, 0), (124, 5, 0.7), (0, 5, 0.7)]
     con.execute("INSERT INTO track_locations (id, location) VALUES (?, ?)", (i, p))
     con.execute("INSERT INTO library (id, location, duration, bpm, key_id, replaygain, datetime_added) VALUES (?,?,?,?,?,?,?)",
                 (i, i, 200, bpm, key_id, rgw, f"2026-12-0{i}"))
+    if bpm:                                   # von Mixxx analysiert: Beatgrid und Tonart in Mixxx' Format (seit 7.9 zählt das)
+        con.execute("UPDATE library SET beats = ?, beats_version = ?, beats_sub_version = ?, keys = ?, keys_version = ?, "
+                    "keys_sub_version = ? WHERE id = ?", (an.ma.beats_blob(bpm, 500), an.ma.BEATS_VERSION, an.ma.BEATS_SUB_VERSION,
+                                                         an.ma.keys_blob(key_id, [[key_id, 0]]), an.ma.KEYS_VERSION,
+                                                         an.ma.KEYS_SUB_VERSION, i))
 con.commit()
 ohne = {e[0] for e in an.offene(con, {})}
 mit = {e[0]: e[6] for e in an.offene(con, {}, True)}
-pruef("ohne angleichen: nur fehlendes BPM/Tonart", ohne == {3})
+pruef("ohne angleichen: nur, was Mixxx noch analysieren müsste", ohne == {3})
 pruef("mit angleichen: auch Titel ohne Lautheit", mit == {1: True, 3: False})
 con.close()
-an.eintragen(1, None, None, 0.5)
-an.eintragen(2, None, None, 0.25)
+an.eintragen(1, {}, 0.5)
+an.eintragen(2, {}, 0.25)
 con = sqlite3.connect(an.DB)
 rgs = dict(con.execute("SELECT id, replaygain FROM library").fetchall())
 con.close()

@@ -89,6 +89,16 @@ js = open(os.path.join(HIER, "dj", "mixxx", "Zynthian-V5-ZynSimple.js"), encodin
 xml = open(os.path.join(HIER, "dj", "mixxx", "Zynthian-V5-ZynSimple.midi.xml"), encoding="utf-8").read()
 pruef("Mapping: CC 124 da (JS und XML)", "control === 124" in js and "<midino>0x7C</midino>" in xml)
 
+# --- Ansicht: beide Decks immer gleich breit (früher wurde das Deck mit einem Stem-Titel breit, das andere schrumpfte)
+import xml.etree.ElementTree as ET  # noqa: E402
+haut = ET.parse(os.path.join(HIER, "dj", "mixxx", "skin", "ZynSimple-Glut", "skin.xml")).getroot()
+for paar in (("PultDeck1", "PultDeck2"), ("Deck1", "Deck2")):
+    gr = [g for g in haut.iter("WidgetGroup") if g.findtext("ObjectName") in paar]
+    pruef(f"Ansicht {paar[0][:-1]}: Breite hängt nicht vom Inhalt ab, beide gleich",
+          len(gr) == 2 and all(g.findtext("SizePolicy", "").split(",")[0] == "i" for g in gr)
+          and gr[0].findtext("MinimumSize") == gr[1].findtext("MinimumSize")
+          and int(gr[0].findtext("MinimumSize").split(",")[0]) >= 4 * 54 + 16)      # vier Spur-Knöpfe passen
+
 # --- Tk-Attrappe
 class Wurzel:
     def __init__(self):

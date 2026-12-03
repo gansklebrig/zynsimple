@@ -73,6 +73,15 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 8.0 – Decks bleiben gleich breit
+
+- **Fehler behoben:** Lag auf einem Deck ein Stem-Titel und auf dem anderen ein normaler, wurde das Deck mit Stems
+  (wegen seiner vier Spur-Knöpfe) breiter und das andere schrumpfte zusammen – auch ein langer Titel konnte so ein
+  Deck aufblähen. Jetzt sind beide Decks immer gleich breit, in der Pult- und in der Listen-Ansicht, egal was geladen
+  ist. Die Spur-Knöpfe haben in beiden Decks immer Platz.
+- Der Test von 7.9 lief in der Zentrale-Prüfung noch mit einer alten Annahme (Lautheits-Test) – angepasst; die
+  BPM-/Tonart-Analyse von 7.9 kommt mit diesem Update aufs Gerät.
+
 ## Neu in Version 7.9 – BPM und Tonart genau wie im DJ-Pult (nichts springt mehr beim Laden)
 
 - **Bisher:** Die Hintergrund-/Nacht-Analyse schätzte das Tempo aus 90 Sekunden in der Mitte und trug nur die Zahl

@@ -195,8 +195,10 @@
                     <WidgetGroup>
                               <ObjectName>PultDeck1</ObjectName>
                               <Layout>vertical</Layout>
-                              <SizePolicy>me,min</SizePolicy>
-                              <MinimumSize>120,-1</MinimumSize>
+                              <!-- beide Decks immer gleich breit: Breite NICHT nach dem Inhalt (lange Titel, Spur-Knöpfe
+                                   eines Stem-Titels) – sonst wurde das Deck mit Stems breit und das andere schrumpfte -->
+                              <SizePolicy>i,min</SizePolicy>
+                              <MinimumSize>236,-1</MinimumSize>
           
                               <Children>
                                 <WidgetGroup><Layout>horizontal</Layout><SizePolicy>me,min</SizePolicy><Children>
@@ -334,8 +336,10 @@
                     <WidgetGroup>
                               <ObjectName>PultDeck2</ObjectName>
                               <Layout>vertical</Layout>
-                              <SizePolicy>me,min</SizePolicy>
-                              <MinimumSize>120,-1</MinimumSize>
+                              <!-- beide Decks immer gleich breit: Breite NICHT nach dem Inhalt (lange Titel, Spur-Knöpfe
+                                   eines Stem-Titels) – sonst wurde das Deck mit Stems breit und das andere schrumpfte -->
+                              <SizePolicy>i,min</SizePolicy>
+                              <MinimumSize>236,-1</MinimumSize>
           
                               <Children>
                                 <WidgetGroup><Layout>horizontal</Layout><SizePolicy>me,min</SizePolicy><Children>
@@ -444,7 +448,8 @@
                         <WidgetGroup>
                           <ObjectName>Deck1</ObjectName>
                           <Layout>vertical</Layout>
-                          <SizePolicy>me,min</SizePolicy>
+                          <SizePolicy>i,min</SizePolicy>
+                          <MinimumSize>236,-1</MinimumSize>
                           <Children>
                             <WidgetGroup>
                               <Layout>horizontal</Layout>
@@ -555,7 +560,8 @@
                         <WidgetGroup>
                           <ObjectName>Deck2</ObjectName>
                           <Layout>vertical</Layout>
-                          <SizePolicy>me,min</SizePolicy>
+                          <SizePolicy>i,min</SizePolicy>
+                          <MinimumSize>236,-1</MinimumSize>
                           <Children>
                             <WidgetGroup>
                               <Layout>horizontal</Layout>
