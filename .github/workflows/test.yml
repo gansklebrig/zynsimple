@@ -53,6 +53,7 @@ jobs:
           python3 tests/dj_einstellungen_test.py
           python3 tests/mixxx_analyse_test.py
           python3 tests/lautheit_test.py
+          python3 tests/sicher_schreiben_test.py
 
   stabil:
     # grün auf main → diese Version bekommen jetzt auch alle im Update-Kanal „Stabil“

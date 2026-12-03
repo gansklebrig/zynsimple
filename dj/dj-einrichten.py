@@ -25,6 +25,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dj_einstellungen  # noqa: E402
+import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 DATEN = os.environ.get("HOME", "/zynthian/zynthian-my-data/dj")
@@ -43,8 +44,7 @@ def log(*a):
 def einstellungen():
     s = {"tonart": "", "dj_auto_rec": False, "dj_clock": True, "dj_handpan_fx": False}
     try:
-        with open(ZS_JSON, encoding="utf-8") as f:
-            s.update(json.load(f))
+        s.update(sicher.json_lesen(ZS_JSON, {}))     # halb geschriebene Datei → letzte gute Fassung
     except Exception:
         pass
     # einstellungen.sh im DJ-Ordner überschreibt (z. B. DJ_SKIN=LateNight)
@@ -649,7 +649,7 @@ def bibliothek(ordner):
     if not os.path.exists(db):
         return
     try:
-        con = sqlite3.connect(db, timeout=5)
+        con = sicher.db_verbinden(db, schreiben=True)
         for o in ordner:
             con.execute("INSERT OR IGNORE INTO directories (directory) VALUES (?)", (o,))
         con.commit()
@@ -671,7 +671,7 @@ def passende_kiste(s):
         return
     wert = s.get("tonart") or ""
     try:
-        con = sqlite3.connect(db, timeout=5)
+        con = sicher.db_verbinden(db, schreiben=True)
         alt = con.execute("SELECT id FROM crates WHERE name LIKE 'Passt zur Handpan%'").fetchall()
         for (cid,) in alt:
             con.execute("DELETE FROM crate_tracks WHERE crate_id=?", (cid,))
@@ -700,7 +700,7 @@ def stem_kiste():
     if not os.path.exists(db):
         return
     try:
-        con = sqlite3.connect(db, timeout=5)
+        con = sicher.db_verbinden(db, schreiben=True)
         if not con.execute("SELECT id FROM crates WHERE name='Stems vorbereiten'").fetchone():
             con.execute("INSERT INTO crates (name, count, show, locked, autodj_source) VALUES ('Stems vorbereiten', 0, 1, 0, 0)")
         con.commit()
@@ -733,7 +733,7 @@ def playlist_kisten():
     db = os.path.join(MIXXX, "mixxxdb.sqlite")
     if not os.path.exists(db):
         return
-    con = sqlite3.connect(db, timeout=5)
+    con = sicher.db_verbinden(db, schreiben=True)
     try:
         pls = con.execute("SELECT id, name FROM Playlists WHERE hidden = 0 AND IFNULL(name, '') != ''").fetchall()
         soll = {PL_KISTE + n: pid for pid, n in pls}
@@ -764,7 +764,7 @@ def favoriten_kiste():
     if not os.path.exists(db):
         return
     try:
-        con = sqlite3.connect(db, timeout=5)
+        con = sicher.db_verbinden(db, schreiben=True)
         row = con.execute("SELECT id FROM crates WHERE name='★ Favoriten'").fetchone()
         cid = row[0] if row else con.execute(
             "INSERT INTO crates (name, count, show, locked, autodj_source) VALUES ('★ Favoriten', 0, 1, 0, 0)").lastrowid
@@ -798,12 +798,8 @@ def skin(data, s):
 
 def regler_belegung():
     """Eigene Belegung der Zynthian-Drehregler im DJ-Pult (Regler halten + drehen), vom DJ-Helfer gespeichert."""
-    try:
-        with open(os.path.join(DATEN, "regler.json"), encoding="utf-8") as f:
-            d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except Exception:
-        return {}
+    d = sicher.json_lesen(os.path.join(DATEN, "regler.json"), {})
+    return d if isinstance(d, dict) else {}
 
 
 def config_js(s):
@@ -872,8 +868,7 @@ def kombi_ids():
 def uebergang_takte():
     """Länge des Übergangs auf MIXER (4/8/16/32 Takte), vom DJ-Helfer gespeichert"""
     try:
-        with open(os.path.join(DATEN, "uebergang.json"), encoding="utf-8") as f:
-            t = int(json.load(f).get("takte", 8))
+        t = int(sicher.json_lesen(os.path.join(DATEN, "uebergang.json"), {}).get("takte", 8))
         return t if t in (4, 8, 16, 32) else 8
     except Exception:
         return 8
@@ -1168,7 +1163,7 @@ def breiten_nachziehen():
     db = os.path.join(MIXXX, "mixxxdb.sqlite")
     if os.path.exists(BREITEN_ERLEDIGT) or not os.path.exists(db):
         return
-    con = sqlite3.connect(db, timeout=5)
+    con = sicher.db_verbinden(db, schreiben=True)
     try:
         for name, wert in con.execute("SELECT name, value FROM settings WHERE name LIKE '%header_state_pb'").fetchall():
             try:
@@ -1193,7 +1188,7 @@ def spalten_einrichten():
             erledigt = set(json.load(f))
     except Exception:
         erledigt = set()
-    con = sqlite3.connect(db, timeout=5)
+    con = sicher.db_verbinden(db, schreiben=True)
     neu_erledigt = set(erledigt)
     try:
         da = {n for (n,) in con.execute("SELECT name FROM settings WHERE name LIKE '%header_state_pb'")}

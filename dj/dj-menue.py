@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tastenbelegung as tb  # noqa: E402
 import kombis  # noqa: E402
 import dj_einstellungen as dje  # noqa: E402
+import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 
 BEFEHL = "/usr/local/bin/zynsimple-dj"
 IMRES = "/usr/local/bin/imres-modus"
@@ -102,45 +103,42 @@ ZS_EINST = os.environ.get("ZS_EINST", "/zynthian/zynthian-my-data/zynsimple/zyns
 DECKS = "/run/zynsimple-decks.json"
 
 
+def _zs_einst():
+    d = sicher.json_lesen(ZS_EINST, {})              # halb geschriebene Datei → letzte gute Fassung
+    return d if isinstance(d, dict) else {}
+
+
 def handpan_an():
     try:
-        with open(ZS_EINST, encoding="utf-8") as f:
-            return bool(json.load(f).get("dj_handpan_fx", False))
+        return bool(_zs_einst().get("dj_handpan_fx", False))
     except Exception:
         return False
 
 
+def _zs_setzen(key, wert):
+    """Ein Feld in zynsimple.json setzen – unter Sperre frisch gelesen, damit nichts vom Mischpult/der Zentrale verloren
+    geht. Kurze Zeitgrenze: läuft im Tk-Faden."""
+    def aendern(d):
+        d = dict(d) if isinstance(d, dict) else {}
+        d[key] = wert
+        return d
+    sicher.json_aendern(ZS_EINST, aendern, {}, zeitgrenze=0.5, einrueckung=1)
+
+
 def handpan_setzen(an):
     """Handpan-Eingang (dieselbe Einstellung wie im Mischpult: Einstellungen → DJ-Pult)."""
-    try:
-        with open(ZS_EINST, encoding="utf-8") as f:
-            d = json.load(f)
-    except Exception:
-        d = {}
-    d["dj_handpan_fx"] = bool(an)
-    with open(ZS_EINST + ".neu", "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(ZS_EINST + ".neu", ZS_EINST)
+    _zs_setzen("dj_handpan_fx", bool(an))
 
 
 def ansicht():
     try:
-        with open(ZS_EINST, encoding="utf-8") as f:
-            return json.load(f).get("dj_ansicht", "pult")
+        return _zs_einst().get("dj_ansicht", "pult")
     except Exception:
         return "pult"
 
 
 def einstellung_setzen(key, wert):
-    try:
-        with open(ZS_EINST, encoding="utf-8") as f:
-            d = json.load(f)
-    except Exception:
-        d = {}
-    d[key] = wert
-    with open(ZS_EINST + ".neu", "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(ZS_EINST + ".neu", ZS_EINST)
+    _zs_setzen(key, wert)
 
 
 NACHT = "/zynthian/zynthian-my-data/dj/.nacht-analyse"

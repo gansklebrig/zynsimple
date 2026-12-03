@@ -8,9 +8,14 @@ so ist jede Funktion immer genau einmal erreichbar. ALT- und Halten-Belegungen w
 
 Dieselbe Datei liest auch Barden Beats (zynthian/tastenbelegung.py dort ist eine Kopie).
 """
-import json
 import os
+import sys
 import time
+
+_HIER = os.path.dirname(os.path.abspath(__file__))
+if _HIER not in sys.path:
+    sys.path.append(_HIER)          # auch wenn das Mischpult dieses Modul per Dateipfad lädt (hinten anhängen: verdrängt nichts)
+import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 
 DATEI = "/zynthian/zynthian-my-data/tasten.json"
 
@@ -100,12 +105,8 @@ def laden():
             _cache.update(mt=None, d={}, karten={})
         return {}
     if mt != _cache["mt"]:
-        try:
-            with open(DATEI, encoding="utf-8") as f:
-                d = json.load(f)
-            _cache.update(mt=mt, d=d if isinstance(d, dict) else {}, karten={})
-        except Exception:
-            _cache.update(mt=mt, d={}, karten={})
+        d = sicher.json_lesen(DATEI, {})              # halb geschrieben/kaputt → letzte gute Fassung (.bak)
+        _cache.update(mt=mt, d=d if isinstance(d, dict) else {}, karten={})
     return _cache["d"]
 
 
@@ -144,13 +145,13 @@ def taste(modus, logisch):
 
 
 def _speichern(modus, k):
-    d = dict(laden())
-    d[modus] = {p: l for p, l in k.items() if p != l}
-    os.makedirs(os.path.dirname(DATEI), exist_ok=True)
-    tmp = DATEI + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, DATEI)
+    eintrag = {p: l for p, l in k.items() if p != l}
+
+    def aendern(d):                                   # unter Sperre: frisch gelesen, nur dieses Programm ersetzt
+        d = dict(d) if isinstance(d, dict) else {}
+        d[modus] = eintrag
+        return d
+    sicher.json_aendern(DATEI, aendern, {}, einrueckung=1)
     _cache.update(mt=None, t=0.0, karten={})
 
 

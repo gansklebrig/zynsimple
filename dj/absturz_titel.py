@@ -26,6 +26,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sicher_schreiben as sicher  # noqa: E402   Mixxx-DB mit Zeitgrenze, nie schreiben, solange Mixxx läuft
+
 DATEN = os.environ.get("ZS_DJ_DATEN", "/zynthian/zynthian-my-data/dj")
 DB = os.environ.get("ZS_MIXXX_DB", os.path.join(DATEN, ".mixxx", "mixxxdb.sqlite"))
 LISTE = os.environ.get("ZS_ABSTURZ_TITEL", os.path.join(DATEN, ".absturz-titel.json"))
@@ -92,7 +95,7 @@ def merken(bericht):
     pfad = fund[1]
     if fund[0] == "id" and os.path.exists(DB):
         try:
-            con = sqlite3.connect(DB, timeout=5)
+            con = sicher.db_verbinden(DB)            # nur lesen
             pfad = _pfad_zu(con, *fund) or f"Titel {fund[1]}"
             con.close()
         except sqlite3.Error:
@@ -171,13 +174,13 @@ def pflegen():
                 continue
         if os.path.exists(DB):
             try:
-                con = sqlite3.connect(DB, timeout=5)
+                con = sicher.db_verbinden(DB, schreiben=True)
                 _ausblenden(con, pfad)
                 con.commit()
                 con.close()
                 e["ausgeblendet"] = True
                 getan.append(f"{os.path.basename(pfad)}: in Mixxx ausgeblendet (Kiste „{KISTE}“)")
-            except sqlite3.Error as x:
+            except (sqlite3.Error, sicher.MixxxLaeuft) as x:
                 getan.append(f"{os.path.basename(pfad)}: ausblenden ging nicht ({x})")
     if getan:
         speichern(d)

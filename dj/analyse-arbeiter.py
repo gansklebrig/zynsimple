@@ -26,6 +26,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mixxx_analyse as ma  # noqa: E402
+import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 
 DATEN = "/zynthian/zynthian-my-data/dj"
 DB = os.path.join(DATEN, ".mixxx", "mixxxdb.sqlite")
@@ -50,8 +51,7 @@ def schreiben(**kw):
 
 def einstellung_an():
     try:
-        with open(ZS_JSON, encoding="utf-8") as f:
-            return bool(json.load(f).get("dj_analyse", True))
+        return bool(sicher.json_lesen(ZS_JSON, {}).get("dj_analyse", True))
     except Exception:
         return True
 
@@ -215,8 +215,7 @@ GEMERKT_FASSUNG = 5      # erhöhen, wenn sich das Verfahren ändert: dann wird 
 def gemerkt():
     """Titel, bei denen nichts Brauchbares herauskam (Pfad → Größe|Zeit). Aus einer älteren Fassung: verwerfen."""
     try:
-        with open(GEMERKT, encoding="utf-8") as f:
-            d = json.load(f)
+        d = sicher.json_lesen(GEMERKT, {})
         return d if d.get("_fassung") == GEMERKT_FASSUNG else {"_fassung": GEMERKT_FASSUNG}
     except Exception:
         return {"_fassung": GEMERKT_FASSUNG}
@@ -224,9 +223,8 @@ def gemerkt():
 
 def merken(d):
     try:
-        with open(GEMERKT + ".neu", "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False)
-        os.replace(GEMERKT + ".neu", GEMERKT)
+        with sicher.sperre(GEMERKT):                 # dieselbe Datei leert/ändert auch die Zentrale
+            sicher.json_schreiben(GEMERKT, d)
     except OSError:
         pass
 
@@ -270,8 +268,7 @@ RG_BEZUG_LUFS = -18.0          # Mixxx: kReplayGain2ReferenceLUFS (src/analyzer/
 def lautheit_an():
     """„Lautstärke angleichen“ (☰ → ⚙ Einstellungen → Ton) – aus: keine Rechenzeit für die Messung."""
     try:
-        with open(ZS_JSON, encoding="utf-8") as f:
-            return str(json.load(f).get("dj_lautheit", "1")) != "0"
+        return str(sicher.json_lesen(ZS_JSON, {}).get("dj_lautheit", "1")) != "0"
     except Exception:
         return True
 
@@ -343,7 +340,7 @@ def fehlende(con):
 
 def eintragen(tid, werte, replaygain=None):
     """werte: Spalten aus mixxx_analyse.spalten() – Beatgrid und Tonart in Mixxx' eigenem Format."""
-    con = sqlite3.connect(DB, timeout=10)
+    con = sicher.db_verbinden(DB, schreiben=True, zeitgrenze=10)   # verweigert, falls Mixxx inzwischen läuft
     try:
         if replaygain and replaygain > 0:   # wie Mixxx: linearer Faktor, nur wenn noch keiner da ist
             con.execute("UPDATE library SET replaygain = ? WHERE id = ? AND IFNULL(replaygain, 0) <= 0",
@@ -376,7 +373,7 @@ def main():
             time.sleep(30)
             continue
         try:
-            con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
+            con = sicher.db_verbinden(DB, zeitgrenze=10)
             liste = offene(con, erledigt, lautheit_an())
             fehlen = fehlende(con)
             con.close()

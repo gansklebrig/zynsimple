@@ -54,6 +54,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 import tastenbelegung as tb  # noqa: E402   eigene Tastenbelegung (Einstellungen → Bedienung → Tasten belegen)
 import kombis  # noqa: E402   eigene Tasten-Kombinationen (Zentrale → Tasten, ☰ → Hotkeys)
+import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 _menue = {"proc": None}
 
 
@@ -64,8 +65,7 @@ def log(*a):
 def einstellungen():
     s = {"dj_clock": True}
     try:
-        with open(ZS_JSON, encoding="utf-8") as f:
-            s.update(json.load(f))
+        s.update(sicher.json_lesen(ZS_JSON, {}))     # halb geschriebene Datei → letzte gute Fassung
     except Exception:
         pass
     if s.get("takt") not in ("senden", "folgen", "aus"):
@@ -573,10 +573,7 @@ def regler_merken(text):
     try:
         d = json.loads(text)
         if isinstance(d, dict):
-            os.makedirs(os.path.dirname(REGLER_DATEI), exist_ok=True)
-            with open(REGLER_DATEI + ".neu", "w", encoding="utf-8") as f:
-                json.dump(d, f, ensure_ascii=False)
-            os.replace(REGLER_DATEI + ".neu", REGLER_DATEI)
+            sicher.json_schreiben(REGLER_DATEI, d)
     except Exception as e:
         log("Regler-Belegung:", e)
 
@@ -586,9 +583,8 @@ def uebergang_merken(text):
     try:
         takte = int(text)
         if takte in (4, 8, 16, 32):
-            with open(UEBERGANG_DATEI + ".neu", "w", encoding="utf-8") as f:
-                json.dump({"takte": takte}, f)
-            os.replace(UEBERGANG_DATEI + ".neu", UEBERGANG_DATEI)
+            with sicher.sperre(UEBERGANG_DATEI):     # dieselbe Datei ändert auch ☰ → ⚙ Einstellungen (dj_einstellungen.py)
+                sicher.json_schreiben(UEBERGANG_DATEI, {"takte": takte}, ascii=True)
     except Exception as e:
         log("Übergang:", e)
 

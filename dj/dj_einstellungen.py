@@ -13,8 +13,13 @@ Zeilen mit werte=None sind Sprünge auf eine Detail-Seite (wann = Seitenname).
 Die Mixxx-Schlüssel stammen aus dem Quelltext von Mixxx 2.6 (DlgPrefDeck, keydetectionsettings.h, AutoDJProcessor,
 replaygainsettings.cpp).
 """
-import json
 import os
+import sys
+
+_HIER = os.path.dirname(os.path.abspath(__file__))
+if _HIER not in sys.path:
+    sys.path.append(_HIER)          # auch wenn das Mischpult dieses Modul per Dateipfad lädt (hinten anhängen: verdrängt nichts)
+import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 
 ZS_EINST = os.environ.get("ZS_EINST", "/zynthian/zynthian-my-data/zynsimple/zynsimple.json")
 DATEN = os.environ.get("ZS_DJ_DATEN", "/zynthian/zynthian-my-data/dj")
@@ -113,12 +118,8 @@ def zeile(schluessel):
 
 
 def _einst():
-    try:
-        with open(ZS_EINST, encoding="utf-8") as f:
-            d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except Exception:
-        return {}
+    d = sicher.json_lesen(ZS_EINST, {})              # halb geschriebene Datei → letzte gute Fassung
+    return d if isinstance(d, dict) else {}
 
 
 def _mixxx_cfg():
@@ -151,8 +152,7 @@ def wert(schluessel, einst=None, cfg=None):
             return v
     if ziel and ziel[0] == "datei":
         try:
-            with open(ziel[1], encoding="utf-8") as f:
-                v = json.load(f).get(ziel[2])
+            v = sicher.json_lesen(ziel[1], {}).get(ziel[2])
             if any(w == v for w, _ in z[4]):
                 return v
         except Exception:
@@ -182,23 +182,20 @@ def weiter(schluessel, schritt=1):
 
 def setzen(schluessel, neu):
     z = zeile(schluessel)
-    s = _einst()
-    if not (z[6] and z[6][0] == "datei"):
-        s[schluessel] = neu
-    os.makedirs(os.path.dirname(ZS_EINST), exist_ok=True)
-    with open(ZS_EINST + ".neu", "w", encoding="utf-8") as f:
-        json.dump(s, f, ensure_ascii=False, indent=1)
-    os.replace(ZS_EINST + ".neu", ZS_EINST)
+
+    def einst_aendern(s):                           # unter Sperre frisch gelesen – nichts vom Mischpult geht verloren
+        s = dict(s) if isinstance(s, dict) else {}
+        if not (z[6] and z[6][0] == "datei"):
+            s[schluessel] = neu
+        return s
+    sicher.json_aendern(ZS_EINST, einst_aendern, {}, zeitgrenze=0.5, einrueckung=1)
     if z[6] and z[6][0] == "datei":                 # z. B. uebergang.json – dort liest das DJ-Pult
-        try:
-            with open(z[6][1], encoding="utf-8") as f:
-                d = json.load(f)
-        except Exception:
-            d = {}
-        d[z[6][2]] = neu
-        with open(z[6][1] + ".neu", "w", encoding="utf-8") as f:
-            json.dump(d, f)
-        os.replace(z[6][1] + ".neu", z[6][1])
+
+        def datei_aendern(d):
+            d = dict(d) if isinstance(d, dict) else {}
+            d[z[6][2]] = neu
+            return d
+        sicher.json_aendern(z[6][1], datei_aendern, {}, zeitgrenze=0.5, ascii=True)
     if z[5] == "neustart":
         try:
             with open(OFFEN, "a", encoding="utf-8") as f:

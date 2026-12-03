@@ -16,8 +16,14 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
+
+_HIER = os.path.dirname(os.path.abspath(__file__))
+if _HIER not in sys.path:
+    sys.path.append(_HIER)          # auch wenn das Mischpult dieses Modul per Dateipfad lädt (hinten anhängen: verdrängt nichts)
+import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 
 DATEN = "/zynthian/zynthian-my-data"
 DJ = os.path.join(DATEN, "dj")
@@ -287,10 +293,7 @@ def abwaehlen(bereich, wahl, pfad):
 
 
 def _mixxx_laeuft():
-    try:
-        return subprocess.run(["pgrep", "-x", "mixxx"], stdout=subprocess.DEVNULL, timeout=3).returncode == 0
-    except Exception:
-        return True          # im Zweifel die Bibliothek nicht anfassen
+    return sicher.mixxx_laeuft()    # eine Stelle für alle (dj/sicher_schreiben.py); im Zweifel: läuft
 
 
 def _bibliothek_austragen(dateien):
@@ -299,7 +302,7 @@ def _bibliothek_austragen(dateien):
     if not dateien or not os.path.exists(DB) or _mixxx_laeuft():
         return
     try:
-        con = sqlite3.connect(DB, timeout=5)
+        con = sicher.db_verbinden(DB, schreiben=True, mixxx_pruefen=_mixxx_laeuft)
         try:
             for f in dateien:
                 con.execute("UPDATE track_locations SET fs_deleted = 1 WHERE location = ?", (f,))

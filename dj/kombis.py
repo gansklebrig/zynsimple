@@ -22,7 +22,13 @@ jedes Programm legt seine Aktionsliste als tasten-aktionen.json in den Programmo
 """
 import json
 import os
+import sys
 import time
+
+_HIER = os.path.dirname(os.path.abspath(__file__))
+if _HIER not in sys.path:
+    sys.path.append(_HIER)          # auch wenn das Mischpult dieses Modul per Dateipfad lädt (hinten anhängen: verdrängt nichts)
+import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 
 DATEI = os.environ.get("ZS_KOMBIS", "/zynthian/zynthian-my-data/tasten-kombis.json")
 WARTEN = 0.45
@@ -177,12 +183,8 @@ def alle():
         _cache.update(mt=None, d={})
         return {}
     if mt != _cache["mt"]:
-        try:
-            with open(DATEI, encoding="utf-8") as f:
-                d = json.load(f)
-            _cache.update(mt=mt, d=d if isinstance(d, dict) else {})
-        except Exception:
-            _cache.update(mt=mt, d={})
+        d = sicher.json_lesen(DATEI, {})              # halb geschrieben/kaputt → letzte gute Fassung (.bak)
+        _cache.update(mt=mt, d=d if isinstance(d, dict) else {})
     return _cache["d"]
 
 
@@ -239,13 +241,12 @@ def speichern(programm, liste):
         schluessel[k] = len(sauber)
         sauber.append({"tasten": t, "aktion": str(e["aktion"])})
     sauber = [s for s in sauber if s]
-    d = dict(alle())
-    d[programm] = sauber
-    os.makedirs(os.path.dirname(DATEI), exist_ok=True)
-    tmp = DATEI + ".neu"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, DATEI)
+
+    def aendern(d):                                   # unter Sperre: frisch gelesen, nur dieses Programm ersetzt
+        d = dict(d) if isinstance(d, dict) else {}
+        d[programm] = sauber
+        return d
+    sicher.json_aendern(DATEI, aendern, {}, einrueckung=1)
     _cache.update(mt=None, t=0.0)
     return sauber, fehler
 

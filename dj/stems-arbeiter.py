@@ -42,6 +42,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pc"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stemdatei  # noqa: E402
 import stems_liste  # noqa: E402   eingereihte Titel (Liste statt Verknüpfungen im Musik-Ordner)
+import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 from stemdatei import DEMUCS_NAMEN  # noqa: E402
 
 status = {"aktiv": True, "pause": False, "warteschlange": 0, "fertig_heute": 0, "aktuell": "", "prozent": 0.0,
@@ -61,8 +62,7 @@ def schreiben(**kw):
 
 def einstellung_an():
     try:
-        with open(ZS_JSON, encoding="utf-8") as f:
-            return bool(json.load(f).get("dj_stems", True))
+        return bool(sicher.json_lesen(ZS_JSON, {}).get("dj_stems", True))
     except Exception:
         return True
 
@@ -142,17 +142,13 @@ def warum_pause():
 
 
 def gemerkt():
-    try:
-        with open(GEMERKT, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+    d = sicher.json_lesen(GEMERKT, {})
+    return d if d is not None else {}
 
 
 def merken(d):
-    with open(GEMERKT + ".neu", "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(GEMERKT + ".neu", GEMERKT)
+    with sicher.sperre(GEMERKT):                     # dieselbe Datei ändert auch die Zentrale (Stems neu erzeugen)
+        sicher.json_schreiben(GEMERKT, d, einrueckung=1)
 
 
 def schluessel(p):
@@ -176,7 +172,7 @@ def aus_kiste():
     if not os.path.exists(DB) or dj_laeuft():
         return []
     try:
-        con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=3)
+        con = sicher.db_verbinden(DB, zeitgrenze=3)
         rows = con.execute(
             "SELECT tl.location FROM crates c JOIN crate_tracks ct ON ct.crate_id=c.id "
             "JOIN library l ON l.id=ct.track_id JOIN track_locations tl ON tl.id=l.location "
@@ -193,7 +189,7 @@ def kiste_aufraeumen(fertige_pfade):
     if not fertige_pfade or not os.path.exists(DB) or dj_laeuft():
         return
     try:
-        con = sqlite3.connect(DB, timeout=5)
+        con = sicher.db_verbinden(DB, schreiben=True)
         cid = con.execute("SELECT id FROM crates WHERE name=?", (KISTE,)).fetchone()
         if cid:
             for p in fertige_pfade:

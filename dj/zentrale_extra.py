@@ -152,7 +152,8 @@ def _sqlite_kopie(pfad):
     fd, tmp = tempfile.mkstemp(suffix=".sqlite", dir=os.path.dirname(pfad))
     os.close(fd)
     try:
-        q = sqlite3.connect(f"file:{pfad}?mode=ro", uri=True, timeout=10)
+        import sicher_schreiben
+        q = sicher_schreiben.db_verbinden(pfad, zeitgrenze=10)
         z = sqlite3.connect(tmp)
         q.backup(z)
         z.close()

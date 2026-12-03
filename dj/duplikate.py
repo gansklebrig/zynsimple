@@ -27,6 +27,9 @@ import sqlite3
 import subprocess
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
+
 DATEN = os.environ.get("ZS_DJ_DATEN", "/zynthian/zynthian-my-data/dj")
 MUSIK = os.path.join(DATEN, "MUSIK gekauft")
 STEMS = os.path.join(MUSIK, "Stems")
@@ -45,10 +48,7 @@ class Fehler(ValueError):
 
 
 def mixxx_laeuft():
-    try:
-        return subprocess.run(["pgrep", "-x", "mixxx"], stdout=subprocess.DEVNULL, timeout=3).returncode == 0
-    except Exception:
-        return True                                  # im Zweifel die Bibliothek nicht anfassen
+    return sicher.mixxx_laeuft()                     # eine Stelle für alle; im Zweifel: läuft (nicht anfassen)
 
 
 def _rel(p):
@@ -100,7 +100,7 @@ def _bibliothek():
     if not os.path.exists(DB):
         return {}
     try:
-        con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
+        con = sicher.db_verbinden(DB)
     except sqlite3.Error:
         return {}
     try:
@@ -370,7 +370,7 @@ def aufraeumen(auswahl=None, laeuft=mixxx_laeuft, stem_behalten=None):
         raise Fehler("Bitte wählen, was bei Titel und Stem-Fassung bleiben soll")
     geister = [g for g in erg["geister"] if auswahl is None or g["id"] in (auswahl.get("geister") or [])]
     bib = _bibliothek()
-    con = sqlite3.connect(DB, timeout=5) if os.path.exists(DB) else None
+    con = sicher.db_verbinden(DB, schreiben=True, mixxx_pruefen=laeuft) if os.path.exists(DB) else None
     stems_nachholen = []
     stems_weg = []
     n_geister = 0
@@ -447,7 +447,7 @@ def aufraeumen(auswahl=None, laeuft=mixxx_laeuft, stem_behalten=None):
         except Exception:
             pass
         if os.path.exists(DB):
-            con = sqlite3.connect(DB, timeout=5)
+            con = sicher.db_verbinden(DB, schreiben=True, mixxx_pruefen=laeuft)
             try:
                 kid = con.execute("SELECT id FROM crates WHERE name = 'Stems vorbereiten'").fetchone()
                 if kid:
@@ -522,7 +522,7 @@ def bibliothek_pflegen(laeuft=mixxx_laeuft):
     → (markierte Stems, ausgetragene Einträge)"""
     if laeuft() or not os.path.exists(DB):
         return 0, 0
-    con = sqlite3.connect(DB, timeout=5)
+    con = sicher.db_verbinden(DB, schreiben=True, mixxx_pruefen=laeuft)
     try:
         st = os.path.realpath(STEMS) + os.sep
         ein = os.path.realpath(EINGANG) + os.sep

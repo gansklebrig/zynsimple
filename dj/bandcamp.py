@@ -29,6 +29,11 @@ import time
 import zipfile
 from urllib.parse import urlsplit, urlunsplit, unquote
 
+_HIER = os.path.dirname(os.path.abspath(__file__))
+if _HIER not in sys.path:
+    sys.path.append(_HIER)          # auch wenn das Mischpult dieses Modul per Dateipfad lädt (hinten anhängen: verdrängt nichts)
+import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
+
 MEIN = os.environ.get("ZS_MEIN", "/zynthian/zynthian-my-data")
 DJ = os.path.join(MEIN, "dj")
 ORDNER = os.environ.get("ZS_BANDCAMP", os.path.join(DJ, ".bandcamp"))
@@ -81,19 +86,13 @@ class Abgewiesen(Fehler):
 # Dateien (nutzt auch die Zentrale – hier geht nichts ins Netz)
 # =============================================================================================================
 def _lesen(pfad, sonst):
-    try:
-        with open(pfad, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return sonst
+    return sicher.json_lesen(pfad, sonst)             # halb geschrieben/kaputt → letzte gute Fassung (.bak)
 
 
 def _schreiben(pfad, daten, geheim=False):
-    os.makedirs(os.path.dirname(pfad), exist_ok=True)
-    tmp = pfad + ".neu"
-    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if geheim else 0o644), "w", encoding="utf-8") as f:
-        json.dump(daten, f, ensure_ascii=False)
-    os.replace(tmp, pfad)
+    # Zentrale und dieser Arbeiter-Prozess schreiben dieselben Dateien → atomar, mit .bak, unter Sperre
+    with sicher.sperre(pfad):
+        sicher.json_schreiben(pfad, daten, rechte=0o600 if geheim else 0o644)
 
 
 _stand = {}

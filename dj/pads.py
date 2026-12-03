@@ -11,8 +11,13 @@ Umbelegen: im DJ-Pult Pad halten + Drehregler drehen (loslassen = gespeichert) o
 Gespeichert wird in /zynthian/zynthian-my-data/dj/pads.json (eine Liste mit 24 Kennungen: Seite 1, 2, 3 zu je 8;
 eine alte Liste mit 8 Kennungen gilt als Seite 1).
 """
-import json
 import os
+import sys
+
+_HIER = os.path.dirname(os.path.abspath(__file__))
+if _HIER not in sys.path:
+    sys.path.append(_HIER)          # auch wenn das Mischpult dieses Modul per Dateipfad lädt (hinten anhängen: verdrängt nichts)
+import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 
 DATEI = os.environ.get("ZS_PADS", "/zynthian/zynthian-my-data/dj/pads.json")
 
@@ -98,9 +103,11 @@ def pruefen(liste):
 
 
 def laden():
+    d = sicher.json_lesen(DATEI)
+    if d is None:
+        return list(STANDARD)
     try:
-        with open(DATEI, encoding="utf-8") as f:
-            return pruefen(json.load(f))
+        return pruefen(d)
     except Exception:
         return list(STANDARD)
 
@@ -108,10 +115,7 @@ def laden():
 def speichern(liste):
     liste = pruefen(liste)
     try:
-        os.makedirs(os.path.dirname(DATEI), exist_ok=True)
-        with open(DATEI + ".neu", "w", encoding="utf-8") as f:
-            json.dump(liste, f)
-        os.replace(DATEI + ".neu", DATEI)
+        sicher.json_schreiben(DATEI, liste, ascii=True)
     except OSError:
         pass
     return liste

@@ -44,6 +44,7 @@ import duplikate  # noqa: E402               Duplikate finden und aufräumen, Bi
 import mixxx_analyse  # noqa: E402           Tempo/Beatgrid/Tonart wie Mixxx (was noch offen ist)
 import mixxx_korrektur  # noqa: E402         Mixxx 2.6 mit unseren Korrekturen aktuell halten
 import fern  # noqa: E402                    Fernzugriff von unterwegs (Tailscale Funnel + Anmeldung)
+import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre; Mixxx-DB mit Zeitgrenze
 
 WWW = os.path.join(HIER, "www")
 ZS_DIR = os.path.dirname(HIER)
@@ -70,15 +71,12 @@ TAG_FELDER = {"title": str, "artist": str, "album": str, "genre": str, "year": s
 KEY_TEXT = ["", "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B",
             "Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm"]
 _lock = threading.Lock()
+DB_ZEITGRENZE = 3.0          # so lange wartet ein Zugriff auf die Mixxx-Bibliothek höchstens, wenn sie gesperrt ist
 
 
 def einstellungen():
-    try:
-        with open(ZS_JSON, encoding="utf-8") as f:
-            d = json.load(f)
-            return d if isinstance(d, dict) else {}
-    except Exception:
-        return {}
+    d = sicher.json_lesen(ZS_JSON, {})               # halb geschriebene Datei → letzte gute Fassung
+    return d if isinstance(d, dict) else {}
 
 
 def version():
@@ -255,11 +253,11 @@ def _alle_dateien():
 
 
 def _db(rw=False):
+    """Mixxx-Bibliothek. Schreibend: verweigert (sicher.MixxxLaeuft), solange das DJ-Pult läuft."""
     if not os.path.exists(DB):
         return None
-    if rw:
-        return sqlite3.connect(DB, timeout=5)
-    return sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
+    return sicher.db_verbinden(DB, schreiben=rw, zeitgrenze=DB_ZEITGRENZE,
+                               mixxx_pruefen=lambda: speicher._mixxx_laeuft())
 
 
 def musik(q="", sortierung="az", start=0, limit=200, ordner="", kiste="", playlist=""):
@@ -366,15 +364,12 @@ def ordner_liste():
 
 # ---- Änderungen an Tags: sofort, wenn Mixxx nicht läuft – sonst vor dem nächsten Start (dj-einrichten.py)
 def _aenderungen():
-    d = _json(AENDERUNGEN)
+    d = sicher.json_lesen(AENDERUNGEN, [])
     return d if isinstance(d, list) else []
 
 
 def _aenderungen_schreiben(liste):
-    os.makedirs(DATEN, exist_ok=True)
-    with open(AENDERUNGEN + ".neu", "w", encoding="utf-8") as f:
-        json.dump(liste, f, ensure_ascii=False)
-    os.replace(AENDERUNGEN + ".neu", AENDERUNGEN)
+    sicher.json_schreiben(AENDERUNGEN, liste)        # liest/leert auch dj-einrichten.py (eigener Prozess)
 
 
 def _tags_in_datei(pfad, felder):
@@ -737,7 +732,7 @@ def stems_auftrag(pfade):
     st_ = os.path.realpath(STEMS)
     liste = set(stems_liste.lesen())
     neu_, schon, haben, nochmal, anders = [], 0, 0, 0, 0
-    geaendert = False
+    geaendert, weg_schluessel = False, []
     for p in pfade:
         try:
             q = _sicher(p)
@@ -756,6 +751,7 @@ def stems_auftrag(pfade):
             alt = [k for k, v in gem.items() if k.split("|")[0] == q and isinstance(v, dict) and v.get("fehler")]
             for k in alt:
                 del gem[k]
+                weg_schluessel.append(k)
                 geaendert = True
             if alt:
                 nochmal += 1
@@ -765,9 +761,12 @@ def stems_auftrag(pfade):
         neu_.append(q)
     neu = stems_liste.dazu(neu_)
     if geaendert:
-        with open(STEMS_GEMERKT + ".neu", "w", encoding="utf-8") as f:
-            json.dump(gem, f, ensure_ascii=False, indent=1)
-        os.replace(STEMS_GEMERKT + ".neu", STEMS_GEMERKT)
+        def ohne_alte(d):                             # unter Sperre frisch gelesen – der Stem-Dienst schreibt dieselbe Datei
+            d = d if isinstance(d, dict) else {}
+            for k in weg_schluessel:
+                d.pop(k, None)
+            return d
+        sicher.json_aendern(STEMS_GEMERKT, ohne_alte, {}, einrueckung=1)
     teile = [f"✓ {neu} Titel neu eingereiht"]
     if nochmal:
         teile.append(f"{nochmal} waren gescheitert und kommen noch einmal dran")
@@ -844,8 +843,7 @@ def analyse_befehl(was):
     „nacht“ = Nacht-Analyse an (Rauschen im Mischpult hält sie nicht an), „nacht-aus“ = wieder normal."""
     if was == "alle":
         try:
-            with open(ANALYSE_ERLEDIGT, "w", encoding="utf-8") as f:
-                json.dump({}, f)
+            sicher.json_aendern(ANALYSE_ERLEDIGT, lambda d: {}, {}, ascii=True)   # schreibt auch der Analyse-Dienst
         except OSError:
             pass
         text = "✓ Alle Titel ohne BPM/Tonart kommen noch einmal dran"
@@ -1215,12 +1213,13 @@ def neu_analysieren(ids):
         con.commit()
     finally:
         con.close()
-    erledigt = _json(ANALYSE_ERLEDIGT) or {}
-    for p in pfade:
-        erledigt.pop(p, None)
+    def ohne(erledigt):                              # unter Sperre frisch gelesen – schreibt auch der Analyse-Dienst
+        erledigt = erledigt if isinstance(erledigt, dict) else {}
+        for p in pfade:
+            erledigt.pop(p, None)
+        return erledigt
     try:
-        with open(ANALYSE_ERLEDIGT, "w", encoding="utf-8") as f:
-            json.dump(erledigt, f)
+        sicher.json_aendern(ANALYSE_ERLEDIGT, ohne, {}, ascii=True)
     except OSError:
         pass
     subprocess.call(["systemctl", "restart", "--no-block", "zynsimple-analyse"], stderr=subprocess.DEVNULL)
