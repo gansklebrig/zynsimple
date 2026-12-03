@@ -30,9 +30,24 @@ pruef("alte Einstellung (Mischpult) wird einmal auf „zuletzt offen“ umgestel
 settings._config_file = lambda: z.CONFIG_FILE
 s = z.load_settings()
 settings.save(s, {"start_modus": "tekk"})
+from zynsimple import hintergrund  # noqa: E402   gespeichert wird im Hintergrund (nie im Tk-Faden warten)
+hintergrund.schreiber_warten(3)
 pruef("bewusst gewählt (Tekk-Maschine) bleibt", z.load_settings()["start_modus"] == "tekk")
 settings.save(s, {"start_modus": "zynthian"})
+hintergrund.schreiber_warten(3)
 pruef("bewusst gewählt (Mischpult) bleibt", z.load_settings()["start_modus"] == "zynthian")
+# halbe/kaputte zynsimple.json (Strom weg beim Schreiben): letzte gute .bak gilt – auch beim nächsten Speichern
+with open(z.CONFIG_FILE, "w") as f:
+    f.write('{"start_modus": "tek')
+pruef("kaputte Einstellungen → letzte gute .bak", z.load_settings()["start_modus"] == "tekk")
+settings.save(s, {"strip_min_width": 165})
+hintergrund.schreiber_warten(3)
+with open(z.CONFIG_FILE) as f:
+    gerettet = json.load(f)
+pruef("Speichern über kaputter Datei baut auf der .bak auf (nicht auf {})",
+      gerettet.get("start_modus") == "tekk" and gerettet.get("strip_min_width") == 165)
+settings.save(s, {"start_modus": "zynthian"})
+hintergrund.schreiber_warten(3)
 pruef("„zuletzt offen“ ist wählbar", "letztes" in [c[0] for c in settings.choices_of("start_modus")])
 notfall = os.path.join(HIER, "dj", "zynsimple-notfall")
 pruef("Notausgang-Skript da und ausführbar", os.access(notfall, os.X_OK))

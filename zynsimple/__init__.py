@@ -85,15 +85,16 @@ HOME_NAMES = ("audio_mixer", "mixer", "root")
 def load_settings():
     s = dict(DEFAULTS)
     try:
-        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            gespeichert = json.load(f)
-        s.update(gespeichert)
-        if not gespeichert.get("start_modus_v2"):
-            s["start_modus"] = "letztes"           # seit 6.56: Standard = das zuletzt offene Programm
-        if "takt" not in gespeichert and gespeichert.get("dj_clock") is False:
-            s["takt"] = "aus"
-    except FileNotFoundError:
-        pass
+        from . import sicher                       # halbe/kaputte Datei → letzte gute .bak (dj/sicher_schreiben.py)
+        gespeichert = sicher.json_lesen(CONFIG_FILE, None)
+        if isinstance(gespeichert, dict):
+            s.update(gespeichert)
+            if not gespeichert.get("start_modus_v2"):
+                s["start_modus"] = "letztes"       # seit 6.56: Standard = das zuletzt offene Programm
+            if "takt" not in gespeichert and gespeichert.get("dj_clock") is False:
+                s["takt"] = "aus"
+        elif os.path.exists(CONFIG_FILE):
+            log.error("ZynSimple: Einstellungen fehlerhaft (auch keine gute .bak), nutze Standardwerte")
     except Exception as e:
         log.error(f"ZynSimple: Einstellungen fehlerhaft ({e}), nutze Standardwerte")
     if s.get("takt") not in ("senden", "folgen", "aus"):

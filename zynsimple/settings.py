@@ -4,10 +4,11 @@ ZynSimple – Einstellungen: eine Liste, die Touchscreen und Handy gleich anzeig
 Änderungen landen sofort in zynsimple.json und wirken, wo möglich, ohne Neustart.
 """
 
-import json
 import logging
-import os
 import socket
+import threading
+
+from . import sicher
 
 log = logging.getLogger("zynsimple")
 
@@ -91,14 +92,10 @@ def items(settings):
 
 
 def save(settings, changes):
-    """Übernimmt Änderungen in die laufenden Einstellungen und in zynsimple.json."""
+    """Übernimmt Änderungen in die laufenden Einstellungen (sofort) und in zynsimple.json (im Hintergrund, atomar,
+    mit .bak und Sperre über dj/sicher_schreiben.py – wartet nie im Tk-Faden)."""
     spec = {k: (kind, _choices(k, choices)) for k, _, kind, choices, _ in SPEC}
-    path = _config_file()
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            stored = json.load(f)
-    except Exception:
-        stored = {}
+    werte = {}
     for key, val in changes.items():
         if key not in spec:
             raise ValueError(f"Unbekannte Einstellung {key}")
@@ -111,31 +108,56 @@ def save(settings, changes):
             if match is None:
                 raise ValueError(f"Ungültiger Wert für {key}")
             val = match
-        settings[key] = val
-        stored[key] = val
+        werte[key] = val
         if key == "start_modus":
-            stored["start_modus_v2"] = True      # bewusst gewählt – nicht mehr auf „zuletzt offen“ umstellen
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(stored, f, indent=2, ensure_ascii=False)
-    os.replace(tmp, path)
+            werte["start_modus_v2"] = True       # bewusst gewählt – nicht mehr auf „zuletzt offen“ umstellen
+    for key, val in werte.items():
+        if key != "start_modus_v2":
+            settings[key] = val
+    _vormerken(werte)
     log.info(f"ZynSimple: Einstellungen geändert: {changes}")
 
 
 def save_intern(settings, key, value):
     """Interne Merker (nicht in der Liste), z. B. ob die Hilfe schon gezeigt wurde."""
-    path = _config_file()
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            stored = json.load(f)
-    except Exception:
-        stored = {}
     settings[key] = value
-    stored[key] = value
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(stored, f, indent=2, ensure_ascii=False)
-    os.replace(tmp, path)
+    _vormerken({key: value})
+
+
+# Noch nicht geschriebene Änderungen (Schlüssel → Wert). Der Schreib-Faden (hintergrund.schreiben) nimmt immer alle auf
+# einmal – so gewinnt je Schlüssel der neueste Wert, egal wie schnell hintereinander geändert wird.
+_offen = {}
+_offen_sperre = threading.Lock()
+
+
+def _vormerken(werte):
+    path = _config_file()
+    with _offen_sperre:
+        _offen.update(werte)
+    from . import hintergrund
+    hintergrund.schreiben(path, lambda: _offenes_schreiben(path))
+
+
+def _offenes_schreiben(path):  # hintergrund (läuft im Schreib-Faden)
+    with _offen_sperre:
+        werte = dict(_offen)
+        _offen.clear()
+    if not werte:
+        return
+
+    def einfuegen(gespeichert):
+        if not isinstance(gespeichert, dict):
+            gespeichert = {}
+        gespeichert.update(werte)
+        return gespeichert
+    try:
+        # kaputte zynsimple.json → letzte gute .bak als Grundlage (nie mit {} überschreiben, was noch zu retten ist)
+        sicher.json_aendern(path, einfuegen, vorgabe=dict, zeitgrenze=3.0, einrueckung=2)
+    except Exception:
+        with _offen_sperre:                      # beim nächsten Mal nochmal versuchen (Neueres gewinnt)
+            for k, v in werte.items():
+                _offen.setdefault(k, v)
+        raise
 
 
 def choices_of(key):

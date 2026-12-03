@@ -670,10 +670,12 @@ def sicherung_einspielen(bridge, daten):
                 os.makedirs(os.path.dirname(ziel), exist_ok=True)
             else:
                 continue
-            tmp = ziel + ".neu"
-            with open(tmp, "wb") as f:
-                f.write(z.read(n))
-            os.replace(tmp, ziel)
+            # atomar (Zwischendatei + fsync + umbenennen) und unter derselben Sperre wie alle anderen Schreiber
+            # (Zentrale, DJ-Helfer …); die bisherige gute Fassung bleibt als .bak
+            from . import sicher
+            with sicher.sperre(ziel, 2.0):
+                sicher.datei_schreiben(ziel, z.read(n),
+                                       pruefen=None if ziel.endswith(".json") else (lambda b: bool(b.strip())))
     # Oberfläche neu starten, damit alles geladen wird – losgelöst, weil sie dabei selbst endet
     cmd = ["systemd-run", "--no-block", "--collect", "--quiet", "/bin/sh", "-c", "sleep 2; systemctl restart zynthian"] \
         if shutil.which("systemd-run") else ["setsid", "/bin/sh", "-c", "sleep 2; systemctl restart zynthian"]

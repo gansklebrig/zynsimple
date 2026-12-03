@@ -148,8 +148,12 @@ class Extras:
 
     def _load(self):
         try:
-            with open(STATE_FILE, "r", encoding="utf-8") as f:
-                d = json.load(f)
+            from . import sicher                       # halbe/kaputte Datei → letzte gute .bak
+            d = sicher.json_lesen(STATE_FILE, None)
+            if d is None:
+                if os.path.exists(STATE_FILE):
+                    log.warning(f"ZynSimple: {STATE_FILE} fehlerhaft (auch keine gute .bak)")
+                return
             for k, v in d.items():
                 if k not in ("sync", "foot", "inputs"):
                     self.state[k] = v
@@ -165,8 +169,10 @@ class Extras:
         # Hier nur den Stand festhalten; geschrieben wird im Hintergrund (eine Karte, die gerade viel schreibt,
         # ließ sonst den Tk-Faden warten)
         try:
-            from . import hintergrund
-            hintergrund.schreiben(STATE_FILE, json.dumps(self.state, ensure_ascii=False, indent=1))
+            from . import hintergrund, sicher
+            text, pfad = json.dumps(self.state, ensure_ascii=False, indent=1), STATE_FILE
+            # atomar, die vorige gute Fassung bleibt als .bak (dj/sicher_schreiben.py) – im Schreib-Faden
+            hintergrund.schreiben(pfad, lambda: sicher.datei_schreiben(pfad, text))
         except Exception as e:
             log.warning(f"ZynSimple: Zustand nicht gespeichert ({e})")
 

@@ -11,6 +11,7 @@ Damit dabei nichts kaputtgeht oder hängt:
                                 gute Fassung <pfad>.bak, sonst die Vorgabe. Fehlt die Datei: Vorgabe. Wirft nie.
   json_schreiben(pfad, daten)   atomar: Zwischendatei im selben Ordner + fsync + os.replace; die vorige (gute)
                                 Fassung bleibt als <pfad>.bak. Rechte der alten Datei bleiben erhalten.
+  datei_schreiben(pfad, inhalt) dasselbe für beliebigen Text/Bytes (Szenen, mixxx.cfg, zurückgespielte Sicherungen).
   json_aendern(pfad, funktion)  lesen → ändern → schreiben unter einer Sperre (<pfad>.sperre, fcntl.flock), damit
                                 zwei Prozesse sich nicht gegenseitig Änderungen überschreiben. Die Sperre wartet
                                 höchstens `zeitgrenze` Sekunden – danach wird trotzdem geschrieben (wie früher ohne
@@ -71,6 +72,16 @@ def _umask():
 def json_schreiben(pfad, daten, einrueckung=None, ascii=False, rechte=None, sichern=True):
     """Atomar schreiben. Die vorige Fassung (nur wenn sie selbst lesbar war) bleibt als <pfad>.bak.
     rechte: z. B. 0o600 für Dateien mit Geheimnissen; sonst bleiben die Rechte der alten Datei (neu: wie open())."""
+    datei_schreiben(pfad, json.dumps(daten, ensure_ascii=ascii, indent=einrueckung), rechte=rechte, sichern=sichern)
+    return daten
+
+
+def datei_schreiben(pfad, inhalt, rechte=None, sichern=True, pruefen=None):
+    """Beliebigen Inhalt (str oder bytes) atomar schreiben: Zwischendatei im selben Ordner + fsync + os.replace.
+    sichern: die vorige Fassung bleibt als <pfad>.bak – aber nur, wenn pruefen(alter_inhalt_bytes) sie für gut hält
+    (Vorgabe: gültiges JSON). Für Nicht-JSON (Szenen, mixxx.cfg …) eine eigene Prüfung mitgeben, z. B. lambda b: bool(b)."""
+    if isinstance(inhalt, str):
+        inhalt = inhalt.encode("utf-8")
     ordner = os.path.dirname(os.path.abspath(pfad))
     os.makedirs(ordner, exist_ok=True)
     if rechte is None:
@@ -80,13 +91,13 @@ def json_schreiben(pfad, daten, einrueckung=None, ascii=False, rechte=None, sich
             rechte = 0o666 & ~_umask()
     fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(pfad) + ".", suffix=".neu", dir=ordner)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(daten, f, ensure_ascii=ascii, indent=einrueckung)
+        with os.fdopen(fd, "wb") as f:
+            f.write(inhalt)
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, rechte)
         if sichern:
-            _bak_anlegen(pfad)
+            bak_anlegen(pfad, pruefen)
         os.replace(tmp, pfad)
     except BaseException:
         try:
@@ -102,14 +113,25 @@ def json_schreiben(pfad, daten, einrueckung=None, ascii=False, rechte=None, sich
             os.close(dfd)
     except OSError:
         pass
-    return daten
 
 
-def _bak_anlegen(pfad):
-    """Die jetzige Fassung als .bak behalten – aber nur, wenn sie lesbar ist (eine kaputte .bak hilft niemandem)."""
+def json_gueltig(inhalt):
+    """Ist das (bytes) gültiges JSON? Leer = nein."""
     try:
-        _laden(pfad)
-    except (OSError, ValueError):
+        json.loads(inhalt.decode("utf-8"))
+        return True
+    except (ValueError, UnicodeDecodeError, AttributeError):
+        return False
+
+
+def bak_anlegen(pfad, pruefen=None):
+    """Die jetzige Fassung als .bak behalten – aber nur, wenn sie gut ist (eine kaputte .bak hilft niemandem).
+    pruefen(bytes) → bool; Vorgabe: gültiges JSON."""
+    try:
+        with open(pfad, "rb") as f:
+            if not (pruefen or json_gueltig)(f.read()):
+                return
+    except OSError:
         return
     bak = pfad + ".bak"
     zwischen = bak + ".neu"
@@ -126,6 +148,9 @@ def _bak_anlegen(pfad):
         os.replace(zwischen, bak)
     except OSError:
         pass
+
+
+_bak_anlegen = bak_anlegen                            # alter Name (Tests, ältere Aufrufer)
 
 
 class _Sperre:

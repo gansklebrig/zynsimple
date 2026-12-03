@@ -475,9 +475,8 @@ DIAG_SKRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 
 def diagnose_status():
     try:
-        import json
-        with open(DIAG_KONF, encoding="utf-8") as f:
-            k = json.load(f)
+        from . import sicher
+        k = sicher.json_lesen(DIAG_KONF, None) or {}
         return {"an": bool(k.get("token")), "repo": k.get("repo", "")}
     except Exception:
         return {"an": False, "repo": ""}
@@ -489,13 +488,13 @@ def _diag_lauf(*arg):
 
 
 def diagnose(aktion, req):
-    import json
     import re
     if aktion == "diagnose-aus":
-        try:
-            os.remove(DIAG_KONF)
-        except OSError:
-            pass
+        for p in (DIAG_KONF, DIAG_KONF + ".bak"):        # der Schlüssel soll nirgends liegen bleiben
+            try:
+                os.remove(p)
+            except OSError:
+                pass
         return "Diagnose-Upload ausgeschaltet"
     if aktion == "diagnose-jetzt":
         if not diagnose_status()["an"]:
@@ -508,11 +507,11 @@ def diagnose(aktion, req):
         raise RuntimeError("Repository bitte als name/repository angeben, z. B. gansklebrig/zynsimple-diagnose")
     if not re.fullmatch(r"(github_pat_|ghp_)\w{20,}", token):
         raise RuntimeError("Das sieht nicht wie ein GitHub-Token aus (beginnt mit github_pat_)")
-    os.makedirs(os.path.dirname(DIAG_KONF), exist_ok=True)
-    alt = os.umask(0o077)
+    from . import sicher
+    # atomar, nur für root lesbar (0600) – ohne .bak, damit kein alter Schlüssel daneben liegen bleibt
+    sicher.json_schreiben(DIAG_KONF, {"repo": repo, "token": token}, rechte=0o600, sichern=False)
     try:
-        with open(DIAG_KONF, "w", encoding="utf-8") as f:
-            json.dump({"repo": repo, "token": token}, f)
-    finally:
-        os.umask(alt)
+        os.remove(DIAG_KONF + ".bak")
+    except OSError:
+        pass
     return _diag_lauf("--test")[0]

@@ -1291,16 +1291,22 @@ class zynsimple_screen(zynthian_gui_base):
             self.pl["zufall"] = not self.pl["zufall"]
             return self.draw_playlists()
         if art == "p_spielen":
-            try:
-                from . import dj
+            # Auftrag fürs DJ-Pult atomar schreiben (im Hintergrund – die Karte darf hier nie warten lassen), danach starten
+            auftrag = {"playlist": int(extra), "zufall": self.pl["zufall"], "t": int(time.time())}
+
+            def schreiben():  # hintergrund
+                from . import dj, sicher
                 z = dj.zentrale_modul()
                 os.makedirs(z.DATEN, exist_ok=True)
-                with open(z.AUTODJ_START, "w", encoding="utf-8") as f:
-                    json.dump({"playlist": int(extra), "zufall": self.pl["zufall"], "t": int(time.time())}, f)
-            except Exception as e:
-                return self._flash(f"Playlist: {e}")
-            from . import start_dj
-            start_dj(self.zyngui)
+                sicher.json_schreiben(z.AUTODJ_START, auftrag, sichern=False)
+
+            def fertig(ok, fehler):
+                if not ok:
+                    return self._flash(f"Playlist: {fehler}")
+                from . import start_dj
+                start_dj(self.zyngui)
+            from . import hintergrund
+            hintergrund.ausfuehren(schreiben, fertig, name="zs-autodj")
 
     def open_speicher(self):
         alt = getattr(self, "speicher", {}) or {}

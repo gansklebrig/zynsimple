@@ -10,7 +10,8 @@ Oberfläche ein. Darum:
   ausfuehren(fn, fertig)                    fn im Hintergrund; fertig(ok, wert) läuft danach im Tk-Faden
   abholen()                                 (nur im Tk-Faden) erledigte Rückmeldungen ausliefern – rufen der
                                             Bildschirm-Takt und der Herzschlag des Hänger-Wächters auf
-  schreiben(pfad, daten, fsync)             Datei im Hintergrund schreiben (der neueste Stand gewinnt)
+  schreiben(pfad, daten, fsync)             Datei im Hintergrund schreiben (der neueste Stand gewinnt); daten darf auch
+                                            eine Funktion sein, die selbst schreibt (z. B. sicher.json_aendern)
   schreiber_warten(zeit)                    höchstens zeit Sekunden warten, bis alles geschrieben ist
 
 Aus den Hintergrund-Fäden heraus wird nie Tk aufgerufen (auch kein after()): die Ergebnisse liegen in einer
@@ -134,7 +135,8 @@ _schreiber = {"faden": None, "beschaeftigt": False}
 
 def schreiben(pfad, daten, fsync=False, fertig=None):
     """Datei sicher ersetzen (erst .tmp, dann umbenennen) – im Hintergrund. Liegt für denselben Pfad noch ein
-    älterer Auftrag, gilt nur der neue. fertig(ok, fehler) läuft danach im Schreib-Faden (kein Tk!)."""
+    älterer Auftrag, gilt nur der neue. fertig(ok, fehler) läuft danach im Schreib-Faden (kein Tk!).
+    daten als Funktion: wird im Schreib-Faden aufgerufen und schreibt selbst (atomar mit .bak und Sperre über sicher.py)."""
     if isinstance(daten, str):
         daten = daten.encode("utf-8")
     with _schreib_cv:
@@ -169,7 +171,10 @@ def _schreib_schleife():
             _schreiber["beschaeftigt"] = True
         fehler = None
         try:
-            datei_ersetzen(pfad, daten, fsync)
+            if callable(daten):
+                daten()
+            else:
+                datei_ersetzen(pfad, daten, fsync)
         except Exception as ex:
             fehler = ex
             log.warning(f"ZynSimple: {os.path.basename(pfad)} nicht geschrieben ({ex})")
