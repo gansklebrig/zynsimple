@@ -41,6 +41,7 @@ import stems_pc  # noqa: E402                Stems am PC rechnen lassen (dj/pc/z
 import stems_liste  # noqa: E402             eingereihte Titel für die Stems (Liste statt Verknüpfungen)
 import usbspeicher  # noqa: E402             USB-Stick/Festplatte als Speicher-Erweiterung
 import duplikate  # noqa: E402               Duplikate finden und aufräumen, Bibliothek pflegen
+import mixxx_analyse  # noqa: E402           Tempo/Beatgrid/Tonart wie Mixxx (was noch offen ist)
 import mixxx_korrektur  # noqa: E402         Mixxx 2.6 mit unseren Korrekturen aktuell halten
 import fern  # noqa: E402                    Fernzugriff von unterwegs (Tailscale Funnel + Anmeldung)
 
@@ -175,7 +176,7 @@ def status():
         if con is not None:
             d["analyse_fehlen"] = con.execute(
                 "SELECT COUNT(*) FROM library l JOIN track_locations t ON l.location = t.id WHERE l.mixxx_deleted = 0 "
-                "AND t.fs_deleted = 0 AND (IFNULL(l.bpm, 0) < 1 OR IFNULL(l.key_id, 0) = 0)").fetchone()[0]
+                "AND t.fs_deleted = 0 AND (" + mixxx_analyse.OFFEN_SQL + ")").fetchone()[0]
             d["titel_gesamt"] = con.execute("SELECT COUNT(*) FROM library WHERE mixxx_deleted = 0").fetchone()[0]
             con.close()
     except Exception:

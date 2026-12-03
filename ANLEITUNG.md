@@ -73,6 +73,22 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 7.9 – BPM und Tonart genau wie im DJ-Pult (nichts springt mehr beim Laden)
+
+- **Bisher:** Die Hintergrund-/Nacht-Analyse schätzte das Tempo aus 90 Sekunden in der Mitte und trug nur die Zahl
+  ein. Mixxx verwarf sie beim Laden und rechnete selbst – daher der Sprung (124,6 → 125, manchmal halbes/doppeltes
+  Tempo). Die geschätzte Tonart übernahm Mixxx dagegen ungeprüft, sie konnte also falsch bleiben.
+- **Jetzt** rechnet die Analyse mit genau den Verfahren, die Mixxx 2.6 beim Laden benutzt (Queen-Mary-Beattracker
+  und -Tonart, dieselbe Beatgrid-Glättung, ganzer Titel, Stem-Dateien als Summe der Spuren wie in Mixxx) und schreibt
+  Beatgrid und Tonart in Mixxx' eigenem Format. Die Liste zeigt dadurch schon vorher dieselben Werte wie nach dem
+  Laden, und Mixxx muss beim Laden nichts mehr nachrechnen (Titel sind sofort bereit).
+- Alle Titel mit einer alten Schätzung werden dabei neu analysiert. Titel, die Mixxx schon selbst analysiert hat,
+  und Tonarten aus den Dateiangaben bleiben unverändert – die behält Mixxx ja auch.
+- Das kleine Rechenprogramm wird beim ersten Mal auf dem Zynthian gebaut (etwa eine Minute; der Übersetzer g++ wird
+  bei Bedarf installiert, das braucht einmal Internet). Die Zentrale zeigt das unter „Im Hintergrund“ an.
+- Stehen in Mixxx andere Analyse-Einstellungen (Schnell-Analyse, KeyFinder, kein festes Tempo), schreibt die Analyse
+  nichts – dann rechnet Mixxx beim Laden wie gewohnt selbst. Lieber kein Wert als ein falscher.
+
 ## Neu in Version 7.8 – Regler bleiben, wie du sie belegt hast
 
 - **Fehler behoben:** ALT + ◀ ▶ wechselte die Regler-Ebene. Wer einen Titel „mit ALT“ nach B lud, hatte danach

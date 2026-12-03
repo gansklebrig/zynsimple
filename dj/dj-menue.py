@@ -153,7 +153,8 @@ def analyse_offen():
     try:
         import sqlite3
         con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=2)
-        n = con.execute("SELECT COUNT(*) FROM library WHERE mixxx_deleted = 0 AND (IFNULL(bpm, 0) < 1 OR IFNULL(key_id, 0) = 0)").fetchone()[0]
+        import mixxx_analyse
+        n = con.execute("SELECT COUNT(*) FROM library l WHERE l.mixxx_deleted = 0 AND (" + mixxx_analyse.OFFEN_SQL + ")").fetchone()[0]
         con.close()
         return n
     except Exception:
@@ -590,7 +591,7 @@ class Menue:
             return "Tonart und Tempo ermitteln"
         if n == 0:
             return "alle Titel haben Tonart und Tempo ✓"
-        return f"{n} Titel ohne Tonart/Tempo"
+        return f"{n} Titel noch ohne Beatgrid/Tonart von Mixxx"
 
     def ton_sub(self):
         p = ton_problem()

@@ -17,6 +17,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install pyflakes numpy
+      - run: sudo apt-get install -y -q --no-install-recommends ffmpeg g++ >/dev/null || true
       - name: Code-Prüfung
         run: bash tests/statisch.sh
       - name: Tasten-Test (3 × 3000 zufällige Eingaben)
@@ -50,6 +51,7 @@ jobs:
           python3 tests/zentrale_test.py
           python3 tests/zentrale_extra_test.py
           python3 tests/dj_einstellungen_test.py
+          python3 tests/mixxx_analyse_test.py
           python3 tests/lautheit_test.py
 
   stabil:

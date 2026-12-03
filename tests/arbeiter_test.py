@@ -93,17 +93,15 @@ alt_which = shutil.which
 shutil.which = lambda n: None
 m.subprocess.call = lambda *a, **k: 1
 m.schreiben = lambda **k: None
+pruef("ohne ffmpeg: nicht da", m.ffmpeg_da() is False)
+t0 = m.FFMPEG_VERSUCH["t"]
+m.ffmpeg_da()
+pruef("ffmpeg-Installation höchstens einmal pro Stunde", m.FFMPEG_VERSUCH["t"] == t0)
 try:
-    m.laden("/gibt/es/nicht.mp3", 200)
+    m.ma.analysieren("/gibt/es/nicht.mp3", 44100, werkzeug_pfad="/x")
     pruef("ohne ffmpeg → WerkzeugFehlt", False)
 except m.WerkzeugFehlt:
     pruef("ohne ffmpeg → WerkzeugFehlt (Titel bleibt offen)", True)
-t0 = m.FFMPEG_VERSUCH["t"]
-try:
-    m.laden("/gibt/es/nicht.mp3", 200)
-except m.WerkzeugFehlt:
-    pass
-pruef("ffmpeg-Installation höchstens einmal pro Stunde", m.FFMPEG_VERSUCH["t"] == t0)
 shutil.which = alt_which
 
 # Nach der Nacht-Analyse ausschalten: 2 Minuten Vorlauf, abbrechbar, nie mitten im Spiel

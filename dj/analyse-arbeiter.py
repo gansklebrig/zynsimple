@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ZynSimple DJ-Pult: Tempo (BPM), Tonart und Lautheit aller Titel im Hintergrund ermitteln.
+ZynSimple DJ-Pult: Tempo, Beatgrid, Tonart und Lautheit aller Titel im Hintergrund ermitteln.
 
-Sucht in der Mixxx-Bibliothek Titel ohne BPM oder ohne Tonart, hört sich je Titel 90 Sekunden aus der Mitte an
-und trägt die Werte in die Bibliothek ein – nur was fehlt (Werte aus den Dateiangaben bleiben unangetastet).
-Mixxx verfeinert das Tempo beim ersten Laden ins Deck ohnehin noch mit seinem Beatgrid.
+Seit 7.9 rechnet der Arbeiter nicht mehr selbst „ungefähr“, sondern genau wie Mixxx beim Laden (dj/mixxx_analyse.py:
+dieselben Verfahren, ganzer Titel, Mixxx' Speicherformat für Beatgrid und Tonart). Die Titelliste zeigt dadurch schon
+vorher die Werte, die das DJ-Pult beim Laden hat – nichts springt mehr, und Mixxx muss beim Laden nichts nachrechnen.
+Was Mixxx selbst schon analysiert hat oder was aus den Dateiangaben stammt und Mixxx so behält, bleibt unangetastet.
+Die frühere Schätzung (nur eine BPM-Zahl ohne Beatgrid, Tonart aus 90 Sekunden) wird dabei ersetzt.
 
 Lautheit (seit 7.2, für „Lautstärke angleichen“): ganzer Titel nach EBU R128 (ffmpeg ebur128, dieselbe Messung wie
 Mixxx' ReplayGain 2 mit libebur128). Eingetragen wird library.replaygain wie Mixxx selbst: als linearer Faktor
-10^((−18 − LUFS) / 20), Bezug −18 LUFS – nur bei Titeln ohne Wert. So sind auch Titel, die noch nie im Deck lagen,
-beim ersten Abspielen schon angeglichen.
+10^((−18 − LUFS) / 20), Bezug −18 LUFS – nur bei Titeln ohne Wert.
 
 Rücksicht: niedrigste Priorität; ruht, solange gespielt wird (DJ-Pult, Barden Beats, Tekk-Maschine, Bard Hero,
-oder Ton/MIDI im Mischpult) – und schreibt nur, solange Mixxx nicht läuft,
-und pausiert auch auf der Barden-Beats-Bühne. Abschaltbar: Einstellungen → DJ-Pult → „Titel automatisch analysieren“.
-Status: /tmp/zynsimple-analyse.json
+oder Ton/MIDI im Mischpult) – und schreibt nur, solange Mixxx nicht läuft.
+Abschaltbar: Einstellungen → DJ-Pult → „Titel automatisch analysieren“. Status: /tmp/zynsimple-analyse.json
 """
 import json
 import os
@@ -24,19 +24,15 @@ import subprocess
 import sys
 import time
 
-import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mixxx_analyse as ma  # noqa: E402
 
 DATEN = "/zynthian/zynthian-my-data/dj"
 DB = os.path.join(DATEN, ".mixxx", "mixxxdb.sqlite")
 ZS_JSON = "/zynthian/zynthian-my-data/zynsimple/zynsimple.json"
 STATUS = "/tmp/zynsimple-analyse.json"
 GEMERKT = os.path.join(DATEN, ".analyse-erledigt.json")
-SR = 11025
 
-TON = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
-# Krumhansl-Kessler-Profile
-DUR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
-MOLL = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
 
 status = {"aktiv": True, "pause": False, "offen": 0, "fertig": 0, "aktuell": "", "t": 0}
 
@@ -213,7 +209,7 @@ def besetzt():
     return wird_gespielt()
 
 
-GEMERKT_FASSUNG = 4      # erhöhen, wenn sich das Verfahren ändert: dann wird alles Gescheiterte noch einmal versucht
+GEMERKT_FASSUNG = 5      # erhöhen, wenn sich das Verfahren ändert: dann wird alles Gescheiterte noch einmal versucht
 
 
 def gemerkt():
@@ -238,8 +234,7 @@ def merken(d):
 # ---------------------------------------------------------------------------------------------
 # Hören
 # ---------------------------------------------------------------------------------------------
-class WerkzeugFehlt(Exception):
-    """ffmpeg fehlt – dann ist nicht der Titel schuld (nicht als „unbestimmbar“ merken)."""
+WerkzeugFehlt = ma.WerkzeugFehlt     # ffmpeg oder das Analyse-Programm fehlt – nicht der Titel ist schuld
 
 
 FFMPEG_VERSUCH = {"t": 0.0}
@@ -264,81 +259,6 @@ def ffmpeg_da():
         except Exception:
             pass
     return bool(shutil.which("ffmpeg"))
-
-
-def laden(pfad, dauer):
-    """90 s Mono aus der Mitte des Titels (Intro/Outro sind oft ohne Bass und Tonart)."""
-    start = max(0.0, min(60.0, (dauer or 0) / 2 - 45)) if dauer and dauer > 100 else 0.0
-    if not ffmpeg_da():
-        raise WerkzeugFehlt()
-    for ss in (start, 0.0):
-        r = subprocess.run(["nice", "-n", "19", "ffmpeg", "-v", "error", "-nostdin", "-ss", str(ss), "-t", "90", "-i", pfad,
-                            "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True, timeout=180)
-        x = np.frombuffer(r.stdout, dtype=np.float32)
-        if len(x) > SR * 10:
-            return x
-    return None
-
-
-def tempo(x):
-    """Tempo aus der Autokorrelation der Einsatz-Hüllkurve (spektraler Fluss), 60–190 BPM, Vorliebe um 122."""
-    n, hop = 1024, 128
-    fenster = np.hanning(n).astype(np.float32)
-    frames = 1 + (len(x) - n) // hop
-    idx = np.arange(n)[None, :] + hop * np.arange(frames)[:, None]
-    spek = np.log1p(30 * np.abs(np.fft.rfft(x[idx] * fenster, axis=1)))
-    fluss = np.maximum(0, np.diff(spek, axis=0)).sum(axis=1)
-    fluss -= np.convolve(fluss, np.ones(16) / 16, mode="same")
-    fluss = np.maximum(fluss, 0)
-    fluss -= fluss.mean()
-    fps = SR / hop
-    ak = np.correlate(fluss, fluss, mode="full")[len(fluss) - 1:]
-    lags = np.arange(len(ak))
-    with np.errstate(divide="ignore"):
-        bpm = 60 * fps / lags
-    gut = (bpm >= 60) & (bpm <= 190)
-    gewicht = np.exp(-0.5 * (np.log2(np.where(gut, bpm, 1) / 122.0) / 0.9) ** 2)
-    wert = np.where(gut, ak * gewicht, -np.inf)
-    i = int(np.argmax(wert))
-    if 1 <= i < len(ak) - 1:                      # Spitze verfeinern
-        a, b, c = ak[i - 1], ak[i], ak[i + 1]
-        d = (a - c) / (2 * (a - 2 * b + c)) if (a - 2 * b + c) != 0 else 0
-        i = i + max(-0.5, min(0.5, d))
-    if i <= 0:
-        return None
-    b = 60 * fps / i
-    return round(float(b), 1) if 60 <= b <= 190 else None
-
-
-def tonart(x):
-    """Tonart aus dem Chroma (Energie je Halbton, 55 Hz – 2 kHz) gegen die Krumhansl-Profile. → (ton 0–11, moll?)"""
-    n, hop = 8192, 4096
-    fenster = np.hanning(n).astype(np.float32)
-    frames = 1 + (len(x) - n) // hop
-    if frames < 4:
-        return None
-    idx = np.arange(n)[None, :] + hop * np.arange(frames)[:, None]
-    mag = np.abs(np.fft.rfft(x[idx] * fenster, axis=1))
-    f = np.fft.rfftfreq(n, 1 / SR)
-    nutz = (f >= 55) & (f <= 2000)
-    midi = 69 + 12 * np.log2(f[nutz] / 440.0)
-    klasse = np.round(midi).astype(int) % 12
-    nah = np.abs(midi - np.round(midi)) < 0.35       # nur Energie nahe am Halbton
-    m = mag[:, nutz][:, nah]
-    m = m / (m.sum(axis=1, keepdims=True) + 1e-9)    # jeder Moment zählt gleich
-    chroma = np.zeros(12)
-    # tiefe Töne (Bass, bis ~260 Hz) zählen doppelt: der Grundton liegt meist im Bass – trennt Moll von Paralleldur
-    w = np.where(f[nutz][nah] < 260, 2.0, 1.0)
-    np.add.at(chroma, klasse[nah], m.sum(axis=0) * w)
-    if chroma.sum() <= 0:
-        return None
-    best, wahl = -2.0, None
-    for t in range(12):
-        for moll, prof in ((False, DUR), (True, MOLL)):
-            r = np.corrcoef(chroma, np.roll(prof, t))[0, 1]
-            if r > best:
-                best, wahl = r, (t, moll)
-    return wahl
 
 
 # ---------------------------------------------------------------------------------------------
@@ -385,45 +305,53 @@ def lautheit(pfad):
 
 
 # ---------------------------------------------------------------------------------------------
+OFFEN_SQL = ma.OFFEN_SQL
+
+
 def offene(con, erledigt, mit_lautheit=False):
-    """Titel, denen BPM oder Tonart fehlt – und, wenn angleichen an ist, die Lautheit (replaygain ≤ 0)."""
+    """Titel, die Mixxx beim Laden noch analysieren würde (kein Beatgrid, keine gespeicherte Tonart – auch alte
+    Schätzungen) – und, wenn angleichen an ist, die ohne Lautheit (replaygain ≤ 0).
+    Einträge: (id, pfad, abtastrate, beats?, tonart?, signatur, lautheit?)"""
     rg = " OR IFNULL(l.replaygain, 0) <= 0" if mit_lautheit else ""
     rows = con.execute(
-        "SELECT l.id, t.location, l.duration, l.bpm, l.key_id, l.replaygain FROM library l "
-        "JOIN track_locations t ON l.location = t.id "
-        "WHERE l.mixxx_deleted = 0 AND t.fs_deleted = 0 AND (IFNULL(l.bpm, 0) < 1 OR IFNULL(l.key_id, 0) = 0" + rg + ") "
+        "SELECT l.id, t.location, l.samplerate, l.beats, l.beats_version, l.beats_sub_version, IFNULL(l.bpm_lock, 0), "
+        "l.keys, l.replaygain FROM library l JOIN track_locations t ON l.location = t.id "
+        "WHERE l.mixxx_deleted = 0 AND t.fs_deleted = 0 AND (" + OFFEN_SQL + rg + ") "
         "ORDER BY l.datetime_added DESC").fetchall()
     out = []
-    for tid, pfad, dauer, bpm, key_id, rgwert in rows:
+    for tid, pfad, rate, beats, bv, bsv, lock, keys, rgwert in rows:
+        b = ma.braucht_beats(beats, bv, bsv, lock)
+        k = ma.braucht_tonart(keys)
+        braucht_rg = bool(mit_lautheit and not (rgwert and rgwert > 0))
+        if not (b or k or braucht_rg):
+            continue
         try:
             st = os.stat(pfad)
         except OSError:
             continue
         if erledigt.get(pfad) == f"{st.st_size}|{int(st.st_mtime)}":
             continue                      # schon versucht (nichts Brauchbares gefunden)
-        braucht_rg = bool(mit_lautheit and not (rgwert and rgwert > 0))
-        out.append((tid, pfad, dauer, bpm, key_id, f"{st.st_size}|{int(st.st_mtime)}", braucht_rg))
+        out.append((tid, pfad, int(rate or 0), b, k, f"{st.st_size}|{int(st.st_mtime)}", braucht_rg))
     return out
 
 
 def fehlende(con):
-    """Alle Titel ohne BPM oder ohne Tonart (auch die, bei denen die Analyse nichts fand)."""
+    """Titel, die Mixxx beim Laden noch analysieren müsste (auch die, bei denen die Analyse nichts fand)."""
     return con.execute("SELECT COUNT(*) FROM library l JOIN track_locations t ON l.location = t.id WHERE l.mixxx_deleted = 0 "
-                       "AND t.fs_deleted = 0 AND (IFNULL(l.bpm, 0) < 1 OR IFNULL(l.key_id, 0) = 0)").fetchone()[0]
+                       "AND t.fs_deleted = 0 AND (" + OFFEN_SQL + ")").fetchone()[0]
 
 
-def eintragen(tid, bpm_neu, ton, replaygain=None):
+def eintragen(tid, werte, replaygain=None):
+    """werte: Spalten aus mixxx_analyse.spalten() – Beatgrid und Tonart in Mixxx' eigenem Format."""
     con = sqlite3.connect(DB, timeout=10)
     try:
         if replaygain and replaygain > 0:   # wie Mixxx: linearer Faktor, nur wenn noch keiner da ist
             con.execute("UPDATE library SET replaygain = ? WHERE id = ? AND IFNULL(replaygain, 0) <= 0",
                         (float(replaygain), tid))
-        if bpm_neu:
-            con.execute("UPDATE library SET bpm = ? WHERE id = ? AND IFNULL(bpm, 0) < 1", (bpm_neu, tid))
-        if ton:
-            t, moll = ton
-            con.execute("UPDATE library SET key_id = ?, key = ? WHERE id = ? AND IFNULL(key_id, 0) = 0",
-                        (t + 13 if moll else t + 1, TON[t] + ("m" if moll else ""), tid))
+        if werte:
+            namen = list(werte)
+            con.execute("UPDATE library SET " + ", ".join(f"{n} = ?" for n in namen) + " WHERE id = ?",
+                        [sqlite3.Binary(werte[n]) if isinstance(werte[n], bytes) else werte[n] for n in namen] + [tid])
         con.commit()
     finally:
         con.close()
@@ -431,11 +359,10 @@ def eintragen(tid, bpm_neu, ton, replaygain=None):
 
 def main():
     if "--datei" in sys.argv:                   # zum Ausprobieren: analyse-arbeiter.py --datei titel.mp3
-        x = laden(sys.argv[sys.argv.index("--datei") + 1], 0)
-        t = tonart(x)
-        lu = lautheit(sys.argv[sys.argv.index("--datei") + 1])
-        print("BPM", tempo(x), "Tonart", (TON[t[0]] + ("m" if t[1] else "")) if t else None,
-              "Lautheit", f"{lu:.1f} LUFS → replaygain {lufs_zu_replaygain(lu):.4f}" if lu is not None else None)
+        pfad = sys.argv[sys.argv.index("--datei") + 1]
+        e = ma.analysieren(pfad)
+        print(json.dumps({k: v for k, v in (e or {}).items() if k != "wechsel"}, ensure_ascii=False),
+              "Tonart", ma.KEY_TEXT[e["tonart"]] if e and e.get("tonart") else None)
         return
     erledigt = gemerkt()
     fertig = 0
@@ -457,9 +384,9 @@ def main():
             schreiben(fehler=str(e))
             time.sleep(120)
             continue
-        offen_bpm = sum(1 for e in liste if not (e[3] and e[3] >= 1) or not e[4])
+        offen_bt = sum(1 for e in liste if e[3] or e[4])
         schreiben(aktiv=True, pause=False, grund="", offen=len(liste), fertig=fertig, aktuell="", nacht=os.path.exists(NACHT),
-                  fehlen=fehlen, unbestimmbar=max(0, fehlen - offen_bpm),
+                  fehlen=fehlen, unbestimmbar=max(0, fehlen - offen_bt),
                   lautheit_offen=sum(1 for e in liste if e[6]))
         if not liste:
             if os.path.exists(NACHT):             # über Nacht: alles erledigt
@@ -476,21 +403,26 @@ def main():
                     ausschalten()
             time.sleep(300)
             continue
-        tid, pfad, dauer, bpm, key_id, sig, braucht_rg = liste[0]
-        braucht_bt = not (bpm and bpm >= 1) or not key_id
+        tid, pfad, rate, braucht_b, braucht_k, sig, braucht_rg = liste[0]
         schreiben(aktuell=os.path.basename(pfad))
-        b = t = rg = None
+        werte, rg, erg = {}, None, None
+        einst = ma.mixxx_einstellungen()
+        mit_b, mit_k = braucht_b and einst["bpm"], braucht_k and einst["key"]
         try:
-            if braucht_bt:
-                x = laden(pfad, dauer)
-                b = tempo(x) if x is not None and not (bpm and bpm >= 1) else None
-                t = tonart(x) if x is not None and not key_id else None
-        except WerkzeugFehlt:
-            schreiben(pause=True, aktuell="", grund="ffmpeg fehlt und ließ sich nicht installieren (Internet?)")
+            if mit_b or mit_k:
+                if not ffmpeg_da():
+                    raise WerkzeugFehlt("ffmpeg fehlt und ließ sich nicht installieren (Internet?)")
+                w = ma.werkzeug(lambda text: schreiben(pause=True, grund=text))
+                if not w:
+                    raise WerkzeugFehlt("Analyse-Werkzeug fehlt: " + (ma._VERSUCH["fehler"] or "wird gebaut"))
+                erg = ma.analysieren(pfad, rate, bpm=mit_b, key=mit_k, einst=einst, werkzeug_pfad=w)
+                werte = ma.spalten(erg or {}, mit_b, mit_k)
+        except WerkzeugFehlt as e:
+            schreiben(pause=True, aktuell="", grund=str(e) or "ffmpeg fehlt und ließ sich nicht installieren (Internet?)")
             time.sleep(300)
             continue
         except Exception:
-            b, t = None, None
+            werte = {}
         try:
             if braucht_rg and not besetzt():
                 lu = lautheit(pfad)
@@ -504,15 +436,15 @@ def main():
         if besetzt():                           # Mixxx ist inzwischen gestartet → später nochmal
             continue
         try:
-            if b or t or rg:
-                eintragen(tid, b, t, rg)
+            if werte or rg:
+                eintragen(tid, werte, rg)
                 fertig += 1
         except Exception as e:
             schreiben(fehler=str(e))
             time.sleep(60)
             continue
-        # was sich nicht bestimmen ließ, nicht endlos wiederholen
-        if (not (bpm and bpm >= 1) and not b) or (not key_id and not t) or (braucht_rg and not rg):
+        # was sich nicht bestimmen ließ (oder Mixxx anders rechnen würde), nicht endlos wiederholen
+        if (braucht_b and "beats" not in werte) or (braucht_k and "keys" not in werte) or (braucht_rg and not rg):
             erledigt[pfad] = sig
             merken(erledigt)
         time.sleep(1)
