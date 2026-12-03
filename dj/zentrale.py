@@ -42,6 +42,7 @@ import stems_liste  # noqa: E402             eingereihte Titel für die Stems (L
 import usbspeicher  # noqa: E402             USB-Stick/Festplatte als Speicher-Erweiterung
 import duplikate  # noqa: E402               Duplikate finden und aufräumen, Bibliothek pflegen
 import mixxx_korrektur  # noqa: E402         Mixxx 2.6 mit unseren Korrekturen aktuell halten
+import fern  # noqa: E402                    Fernzugriff von unterwegs (Tailscale Funnel + Anmeldung)
 
 WWW = os.path.join(HIER, "www")
 ZS_DIR = os.path.dirname(HIER)
@@ -2048,7 +2049,7 @@ def diagnose():
 TYPEN = {".mp3": "audio/mpeg", ".flac": "audio/flac", ".wav": "audio/wav", ".ogg": "audio/ogg", ".opus": "audio/ogg",
          ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".aac": "audio/aac", ".aif": "audio/aiff", ".aiff": "audio/aiff",
          ".txt": "text/plain; charset=utf-8", ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml",
-         ".json": "application/json", ".webmanifest": "application/manifest+json"}
+         ".json": "application/json", ".webmanifest": "application/manifest+json", ".js": "text/javascript; charset=utf-8"}
 
 STARTER = {
     "windows": ("Zynthian-Zentrale.bat", "@echo off\r\nrem Zynthian-Zentrale als eigenes Fenster öffnen\r\n"
@@ -2071,6 +2072,10 @@ STARTER = {
 class Handler(BaseHTTPRequestHandler):
     server_version = "Zynthian-Zentrale"
     protocol_version = "HTTP/1.1"
+    AUSSEN = False                  # True = Eingang für draußen (Tailscale Funnel), siehe AussenHandler
+
+    def ich(self):
+        return {"aussen": False}
 
     def log_message(self, *a):
         pass
@@ -2164,8 +2169,10 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/speicher":
                 with open(os.path.join(WWW, "speicher.html"), "rb") as f:
                     return self.antwort(200, f.read(), "text/html; charset=utf-8")
-            if p in ("/manifest.webmanifest", "/zentrale-icon.svg"):
+            if p in ("/manifest.webmanifest", "/zentrale-icon.svg", "/qr.js"):
                 return self.seite(p.lstrip("/"))
+            if p == "/fern/ich":
+                return self.antwort(200, self.ich())
             if p in ("/pc/zynstems.py", "/pc/lauf.cmd", "/pc/stemdatei.py"):          # das Programm „Stems am PC“ (nichts Geheimes, darum ohne PIN)
                 with open(os.path.join(stems_pc.PC_ORDNER, p.split("/")[-1]), "rb") as f:
                     return self.antwort(200, f.read(), "application/octet-stream")
@@ -2238,6 +2245,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.datei_senden(os.path.join(DIAG, name), "text/plain; charset=utf-8")
             if p == "/api/usb":
                 return self.antwort(200, usbspeicher.status())
+            if p == "/api/fern":
+                return self.antwort(200, fern_stand(self.AUSSEN))
             if p in ("/api/speicher", "/api/speicher/liste"):
                 if p == "/api/speicher":
                     return self.antwort(200, {"platte": speicher.platte(), "bereiche": speicher.bereiche(q.get("frisch", ["0"])[0] == "1")})
@@ -2254,6 +2263,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.antwort(401, {"fehler": "pin"})
         try:
             d = self.daten()
+            if p == "/api/fern":
+                return self.antwort(200, {"ok": True, "text": fern_befehl(d, self.AUSSEN, getattr(self, "_token", ""))})
             if p == "/api/tasten":
                 return self.antwort(200, dict(extra.tasten_speichern(str(d.get("programm", "")), d.get("liste") or []), ok=True))
             if p == "/api/dauertest":
@@ -2510,6 +2521,176 @@ def usb_befehl(d):
     raise ValueError("unbekannt: " + was)
 
 
+# ---------------------------------------------------------------------------------------------
+# Fernzugriff (dj/fern.py): Seite „Fernzugriff“ und der Eingang für draußen
+# ---------------------------------------------------------------------------------------------
+def fern_stand(aussen=False):
+    d = fern.stand()
+    d["aussen"] = aussen
+    if aussen:                                             # von draußen nicht nötig: wer wann von wo
+        d["protokoll"] = d["protokoll"][:10]
+    return d
+
+
+NUR_HEIMNETZ = ("konto_anlegen", "konto_loeschen", "geraet_abmelden", "einrichten")
+
+
+def fern_befehl(d, aussen=False, token=""):
+    was = str(d.get("was", ""))
+    if aussen and was in NUR_HEIMNETZ:
+        raise ValueError("Das geht nur im Heimnetz – aus Sicherheitsgründen nicht von unterwegs")
+    try:
+        if was == "einrichten":
+            return fern.einrichten()
+        if was == "konto_anlegen":
+            return fern.konto_anlegen(str(d.get("email", "")), str(d.get("passwort", "")))
+        if was == "konto_loeschen":
+            return fern.konto_loeschen(str(d.get("email", "")))
+        if was in ("an", "aus"):
+            fern.einstellen(an=(was == "an"))
+            return "✓ Fernzugriff wird geöffnet" if was == "an" else "✓ Fernzugriff wird geschlossen"
+        if was in ("auftritt_an", "auftritt_aus"):
+            fern.einstellen(auftritt=(was == "auftritt_an"))
+            return "✓ Gespeichert"
+        if was == "alle_abmelden":
+            return fern.alle_abmelden()
+        if was == "geraet_abmelden":
+            return fern.geraet_abmelden()
+        if was == "jetzt":
+            r = fern.soll_anwenden()
+            return {"an": "✓ Fernzugriff geöffnet", "aus": "✓ Fernzugriff geschlossen",
+                    "an-fehler": "Ließ sich nicht öffnen – Hinweis auf der Seite beachten"}.get(r, "✓ Nichts zu tun")
+    except fern.Fehler as e:
+        raise ValueError(str(e))
+    raise ValueError("unbekannt")
+
+
+# Nur im Heimnetz, nie von draußen: das Programm „Stems am PC“ und seine Schnittstelle, Starter-Dateien
+NUR_HEIMNETZ_PFADE = ("/pc/", "/starter/", "/api/stems/pc/", "/api/klangpack/")
+# GET, die draußen trotzdem frisch bestätigt sein müssen (ganze Sicherung = alles auf einmal)
+GET_BESTAETIGEN = ("/api/sicherung/neu", "/api/sicherung/datei")
+
+
+class AussenHandler(Handler):
+    """Eingang für draußen (nur 127.0.0.1:8092, Tailscale Funnel leitet dorthin): ohne Anmeldung geht nichts,
+    Änderungen brauchen ein frisch bestätigtes Passwort, Fremdseiten können nichts auslösen (Origin, SameSite)."""
+    AUSSEN = True
+
+    def end_headers(self):
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Strict-Transport-Security", "max-age=31536000")
+        super().end_headers()
+
+    def ip(self):
+        f = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        return f[:64] or self.client_address[0]
+
+    def token(self):
+        for teil in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = teil.strip().partition("=")
+            if k == fern.COOKIE:
+                return v.strip()
+        return ""
+
+    def ich(self):
+        s = fern.sitzung(self.token())
+        return {"aussen": True, "email": s["email"] if s else "", "frisch": bool(s and s["frisch"])}
+
+    def erlaubt(self):
+        return bool(getattr(self, "_sitz", None))
+
+    def cookie(self, token, alter):
+        return {"Set-Cookie": f"{fern.COOKIE}={token}; Path=/; Max-Age={alter}; HttpOnly; Secure; SameSite=Strict"}
+
+    def _fremd(self):
+        """Kommt die Anfrage von einer fremden Seite? (Browser schicken bei POST/PUT immer „Origin“)"""
+        o = self.headers.get("Origin")
+        if not o:
+            return False
+        return urlparse(o).netloc != (self.headers.get("Host") or "")
+
+    def _pruefen(self, p, aendert):
+        """True = weiter, sonst wurde schon geantwortet"""
+        ok = self._pruefen_innen(p, aendert)
+        if not ok:
+            self.close_connection = True       # ungelesenen Inhalt nicht als nächste Anfrage deuten
+        return ok
+
+    def _pruefen_innen(self, p, aendert):
+        if any(p.startswith(x) for x in NUR_HEIMNETZ_PFADE):
+            self.antwort(403, {"fehler": "Das geht nur im Heimnetz"})
+            return False
+        self._token = self.token()
+        self._sitz = fern.sitzung(self._token)
+        if not self._sitz:
+            if p.startswith("/api/") or aendert:
+                self.antwort(401, {"fehler": "anmelden"})
+            else:
+                self.antwort(302, b"", "text/plain", {"Location": "/fern/anmelden"})
+            return False
+        if aendert and self._fremd():
+            self.antwort(403, {"fehler": "Fremde Seite – abgelehnt"})
+            return False
+        if (aendert or p in GET_BESTAETIGEN) and not self._sitz["frisch"]:
+            self.antwort(403, {"fehler": "bestaetigen"})
+            return False
+        return True
+
+    def do_GET(self):
+        p = urlparse(self.path).path
+        if p == "/fern/anmelden":
+            return self.seite("fern-anmelden.html")
+        if p in ("/zentrale-icon.svg", "/manifest.webmanifest"):
+            return self.seite(p.lstrip("/"))
+        if p == "/fern/ich":
+            return self.antwort(200, self.ich())
+        if self._pruefen(p, False):
+            super().do_GET()
+
+    def do_POST(self):
+        p = urlparse(self.path).path
+        if p in ("/fern/anmelden", "/fern/abmelden", "/fern/bestaetigen"):
+            if self._fremd():
+                self.close_connection = True
+                return self.antwort(403, {"fehler": "Fremde Seite – abgelehnt"})
+            try:
+                d = self.daten()
+                if p == "/fern/anmelden":
+                    if not fern.soll_offen():
+                        raise fern.Fehler("Der Fernzugriff ist gerade geschlossen")
+                    t = fern.anmelden(str(d.get("email", "")), str(d.get("passwort", "")), self.ip())
+                    return self.antwort(200, {"ok": True}, kopf=self.cookie(t, fern.SITZUNG_TAGE * 86400))
+                if p == "/fern/abmelden":
+                    fern.abmelden(self.token())
+                    return self.antwort(200, {"ok": True}, kopf=self.cookie("", 0))
+                return self.antwort(200, {"ok": True, "text": fern.bestaetigen(self.token(), str(d.get("passwort", "")), self.ip())})
+            except fern.Fehler as e:
+                return self.antwort(400, {"fehler": str(e)})
+            except ValueError as e:
+                return self.antwort(400, {"fehler": str(e)})
+        if self._pruefen(p, True):
+            super().do_POST()
+
+    def do_PUT(self):
+        p = urlparse(self.path).path
+        if self._pruefen(p, True):
+            super().do_PUT()
+
+
+def aussen_starten():
+    """Zweiter Eingang nur auf 127.0.0.1 – erreichbar ausschließlich über Tailscale Funnel (oder am Gerät selbst)."""
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", fern.PORT_AUSSEN), AussenHandler)
+    except OSError as e:
+        print("Fernzugriff: Eingang", fern.PORT_AUSSEN, "belegt:", e, flush=True)
+        return None
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True, name="fern-eingang").start()
+    return srv
+
+
 def main():
     port = int(einstellungen().get("zentrale_port", 8091))
     try:
@@ -2521,6 +2702,8 @@ def main():
     extra.auto_sicherung_faden()
     if not os.environ.get("ZS_OHNE_FAEDEN"):
         mixxx_korrektur.faden_starten()                         # korrigiertes Mixxx 2.6 holen, sobald gebaut
+        fern.wache_starten()                                    # Fernzugriff öffnen/schließen (Einstellung, Auftritt)
+    aussen_starten()                                            # Eingang für draußen (nur 127.0.0.1:8092)
     def pflegen():                                             # Stem-Titel markieren, Reste von „Stems erzeugen“ austragen
         try:
             with _lock:

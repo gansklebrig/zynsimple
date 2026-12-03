@@ -43,6 +43,7 @@ jobs:
           python3 tests/stems_pc_test.py
           python3 tests/duplikate_test.py
           python3 tests/mixxx_korrektur_test.py
+          python3 tests/fern_test.py
           python3 tests/bandcamp_test.py
           python3 tests/zentrale_test.py
           python3 tests/zentrale_extra_test.py

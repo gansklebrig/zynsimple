@@ -7,6 +7,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/zentrale-icon.svg" type="image/svg+xml">
 <title>Zynthian-Zentrale</title>
+<script src="/qr.js" defer></script>
 <style>
   :root {
     --bg: #0b0908; --panel: #16120f; --panel2: #1f1915; --panel3: #2a2119; --line: #2e261f; --line2: #5a4524;
@@ -150,6 +151,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <button data-s="sichern">🛟 Sichern</button>
     <button data-s="stabil">📈 Stabilität</button>
     <button data-s="wlan">📶 WLAN</button>
+    <button data-s="fern">🌐 Fernzugriff</button>
     <button data-s="system">⚙ System &amp; Updates</button>
     <div class="rest" id="fuss"></div>
   </nav>
@@ -518,6 +520,40 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
       </div>
     </section>
 
+    <!-- FERNZUGRIFF -->
+    <section class="seite" id="s-fern">
+      <h1>Fernzugriff von unterwegs</h1>
+      <div class="raster">
+        <div class="karte">
+          <h2>Verbindung</h2>
+          <div class="werte" id="fe-werte"></div>
+          <div id="fe-hinweis" style="margin-top:10px"></div>
+          <div class="reihe" style="margin-top:10px" id="fe-knoepfe"></div>
+          <p class="klein">Der Zynthian baut die Verbindung selbst nach außen auf (Tailscale Funnel) – das klappt an jedem
+            LAN oder WLAN mit Internet, ohne Router-Einstellungen. Von außen gibt es nur diese Zentrale, mit Anmeldung.
+            Was etwas verändert, fragt unterwegs nach 15 Minuten nochmal nach dem Passwort.</p>
+        </div>
+        <div class="karte">
+          <h2>Konten</h2>
+          <p class="klein">Wer sich von unterwegs anmelden darf. Die Konten liegen nur auf diesem Zynthian; anlegen und
+            löschen geht nur im Heimnetz.</p>
+          <div id="fe-konten"></div>
+          <div id="fe-neu">
+            <div class="reihe" style="margin-top:10px"><input id="fe-email" type="email" placeholder="E-Mail" autocomplete="off" style="flex:1;min-width:170px"></div>
+            <div class="reihe" style="margin-top:6px"><input id="fe-pw" type="password" placeholder="Passwort (mind. 10 Zeichen)" autocomplete="new-password" style="flex:1;min-width:150px">
+              <input id="fe-pw2" type="password" placeholder="nochmal" autocomplete="new-password" style="flex:1;min-width:120px"></div>
+            <div class="reihe" style="margin-top:8px"><button id="fe-anlegen" class="haupt">Konto anlegen / Passwort ändern</button></div>
+          </div>
+        </div>
+        <div class="karte" style="grid-column: 1 / -1">
+          <h2>Angemeldet und Protokoll</h2>
+          <div id="fe-sitzungen"></div>
+          <div class="reihe" style="margin-top:8px"><button class="gefahr" id="fe-alle-ab">Alle abmelden</button></div>
+          <pre id="fe-log" class="klein" style="white-space:pre-wrap;max-height:260px;overflow:auto;margin-top:10px"></pre>
+        </div>
+      </div>
+    </section>
+
     <!-- SYSTEM -->
     <section class="seite" id="s-system">
       <h1>System &amp; Updates</h1>
@@ -666,6 +702,12 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <button id="d-pl-ab">Abbrechen</button> <button class="haupt" id="d-pl-ok">Neue Playlist anlegen</button>
   </div>
 </dialog>
+<dialog id="d-best">
+  <h2>Passwort bestätigen</h2><p class="klein">Von unterwegs fragt die Zentrale vor Änderungen alle 15 Minuten nochmal.</p>
+  <input id="best-pw" type="password" autocomplete="current-password">
+  <p class="klein" id="best-fehler" style="color:var(--rot)"></p>
+  <div class="reihe" style="margin-top:14px; justify-content:flex-end"><button id="best-ab">Abbrechen</button><button class="haupt" id="best-ok">OK</button></div>
+</dialog>
 <dialog id="d-pin">
   <h2>PIN</h2><p class="klein">Der Zynthian ist mit einer PIN geschützt (wie die Handy-Seite).</p>
   <input id="pin" inputmode="numeric" autocomplete="off">
@@ -688,13 +730,32 @@ function gr(b) { b = +b || 0; const e = ["B", "kB", "MB", "GB", "TB"]; let i = 0
 function zeit(s) { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 function toast(t, fehler) { const el = $("#toast"); el.textContent = t; el.className = "da" + (fehler ? " fehler" : ""); clearTimeout(toast.t); toast.t = setTimeout(() => el.className = "", fehler ? 6000 : 3500); }
 
-async function api(pfad, daten, methode) {
+async function api(pfad, daten, methode, nochmal) {
   const r = await fetch(pfad, daten === undefined && !methode ? { headers: kopf() } :
     { method: methode || "POST", headers: kopf({ "Content-Type": "application/json" }), body: JSON.stringify(daten || {}) });
-  if (r.status === 401) { pinFragen(); throw new Error("PIN nötig"); }
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && j.fehler === "anmelden") { location.href = "/fern/anmelden"; throw new Error("Bitte anmelden"); }
+  if (r.status === 401) { pinFragen(); throw new Error("PIN nötig"); }
+  if (r.status === 403 && j.fehler === "bestaetigen" && !nochmal) {        // unterwegs: Passwort nochmal, dann wiederholen
+    if (await bestaetigen()) return api(pfad, daten, methode, true);
+    throw new Error("Abgebrochen");
+  }
   if (!r.ok || j.fehler) throw new Error(j.fehler || ("Fehler " + r.status));
   return j;
+}
+function bestaetigen() {
+  return new Promise(fertig => {
+    const d = $("#d-best"); $("#best-pw").value = ""; $("#best-fehler").textContent = "";
+    $("#best-ab").onclick = () => { d.close(); fertig(false); };
+    $("#best-ok").onclick = async () => {
+      const r = await fetch("/fern/bestaetigen", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passwort: $("#best-pw").value }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.fehler) { $("#best-fehler").textContent = j.fehler || "Fehler"; $("#best-pw").value = ""; return; }
+      d.close(); fertig(true);
+    };
+    d.showModal();
+  });
 }
 async function tu(pfad, daten) { try { const j = await api(pfad, daten); toast(j.text || "✓"); return j; } catch (e) { toast(e.message, true); } }
 
@@ -715,6 +776,7 @@ function geh(s) {
   if (s === "stabil") stabilLaden();
   if (s === "bandcamp") bcLaden(true);
   if (s === "wlan") wlanLaden(false);
+  if (s === "fern") fernLaden();
   $("#auswahl").classList.toggle("da", s === "musik" && WAHL.size > 0);
 }
 $$("nav button").forEach(b => b.onclick = () => geh(b.dataset.s));
@@ -1656,6 +1718,80 @@ $("#usb").addEventListener("click", async e => {
 $("#usb-suchen").onclick = async e => { e.target.disabled = true; await tu("/api/usb", { was: "suchen" }); e.target.disabled = false; usbLaden(); };
 usbLaden();
 setInterval(() => { if (!document.hidden && $("#k-usb").offsetParent) usbLaden(); }, 3000);
+// ---- Fernzugriff
+let ICH = { aussen: false };
+fetch("/fern/ich").then(r => r.json()).then(j => {
+  ICH = j;
+  if (!j.aussen) return;
+  $("#fuss").innerHTML = `🌐 unterwegs · ${esc(j.email)}<br><a href="#" id="fe-ab">Abmelden</a>`;
+  $("#kopf").insertAdjacentHTML("afterend", `<div class="unter">🌐 von unterwegs</div>`);
+  $("#fe-ab").onclick = async e => { e.preventDefault(); await fetch("/fern/abmelden", { method: "POST" }); location.href = "/fern/anmelden"; };
+}).catch(() => {});
+const FE_ZUSTAND = { fehlt: "Tailscale ist noch nicht eingerichtet", NeedsLogin: "wartet auf die Anmeldung bei Tailscale",
+  Running: "verbunden", Stopped: "Tailscale ist aus", Starting: "startet …", NoState: "startet …", aus: "Tailscale-Dienst läuft nicht" };
+async function fernLaden() {
+  let d; try { d = await api("/api/fern"); } catch (e) { return; }
+  const zustand = d.einrichten ? "wird eingerichtet …" : (FE_ZUSTAND[d.zustand] || d.zustand);
+  $("#fe-werte").innerHTML =
+    `<span>Tailscale</span><b>${esc(zustand)}${d.schritt && d.einrichten ? "<br><span class='klein'>" + esc(d.schritt) + "</span>" : ""}</b>` +
+    `<span>Von unterwegs</span><b>${d.offen ? "offen ✓" : (d.soll_offen ? "wird geöffnet …" : "zu")}` +
+      (d.auftritt && !d.einstellung.auftritt ? "<br><span class='klein'>Auftritts-Modus ist an – darum zu</span>" : "") +
+      (!d.konten.length ? "<br><span class='klein'>Erst ein Konto anlegen</span>" : "") + `</b>` +
+    (d.adresse ? `<span>Adresse</span><b><a href="${esc(d.adresse)}" target="_blank" rel="noopener">${esc(d.adresse)}</a></b>` : "");
+  let h = "";
+  if (d.fehler) h += `<p style="color:var(--rot)">${esc(d.fehler)}</p>`;
+  if (d.anmelde_url) h += `<p><b>Einmalig beim eigenen Tailscale-Konto anmelden</b> (kostenlos, z. B. mit Google, Apple oder GitHub):</p>
+      <p><a href="${esc(d.anmelde_url)}" target="_blank" rel="noopener">${esc(d.anmelde_url)}</a></p><div id="fe-qr" style="background:#f3e9d8;display:inline-block;padding:8px;border-radius:8px"></div>`;
+  if (d.freischalt_url) h += `<p><b>Einmalig „Funnel“ für dieses Gerät erlauben</b> – Link öffnen, bestätigen, dann hier „Jetzt öffnen“:</p>
+      <p><a href="${esc(d.freischalt_url)}" target="_blank" rel="noopener">${esc(d.freischalt_url)}</a></p>`;
+  if (d.adresse && d.offen) h += `<p class="klein">Diese Adresse auf dem Handy als Lesezeichen speichern – sie bleibt immer gleich.</p><div id="fe-qr2" style="background:#f3e9d8;display:inline-block;padding:8px;border-radius:8px"></div>`;
+  $("#fe-hinweis").innerHTML = h;
+  const qr = (id, text) => { const el = $(id); if (!el || typeof qrcode !== "function") return; const q = qrcode(0, "M"); q.addData(text); q.make(); el.innerHTML = q.createSvgTag(4, 0); };
+  if (d.anmelde_url) qr("#fe-qr", d.anmelde_url);
+  if (d.adresse && d.offen) qr("#fe-qr2", d.adresse);
+  const k = [];
+  if (!d.aussen && !d.einrichten && (!d.installiert || ["NeedsLogin", "Stopped", "aus"].includes(d.zustand) || d.fehler))
+    k.push(`<button class="haupt" data-fe="einrichten">${d.installiert ? "Neu verbinden" : "Tailscale einrichten"}</button>`);
+  if (d.installiert && d.zustand === "Running") {
+    k.push(d.einstellung.an ? `<button class="gefahr" data-fe="aus">Fernzugriff schließen</button>` : `<button class="haupt" data-fe="an">Fernzugriff öffnen</button>`);
+    if (d.einstellung.an && !d.offen) k.push(`<button data-fe="jetzt">Jetzt öffnen</button>`);
+    k.push(`<button data-fe="${d.einstellung.auftritt ? "auftritt_aus" : "auftritt_an"}">${d.einstellung.auftritt ? "☑" : "☐"} auch im Auftritts-Modus</button>`);
+    if (!d.aussen) k.push(`<button class="gefahr" data-fe="geraet_abmelden">Vom Tailscale-Konto abmelden</button>`);
+  }
+  $("#fe-knoepfe").innerHTML = k.join("");
+  $("#fe-konten").innerHTML = d.konten.length ? d.konten.map(e => `<div class="reihe" style="justify-content:space-between;margin:4px 0">
+      <span>${esc(e)}</span>${d.aussen ? "" : `<button class="gefahr" data-fe="konto_loeschen" data-email="${esc(e)}">Löschen</button>`}</div>`).join("")
+    : `<p class="klein">Noch kein Konto – ohne Konto bleibt der Fernzugriff zu.</p>`;
+  $("#fe-neu").hidden = !!d.aussen;
+  $("#fe-sitzungen").innerHTML = d.sitzungen.length ? d.sitzungen.map(x => `<div class="klein">${esc(x.email)} · angemeldet seit ${new Date(x.seit * 1000).toLocaleString("de-DE")} · zuletzt ${new Date(x.zuletzt * 1000).toLocaleString("de-DE")} · ${esc(x.ip || "")}</div>`).join("")
+    : `<p class="klein">Niemand angemeldet.</p>`;
+  $("#fe-log").textContent = (d.protokoll || []).join("\n") || "Noch nichts.";
+  if (d.einrichten) setTimeout(() => { if ($("#s-fern").classList.contains("an")) fernLaden(); }, 2000);
+}
+$("#fe-knoepfe").addEventListener("click", fernKnopf);
+$("#fe-konten").addEventListener("click", fernKnopf);
+async function fernKnopf(e) {
+  const b = e.target.closest("[data-fe]"); if (!b) return;
+  const was = b.dataset.fe;
+  if (["aus", "geraet_abmelden", "konto_loeschen"].includes(was) && !b.classList.contains("frage")) {
+    const alt = b.textContent; b.classList.add("frage"); b.textContent = "Wirklich?";
+    setTimeout(() => { b.classList.remove("frage"); b.textContent = alt; }, 4000); return;
+  }
+  b.disabled = true;
+  await tu("/api/fern", { was, email: b.dataset.email || "" });
+  setTimeout(fernLaden, was === "einrichten" ? 1500 : 600);
+}
+$("#fe-anlegen").onclick = async () => {
+  if ($("#fe-pw").value !== $("#fe-pw2").value) return toast("Die beiden Passwörter sind verschieden", true);
+  if (await tu("/api/fern", { was: "konto_anlegen", email: $("#fe-email").value, passwort: $("#fe-pw").value })) {
+    $("#fe-pw").value = $("#fe-pw2").value = ""; fernLaden();
+  }
+};
+$("#fe-alle-ab").onclick = async e => {
+  const b = e.target;
+  if (!b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = "Wirklich alle?"; setTimeout(() => { b.classList.remove("frage"); b.textContent = "Alle abmelden"; }, 4000); return; }
+  await tu("/api/fern", { was: "alle_abmelden" }); fernLaden();
+};
 </script>
 </body>
 </html>

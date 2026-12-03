@@ -73,6 +73,33 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.93 – Zentrale von unterwegs (Fernzugriff mit Anmeldung)
+
+Die Zentrale geht jetzt auch von unterwegs – egal, wo der Zynthian am Internet hängt (Heim-WLAN, LAN-Kabel im
+Proberaum …), ohne Router-Einstellungen. Der Zynthian baut die Verbindung selbst nach außen auf (Tailscale Funnel).
+
+**Einmal einrichten (im Heimnetz, Zentrale → 🌐 Fernzugriff):**
+1. „Tailscale einrichten“ – lädt und installiert Tailscale (1–3 Minuten, braucht Internet).
+2. Den Link (oder QR-Code) öffnen und beim **eigenen** Tailscale-Konto anmelden – kostenlos für private Nutzung,
+   z. B. mit Google, Apple oder GitHub. Jeder Zynthian-Besitzer nimmt sein eigenes Konto.
+3. Ein Konto für die Zentrale anlegen: E-Mail + Passwort (mind. 10 Zeichen).
+4. Beim ersten Öffnen zeigt Tailscale evtl. einmal einen Link „Funnel erlauben“ – öffnen, bestätigen, „Jetzt öffnen“.
+5. Die Adresse (z. B. `https://zynthian.xyz.ts.net`) als Lesezeichen aufs Handy – sie bleibt immer gleich.
+
+**Schutz:**
+- Von außen gibt es nur die Zentrale – kein SSH, keine anderen Dienste. Ohne Anmeldung sieht man nur die Anmeldeseite.
+- Die Konten liegen nur auf diesem Zynthian (Passwort nur als Prüfsumme, PBKDF2). Anlegen und löschen geht nur im Heimnetz.
+- Alles, was etwas verändert (Knöpfe, Löschen, Updates, Hochladen, ganze Sicherung laden), fragt unterwegs alle
+  15 Minuten nochmal nach dem Passwort.
+- Passwort-Raten wird gebremst: 5 Fehlversuche je Adresse → 15 min gesperrt, 20 Fehlversuche insgesamt in einer
+  Stunde → Anmeldung 30 min für alle zu. Jede Anmeldung steht im Protokoll auf der Seite „Fernzugriff“.
+- Sitzungen laufen nach 30 Tagen (oder 14 Tagen ohne Nutzung) ab. „Alle abmelden“ beendet sofort alle.
+  Passwort ändern meldet das Konto überall ab.
+- Im **Auftritts-Modus ist der Fernzugriff zu** (Schalter „auch im Auftritts-Modus“, falls gewünscht).
+- Das Programm „Stems am PC“ und seine Schnittstelle gehen weiter nur im Heimnetz.
+
+Im Heimnetz ändert sich nichts: `http://zynthian.local:8091` bzw. die IP-Adresse wie bisher.
+
 ## Neu in Version 6.92 – DJ-Pult stürzt nicht mehr bei Stem-Titeln ab · Dauertest zählt Mixxx-Abstürze · Speicher-Reste finden
 
 - **Absturz beim Laden (Ursache gefunden):** Mixxx 2.6 stürzte ab, sobald ein Stem-Titel lief und das Tempo-Halten
