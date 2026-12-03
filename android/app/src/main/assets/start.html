@@ -46,9 +46,16 @@
     </div>
   </div>
 
+  <div class="karte" id="fern-karte">
+    <div class="reihe" style="justify-content:space-between"><b style="color:var(--gold2)">🌍 Von unterwegs</b><span class="klein" id="fern-adr"></span></div>
+    <div class="klein" id="fern-text" style="margin:6px 0">Über den Fernzugriff des Zynthian (Tailscale). Die Adresse merkt sich die App von selbst,
+      sobald du einmal im WLAN verbunden warst und am Zynthian in der Zentrale → Fernzugriff eingerichtet ist.</div>
+    <div class="reihe"><button class="haupt" id="fern-los" hidden>Von unterwegs verbinden</button></div>
+  </div>
+
   <div class="karte">
-    <div class="klein" style="margin-bottom:6px">Findet die Suche ihn nicht? Adresse von Hand – steht am Zynthian im DJ-Menü („Am PC: …“) oder in den Einstellungen.</div>
-    <div class="reihe"><input id="adresse" placeholder="z. B. 192.168.178.40" inputmode="decimal" autocomplete="off"><button id="los">Verbinden</button></div>
+    <div class="klein" style="margin-bottom:6px">Findet die Suche ihn nicht? Adresse von Hand – steht am Zynthian im DJ-Menü („Am PC: …“) oder in den Einstellungen. Für unterwegs die https-Adresse aus Zentrale → Fernzugriff.</div>
+    <div class="reihe"><input id="adresse" placeholder="192.168.178.40 oder https://….ts.net" inputmode="url" autocomplete="off"><button id="los">Verbinden</button></div>
   </div>
 
   <div class="karte">
@@ -74,7 +81,26 @@ window.sucheStand = (text, n, gesamt) => {
   if (gesamt) $("#balken i").style.width = Math.round(n / gesamt * 100) + "%";
 };
 window.sucheGefunden = adr => { stand("Gefunden: " + adr + " – verbinde …"); $("#balken").hidden = true; };
-window.sucheNichts = grund => { document.body.classList.add("still"); stand("Nicht gefunden"); $("#fehler").textContent = grund; $("#balken").hidden = true; };
+let fernVersucht = false;
+window.sucheNichts = (grund, vonFern) => {
+  $("#balken").hidden = true;
+  const u = A && A.unterwegs ? A.unterwegs() : "";
+  if (!vonFern && u && !fernVersucht && !q.get("wahl")) {   // nicht im WLAN → von selbst über den Fernzugriff
+    fernVersucht = true;
+    stand("Nicht im WLAN – verbinde von unterwegs …");
+    A.fern("");
+    return;
+  }
+  document.body.classList.add("still"); stand("Nicht gefunden"); $("#fehler").textContent = grund;
+};
+function fernZeigen() {
+  const u = A && A.unterwegs ? A.unterwegs() : "";
+  $("#fern-los").hidden = !u;
+  $("#fern-adr").textContent = u ? u.replace("https://", "") : "noch keine Adresse";
+  if (u && A.unterwegsOffen && !A.unterwegsOffen()) $("#fern-text").textContent = "Achtung: beim letzten Mal war der Fernzugriff am Zynthian aus (Zentrale → Fernzugriff → an).";
+}
+fernZeigen();
+$("#fern-los").onclick = () => { document.body.classList.remove("still"); $("#fehler").textContent = ""; stand("Verbinde von unterwegs …"); A && A.fern(""); };
 function suchen() { document.body.classList.remove("still"); $("#fehler").textContent = ""; stand("Suche den Zynthian …"); A && A.suchen(); }
 $("#neu").onclick = suchen;
 $("#los").onclick = () => { const a = $("#adresse").value.trim(); if (a) { stand("Verbinde mit " + a + " …"); $("#fehler").textContent = ""; A && A.adresse(a); } };

@@ -51,6 +51,34 @@ final class Sucher {
     }
 
     /** Antwortet unter dieser Adresse die Zynthian-Zentrale? */
+    /** Zentrale über den Fernzugriff (https, Tailscale Funnel): die Anmeldeseite ist offen, das Manifest auch */
+    static boolean istZentraleFern(String url, int zeitMs) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url + "/manifest.webmanifest").openConnection();
+            c.setConnectTimeout(zeitMs);
+            c.setReadTimeout(zeitMs);
+            if (c.getResponseCode() != 200) {
+                return false;
+            }
+            try (InputStream rein = c.getInputStream()) {
+                ByteArrayOutputStream p = new ByteArrayOutputStream();
+                byte[] b = new byte[4096];
+                int n;
+                while ((n = rein.read(b)) > 0 && p.size() < 16384) {
+                    p.write(b, 0, n);
+                }
+                return new String(p.toByteArray(), StandardCharsets.UTF_8).contains("Zynthian-Zentrale");
+            }
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
     static boolean istZentrale(String host, int zeitMs) {
         // erst nur den Anschluss prüfen (schnell), dann die Seite
         try (Socket s = new Socket()) {

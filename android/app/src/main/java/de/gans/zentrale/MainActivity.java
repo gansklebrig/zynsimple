@@ -144,7 +144,10 @@ public class MainActivity extends Activity {
             "background:#e8b04a;color:#000;border:0;border-radius:10px;padding:9px 12px;font-weight:700';" +
             "u.onclick=function(){ZentraleApp.updateStarten()};document.body.appendChild(u);}" +
             "u.textContent=s.laeuft?s.laeuft:(s.fehler?'⚠ '+s.fehler:'⬇ App-Update '+s.neu+(s.bereit?' installieren':''));};" +
-            "window.appUpdate(JSON.parse(ZentraleApp.updateStand()));})();";
+            "window.appUpdate(JSON.parse(ZentraleApp.updateStand()));" +
+            // im Heimnetz die Adresse für unterwegs (Tailscale Funnel) lernen – dann klappt es draußen ohne Eintippen
+            "if(location.protocol==='http:'){fetch('/api/fern').then(function(r){return r.json()}).then(function(d){" +
+            "if(d&&d.adresse)ZentraleApp.unterwegsMerken(d.adresse,!!d.offen)}).catch(function(){});}})();";
 
     private void herunterladen(String adresse, String inhalt, String typ) {
         try {
@@ -242,6 +245,36 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> web.loadUrl("http://" + host + ":" + Sucher.PORT + "/"));
     }
 
+    /** Fernzugriff von unterwegs: https://name.tailnet.ts.net (Tailscale Funnel der Zentrale, mit Anmeldung) */
+    static String fernAdresse(String eingabe) {
+        String e = eingabe == null ? "" : eingabe.trim().toLowerCase(java.util.Locale.ROOT);
+        String h = e.replaceAll("^https?://", "").replaceAll("[:/?#].*$", "");
+        boolean fern = e.startsWith("https://") || h.endsWith(".ts.net");
+        if (!fern || !h.matches("[a-z0-9.-]+\\.[a-z]{2,}")) {
+            return "";
+        }
+        return "https://" + h;
+    }
+
+    private void verbindenFern(final String url) {
+        zynthian = Uri.parse(url).getHost();
+        runOnUiThread(() -> web.loadUrl(url + "/"));
+    }
+
+    private void fernVersuchen(final String url) {
+        sucher.abbrechen();
+        new Thread(() -> {
+            if (Sucher.istZentraleFern(url, 6000)) {
+                merker.edit().putString("unterwegs", url).apply();
+                verbindenFern(url);
+            } else {
+                rufen("window.sucheNichts && window.sucheNichts(" + js("Von unterwegs antwortet unter „" + url
+                        + "“ keine Zentrale – ist am Zynthian der Fernzugriff an (Zentrale → Fernzugriff) und hat das Handy Internet?")
+                        + ", true)");
+            }
+        }, "zentrale-fern").start();
+    }
+
     private static String js(String s) {
         return JSONObject.quote(s == null ? "" : s);
     }
@@ -274,9 +307,43 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Adresse von Hand (falls die Suche ihn nicht findet, z. B. in einem anderen Teilnetz) */
+        /** gemerkte Adresse für unterwegs („“ = noch keine) */
+        @JavascriptInterface
+        public String unterwegs() {
+            return merker.getString("unterwegs", "");
+        }
+
+        @JavascriptInterface
+        public void unterwegsMerken(String adresse, boolean offen) {
+            String u = fernAdresse(adresse);
+            if (!u.isEmpty()) {
+                merker.edit().putString("unterwegs", u).putBoolean("unterwegs_offen", offen).apply();
+            }
+        }
+
+        @JavascriptInterface
+        public boolean unterwegsOffen() {
+            return merker.getBoolean("unterwegs_offen", true);
+        }
+
+        @JavascriptInterface
+        public void fern(String eingabe) {
+            String u = fernAdresse(eingabe == null || eingabe.isEmpty() ? merker.getString("unterwegs", "") : eingabe);
+            if (u.isEmpty()) {
+                rufen("window.sucheNichts && window.sucheNichts(" + js("Noch keine Adresse für unterwegs – einmal im WLAN verbinden, dann merkt die App sie sich.") + ", true)");
+                return;
+            }
+            fernVersuchen(u);
+        }
+
+        /** Adresse von Hand (falls die Suche ihn nicht findet, z. B. in einem anderen Teilnetz) – oder die https-Adresse für unterwegs */
         @JavascriptInterface
         public void adresse(final String eingabe) {
+            String fern = fernAdresse(eingabe);
+            if (!fern.isEmpty()) {
+                fernVersuchen(fern);
+                return;
+            }
             final String h = eingabe.trim().replaceAll("^https?://", "").replaceAll("[:/].*$", "");
             if (h.isEmpty()) {
                 return;

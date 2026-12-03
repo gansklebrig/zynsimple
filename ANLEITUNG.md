@@ -96,6 +96,9 @@ Proberaum …), ohne Router-Einstellungen. Der Zynthian baut die Verbindung selb
 - Sitzungen laufen nach 30 Tagen (oder 14 Tagen ohne Nutzung) ab. „Alle abmelden“ beendet sofort alle.
   Passwort ändern meldet das Konto überall ab.
 - Im **Auftritts-Modus ist der Fernzugriff zu** (Schalter „auch im Auftritts-Modus“, falls gewünscht).
+- **Handy-App „Zynthian-Zentrale“ (ab App 1.1):** Einmal im WLAN verbunden, merkt sich die App die Adresse für unterwegs.
+  Findet sie den Zynthian dann nicht im WLAN, verbindet sie sich von selbst über den Fernzugriff (Karte „🌍 Von unterwegs“
+  auf der Startseite; die https-Adresse lässt sich auch von Hand eintragen).
 - Das Programm „Stems am PC“ und seine Schnittstelle gehen weiter nur im Heimnetz.
 
 Im Heimnetz ändert sich nichts: `http://zynthian.local:8091` bzw. die IP-Adresse wie bisher.
