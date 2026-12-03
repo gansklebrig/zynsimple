@@ -353,13 +353,26 @@ def aufnahme_umschalten(bridge):
     r = _recorder(bridge)
     if r is None:
         raise RuntimeError("Der Zynthian-Recorder ist auf diesem System nicht verfügbar")
+    try:                                   # Stick schon beim Start der Aufnahme im Hintergrund nachsehen
+        from . import hintergrund
+        hintergrund.gepuffert("auftritt_stick", auftritt_stick, 10.0, None)
+    except Exception:
+        pass
     if aufnahme_laeuft(bridge):
         for fn in ("stop_recording",):
             if hasattr(r, fn):
                 getattr(r, fn)()
-                stick = auftritt_stick()
+                # Stick suchen und kopieren im Hintergrund (os.walk über /media kann an einem kranken Stick hängen);
+                # für den Satz reicht der zuletzt gesehene Stand
+                from . import hintergrund
+                stick = hintergrund.gepuffert("auftritt_stick", auftritt_stick, 10.0, None)
+
+                def kopieren():
+                    s_ = auftritt_stick()
+                    if s_:
+                        _auf_stick(s_)
+                threading.Thread(target=kopieren, name="zs-auf-stick", daemon=True).start()
                 if stick:
-                    threading.Thread(target=_auf_stick, args=(stick,), daemon=True).start()
                     return "Aufnahme gespeichert – wird auf den USB-Stick kopiert (Ordner „Auftritte“)"
                 return "Aufnahme gespeichert – am Handy unter Extras → Aufnahmen"
     else:
@@ -387,7 +400,7 @@ def auftritt_stick():
     return None
 
 
-def _auf_stick(stick):
+def _auf_stick(stick):  # hintergrund (läuft im Faden zs-auf-stick)
     """Neueste Aufnahme (wenn fertig geschrieben) in „Auftritte“ auf den Stick kopieren."""
     time.sleep(3)
     try:
@@ -597,6 +610,12 @@ def strom():
         return {"jetzt": bool(w & 0x1), "seit_start": bool(w & 0x10000), "gedrosselt": bool(w & 0x4)}
     except Exception:
         return None
+
+
+def strom_gepuffert():
+    """Wie strom(), aber wartet nie (für den Tk-Faden): letzter Messwert, höchstens 5 s alt; „…“, solange noch keiner da ist."""
+    from . import hintergrund
+    return hintergrund.gepuffert("strom", strom, 5.0)
 
 
 # ---------------------------------------------------------------------------

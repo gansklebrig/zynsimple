@@ -14,7 +14,6 @@ zynsimple/bootbild.py | bild_bauen | subprocess.run | 1
 zynsimple/dj.py | _diag_lauf | subprocess.run | 1
 zynsimple/dj.py | _losgeloest | subprocess.call | 1
 zynsimple/dj.py | installieren | time.sleep | 1
-zynsimple/dj.py | samba_an | subprocess.run | 1
 zynsimple/dj.py | stems_status | subprocess.run | 1
 zynsimple/extras.py | Extras.create_handpan | .wait | 1
 zynsimple/extras.py | Extras.create_synth | .wait | 1

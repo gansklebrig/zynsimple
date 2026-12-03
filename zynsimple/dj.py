@@ -138,21 +138,25 @@ SAMBA_LOG = "/tmp/zynsimple-dj-samba.log"
 _samba = {"t": 0, "an": False}
 
 
+def _samba_pruefen():  # hintergrund (läuft über hintergrund.gepuffert)
+    try:
+        r = subprocess.run(["systemctl", "is-active", "-q", "smbd"], timeout=2)
+        return r.returncode == 0 and os.path.exists("/etc/samba/zynsimple-dj.conf")
+    except Exception:
+        return False
+
+
 def samba_an():
-    """Läuft die WLAN-Freigabe? (kurz zwischengespeichert)"""
-    import time
-    if time.monotonic() - _samba["t"] > 5:
-        _samba["t"] = time.monotonic()
-        try:
-            r = subprocess.run(["systemctl", "is-active", "-q", "smbd"], timeout=2)
-            _samba["an"] = r.returncode == 0 and os.path.exists("/etc/samba/zynsimple-dj.conf")
-        except Exception:
-            _samba["an"] = False
+    """Läuft die WLAN-Freigabe? Wartet nie: systemctl fragt ein Hintergrund-Faden (höchstens 5 s alter Stand);
+    bis zur ersten Antwort gilt „aus“."""
+    from . import hintergrund
+    _samba["an"] = bool(hintergrund.gepuffert("samba", _samba_pruefen, 5.0, False))
     return _samba["an"]
 
 
 def samba_einrichten():
-    _samba["t"] = 0
+    from . import hintergrund
+    hintergrund.veraltet("samba")
     _losgeloest(["samba"])
 
 
@@ -163,6 +167,18 @@ def musik_stick():
     except Exception:
         return None
     return st[0]["name"] if st else None
+
+
+def musik_stick_gepuffert():
+    """Wie musik_stick(), aber wartet nie (lsblk und das Einhängen laufen im Hintergrund). None, solange unbekannt."""
+    from . import hintergrund
+    return hintergrund.gepuffert("musik_stick", musik_stick, 4.0, None)
+
+
+def sticks_anzahl_gepuffert():
+    """Wie viele Sticks stecken? (für die Anzeige, wartet nie; 0, solange unbekannt)"""
+    from . import hintergrund
+    return hintergrund.gepuffert("sticks_anzahl", lambda: len(stick_modul().sticks()), 4.0, 0)
 
 
 def stick_modul():
@@ -425,6 +441,13 @@ def stems_install_stand():
     if st["fertig"]:
         st["schritt"], st["teil"], st["detail"] = 3, 1.0, "Stem-Werkzeug ist bereit"
     return st
+
+
+def stems_status_gepuffert():
+    """Wie stems_status(), aber wartet nie auf systemctl (für den Tk-Faden); {} solange noch nichts da ist."""
+    from . import hintergrund
+    d = hintergrund.gepuffert("stems_status", stems_status, 2.0, None)
+    return dict(d) if isinstance(d, dict) else {}
 
 
 def stems_status():

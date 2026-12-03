@@ -18,6 +18,8 @@ SPEC = [
     ("idle_seconds", "Bühnenbild nach", "choice", [(0, "nie"), (20, "20 s"), (45, "45 s"), (90, "1½ min"), (180, "3 min")],
      "Animation, wenn eine Weile niemand etwas bedient"),
     ("autosave", "Automatisch speichern", "bool", None, "alles bleibt nach dem Ausschalten erhalten"),
+    ("haenger_neustart", "Hängt das Bild: neu starten", "bool", None,
+     "steht die Oberfläche über 20 s, startet sie von selbst neu (höchstens 3× in 30 min) · Bericht in haenger.log"),
     ("strip_min_width", "Kanalbreite", "choice", [(110, "schmal"), (130, "normal"), (165, "breit")],
      "breiter = leichter zu treffen, weniger Kanäle pro Seite"),
     ("xy_spring", "XY-Feld federt zurück", "bool", None, "nach dem Loslassen zurück zum Startpunkt"),

@@ -162,11 +162,11 @@ class Extras:
             log.warning(f"ZynSimple: {STATE_FILE} fehlerhaft ({e})")
 
     def _save(self):
+        # Hier nur den Stand festhalten; geschrieben wird im Hintergrund (eine Karte, die gerade viel schreibt,
+        # ließ sonst den Tk-Faden warten)
         try:
-            tmp = STATE_FILE + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.state, f, ensure_ascii=False, indent=1)
-            os.replace(tmp, STATE_FILE)
+            from . import hintergrund
+            hintergrund.schreiben(STATE_FILE, json.dumps(self.state, ensure_ascii=False, indent=1))
         except Exception as e:
             log.warning(f"ZynSimple: Zustand nicht gespeichert ({e})")
 
@@ -597,11 +597,12 @@ class Extras:
         if saved:
             log.info(f"ZynSimple: {len(saved)} Eingangspegel wiederhergestellt")
 
-    def save_now(self, reason=""):
-        """Sofort speichern (beim Verlassen von Menüs und beim Herunterfahren)."""
+    def save_now(self, reason="", warten=False):
+        """Sofort speichern (beim Verlassen von Menüs und beim Herunterfahren). warten=True (nur beim Beenden):
+        höchstens 3 s warten, bis alles auf der Karte ist."""
         try:
             self.remember_inputs()
-            self.autosave(force=True)
+            self.autosave(force=True, warten=warten)
             self._dirty = None
             log.info(f"ZynSimple: gespeichert ({reason})")
         except Exception as e:
@@ -968,7 +969,7 @@ class Extras:
         # Eingangspegel der Soundkarte nach dem Start wiederherstellen
         tk_root.after(8000, self.restore_inputs)
 
-    def autosave(self, force=False):
+    def autosave(self, force=False, warten=False):
         if not self.autosave_info["enabled"]:
             return
         sm = self.b.sm
@@ -997,13 +998,18 @@ class Extras:
         if h == self._last_hash and not force:
             return
         path = sm.last_state_snapshot_fpath
-        tmp = path + ".zynsimple.tmp"
-        with open(tmp, "w") as fh:
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        # Stand hier (im Tk-Faden) festhalten, schreiben + fsync im Hintergrund – fsync wartete auf einer vollen
+        # Karte mehrere Sekunden und hielt dabei das ganze Mischpult an
+        from . import hintergrund
+
+        def fertig(ok, fehler):
+            if ok:
+                self.autosave_info["last"] = time.time()
+                self.autosave_info["error"] = None
+            else:
+                self.autosave_info["error"] = str(fehler)
+        hintergrund.schreiben(path, data, fsync=True, fertig=fertig)
         self._last_hash = h
-        self.autosave_info["last"] = time.time()
-        self.autosave_info["error"] = None
+        if warten and not hintergrund.schreiber_warten(3.0):
+            log.warning("ZynSimple: Speichern dauert länger als 3 s – läuft im Hintergrund weiter")
         log.debug("ZynSimple: automatisch gespeichert")

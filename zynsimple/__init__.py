@@ -40,6 +40,7 @@ DEFAULTS = {
     "led_recolor": True,
     "led_colors": {},
     "autosave": True,
+    "haenger_neustart": True,
     "autosave_seconds": 20,
     "handpan_inputs": [1],
     "update_check": True,
@@ -136,6 +137,7 @@ def setup(zyngui):
         bridge.geraete = None
         log.warning(f"ZynSimple: MIDI-Geräte nicht verfügbar ({e})")
     _buehne(zyngui, bridge, settings)
+    _waechter(zyngui, settings)
     try:
         from . import bootbild
         bootbild.im_hintergrund(settings, os.path.join(HOME_DIR, ".bootbild.json"))
@@ -251,7 +253,7 @@ def _buehne(zyngui, bridge, settings):
             log.debug(f"ZynSimple: Geräte-Wache: {e}")
         try:
             from . import dj
-            stick = dj.musik_stick() if dj.eingerichtet() else None
+            stick = dj.musik_stick_gepuffert() if dj.eingerichtet() else None      # lsblk/Stick: nie im Tk-Faden warten
             if stick and stick != zustand.get("stick"):
                 scr = zyngui.screens.get(SCREEN_NAME)
                 if scr is not None:
@@ -261,15 +263,16 @@ def _buehne(zyngui, bridge, settings):
             pass
         try:
             from . import helfer
-            st = helfer.strom()
-            if st and st["jetzt"]:
+            st = helfer.strom_gepuffert()          # vcgencmd im Hintergrund – hier nur der letzte Messwert
+            if isinstance(st, dict) and st["jetzt"]:
                 scr = zyngui.screens.get(SCREEN_NAME)
                 if scr is not None:
                     scr._warn("⚡ Strom zu schwach – Netzteil/Akku prüfen · alles ist gesichert")
                 if time.monotonic() - zustand["gesichert"] > 60 and getattr(bridge, "extras", None):
                     zustand["gesichert"] = time.monotonic()
                     bridge.extras.save_now("Unterspannung")
-                    os.sync()
+                    from . import hintergrund
+                    hintergrund.ausfuehren(os.sync, name="zs-sync")      # sync kann Sekunden dauern
         except Exception as e:
             log.debug(f"ZynSimple: Strom: {e}")
         top.after(10000, schleife)
@@ -301,6 +304,31 @@ def _buehne(zyngui, bridge, settings):
     if modus in ("imres", "bardhero", "dj", "tekk"):
         _start_ankuendigen(zyngui, top, modus)
         return
+
+
+def _waechter(zyngui, settings):
+    """Hänger-Wächter: merkt, wenn der Tk-Faden steht, schreibt den Stapel nach haenger.log (siehe waechter.py).
+    Nach einem Neustart durch den Wächter zeigt das Mischpult kurz, was passiert ist."""
+    try:
+        from zyngui import zynthian_gui_config
+        top = zynthian_gui_config.top
+        from . import waechter, hintergrund
+        waechter.starten(top, settings=settings)
+    except Exception as e:
+        log.warning(f"ZynSimple: Hänger-Wächter: {e}")
+        return
+
+    def zeigen(ok, text):
+        scr = zyngui.screens.get(SCREEN_NAME)
+        if ok and text and scr is not None:
+            scr._flash(text)
+            if hasattr(scr, "_warn"):
+                scr._warn(text)
+
+    try:
+        top.after(7000, lambda: hintergrund.ausfuehren(waechter.neustart_meldung, zeigen, name="zs-haenger-meldung"))
+    except Exception:
+        pass
 
 
 PROGRAMM_DIENSTE = ("zynsimple-dj", "imres-buehne", "bard-hero", "tekk-maschine")
@@ -545,6 +573,9 @@ def _hook_exit(zyngui, extras):
             if not getattr(zyngui, "_zs_saved_on_exit", False):
                 zyngui._zs_saved_on_exit = True
                 extras.save_now("Beenden")
+                from . import hintergrund               # geschrieben wird im Hintergrund – höchstens 3 s darauf warten
+                if not hintergrund.schreiber_warten(3.0):
+                    log.warning("ZynSimple: Speichern beim Beenden dauert länger als 3 s")
         except Exception as e:
             log.warning(f"ZynSimple: Speichern beim Beenden fehlgeschlagen ({e})")
         # eigene Hintergrund-Arbeit anhalten, dann erst die Notbremse scharf schalten (Speichern ist schon durch)

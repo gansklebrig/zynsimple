@@ -21,6 +21,7 @@ import tkinter
 
 from zyngui import zynthian_gui_config as cfg
 from zyngui.zynthian_gui_base import zynthian_gui_base
+from . import hintergrund
 
 log = logging.getLogger("zynsimple")
 
@@ -554,6 +555,10 @@ class zynsimple_screen(zynthian_gui_base):
             return
         delay = 80
         try:
+            hintergrund.abholen()                   # Ergebnisse aus Hintergrund-Fäden (nur hier, im Tk-Faden)
+        except Exception:
+            pass
+        try:
             if self.mode != "idle":
                 self.data = self.bridge.snapshot()
                 self.strips = self.data["strips"]
@@ -629,6 +634,10 @@ class zynsimple_screen(zynthian_gui_base):
                     self.tick_settings()
             elif self.mode == "lernen":
                 self.tick_lernen()
+            elif self.mode == "playlists":
+                if getattr(self, "pl", {}).get("neu"):
+                    self.pl["neu"] = False
+                    self.draw_playlists()
             elif self.mode == "stick":
                 fr = self.stick.get("frage")
                 if fr and time.monotonic() > fr:        # „Wirklich löschen?“ ist abgelaufen
@@ -943,7 +952,7 @@ class zynsimple_screen(zynthian_gui_base):
         zeilen = []
         if loesch:
             zeilen.append(("hoch", None))       # ganz oben: zurück zur Speicher-Übersicht
-        elif d["eltern"] is not None and not (d["eltern"] == "" and len(dj.stick_modul().sticks()) <= 1):
+        elif d["eltern"] is not None and not (d["eltern"] == "" and dj.sticks_anzahl_gepuffert() <= 1):
             zeilen.append(("hoch", None))
         zeilen += [("eintrag", e) for e in d["eintraege"]]
         y0, y1 = 84, H - 74
@@ -1208,7 +1217,7 @@ class zynsimple_screen(zynthian_gui_base):
         if d.get("eltern") == "":
             try:
                 from . import dj
-                if len(dj.stick_modul().sticks()) <= 1:
+                if dj.sticks_anzahl_gepuffert() <= 1:
                     return self.close_stick()
             except Exception:
                 return self.close_stick()
@@ -1227,12 +1236,16 @@ class zynsimple_screen(zynthian_gui_base):
     def open_playlists(self):
         self.mode = "playlists"
         self.fokus_i = 0
-        self.pl = {"liste": None, "zufall": False, "fehler": None}
-        try:
-            from . import dj
-            self.pl["liste"] = dj.zentrale_modul().playlists()
-        except Exception as e:
-            self.pl["fehler"] = str(e)
+        pl = self.pl = {"liste": None, "zufall": False, "fehler": None, "neu": False}
+
+        def lauf():                     # Mixxx-Datenbank (sqlite, kann gesperrt sein) – nie im Tk-Faden
+            try:
+                from . import dj
+                pl["liste"] = dj.zentrale_modul().playlists()
+            except Exception as e:
+                pl["fehler"] = str(e)
+            pl["neu"] = True
+        threading.Thread(target=lauf, name="zs-playlists", daemon=True).start()
         self.draw_playlists()
 
     def draw_playlists(self):
@@ -1248,7 +1261,7 @@ class zynsimple_screen(zynthian_gui_base):
                    font=self.f_small, outline=P["gold"] if pl["zufall"] else None)
         liste = pl.get("liste") or []
         if not liste:
-            text = pl.get("fehler") or ("Noch keine Playlists.\n\nAm PC in der Zynthian-Zentrale (" + self._zentrale_adresse() +
+            text = pl.get("fehler") or ("Playlists werden gelesen …" if pl.get("liste") is None else None) or ("Noch keine Playlists.\n\nAm PC in der Zynthian-Zentrale (" + self._zentrale_adresse() +
                                         ") unter ♪ Musik Titel wählen → „＋ In Playlist“.")
             cv.create_text(W / 2, H / 2, text=text, font=self.f_mid, fill=P["tx2"], width=W - 80, justify="center")
             return
@@ -2876,6 +2889,15 @@ class zynsimple_screen(zynthian_gui_base):
             pass
         self.sig = None
 
+    def _hinten(self, fn):
+        """fn im Hintergrund; ihr Satz (oder der Fehler) erscheint danach als Meldung – im Tk-Faden."""
+        def fertig(ok, wert):
+            if wert is not None:
+                self._flash(str(wert))
+            if self.mode == "settings":
+                self.draw_settings()
+        hintergrund.ausfuehren(fn, fertig, name="zs-aktion")
+
     def _flash(self, text):
         try:
             self.set_title(text, timeout=2.5)
@@ -4189,7 +4211,7 @@ class zynsimple_screen(zynthian_gui_base):
     def tick_settings(self):
         try:
             from . import updater
-            sig = repr(updater.status)
+            sig = repr(updater.status) + f"|{hintergrund.stand_nr()}"     # neue Messwerte aus dem Hintergrund
         except Exception:
             sig = None
         if sig != getattr(self, "set_sig", None):
@@ -4209,7 +4231,7 @@ class zynsimple_screen(zynthian_gui_base):
                                 ("set", "boot_gans", "🪿")]),
         ("system", "System", [("act", "s_imres", "♫"), ("act", "s_bardhero", "🎸"), ("set", "update_kanal", "⟳"), ("act", "s_vorher", "↶"), ("act", "s_sichern", "⇩"),
                               ("act", "s_zurueck", "⇧"), ("act", "s_handy", "▤"), ("act", "s_strom", "⚡"), ("act", "s_dauertest", "∞")]),
-        ("mehr", "Erweitert", [("set", "autosave", "↺"), ("act", "s_save", "✓"), ("set", "master_limiter", "▣"),
+        ("mehr", "Erweitert", [("set", "autosave", "↺"), ("act", "s_save", "✓"), ("set", "haenger_neustart", "⟲"), ("set", "master_limiter", "▣"),
                                ("set", "xy_spring", "✥"), ("set", "synth_midi_chan", "♪"), ("set", "strip_min_width", "▥"),
                                ("set", "boot_animation", "✺"), ("set", "update_check", "⟳"),
                                ("set", "dj_ansicht", "▦"), ("set", "dj_handpan_fx", "◎"), ("act", "s_djordner", "▤"), ("act", "s_mixxx26", "◆"),
@@ -4278,7 +4300,7 @@ class zynsimple_screen(zynthian_gui_base):
                         return ("Stem-Werkzeug wird eingerichtet", st["detail"] or "läuft …", "Anzeigen", True, False)
                     return ("Stems vorbereiten", "KI-Werkzeug einrichten (≈ 1 GB, Internet) – trennt Drums, Bass, Melodie, Vocals",
                             "Einrichten", True, False)
-                d = dj.stems_status()
+                d = dj.stems_status_gepuffert()          # systemctl im Hintergrund – das Bild wartet nie
                 an = self.settings.get("dj_stems", True)
                 if not an:
                     text = "ausgeschaltet"
@@ -4385,9 +4407,9 @@ class zynsimple_screen(zynthian_gui_base):
                     "Wirklich?" if armed else "Zurückholen", helfer.auftritt_info() is not None, armed)
         if art == "s_strom":
             from . import helfer
-            if not hasattr(self, "_strom") or now - self._strom[0] > 5:
-                self._strom = (now, helfer.strom())
-            st_ = self._strom[1]
+            st_ = helfer.strom_gepuffert()             # vcgencmd im Hintergrund
+            if st_ == "…":
+                return ("Strom", "wird gemessen …", None, True, False)
             if st_ is None:
                 return ("Strom", "nicht messbar", None, False, False)
             if st_["jetzt"]:
@@ -4399,7 +4421,7 @@ class zynsimple_screen(zynthian_gui_base):
             return ("Strom: in Ordnung", "bei Unterspannung warnt der Zynthian und sichert alles", None, True, False)
         if art == "s_djimport":
             from . import dj
-            stick = dj.musik_stick()
+            stick = dj.musik_stick_gepuffert()
             return ("Musik übernehmen",
                     (f"„{stick}“ steckt – Alben und Titel auswählen" if stick else
                      "USB-Stick oder SD-Karte (Kartenleser) einstecken · Alben und Titel auswählen")
@@ -4430,7 +4452,7 @@ class zynsimple_screen(zynthian_gui_base):
         try:
             from . import updater
             us = dict(updater.status)
-            self.set_sig = repr(updater.status)
+            self.set_sig = repr(updater.status) + f"|{hintergrund.stand_nr()}"
         except Exception:
             us = {}
         now = time.monotonic()
@@ -4602,10 +4624,8 @@ class zynsimple_screen(zynthian_gui_base):
                 if self.set_armed.get("vorher", 0) > time.monotonic():
                     self.set_armed.pop("vorher", None)
                     from . import updater
-                    try:
-                        self._flash(updater.zurueck())
-                    except Exception as e:
-                        self._flash(str(e))
+                    self._flash("Vorherige Version wird zurückgeholt …")
+                    self._hinten(updater.zurueck)                      # kopiert einen ganzen Ordner
                 else:
                     self.set_armed["vorher"] = time.monotonic() + 3
             elif art == "s_auftritt":
@@ -4620,7 +4640,8 @@ class zynsimple_screen(zynthian_gui_base):
                     self._flash("Dauertest wird beendet – der Bericht kommt gleich")
                 elif self.set_armed.get("dauertest", 0) > time.monotonic():
                     self.set_armed.pop("dauertest", None)
-                    self._flash(self._dauertest("start"))
+                    self._flash("Dauertest startet …")
+                    self._hinten(lambda: self._dauertest("start"))     # Befehl mit bis zu 20 s – nie im Tk-Faden
                 else:
                     self.set_armed["dauertest"] = time.monotonic() + 3
             elif art == "s_admin":
@@ -4678,21 +4699,25 @@ class zynsimple_screen(zynthian_gui_base):
                 return
             elif art == "s_gig_merken":
                 from . import helfer
-                self._flash(helfer.auftritt_merken(self.bridge))
+                self._flash("Auftritts-Stand wird gemerkt …")
+                self._hinten(lambda: helfer.auftritt_merken(self.bridge))   # schreibt und zwingt auf die Karte (sync)
                 self.set_armed["gig"] = time.monotonic() + 2
                 self.canvas.after(2100, lambda: self.mode == "settings" and self.draw_settings())
             elif art == "s_gig_laden":
                 if self.set_armed.get("gigladen", 0) > time.monotonic():
                     from . import helfer
                     self.set_armed["gigladen"] = 0
-                    threading.Thread(target=lambda: self._flash(helfer.auftritt_laden(self.bridge)), daemon=True).start()
+                    self._hinten(lambda: helfer.auftritt_laden(self.bridge))
                     self._flash("Auftritts-Stand wird geladen …")
                 else:
                     self.set_armed["gigladen"] = time.monotonic() + 3
                     self.canvas.after(3100, lambda: self.mode == "settings" and self.draw_settings())
             elif art == "s_djordner":
                 from . import dj
-                if not dj.samba_an():
+                if not hintergrund.vorhanden("samba"):
+                    dj.samba_an()
+                    self._flash("WLAN-Ordner wird geprüft … gleich nochmal tippen")
+                elif not dj.samba_an():
                     dj.samba_einrichten()
                     self._flash("WLAN-Ordner wird eingerichtet – dauert beim ersten Mal 1–2 Minuten")
             elif art == "s_djimport":
@@ -4713,18 +4738,20 @@ class zynsimple_screen(zynthian_gui_base):
                 if not dj.stems_bereit():
                     start_aufgabe(self.zyngui, "stems-einrichten", starten=not dj.stems_install_stand()["laeuft"])
                     return
-                d = dj.stems_status()
+                d = dj.stems_status_gepuffert()
                 if self.settings.get("dj_stems", True) and d.get("aktuell"):
                     start_aufgabe(self.zyngui, "stems")
                     return
                 st_.save_intern(self.settings, "dj_stems", not self.settings.get("dj_stems", True))
             elif art == "s_sichern":
                 from . import helfer
-                self._flash(helfer.sicherung_auf_stick(self.bridge))
+                self._flash("Sicherung wird auf den Stick geschrieben …")
+                self._hinten(lambda: helfer.sicherung_auf_stick(self.bridge))   # USB-Stick + sync
             elif art == "s_zurueck":
                 if self.set_armed.get("zurueck", 0) > time.monotonic():
                     from . import helfer
-                    self._flash(helfer.sicherung_vom_stick(self.bridge))
+                    self._flash("Sicherung wird vom Stick gelesen …")
+                    self._hinten(lambda: helfer.sicherung_vom_stick(self.bridge))
                 else:
                     self.set_armed["zurueck"] = time.monotonic() + 3
                     self.canvas.after(3100, lambda: self.mode == "settings" and self.draw_settings())

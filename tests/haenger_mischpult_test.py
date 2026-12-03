@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""Hänger im Mischpult: der Wächter erkennt einen stehenden Tk-Faden und schreibt den Stapel nach haenger.log,
+startet nach langem Hänger nur die Oberfläche neu (höchstens 3× in 30 min), und die umgebauten Stellen warten nicht
+mehr, wenn das Werkzeug dahinter hängt (Ersatz, der 10 s schläft → der Oberflächen-Takt läuft weiter).
+
+Aufruf (im Repo): python3 tests/haenger_mischpult_test.py   → Rückgabe 1, wenn etwas schiefging"""
+import json
+import os
+import queue
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import types
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HIER)
+TMP = tempfile.mkdtemp()
+os.environ["ZS_DATEN"] = TMP
+os.environ["ZS_HAENGER_LOG"] = os.path.join(TMP, "haenger.log")
+os.environ["ZS_HAENGER_NEUSTART_S"] = "1.0"
+os.environ["ZS_AUFTRITT"] = os.path.join(TMP, "auftritt-modus")
+os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(TMP, "stems-liste.json"))
+sys.path[:0] = [REPO, os.path.join(HIER, "stub")]
+
+from zynsimple import hintergrund, waechter  # noqa: E402
+
+fehler = 0
+
+
+def pruef(text, ok, info=""):
+    global fehler
+    print(("ok   " if ok else "FEHLER ") + text + ("" if ok or not info else f"  ({info})"))
+    fehler += 0 if ok else 1
+
+
+class TkErsatz:
+    """Ein eigener Faden mit after()-Warteschlange – so wie der Tk-Hauptfaden der Zynthian-Oberfläche."""
+
+    def __init__(self):
+        self.jobs = []
+        self.lock = threading.Lock()
+        self.lauf = True
+        self.schlaege = 0
+        self.faden = threading.Thread(target=self._schleife, name="tk-ersatz", daemon=True)
+        self.faden.start()
+
+    def after(self, ms, fn=None, *args):
+        with self.lock:
+            self.jobs.append((time.monotonic() + ms / 1000.0, fn, args))
+        return "after#x"
+
+    def _schleife(self):
+        while self.lauf:
+            jetzt = time.monotonic()
+            with self.lock:
+                faellig = [j for j in self.jobs if j[0] <= jetzt]
+                self.jobs = [j for j in self.jobs if j[0] > jetzt]
+            for _, fn, args in sorted(faellig, key=lambda j: j[0]):
+                try:
+                    fn(*args)
+                except Exception as e:
+                    print("Tk-Ersatz: Fehler im Job:", e)
+            time.sleep(0.01)
+
+    def im_tk(self, fn, warten=15):
+        """fn im Tk-Faden ausführen und das Ergebnis zurückgeben."""
+        q = queue.Queue()
+        self.after(0, lambda: q.put(fn()))
+        return q.get(timeout=warten)
+
+
+def blockierende_funktion_im_mischpult():
+    time.sleep(3.0)                     # „hängt“ den Tk-Faden 3 s lang
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# (a) Wächter erkennt einen 3 s blockierten Tk-Faden und schreibt den Stapel mit der richtigen Funktion
+# ---------------------------------------------------------------------------------------------------------------
+tk = TkErsatz()
+log_a = os.path.join(TMP, "a", "haenger.log")
+w = tk.im_tk(lambda: waechter.Waechter(tk, datei=log_a, settings={"haenger_neustart": False}, neustart_s=99).starten())
+time.sleep(1.2)
+pruef("Wächter: ohne Hänger keine Meldung", w.anzahl == 0 and not os.path.exists(log_a))
+tk.after(0, blockierende_funktion_im_mischpult)
+time.sleep(4.5)
+inhalt = open(log_a, encoding="utf-8").read() if os.path.exists(log_a) else ""
+pruef("Wächter: Hänger erkannt (genau einmal)", w.anzahl == 1, w.anzahl)
+kopf = inhalt.splitlines()[0] if inhalt else ""
+pruef("haenger.log: Kopfzeile mit Zeit, HÄNGER und Funktion",
+      kopf[:4].isdigit() and "HÄNGER" in kopf and "blockierende_funktion_im_mischpult" in kopf, kopf)
+tk_teil = inhalt.split("--- Faden")[0]
+pruef("haenger.log: Stapel des Tk-Fadens enthält die blockierende Funktion",
+      "Tk-Hauptfaden" in tk_teil and "blockierende_funktion_im_mischpult" in tk_teil and "time.sleep(3.0)" in tk_teil)
+pruef("haenger.log: auch die anderen Fäden stehen drin", "--- Faden" in inhalt)
+pruef("haenger.log: Dauer nachgetragen (vorbei nach … s, nicht mit Zeitstempel am Zeilenanfang)",
+      "vorbei nach" in inhalt and not any(z.startswith(tuple("0123456789")) and "vorbei" in z for z in inhalt.splitlines()))
+dauer = [z for z in inhalt.splitlines() if "vorbei nach" in z]
+try:
+    d = float(dauer[0].split("vorbei nach ")[1].split(" s")[0].replace(",", "."))
+except Exception:
+    d = -1
+pruef("haenger.log: Dauer stimmt ungefähr (≈ 3 s)", 2.0 <= d <= 4.0, d)
+pruef("Wächter: Herzschlag läuft danach weiter", (lambda a: (time.sleep(1.2), w.letzter > a)[1])(w.letzter))
+
+# Datei bleibt klein: auf über 200 KB aufblasen → beim nächsten Schreiben nur noch das Ende
+with open(log_a, "a", encoding="utf-8") as f:
+    f.write(("x" * 99 + "\n") * 2500)
+w._schreiben("2026-01-01 00:00:00 HÄNGER Test\n")
+gr = os.path.getsize(log_a)
+pruef("haenger.log: auf die letzten 200 KB gekürzt", gr <= waechter.MAX_BYTES and
+      open(log_a, encoding="utf-8").read().endswith("HÄNGER Test\n"), gr)
+w.stoppen()
+
+# ---------------------------------------------------------------------------------------------------------------
+# (a2) Neustart nach langem Hänger: nur einmal je Hänger, höchstens 3× in 30 min, abschaltbar, Meldung danach
+# ---------------------------------------------------------------------------------------------------------------
+log_b = os.path.join(TMP, "b", "haenger.log")
+js_b = os.path.join(TMP, "b", "haenger-neustart.json")
+einst = {"haenger_neustart": True}
+w2 = tk.im_tk(lambda: waechter.Waechter(tk, datei=log_b, settings=einst, grenze=0.4, takt=0.1).starten())
+pruef("Neustart-Grenze aus der Umgebungsvariable (ZS_HAENGER_NEUSTART_S)", w2.neustart_s == 1.0, w2.neustart_s)
+neustarts = []
+w2.neustart_ausfuehren = lambda: neustarts.append(time.time())        # Neustart-Befehl gemockt
+
+
+def lang_haengen():
+    time.sleep(1.6)
+
+
+def kurz_haengen():
+    time.sleep(0.7)
+
+
+time.sleep(0.8)
+tk.after(0, kurz_haengen)
+time.sleep(1.5)
+pruef("kurzer Hänger (unter der Neustart-Grenze): kein Neustart", w2.anzahl == 1 and not neustarts, (w2.anzahl, neustarts))
+for i in range(4):
+    tk.after(0, lang_haengen)
+    time.sleep(2.4)
+pruef("langer Hänger: Oberfläche neu gestartet – nach 4 Hängern nur 3 Neustarts (Schutz vor Schleife)",
+      len(neustarts) == 3, len(neustarts))
+txt = open(log_b, encoding="utf-8").read()
+pruef("haenger.log: Neustart steht drin", txt.count("Oberfläche wird neu gestartet") == 3)
+pruef("haenger.log: vierter Hänger nur protokolliert", "KEIN Neustart" in txt)
+try:
+    eintraege = json.load(open(js_b, encoding="utf-8"))
+except Exception:
+    eintraege = []
+pruef("haenger-neustart.json: 3 Einträge mit Zeit und Grund",
+      len(eintraege) == 3 and all(e.get("t") and e.get("grund") and "lang_haengen" in e["grund"] for e in eintraege), eintraege[:1])
+# alte Neustarts (älter als 30 min) zählen nicht mehr
+for e in eintraege:
+    e["t"] -= 31 * 60
+json.dump(eintraege, open(js_b, "w", encoding="utf-8"))
+tk.after(0, lang_haengen)
+time.sleep(2.4)
+pruef("nach 30 min darf wieder neu gestartet werden", len(neustarts) == 4, len(neustarts))
+# abschaltbar
+einst["haenger_neustart"] = False
+os.remove(js_b)
+tk.after(0, lang_haengen)
+time.sleep(2.4)
+pruef("Einstellung „haenger_neustart“ aus: kein Neustart, nur Eintrag",
+      len(neustarts) == 4 and "Neustart ist ausgeschaltet" in open(log_b, encoding="utf-8").read())
+w2.stoppen()
+# Meldung nach dem Neustart: einmal, dann nicht mehr
+json.dump([{"t": int(time.time()) - 5, "dauer": 25.2, "grund": "x", "gezeigt": False}], open(js_b, "w", encoding="utf-8"))
+m1 = waechter.neustart_meldung(js_b)
+m2 = waechter.neustart_meldung(js_b)
+pruef("Mischpult zeigt nach dem Neustart „Oberfläche hing 25 s – neu gestartet, Bericht gespeichert“ (einmal)",
+      m1 == "Oberfläche hing 25 s – neu gestartet, Bericht gespeichert" and m2 is None, (m1, m2))
+# echter Befehl: losgelöst und ohne zu warten
+aufrufe = []
+_popen = subprocess.Popen
+subprocess.Popen = lambda args, **k: aufrufe.append((args, k)) or types.SimpleNamespace()
+try:
+    waechter.Waechter(tk).neustart_ausfuehren()
+finally:
+    subprocess.Popen = _popen
+pruef("Neustart-Befehl: systemctl restart zynthian, losgelöst (systemd-run/setsid, eigene Sitzung)",
+      aufrufe and "systemctl restart zynthian" in " ".join(aufrufe[0][0]) and aufrufe[0][1].get("start_new_session"), aufrufe)
+
+# ---------------------------------------------------------------------------------------------------------------
+# (b) Umgebaute Stellen blockieren nicht mehr, wenn das Werkzeug dahinter 10 s hängt
+# ---------------------------------------------------------------------------------------------------------------
+from zynsimple import helfer, dj, extras, geraete  # noqa: E402
+
+
+def haengt(*a, **k):
+    time.sleep(10)
+    raise subprocess.TimeoutExpired("ersatz", 10)
+
+
+log_c = os.path.join(TMP, "c", "haenger.log")
+w3 = tk.im_tk(lambda: waechter.Waechter(tk, datei=log_c, settings={"haenger_neustart": False}).starten())
+time.sleep(0.8)
+_run, _call = subprocess.run, subprocess.call
+subprocess.run = haengt
+subprocess.call = haengt
+_sticks = dj.stick_modul().sticks
+dj.stick_modul().sticks = lambda *a, **k: (time.sleep(10), [])[1]
+
+# Autosave: fsync hängt 10 s
+_fsync = os.fsync
+os.fsync = lambda fd: time.sleep(10)
+
+
+class SM:
+    last_state_snapshot_fpath = os.path.join(TMP, "last_state.zss")
+    def is_busy(self): return False
+    def get_state(self): return {"chains": {"1": {}, "2": {}}}
+
+
+x = object.__new__(extras.Extras)
+x.b = types.SimpleNamespace(sm=SM(), cm=types.SimpleNamespace(chains={0: 1, 1: 2}))
+x.autosave_info = {"enabled": True, "last": None, "error": None}
+x._boot, x._last_hash, x.state = time.monotonic() - 100, None, {"sync": {}}
+extras.STATE_FILE = os.path.join(TMP, "zynsimple_state.json")
+
+# Geräte: JACK-Anmeldung hängt 10 s
+jack_ersatz = types.ModuleType("jack")
+jack_ersatz.Client = lambda *a, **k: (time.sleep(10), None)[1]
+sys.modules["jack"] = jack_ersatz
+g = geraete.Geraete(types.SimpleNamespace(), {})
+
+STELLEN = [
+    ("helfer.strom_gepuffert (vcgencmd)", helfer.strom_gepuffert),
+    ("dj.samba_an (systemctl is-active smbd)", dj.samba_an),
+    ("dj.stems_status_gepuffert (systemctl is-active zynsimple-stems)", dj.stems_status_gepuffert),
+    ("dj.musik_stick_gepuffert (lsblk/Stick)", dj.musik_stick_gepuffert),
+    ("dj.sticks_anzahl_gepuffert (Stick-Liste im Stick-Fenster)", dj.sticks_anzahl_gepuffert),
+    ("Extras.autosave (fsync auf die Karte)", lambda: x.autosave(force=True)),
+    ("Extras._save (Zustand)", x._save),
+    ("Geraete.start (JACK-Anmeldung)", g.start),
+    ("helfer.auftritt_stick über aufnahme_umschalten (os.walk /media)",
+     lambda: hintergrund.gepuffert("auftritt_stick", lambda: time.sleep(10), 10.0, None)),
+]
+for name, fn in STELLEN:
+    zeiten = []
+    for _ in range(3):              # mehrmals hintereinander – auch der zweite Aufruf wartet nicht
+        def mess(fn=fn):
+            t0 = time.monotonic()
+            try:
+                fn()
+            except Exception as e:
+                return ("fehler", e)
+            return time.monotonic() - t0
+        zeiten.append(tk.im_tk(mess))
+    ok = all(isinstance(z, float) and z < 0.3 for z in zeiten)
+    pruef(f"wartet nicht: {name}", ok, zeiten)
+
+schlaege_vorher = w3.letzter
+time.sleep(1.5)
+pruef("Oberflächen-Takt läuft weiter, während die Werkzeuge hängen", w3.letzter > schlaege_vorher and w3.anzahl == 0,
+      (w3.anzahl, open(log_c, encoding="utf-8").read()[:400] if os.path.exists(log_c) else ""))
+pruef("solange nichts gemessen ist: „…“ statt eines Werts", helfer.strom_gepuffert() == hintergrund.WARTET)
+
+# Rückmeldungen aus dem Hintergrund kommen im Tk-Faden an (nie Tk aus einem anderen Faden)
+faeden = []
+hintergrund.ausfuehren(lambda: "fertig", lambda ok, wert: faeden.append((ok, wert, threading.current_thread().name)))
+time.sleep(1.2)                     # der Herzschlag des Wächters holt sie ab
+pruef("ausfuehren(): Rückmeldung läuft im Tk-Faden", faeden == [(True, "fertig", "tk-ersatz")], faeden)
+
+subprocess.run, subprocess.call, os.fsync = _run, _call, _fsync
+dj.stick_modul().sticks = _sticks
+pruef("Schreiber: Zustand landet trotzdem auf der Karte, sobald fsync wieder geht",
+      hintergrund.schreiber_warten(15) and os.path.exists(extras.STATE_FILE) and os.path.exists(SM.last_state_snapshot_fpath))
+
+# Gepufferter Wert kommt an, sobald das Werkzeug antwortet
+hintergrund.veraltet("strom")
+subprocess.run = lambda *a, **k: types.SimpleNamespace(stdout="throttled=0x50000\n")
+helfer.strom_gepuffert()
+time.sleep(0.5)
+st = helfer.strom_gepuffert()
+subprocess.run = _run
+pruef("gepuffert(): neuer Messwert ist da, sobald das Werkzeug antwortet", isinstance(st, dict) and st["seit_start"], st)
+
+tk.lauf = False
+print("\nHänger-Test:", "alles in Ordnung" if not fehler else f"{fehler} Fehler")
+sys.exit(1 if fehler else 0)

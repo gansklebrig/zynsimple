@@ -71,22 +71,36 @@ class Geraete:
 
     # ------------------------------------------------------------------
     def start(self):
-        if self.lauf:
+        """Mithören starten. Das Anmelden bei JACK wartet, wenn der Ton-Server klemmt – darum im eigenen Faden;
+        die Oberfläche kehrt sofort zurück."""
+        if self.lauf or getattr(self, "_startet", False):
             return
+        self._startet, self._gestoppt = True, False
+        threading.Thread(target=self._starten, name="zs-midi-start", daemon=True).start()
+
+    def _starten(self):
         try:
             import jack
-            self.jc = jack.Client("zynsimple_midi", no_start_server=True)
-            self.jc.set_process_callback(self._process)
-            self.jc.activate()
+            jc = jack.Client("zynsimple_midi", no_start_server=True)
+            jc.set_process_callback(self._process)
+            jc.activate()
+            if getattr(self, "_gestoppt", False):          # inzwischen beendet (Oberfläche geht zu)
+                jc.deactivate()
+                jc.close()
+                return
+            self.jc = jc
             self.lauf = True
             threading.Thread(target=self._pflege, daemon=True).start()
             threading.Thread(target=self._auswerten, daemon=True).start()
         except Exception as e:
             log.warning(f"ZynSimple: MIDI mithören geht nicht ({e})")
+        finally:
+            self._startet = False
 
     def stop(self):
         """Mithören beenden (beim Beenden der Oberfläche): den JACK-Anschluss sauber schließen, solange Python
         noch läuft – ein offener Anschluss mit Rückruf kann das Beenden sonst aufhalten. Wartet höchstens 1,5 s."""
+        self._gestoppt = True
         self.lauf = False
         jc, self.jc = self.jc, None
         self.ports, self.thru, self._hp = {}, None, None

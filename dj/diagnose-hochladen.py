@@ -35,6 +35,8 @@ KONF = os.environ.get("ZS_DIAG_KONF", "/zynthian/zynthian-my-data/zynsimple/diag
 ORDNER = os.environ.get("ZS_DIAG_ORDNER", "/zynthian/zynthian-my-data/dj/MUSIK gekauft/_Diagnose")
 MERKER = os.path.join(ORDNER, ".hochgeladen.json")
 WACHE = os.environ.get("ZS_DIAG_WACHE", "/zynthian/zynthian-my-data/zynsimple/wache.log")
+# Hänger-Bericht des Mischpults (zynsimple/waechter.py): wird hochgeladen, sobald er sich geändert hat
+HAENGER = os.environ.get("ZS_DIAG_HAENGER", os.path.join(WURZEL, "zynsimple", "haenger.log"))
 SPERRE = os.environ.get("ZS_DIAG_SPERRE", "/run/zynsimple-diagnose.lock")
 API = os.environ.get("ZS_DIAG_API", "https://api.github.com")
 MAX_BYTES = 900 * 1024
@@ -283,6 +285,19 @@ def _main(k):
             fehler += 1
             print(n, "→", e)
             break
+    try:                                                   # haenger.log: nur wenn neu oder geändert
+        mt = int(os.path.getmtime(HAENGER))
+        if os.path.getsize(HAENGER) > 0 and erledigt.get("@haenger.log") != mt:
+            hochladen(k, f"{geraet}/{tag}/haenger-{time.strftime('%H%M%S')}.txt", lesen(HAENGER)[-MAX_BYTES:],
+                      "Hänger im Mischpult")
+            erledigt["@haenger.log"] = mt
+            neu.append(("@haenger.log", HAENGER, mt))
+            print("hochgeladen: haenger.log")
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        fehler += 1
+        print("haenger.log →", e)
     if "--jetzt" in sys.argv and os.path.exists(WACHE):
         try:
             hochladen(k, f"{geraet}/{tag}/wache-jetzt-{time.strftime('%H%M%S')}.txt", lesen(WACHE)[-MAX_BYTES:],
