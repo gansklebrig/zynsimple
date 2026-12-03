@@ -895,7 +895,10 @@ def main():
 # Mixxx speichert das als „header_state_pb“ (Protobuf, base64) in der Tabelle settings, mit Spaltennamen.
 # Danach gilt, was man in Mixxx selbst umstellt (wir fassen eine Ansicht nur einmal an).
 # ---------------------------------------------------------------------------------------------
-SPALTEN = [("title", 230), ("artist", 150), ("key", 58), ("bpm", 54), ("duration", 54), ("rating", 64)]
+SPALTEN = [("title", 224), ("artist", 146), ("key", 46), ("bpm", 66), ("duration", 54), ("rating", 64)]
+# 7.1: BPM war mit 54 px zu schmal („128.…“), die Tonart zu breit – einmalig nachziehen, ohne die Spalten neu zu ordnen
+BREITEN_NEU = {"bpm": 66, "key": 46}
+BREITEN_ERLEDIGT = os.path.join(DATEN, ".spalten-breiten-71")
 SPALTEN_VORNE_LASSEN = ("position",)          # Playlists/Auto-DJ: die Reihenfolge-Nummer bleibt vorne sichtbar
 SPALTEN_ERLEDIGT = os.path.join(DATEN, ".spalten-eingerichtet.json")
 
@@ -1010,6 +1013,45 @@ def spalten_vorlage(vorne):
     return base64.b64encode(_pb_schreiben(eintraege)).decode("ascii")
 
 
+def breiten_umbauen(wert):
+    """Nur die Breiten aus BREITEN_NEU setzen (Reihenfolge, Sichtbarkeit und alles andere bleibt) → base64 oder None."""
+    import base64
+    oben = _pb_lesen(base64.b64decode(wert))
+    neu, geaendert = [], False
+    for f, t, v in oben:
+        if f == 1 and t == 2:
+            felder = _pb_lesen(v)
+            d = {ff: vv for ff, tt, vv in felder}
+            name = d.get(5, b"").decode("utf-8", "replace") if isinstance(d.get(5), bytes) else ""
+            if name in BREITEN_NEU and d.get(2) != BREITEN_NEU[name]:
+                felder = [(ff, tt, BREITEN_NEU[name] if ff == 2 else vv) for ff, tt, vv in felder]
+                geaendert = True
+            neu.append((f, t, _pb_schreiben(felder)))
+        else:
+            neu.append((f, t, v))
+    return base64.b64encode(_pb_schreiben(neu)).decode("ascii") if geaendert else None
+
+
+def breiten_nachziehen():
+    db = os.path.join(MIXXX, "mixxxdb.sqlite")
+    if os.path.exists(BREITEN_ERLEDIGT) or not os.path.exists(db):
+        return
+    con = sqlite3.connect(db, timeout=5)
+    try:
+        for name, wert in con.execute("SELECT name, value FROM settings WHERE name LIKE '%header_state_pb'").fetchall():
+            try:
+                neu = breiten_umbauen(wert)
+            except Exception as e:
+                log("Spaltenbreiten:", name, e)
+                continue
+            if neu:
+                con.execute("UPDATE settings SET value = ? WHERE name = ?", (neu, name))
+        con.commit()
+    finally:
+        con.close()
+    open(BREITEN_ERLEDIGT, "w").close()
+
+
 def spalten_einrichten():
     db = os.path.join(MIXXX, "mixxxdb.sqlite")
     if not os.path.exists(db):
@@ -1046,6 +1088,10 @@ def spalten_einrichten():
         with open(SPALTEN_ERLEDIGT + ".neu", "w", encoding="utf-8") as f:
             json.dump(sorted(neu_erledigt), f)
         os.replace(SPALTEN_ERLEDIGT + ".neu", SPALTEN_ERLEDIGT)
+    try:
+        breiten_nachziehen()
+    except Exception as e:
+        log("Spaltenbreiten:", e)
 
 
 if __name__ == "__main__":

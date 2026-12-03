@@ -73,6 +73,18 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 7.1 – Tempo angleichen, lesbare BPM, Dauertest räumt alles auf
+
+- **TEMPO 1 s halten** (Metronom-Taste) im DJ-Pult: Deck A bekommt das Tempo von Deck B – aber nur, wenn A gerade
+  nicht läuft. **ALT + TEMPO 1 s halten**: Deck B bekommt das Tempo von A (nur, wenn B steht). Kurz tippen wie bisher
+  (Tempo tippen; ALT + kurz = vorderes Deck in den Takt).
+- **BPM lesbar:** An den Decks hat die Tempo-Zahl festen Platz, die Tonart ist kleiner und nicht mehr fett. In der
+  Titelliste ist die BPM-Spalte breiter, die Tonart-Spalte schmaler (einmalig angepasst, deine Spalten-Reihenfolge bleibt).
+- **Dauertest stellt alles zurück** – auch wenn er früher beendet oder von außen abgebrochen wird: zusätzlich die
+  DJ-Einstellungen (☰ → ⚙), Mixxx-Einstellungen, Regler-, Pad- und Übergangs-Belegung; an den Titeln Sterne,
+  gespielt-Zähler, Tempo und Hotcues. Dateien, die es vor dem Test nicht gab (z. B. Test-Hotkeys, wenn du noch keine
+  eigenen hattest), sind danach wieder weg.
+
 ## Neu in Version 7.0 – ▲ ▼ halten rollt immer schneller durch die Titel
 
 Im DJ-Pult: ▲ oder ▼ **gedrückt halten** rollt durch die Titelliste – in Stufen immer schneller:

@@ -8,7 +8,7 @@
 #Titel { color: #f3e9d8; font-size: 14px; font-weight: bold; }
 #Zeit { color: #f5d48a; font-size: 18px; font-weight: bold; }
 #Tempo { color: #e8b04a; font-size: 15px; padding: 0 6px; }
-#Tonart { color: #34c78a; font-size: 15px; padding: 0 4px; }
+#Tonart { color: #34c78a; font-size: 13px; font-weight: normal; padding: 0 4px; }
 #PlayAnzeige { border: 1px solid #5a4524; border-radius: 4px; color: #e8b04a; background: #1f1915; }
 #PlayAnzeige[displayValue="1"] { background: #34c78a; color: #000000; border-color: #34c78a; }
 #GrossKnopf { border: 1px solid #5a4524; border-radius: 4px; color: #e8b04a; background: #1f1915; }
@@ -72,7 +72,7 @@ WOverview, WWaveformViewer { background-color: #0b0908; }
 #PultZeit { color: #ffd98a; font-size: 26px; font-weight: bold; }
 #PultTempo { color: #e8b04a; font-size: 20px; font-weight: bold; }
 #PultEinheit { color: #a69a8a; font-size: 10px; padding: 0 8px 0 2px; }
-#PultTonart { color: #34c78a; font-size: 18px; font-weight: bold; }
+#PultTonart { color: #34c78a; font-size: 14px; font-weight: normal; padding: 0 4px; }
 #PultSync { border: 1px solid #5a4524; border-radius: 4px; color: #a69a8a; background: #1f1915; font-size: 11px; font-weight: bold; }
 #PultSync[displayValue="1"] { background: #e8b04a; color: #000000; border-color: #e8b04a; }
 #Mischpult { background-color: #120f0d; border-left: 1px solid #2e261f; border-right: 1px solid #2e261f; padding: 2px 4px; }

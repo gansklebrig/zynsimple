@@ -217,7 +217,7 @@
                                 </Children></WidgetGroup>
                                 <WidgetGroup><Layout>horizontal</Layout><SizePolicy>me,min</SizePolicy><Children>
                                   <Number>
-                                    <ObjectName>PultTempo</ObjectName><Channel>1</Channel><NumberOfDigits>1</NumberOfDigits><SizePolicy>min,min</SizePolicy>
+                                    <ObjectName>PultTempo</ObjectName><Channel>1</Channel><NumberOfDigits>1</NumberOfDigits><SizePolicy>min,min</SizePolicy><MinimumSize>66,-1</MinimumSize>
                                     <Connection><ConfigKey>[Channel1],visual_bpm</ConfigKey></Connection>
                                   </Number>
                                   <Label><ObjectName>PultEinheit</ObjectName><Text>BPM</Text></Label>
@@ -357,7 +357,7 @@
                                 </Children></WidgetGroup>
                                 <WidgetGroup><Layout>horizontal</Layout><SizePolicy>me,min</SizePolicy><Children>
                                   <Number>
-                                    <ObjectName>PultTempo</ObjectName><Channel>2</Channel><NumberOfDigits>1</NumberOfDigits><SizePolicy>min,min</SizePolicy>
+                                    <ObjectName>PultTempo</ObjectName><Channel>2</Channel><NumberOfDigits>1</NumberOfDigits><SizePolicy>min,min</SizePolicy><MinimumSize>66,-1</MinimumSize>
                                     <Connection><ConfigKey>[Channel2],visual_bpm</ConfigKey></Connection>
                                   </Number>
                                   <Label><ObjectName>PultEinheit</ObjectName><Text>BPM</Text></Label>
@@ -487,6 +487,7 @@
                                   <Channel>1</Channel>
                                   <NumberOfDigits>1</NumberOfDigits>
                                   <SizePolicy>min,min</SizePolicy>
+                                  <MinimumSize>56,-1</MinimumSize>
                                   <Connection><ConfigKey>[Channel1],visual_bpm</ConfigKey></Connection>
                                 </Number>
                                 <Key>
@@ -597,6 +598,7 @@
                                   <Channel>2</Channel>
                                   <NumberOfDigits>1</NumberOfDigits>
                                   <SizePolicy>min,min</SizePolicy>
+                                  <MinimumSize>56,-1</MinimumSize>
                                   <Connection><ConfigKey>[Channel2],visual_bpm</ConfigKey></Connection>
                                 </Number>
                                 <Key>

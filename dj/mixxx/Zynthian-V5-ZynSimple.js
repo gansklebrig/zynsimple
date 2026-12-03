@@ -848,9 +848,33 @@ ZynV5.rollenStart = function(richtung) {
     r.timer = ZynV5.timer(50, takt, false);
 };
 
+ZynV5.tempoDruck = null;
+ZynV5.tempoLos = function() {
+    var d = ZynV5.tempoDruck, g;
+    ZynV5.tempoDruck = null;
+    if (!d) { return; }
+    if (d.timer) { try { engine.stopTimer(d.timer); } catch (e) { } }
+    if (!d.erledigt && d.alt) {                            // ALT + kurz: wie bisher das vordere Deck in den Takt
+        g = "[Channel" + ZynV5.vorne() + "]";
+        ZynV5.setze(g, "beatsync", 1);
+        ZynV5.zeige("Sync: Deck " + ZynV5.deckName(ZynV5.vorne()) + " im Takt · ALT + 1 s halten = B an A");
+    }
+};
+// Deck „ziel“ ans Tempo von Deck „quelle“ anpassen – aber nie ein Deck, das gerade spielt (kein Ruck im Mix)
+ZynV5.tempoAngleichen = function(ziel, quelle) {
+    var gz = "[Channel" + ziel + "]", gq = "[Channel" + quelle + "]", A = ZynV5.deckName;
+    if (!ZynV5.hole(gz, "track_loaded") || !ZynV5.hole(gq, "track_loaded")) { ZynV5.zeige("Erst in beide Decks einen Titel laden"); return; }
+    if (ZynV5.hole(gz, "play")) { ZynV5.zeige("Deck " + A(ziel) + " läuft gerade – angepasst wird nur ein stehendes Deck"); return; }
+    ZynV5.setze(gz, "beatsync_tempo", 1);
+    ZynV5.timer(120, function() {
+        ZynV5.zeige("Deck " + A(ziel) + " → Tempo von Deck " + A(quelle) + ": " + ZynV5.hole(gz, "bpm").toFixed(1) + " BPM");
+    }, true);
+};
+
 ZynV5._taste = function(control, an) {
     var N = ZynV5.N, e, v, f, g;
     if ((control === N.UP || control === N.DOWN) && !an) { ZynV5.rollenStopp(); }
+    if (control === N.TEMPO && !an) { ZynV5.tempoLos(); return; }
     if (ZynV5.rollen && an && control !== N.UP && control !== N.DOWN) { ZynV5.rollenStopp(); }
     if (control === N.ALT) {
         ZynV5.alt = an;
@@ -921,9 +945,18 @@ ZynV5._taste = function(control, an) {
         }, true);
         return;
     case N.TEMPO:
+        // antippen = Tempo tippen (ALT: vorderes Deck in den Takt) · 1 s halten = Deck A ans Tempo von B anpassen
+        // (ALT + 1 s halten = Deck B an A) – nur, wenn das anzupassende Deck gerade nicht läuft
         g = "[Channel" + ZynV5.vorne() + "]";
-        if (ZynV5.alt) { ZynV5.setze(g, "beatsync", 1); ZynV5.zeige("Sync: Deck " + ZynV5.deckName(ZynV5.vorne()) + " im Takt"); }
-        else { ZynV5.setze(g, "bpm_tap", 1); ZynV5.zeige("Tempo tippen: " + ZynV5.hole(g, "bpm").toFixed(1) + " BPM"); }
+        ZynV5.tempoDruck = { alt: ZynV5.alt, erledigt: false };
+        (function(d) {
+            d.timer = ZynV5.timer(1000, function() {
+                if (ZynV5.tempoDruck !== d) { return; }
+                d.erledigt = true;
+                ZynV5.tempoAngleichen(d.alt ? 2 : 1, d.alt ? 1 : 2);
+            }, true);
+        })(ZynV5.tempoDruck);
+        if (!ZynV5.alt) { ZynV5.setze(g, "bpm_tap", 1); ZynV5.zeige("Tempo tippen: " + ZynV5.hole(g, "bpm").toFixed(1) + " BPM · 1 s halten = A an B"); }
         return;
     case N.PAD:
         if (ZynV5.alt) {                                   // ALT + PAD = Auto-DJ

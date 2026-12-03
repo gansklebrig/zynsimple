@@ -52,7 +52,16 @@ SICHERN = ["/zynthian/zynthian-my-data/snapshots/last_state.zss",
            "/zynthian/zynthian-my-data/bardhero/einstellungen.json", "/zynthian/zynthian-my-data/bardhero/rekorde.json",
            # Tekk-Maschine: Einstellungen (auch die gemerkte Regler-Wahl), der laufende Track, die Set-Liste
            "/zynthian/zynthian-my-data/tekkmaschine/einstellungen.json", "/zynthian/zynthian-my-data/tekkmaschine/aktuell.json",
-           "/zynthian/zynthian-my-data/tekkmaschine/setliste.json"]
+           "/zynthian/zynthian-my-data/tekkmaschine/setliste.json",
+           # DJ-Pult (ab 7.1): Einstellungen (☰ → ⚙), Mixxx-Einstellungen, Regler-, Pad- und Übergangs-Belegung
+           "/zynthian/zynthian-my-data/zynsimple/zynsimple.json", "/zynthian/zynthian-my-data/dj/.mixxx/mixxx.cfg",
+           "/zynthian/zynthian-my-data/dj/regler.json", "/zynthian/zynthian-my-data/dj/uebergang.json",
+           "/zynthian/zynthian-my-data/dj/pads.json"]
+# Was die Zufalls-Tasten im DJ-Pult an den Titeln selbst ändern können: Sterne (ALT + ▲▼), gespielt-Zähler, Tempo
+# (TEMPO tippen schreibt das Tempo in den Titel), Hotcues (Pads). Diese Spalten werden vorher gemerkt und danach
+# zurückgeschrieben – nur, wenn Mixxx nicht läuft.
+MIXXX_DB = os.environ.get("ZS_DT_MIXXX_DB", "/zynthian/zynthian-my-data/dj/.mixxx/mixxxdb.sqlite")
+DB_SPALTEN = ("rating", "timesplayed", "last_played_at", "played", "bpm", "beats", "beats_version", "beats_sub_version", "bpm_lock")
 # Damit die Hotkey-Erkennung (dj/kombis.py) mitgeprüft wird, auch wenn noch keine Hotkeys belegt sind: solange der Test
 # läuft, gelten diese harmlosen Test-Hotkeys (die echten werden vorher gesichert und danach zurückgespielt)
 KOMBIS = "/zynthian/zynthian-my-data/tasten-kombis.json"
@@ -273,15 +282,76 @@ def sichern():
     tmp = SICHERUNG + ".neu"
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp, exist_ok=True)
+    fehlten = []
     for nr, pfad in enumerate(SICHERN):
         try:
             if os.path.isdir(pfad):
                 shutil.copytree(pfad, os.path.join(tmp, str(nr)))
             elif os.path.isfile(pfad):
                 shutil.copy2(pfad, os.path.join(tmp, str(nr)))
+            else:
+                fehlten.append(pfad)     # gab es vorher nicht (z. B. noch keine Hotkeys) → danach wieder weg
         except OSError:
             pass
+    with open(os.path.join(tmp, "fehlten.json"), "w", encoding="utf-8") as f:
+        json.dump(fehlten, f)
+    try:
+        db_merken(os.path.join(tmp, "mixxx-titel.json"))
+    except Exception as x:
+        print("Titel merken:", x)
     os.replace(tmp, SICHERUNG)
+
+
+def _db_spalten(con):
+    da = {r[1] for r in con.execute("PRAGMA table_info(library)")}
+    return [c for c in DB_SPALTEN if c in da]
+
+
+def db_merken(ziel):
+    if not os.path.exists(MIXXX_DB):
+        return
+    import base64
+    import sqlite3
+    con = sqlite3.connect(f"file:{MIXXX_DB}?mode=ro", uri=True, timeout=10)
+    try:
+        sp = _db_spalten(con)
+        titel = {}
+        for r in con.execute("SELECT id, " + ", ".join(sp) + " FROM library"):
+            titel[r[0]] = [base64.b64encode(v).decode() if isinstance(v, bytes) else v for v in r[1:]]
+        cues = [list(r) for r in con.execute("SELECT id, track_id, type, position, length, hotcue, label, color FROM cues WHERE type = 1")]
+    finally:
+        con.close()
+    with open(ziel, "w", encoding="utf-8") as f:
+        json.dump({"spalten": sp, "titel": titel, "hotcues": cues}, f)
+
+
+def db_zurueck(quelle):
+    """Sterne, gespielt-Zähler, Tempo und Hotcues der Titel auf den Stand von vor dem Test. → Zahl geänderter Titel"""
+    if not os.path.exists(quelle) or not os.path.exists(MIXXX_DB):
+        return 0
+    import base64
+    import sqlite3
+    with open(quelle, encoding="utf-8") as f:
+        d = json.load(f)
+    sp = d["spalten"]
+    con = sqlite3.connect(MIXXX_DB, timeout=10)
+    n = 0
+    try:
+        jetzt = {r[0]: list(r[1:]) for r in con.execute("SELECT id, " + ", ".join(sp) + " FROM library")}
+        for tid, werte in d["titel"].items():
+            alt = [base64.b64decode(v) if sp[i] == "beats" and isinstance(v, str) else v for i, v in enumerate(werte)]
+            if int(tid) in jetzt and jetzt[int(tid)] != alt:
+                con.execute("UPDATE library SET " + ", ".join(f"{c} = ?" for c in sp) + " WHERE id = ?", alt + [int(tid)])
+                n += 1
+        gemerkt = {c[0] for c in d["hotcues"]}
+        con.execute("DELETE FROM cues WHERE type = 1 AND id NOT IN (" + ",".join("?" * len(gemerkt)) + ")" if gemerkt
+                    else "DELETE FROM cues WHERE type = 1", list(gemerkt))
+        for c in d["hotcues"]:
+            con.execute("INSERT OR REPLACE INTO cues (id, track_id, type, position, length, hotcue, label, color) VALUES (?,?,?,?,?,?,?,?)", c)
+        con.commit()
+    finally:
+        con.close()
+    return n
 
 
 def zurueckspielen(behalten=False):
@@ -289,8 +359,22 @@ def zurueckspielen(behalten=False):
     Bühne läuft – sonst überschreiben sie ihn beim Beenden wieder."""
     if not os.path.isdir(SICHERUNG):
         return False
+    try:
+        with open(os.path.join(SICHERUNG, "fehlten.json"), encoding="utf-8") as f:
+            fehlten = set(json.load(f))
+    except (OSError, ValueError):
+        fehlten = set()
     for nr, pfad in enumerate(SICHERN):
         q = os.path.join(SICHERUNG, str(nr))
+        if pfad in fehlten:                   # vor dem Test gab es das nicht: was der Test angelegt hat, kommt weg
+            try:
+                if os.path.isdir(pfad):
+                    shutil.rmtree(pfad, ignore_errors=True)
+                elif os.path.exists(pfad):
+                    os.remove(pfad)
+            except OSError:
+                pass
+            continue
         try:
             if os.path.isdir(q):
                 shutil.rmtree(pfad, ignore_errors=True)
@@ -300,6 +384,16 @@ def zurueckspielen(behalten=False):
         except OSError:
             pass
     if not behalten:
+        r_ = _lauf(["pgrep", "-x", "mixxx"], 3)
+        if not (getattr(r_, "returncode", 1) == 0):               # Mixxx läuft nicht (sonst schriebe es beim Beenden darüber)
+            try:
+                n = db_zurueck(os.path.join(SICHERUNG, "mixxx-titel.json"))
+                if n:
+                    print(f"Dauertest: {n} Titel auf den Stand von vorher zurückgesetzt (Sterne, Tempo, Zähler, Hotcues)")
+            except Exception as x:
+                print("Titel zurück:", x)
+                with open(FEHLER_LOG, "a", encoding="utf-8") as f:
+                    f.write(time.strftime("%F %T ") + f"Titel zurücksetzen ging nicht: {x}\n")
         shutil.rmtree(SICHERUNG, ignore_errors=True)
     return True
 
@@ -865,6 +959,14 @@ if __name__ == "__main__":
     std, mi = _zahl("--stunden", 6.0), max(1.0, _zahl("--minuten", 5.0))
     nur_ = sys.argv[sys.argv.index("--nur") + 1].split(",") if "--nur" in sys.argv[:-1] else None
     if was == "lauf":
+        # Wird der Test-Dienst von außen beendet (systemctl stop, Neustart der Zentrale): SIGTERM wie ein Stopp behandeln,
+        # damit der finally-Teil von lauf() trotzdem alles auf den Stand von vorher zurücksetzt
+        import signal
+
+        def _beenden(*_a):
+            raise SystemExit(0)
+        signal.signal(signal.SIGTERM, _beenden)
+        signal.signal(signal.SIGHUP, _beenden)
         lauf(std, mi, nur_)
     elif was == "start":
         print(start(std, mi, nur_))

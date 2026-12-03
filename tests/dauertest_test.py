@@ -171,6 +171,45 @@ dt.zurueckspielen()
 pruef("Spuren, Einstellungen, Favoriten wie vorher", open(a).read() == "SPUREN" and open(b).read() == "EINST"
       and os.listdir(c) == ["x.ldb"])
 pruef("Sicherung danach weg", not os.path.exists(dt.SICHERUNG))
+# gab es eine Datei vorher nicht (noch keine Hotkeys), ist sie nach dem Test auch wieder weg
+_k = os.path.join(tmp, "tasten-kombis.json")
+dt.SICHERN = [a, _k]
+dt.sichern()
+open(_k, "w").write('{"dj": [{"tasten": ["F1", "F2"], "aktion": "loop4"}]}')
+dt.zurueckspielen(behalten=True)
+pruef("Test-Hotkeys, die es vorher nicht gab, sind nach dem Test wieder weg", not os.path.exists(_k))
+dt.zurueckspielen()
+
+# 6b) DJ-Pult: Sterne, Tempo, gespielt-Zähler und Hotcues der Titel kommen zurück (Mixxx läuft nicht)
+import sqlite3 as _sq  # noqa: E402
+dt.MIXXX_DB = os.path.join(tmp, "mixxxdb.sqlite")
+_c = _sq.connect(dt.MIXXX_DB)
+_c.executescript("""CREATE TABLE library (id INTEGER PRIMARY KEY, title TEXT, rating INTEGER, timesplayed INTEGER, bpm REAL, beats BLOB, bpm_lock INTEGER);
+CREATE TABLE cues (id INTEGER PRIMARY KEY, track_id INTEGER, type INTEGER, position REAL, length REAL, hotcue INTEGER, label TEXT, color INTEGER);""")
+_c.execute("INSERT INTO library VALUES (1, 'A', 3, 5, 128.0, ?, 0)", (b"\x01\x02",))
+_c.execute("INSERT INTO library VALUES (2, 'B', 0, 0, 90.0, NULL, 0)")
+_c.execute("INSERT INTO cues VALUES (10, 1, 1, 1000, 0, 0, 'Drop', 1)")
+_c.execute("INSERT INTO cues VALUES (11, 1, 2, 500, 0, -1, '', 0)")
+_c.commit(); _c.close()
+dt.sichern()
+_c = _sq.connect(dt.MIXXX_DB)
+_c.execute("UPDATE library SET rating = 5, timesplayed = 9, bpm = 131.2, beats = ? WHERE id = 1", (b"\x09",))
+_c.execute("UPDATE library SET rating = 2 WHERE id = 2")
+_c.execute("DELETE FROM cues WHERE id = 10")
+_c.execute("INSERT INTO cues VALUES (12, 2, 1, 3000, 0, 3, '', 2)")
+_c.execute("INSERT INTO cues VALUES (13, 2, 2, 700, 0, -1, '', 0)")          # Haupt-Cue beim Laden: bleibt
+_c.commit(); _c.close()
+_alt_lauf = dt._lauf
+dt._lauf = lambda cmd, zeit=8: type("R", (), {"returncode": 1})() if cmd[0] == "pgrep" else _alt_lauf(cmd, zeit)
+dt.zurueckspielen()
+dt._lauf = _alt_lauf
+_c = _sq.connect(dt.MIXXX_DB)
+pruef("Titel: Sterne, Zähler, Tempo und Beat-Raster wie vorher",
+      _c.execute("SELECT rating, timesplayed, bpm, beats FROM library WHERE id = 1").fetchone() == (3, 5, 128.0, b"\x01\x02")
+      and _c.execute("SELECT rating FROM library WHERE id = 2").fetchone() == (0,))
+pruef("Hotcues wie vorher (gelöschter zurück, neuer weg), andere Cues bleiben",
+      sorted(r[0] for r in _c.execute("SELECT id FROM cues")) == [10, 11, 13])
+_c.close()
 
 # 7) ganzer Lauf: Mischpult zuletzt, Bericht, Marke weg, zurück ins Mischpult
 w = Welt()

@@ -11,7 +11,7 @@ const vm = require("vm");
 
 const BEKANNT = [
     /^\[Master\],(gain|headGain|balance|crossfader|num_decks)$/, /^\[Main\],peak_indicator$/,
-    /^\[Channel[12]\],(play|pfl|volume|mute|pregain|orientation|track_loaded|LoadSelectedTrack|stem_count|loop_enabled|beatloop_size|beatloop_(4|8|16)_toggle|reloop_toggle|beatsync|bpm_tap|bpm|sync_enabled|beat_active|stars_up|stars_down|start_stop|rate|jog|duration|playposition|file_bpm|CloneFromDeck|eject)$/,
+    /^\[Channel[12]\],(play|pfl|volume|mute|pregain|orientation|track_loaded|LoadSelectedTrack|stem_count|loop_enabled|beatloop_size|beatloop_(4|8|16)_toggle|reloop_toggle|beatsync|beatsync_tempo|bpm_tap|bpm|sync_enabled|beat_active|stars_up|stars_down|start_stop|rate|jog|duration|playposition|file_bpm|CloneFromDeck|eject)$/,
     /^\[Channel[34]\],(play|beat_active|volume|orientation|bpm)$/,
     /^\[Channel[12]\],(quantize|key)$/,
     /^\[Channel[12]_Stem[1-4]\],(mute|volume)$/,
@@ -395,6 +395,28 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     soll(!w.Z.ueb, "MIXER als Teil einer Kombination startet keinen Übergang");
     if (w.fehler.length) { console.log(w.fehler.join("\n")); }
     soll(!w.fehler.length && !w.unbekannt.size, "Hotkeys: keine Skriptfehler, nur bekannte Regler" + (w.unbekannt.size ? ": " + [...w.unbekannt].join(", ") : ""));
+}
+
+// ---- TEMPO 1 s halten: Deck A ans Tempo von B (ALT: B an A) – nur ein stehendes Deck
+{
+    const w = neueWelt({});
+    const N = w.Z.N;
+    w.werte["[Channel1],track_loaded"] = 1; w.werte["[Channel2],track_loaded"] = 1;
+    w.werte["[Channel1],bpm"] = 120; w.werte["[Channel2],bpm"] = 128;
+    w.taste(N.TEMPO, true); w.zeit(1100); w.taste(N.TEMPO, false); w.zeit(200);
+    soll(w.werte["[Channel1],beatsync_tempo"] === 1 && !w.werte["[Channel2],beatsync_tempo"], "TEMPO 1 s: Deck A wird an B angepasst");
+    w.werte["[Channel1],beatsync_tempo"] = 0;
+    w.taste(N.ALT, true); w.taste(N.TEMPO, true); w.zeit(1100); w.taste(N.TEMPO, false); w.taste(N.ALT, false); w.zeit(200);
+    soll(w.werte["[Channel2],beatsync_tempo"] === 1 && !w.werte["[Channel1],beatsync_tempo"] && !w.werte["[Channel2],beatsync"], "ALT + TEMPO 1 s: Deck B an A (kein Takt-Sync obendrauf)");
+    w.werte["[Channel2],beatsync_tempo"] = 0; w.werte["[Channel1],play"] = 1;
+    w.taste(N.TEMPO, true); w.zeit(1100); w.taste(N.TEMPO, false); w.zeit(200);
+    soll(!w.werte["[Channel1],beatsync_tempo"] && /läuft gerade/.test(w.letzte("T") || w.texte.join("|")), "läuft Deck A, wird es nicht angefasst – mit Hinweis");
+    w.werte["[Channel1],play"] = 0;
+    w.taste(N.TEMPO, true); w.zeit(200); w.taste(N.TEMPO, false); w.zeit(1500);
+    soll(!w.werte["[Channel1],beatsync_tempo"], "TEMPO kurz getippt passt nichts an (Tempo tippen wie bisher)");
+    w.taste(N.ALT, true); w.taste(N.TEMPO, true); w.zeit(200); w.taste(N.TEMPO, false); w.taste(N.ALT, false); w.zeit(200);
+    soll(w.werte["[Channel" + w.Z.vorne() + "],beatsync"] === 1, "ALT + TEMPO kurz: wie bisher Takt-Sync des vorderen Decks");
+    soll(!w.fehler.length, "Tempo halten: keine Skriptfehler" + (w.fehler.length ? ": " + w.fehler.join("; ") : ""));
 }
 
 // ---- ▲ ▼ halten: durch die Titel rollen, in Stufen immer schneller; Loslassen hält sofort an
