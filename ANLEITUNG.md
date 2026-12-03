@@ -73,6 +73,13 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Halten = schneller rollen, überall (ab 7.2)
+
+In allen Listen des Mischpults (Menü, Einstellungen, Hotkeys, Tasten, USB-Stick, Speicher, Playlists) und im ☰-Menü
+des DJ-Pults ▲ / ▼ gedrückt halten: es rollt in Stufen immer schneller – kurz getippt ein Eintrag, ab 0,4 s etwa 9 pro
+Sekunde, ab 1,5 s 18, ab 3 s 55, ab 5 s 180. Loslassen oder jede andere Taste hält sofort an, am Listenende bleibt es
+stehen. In der Klang-Auswahl blättern ▲ / ▼ seitenweise (halten = schneller).
+
 ## Neu in Version 7.1 – Tempo angleichen, lesbare BPM, Dauertest räumt alles auf
 
 - **TEMPO 1 s halten** (Metronom-Taste) im DJ-Pult: Deck A bekommt das Tempo von Deck B – aber nur, wenn A gerade

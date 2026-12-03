@@ -292,6 +292,11 @@ class Menue:
             if ev == "PING":
                 continue
             self.t0 = time.monotonic()
+            self.rollen_stopp()                         # ▲ ▼ losgelassen oder jede andere Taste: Rollen hält an
+            if ev.startswith("LOS:"):
+                continue
+            if ev in ("UP", "DOWN"):
+                self.rollen_start(ev)                   # gedrückt halten = immer schneller weiter
             if self.seite == "einstellungen" and (ev in ("UP", "DOWN", "LEFT", "RIGHT", "SEL") or ev.startswith("DREH:")):
                 self.e_taste(ev)
                 continue
@@ -340,8 +345,13 @@ class Menue:
 
     def bewegen(self, richtung):
         """Pfeile: zur nächsten Kachel in dieser Richtung (nach Lage auf dem Bildschirm)."""
+        if self.hits and self._bewegen_schritt(richtung):
+            self.zeichnen()
+
+    def _bewegen_schritt(self, richtung):
+        """Ein Schritt des Fokus, ohne zu zeichnen. True, wenn er sich bewegt hat (False = Rand erreicht)."""
         if not self.hits:
-            return
+            return False
         x0, y0, x1, y1, _ = self.hits[min(self.fokus, len(self.hits) - 1)]
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
         dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[richtung]
@@ -357,9 +367,75 @@ class Menue:
             wert = vor + seit_ * 2.5
             if best is None or wert < best:
                 best, bi = wert, i
-        if bi is not None:
-            self.fokus = bi
-            self.zeichnen()
+        if bi is None:
+            return False
+        self.fokus = bi
+        return True
+
+    # ------------------------------------------------------------------
+    # ▲ ▼ gedrückt halten: rollt in Stufen immer schneller (im tk-Takt, nie blockierend).
+    # Kurz getippt = ein Eintrag · ab 0,4 s ~9/s · ab 1,5 s ~18/s · ab 3 s ~55/s · ab 5 s ~180/s.
+    # Der DJ-Helfer meldet das Loslassen als „LOS:UP“/„LOS:DOWN“; jede andere Taste hält ebenfalls an.
+    # ------------------------------------------------------------------
+    ROLLEN_TAKT_MS = 55
+    ROLLEN_START_MS = 400
+    ROLLEN_STUFEN = ((5.0, 10, 1), (3.0, 3, 1), (1.5, 1, 1), (0.0, 1, 2))   # ab Sekunden, Schritte je Takt, jeder n-te Takt
+
+    def rollen_start(self, richtung):
+        self.rollen_stopp()
+        self.rollen = {"richtung": richtung, "seite": self.seite, "t0": time.monotonic(), "takt": 0,
+                       "job": self.root.after(self.ROLLEN_START_MS, self.rollen_takt)}
+
+    def rollen_stopp(self):
+        r = getattr(self, "rollen", None)
+        self.rollen = None
+        if r and r.get("job"):
+            try:
+                self.root.after_cancel(r["job"])
+            except Exception:
+                pass
+
+    def rollen_takt(self):
+        r = getattr(self, "rollen", None)
+        if not r:
+            return
+        r["job"] = None
+        if self.seite != r["seite"]:
+            return self.rollen_stopp()
+        sek = time.monotonic() - r["t0"]
+        schritte, jeder = next(((n, j) for ab, n, j in self.ROLLEN_STUFEN if sek >= ab), (1, 2))
+        r["takt"] += 1
+        if r["takt"] % jeder == 0 and not self.rollen_schritt(r["richtung"], schritte):
+            return self.rollen_stopp()                  # Listenende: stehen bleiben
+        r["job"] = self.root.after(self.ROLLEN_TAKT_MS, self.rollen_takt)
+
+    def rollen_schritt(self, richtung, anzahl):
+        """`anzahl` Einträge weiter, nur einmal zeichnen. True, wenn sich etwas bewegt hat."""
+        if self.seite == "einstellungen":
+            eintr = self.e_eintraege()
+            i = getattr(self, "e_index", 0)
+            neu = max(0, min(len(eintr) - 1, i + (anzahl if richtung == "DOWN" else -anzahl)))
+            if neu == i:
+                return False
+            self.e_index = neu
+            self.zeichnen()                             # die Liste rollt mit
+            return True
+        bewegt = False
+        for _ in range(anzahl):
+            if not self._bewegen_schritt(richtung):
+                break
+            bewegt = True
+        if bewegt:
+            self.rahmen()                               # nur der Rahmen wandert, die Seite bleibt stehen
+        return bewegt
+
+    def rahmen(self):
+        """Nur den Fokus-Rahmen neu zeichnen."""
+        self.cv.delete("fokusrahmen")
+        if self.hits and self.seite != "einstellungen":
+            self.fokus = min(self.fokus, len(self.hits) - 1)
+            x0, y0, x1, y1, _ = self.hits[self.fokus]
+            self.rrect(x0 - 4, y0 - 4, x1 + 4, y1 + 4, 16, fill="", outline=GOLD2, width=4, tags="fokusrahmen")
 
     def zeit(self):
         sucht = self.seite == "doppelte" and (dup_stand() or {}).get("laeuft")
@@ -400,7 +476,7 @@ class Menue:
         if self.hits:
             self.fokus = min(self.fokus, len(self.hits) - 1)
             x0, y0, x1, y1, _ = self.hits[self.fokus]
-            self.rrect(x0 - 4, y0 - 4, x1 + 4, y1 + 4, 16, fill="", outline=GOLD2, width=4)
+            self.rrect(x0 - 4, y0 - 4, x1 + 4, y1 + 4, 16, fill="", outline=GOLD2, width=4, tags="fokusrahmen")
             self.cv.create_text(self.W - 18, self.H - 6, anchor="se", font=(SCHRIFT, 8), fill=TX2,
                                 text="Drehregler/Pfeile: wählen · SEL oder Regler drücken: los · BACK: zurück")
 

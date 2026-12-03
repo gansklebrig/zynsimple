@@ -839,6 +839,8 @@ def main():
                     gesperrt.discard(idx)
                     if os.path.exists(kombis.LERNEN):
                         an_menue(f"K:{name}:0")
+                    elif name in ("UP", "DOWN"):        # Pfeil losgelassen: das Menü hört auf zu rollen
+                        an_menue(f"LOS:{name}")
                 elif name.startswith("DREH"):
                     v.send(0x80, nr, 0)
                 elif name != "BACK":
