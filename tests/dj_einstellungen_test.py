@@ -14,6 +14,8 @@ T = tempfile.mkdtemp(prefix="dj-einst-")
 os.environ["ZS_EINST"] = os.path.join(T, "zynsimple.json")
 os.environ["ZS_DJ_DATEN"] = os.path.join(T, "dj")
 os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(T, "stems-liste.json"))
+os.environ["ZS_KOMBIS"] = os.path.join(T, "tasten-kombis.json")      # der Zufall tippt auch Hotkeys und Pads an
+os.environ["ZS_PADS"] = os.path.join(T, "pads.json")
 os.makedirs(os.path.join(T, "dj", ".mixxx"))
 sys.path.insert(0, os.path.join(HIER, "dj"))
 sys.path.insert(0, os.path.join(HIER, "tests"))
@@ -131,6 +133,10 @@ m.musik_laeuft = lambda: False
 m.anzahl_titel = lambda: 120
 m.sticks = lambda: []
 m.zentrale_adresse = lambda: "192.168.0.9:8091"
+import kombis  # noqa: E402
+import tastenbelegung  # noqa: E402
+kombis.LERNEN = os.path.join(T, "lernen")
+tastenbelegung.DATEI = os.path.join(T, "tasten.json")
 menue = m.Menue()
 bilder = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "bilder" else None
 
