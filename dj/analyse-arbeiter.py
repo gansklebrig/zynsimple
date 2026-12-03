@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ZynSimple DJ-Pult: Tempo (BPM) und Tonart aller Titel im Hintergrund ermitteln.
+ZynSimple DJ-Pult: Tempo (BPM), Tonart und Lautheit aller Titel im Hintergrund ermitteln.
 
 Sucht in der Mixxx-Bibliothek Titel ohne BPM oder ohne Tonart, hört sich je Titel 90 Sekunden aus der Mitte an
 und trägt die Werte in die Bibliothek ein – nur was fehlt (Werte aus den Dateiangaben bleiben unangetastet).
 Mixxx verfeinert das Tempo beim ersten Laden ins Deck ohnehin noch mit seinem Beatgrid.
+
+Lautheit (seit 7.2, für „Lautstärke angleichen“): ganzer Titel nach EBU R128 (ffmpeg ebur128, dieselbe Messung wie
+Mixxx' ReplayGain 2 mit libebur128). Eingetragen wird library.replaygain wie Mixxx selbst: als linearer Faktor
+10^((−18 − LUFS) / 20), Bezug −18 LUFS – nur bei Titeln ohne Wert. So sind auch Titel, die noch nie im Deck lagen,
+beim ersten Abspielen schon angeglichen.
 
 Rücksicht: niedrigste Priorität; ruht, solange gespielt wird (DJ-Pult, Barden Beats, Tekk-Maschine, Bard Hero,
 oder Ton/MIDI im Mischpult) – und schreibt nur, solange Mixxx nicht läuft,
@@ -208,7 +213,7 @@ def besetzt():
     return wird_gespielt()
 
 
-GEMERKT_FASSUNG = 3      # erhöhen, wenn sich das Verfahren ändert: dann wird alles Gescheiterte noch einmal versucht
+GEMERKT_FASSUNG = 4      # erhöhen, wenn sich das Verfahren ändert: dann wird alles Gescheiterte noch einmal versucht
 
 
 def gemerkt():
@@ -337,20 +342,67 @@ def tonart(x):
 
 
 # ---------------------------------------------------------------------------------------------
-def offene(con, erledigt):
+# Lautheit (EBU R128)
+# ---------------------------------------------------------------------------------------------
+RG_BEZUG_LUFS = -18.0          # Mixxx: kReplayGain2ReferenceLUFS (src/analyzer/analyzerebur128.cpp)
+
+
+def lautheit_an():
+    """„Lautstärke angleichen“ (☰ → ⚙ Einstellungen → Ton) – aus: keine Rechenzeit für die Messung."""
+    try:
+        with open(ZS_JSON, encoding="utf-8") as f:
+            return str(json.load(f).get("dj_lautheit", "1")) != "0"
+    except Exception:
+        return True
+
+
+def lufs_lesen(text):
+    """Integrierte Lautheit aus der Zusammenfassung von ffmpeg ebur128 („I:  -9.4 LUFS“) – die letzte zählt."""
+    import re
+    werte = re.findall(r"\bI:\s+(-?\d+(?:\.\d+)?)\s+LUFS", text or "")
+    if not werte:
+        return None
+    v = float(werte[-1])
+    return v if -70.0 < v < 0.0 else None          # −70 = Stille (Mixxx verwirft das ebenso)
+
+
+def lufs_zu_replaygain(lufs):
+    """Wie Mixxx: Faktor = 10^((−18 − LUFS) / 20)."""
+    return 10 ** ((RG_BEZUG_LUFS - lufs) / 20.0)
+
+
+def lautheit(pfad):
+    """Ganzen Titel nach EBU R128 messen (niedrigste Priorität). → LUFS oder None."""
+    if not ffmpeg_da():
+        raise WerkzeugFehlt()
+    for filt in ("ebur128=framelog=quiet", "ebur128"):     # alte ffmpeg kennen framelog nicht
+        r = subprocess.run(["nice", "-n", "19", "ffmpeg", "-hide_banner", "-nostats", "-nostdin", "-i", pfad, "-vn",
+                            "-map", "0:a:0", "-af", filt, "-f", "null", "-"], capture_output=True, timeout=900)
+        v = lufs_lesen(r.stderr.decode("utf-8", "replace")[-4000:])
+        if v is not None or r.returncode == 0:
+            return v
+    return None
+
+
+# ---------------------------------------------------------------------------------------------
+def offene(con, erledigt, mit_lautheit=False):
+    """Titel, denen BPM oder Tonart fehlt – und, wenn angleichen an ist, die Lautheit (replaygain ≤ 0)."""
+    rg = " OR IFNULL(l.replaygain, 0) <= 0" if mit_lautheit else ""
     rows = con.execute(
-        "SELECT l.id, t.location, l.duration, l.bpm, l.key_id FROM library l JOIN track_locations t ON l.location = t.id "
-        "WHERE l.mixxx_deleted = 0 AND t.fs_deleted = 0 AND (IFNULL(l.bpm, 0) < 1 OR IFNULL(l.key_id, 0) = 0) "
+        "SELECT l.id, t.location, l.duration, l.bpm, l.key_id, l.replaygain FROM library l "
+        "JOIN track_locations t ON l.location = t.id "
+        "WHERE l.mixxx_deleted = 0 AND t.fs_deleted = 0 AND (IFNULL(l.bpm, 0) < 1 OR IFNULL(l.key_id, 0) = 0" + rg + ") "
         "ORDER BY l.datetime_added DESC").fetchall()
     out = []
-    for tid, pfad, dauer, bpm, key_id in rows:
+    for tid, pfad, dauer, bpm, key_id, rgwert in rows:
         try:
             st = os.stat(pfad)
         except OSError:
             continue
         if erledigt.get(pfad) == f"{st.st_size}|{int(st.st_mtime)}":
             continue                      # schon versucht (nichts Brauchbares gefunden)
-        out.append((tid, pfad, dauer, bpm, key_id, f"{st.st_size}|{int(st.st_mtime)}"))
+        braucht_rg = bool(mit_lautheit and not (rgwert and rgwert > 0))
+        out.append((tid, pfad, dauer, bpm, key_id, f"{st.st_size}|{int(st.st_mtime)}", braucht_rg))
     return out
 
 
@@ -360,9 +412,12 @@ def fehlende(con):
                        "AND t.fs_deleted = 0 AND (IFNULL(l.bpm, 0) < 1 OR IFNULL(l.key_id, 0) = 0)").fetchone()[0]
 
 
-def eintragen(tid, bpm_neu, ton):
+def eintragen(tid, bpm_neu, ton, replaygain=None):
     con = sqlite3.connect(DB, timeout=10)
     try:
+        if replaygain and replaygain > 0:   # wie Mixxx: linearer Faktor, nur wenn noch keiner da ist
+            con.execute("UPDATE library SET replaygain = ? WHERE id = ? AND IFNULL(replaygain, 0) <= 0",
+                        (float(replaygain), tid))
         if bpm_neu:
             con.execute("UPDATE library SET bpm = ? WHERE id = ? AND IFNULL(bpm, 0) < 1", (bpm_neu, tid))
         if ton:
@@ -378,7 +433,9 @@ def main():
     if "--datei" in sys.argv:                   # zum Ausprobieren: analyse-arbeiter.py --datei titel.mp3
         x = laden(sys.argv[sys.argv.index("--datei") + 1], 0)
         t = tonart(x)
-        print("BPM", tempo(x), "Tonart", (TON[t[0]] + ("m" if t[1] else "")) if t else None)
+        lu = lautheit(sys.argv[sys.argv.index("--datei") + 1])
+        print("BPM", tempo(x), "Tonart", (TON[t[0]] + ("m" if t[1] else "")) if t else None,
+              "Lautheit", f"{lu:.1f} LUFS → replaygain {lufs_zu_replaygain(lu):.4f}" if lu is not None else None)
         return
     erledigt = gemerkt()
     fertig = 0
@@ -393,15 +450,17 @@ def main():
             continue
         try:
             con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10)
-            liste = offene(con, erledigt)
+            liste = offene(con, erledigt, lautheit_an())
             fehlen = fehlende(con)
             con.close()
         except Exception as e:
             schreiben(fehler=str(e))
             time.sleep(120)
             continue
+        offen_bpm = sum(1 for e in liste if not (e[3] and e[3] >= 1) or not e[4])
         schreiben(aktiv=True, pause=False, grund="", offen=len(liste), fertig=fertig, aktuell="", nacht=os.path.exists(NACHT),
-                  fehlen=fehlen, unbestimmbar=max(0, fehlen - len(liste)))
+                  fehlen=fehlen, unbestimmbar=max(0, fehlen - offen_bpm),
+                  lautheit_offen=sum(1 for e in liste if e[6]))
         if not liste:
             if os.path.exists(NACHT):             # über Nacht: alles erledigt
                 wahl = aus_wahl()
@@ -417,30 +476,43 @@ def main():
                     ausschalten()
             time.sleep(300)
             continue
-        tid, pfad, dauer, bpm, key_id, sig = liste[0]
+        tid, pfad, dauer, bpm, key_id, sig, braucht_rg = liste[0]
+        braucht_bt = not (bpm and bpm >= 1) or not key_id
         schreiben(aktuell=os.path.basename(pfad))
+        b = t = rg = None
         try:
-            x = laden(pfad, dauer)
-            b = tempo(x) if x is not None and not (bpm and bpm >= 1) else None
-            t = tonart(x) if x is not None and not key_id else None
+            if braucht_bt:
+                x = laden(pfad, dauer)
+                b = tempo(x) if x is not None and not (bpm and bpm >= 1) else None
+                t = tonart(x) if x is not None and not key_id else None
         except WerkzeugFehlt:
             schreiben(pause=True, aktuell="", grund="ffmpeg fehlt und ließ sich nicht installieren (Internet?)")
             time.sleep(300)
             continue
         except Exception:
-            x, b, t = None, None, None
+            b, t = None, None
+        try:
+            if braucht_rg and not besetzt():
+                lu = lautheit(pfad)
+                rg = lufs_zu_replaygain(lu) if lu is not None else None
+        except WerkzeugFehlt:
+            schreiben(pause=True, aktuell="", grund="ffmpeg fehlt und ließ sich nicht installieren (Internet?)")
+            time.sleep(300)
+            continue
+        except Exception:
+            rg = None
         if besetzt():                           # Mixxx ist inzwischen gestartet → später nochmal
             continue
         try:
-            if b or t:
-                eintragen(tid, b, t)
+            if b or t or rg:
+                eintragen(tid, b, t, rg)
                 fertig += 1
         except Exception as e:
             schreiben(fehler=str(e))
             time.sleep(60)
             continue
         # was sich nicht bestimmen ließ, nicht endlos wiederholen
-        if (not (bpm and bpm >= 1) and not b) or (not key_id and not t):
+        if (not (bpm and bpm >= 1) and not b) or (not key_id and not t) or (braucht_rg and not rg):
             erledigt[pfad] = sig
             merken(erledigt)
         time.sleep(1)

@@ -1623,6 +1623,13 @@ ZynV5._befehl = function(control, value) {
             var was = value <= 1 ? "keylock" : "quantize", an = value % 2;
             ZynV5.setze("[Channel1]", was, an); ZynV5.setze("[Channel2]", was, an);
             ZynV5.zeige((was === "keylock" ? "Tonhöhe halten (Keylock)" : "Auf den Takt einrasten (Quantize)") + (an ? ": an" : ": aus"));
+        } else if (value === 8 || value === 9) {          // Lautstärke angleichen (ReplayGain) aus/an
+            ZynV5.setze("[ReplayGain]", "ReplayGainEnabled", value - 8);
+            ZynV5.zeige("Lautstärke angleichen: " + (value === 9 ? "an" : "aus"));
+        } else if (value >= 16 && value <= 40) {          // Zielpegel: ReplayGain-Anhebung in dB = Wert − 28
+            var db = value - 28;
+            ZynV5.setze("[ReplayGain]", "ReplayGainBoost", Math.pow(10, db / 20));
+            ZynV5.zeige("Zielpegel: " + (db >= 0 ? "+" : "") + db + " dB (" + (db - 18) + " LUFS)");
         } else if (value - 4 < ZynV5.UEB_TAKTE.length) {
             ZynV5.uebTakte = ZynV5.UEB_TAKTE[value - 4];
             ZynV5.zeige("Übergang auf MIXER: " + ZynV5.uebTakte + " Takte");

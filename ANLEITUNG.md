@@ -73,6 +73,26 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 7.3 – DJ-Pult: Lautstärke angleichen und Pegel-Schutz
+
+Leise und laute Titel spielen jetzt **gleich laut** – du musst nicht mehr bei jedem Titel nachregeln.
+
+- **Lautstärke angleichen** (☰ → ⚙ Einstellungen → Ton, ab Werk **an**, wirkt sofort): Mixxx misst jeden Titel nach
+  EBU R128 (ReplayGain 2) und bringt ihn auf denselben Pegel. Gemessen wird beim ersten Laden ins Deck (der Titel
+  blendet dann in einer Sekunde auf den richtigen Pegel) – und vorher schon im Hintergrund: die Analyse, die BPM und
+  Tonart ermittelt, misst jetzt auch die Lautheit aller Titel, solange das DJ-Pult zu ist. Titel ohne Messung spielen
+  unverändert (0 dB). Bestehende Installationen werden einmal umgestellt; was du danach im ☰ wählst, bleibt.
+- **Zielpegel: leiser · normal · lauter** (−16 · −14 · −12 LUFS). „normal“ entspricht dem Pegel von Spotify/YouTube:
+  laute Clubtitel werden etwa 5–8 dB leiser und lassen Platz für zwei Decks im Übergang, leise Ambient-Titel kommen
+  hoch. Ist es dir insgesamt zu leise, nimm „lauter“ oder Regler 2 (Gesamtlautstärke).
+- **Pegel-Schutz (Limiter)** (ab Werk **an**, wirkt nach ↻ Übernehmen): Mixxx 2.6 hat keinen eigenen Limiter, darum
+  liegt am Hauptausgang (Mixxx-Platz „Main EQ“) der eingebaute Kompressor als Begrenzer – Schwelle −1 dBFS,
+  1000 : 1, sofortiger Einsatz, 200 ms Rückkehr. Er sitzt hinter der Gesamtlautstärke; die Effekte 1–4 (Effekt 1/2,
+  Handpan, Pads) bleiben unberührt, die Set-Aufnahme bleibt unbegrenzt. Hast du in Mixxx selbst einen Haupt-EQ
+  gewählt, bleibt der. Beim allerersten Start des DJ-Pults kommt der Schutz erst ab dem zweiten Start.
+- Der bisherige **Übersteuerungs-Schutz** (nimmt die Gesamtlautstärke zurück, wenn es trotzdem übersteuert) bleibt als
+  zweite Sicherung.
+
 ## Halten = schneller rollen, überall (ab 7.2)
 
 In allen Listen des Mischpults (Menü, Einstellungen, Hotkeys, Tasten, USB-Stick, Speicher, Playlists) und im ☰-Menü

@@ -10,7 +10,8 @@ Jede Zeile: (schluessel, gruppe, text, erklaerung, werte, wann, ziel)
   wann   – "sofort" (wirkt gleich) oder "neustart" (beim nächsten Laden des DJ-Pults – im Menü „↻ Übernehmen“)
   ziel   – None (nur zynsimple.json), ("mixxx", Abschnitt, Schlüssel) oder ("datei", pfad, feld)
 Zeilen mit werte=None sind Sprünge auf eine Detail-Seite (wann = Seitenname).
-Die Mixxx-Schlüssel stammen aus dem Quelltext von Mixxx 2.6 (DlgPrefDeck, keydetectionsettings.h, AutoDJProcessor).
+Die Mixxx-Schlüssel stammen aus dem Quelltext von Mixxx 2.6 (DlgPrefDeck, keydetectionsettings.h, AutoDJProcessor,
+replaygainsettings.cpp).
 """
 import json
 import os
@@ -22,6 +23,13 @@ UEBERGANG = os.path.join(DATEN, "uebergang.json")
 OFFEN = "/run/zynsimple-dj-einstellungen-offen"      # Änderungen, die erst beim Neuladen wirken
 
 AN_AUS = [(True, "an"), (False, "aus")]
+
+# Lautstärke angleichen (Mixxx-ReplayGain 2 = EBU R128): Mixxx misst jeden Titel und bringt ihn auf −18 LUFS;
+# „InitialReplayGainBoost“ (ganze dB) hebt alle angeglichenen Titel gemeinsam an. +4 dB → −14 LUFS – der übliche
+# Streaming-Pegel: laute Clubtitel (−6 … −9 LUFS) werden 5–8 dB leiser und haben danach mit Spitzen um −5 dBFS
+# Luft für zwei Decks im Übergang; leise Ambient-Titel (≈ −20 LUFS) kommen 6 dB hoch – was dann noch über 0 dBFS
+# ginge, fängt der Pegel-Schutz ab. leiser/normal/lauter = 2 / 4 / 6 dB (−16 / −14 / −12 LUFS).
+ZIELPEGEL_NORMAL = 4
 
 ZEILEN = [
     # --- Ansicht
@@ -62,6 +70,13 @@ ZEILEN = [
     # --- Ton
     ("dj_lautstaerke", "Ton", "Lautstärke beim Start", "Zynthian-Ausgang · im DJ-Pult: Regler 2",
      [(40, "40 %"), (60, "60 %"), (80, "80 %"), (100, "100 %"), (125, "125 %"), (150, "150 %")], "neustart", None),
+    ("dj_lautheit", "Ton", "Lautstärke angleichen", "leise und laute Titel spielen gleich laut (ReplayGain, EBU R128)",
+     [("1", "an"), ("0", "aus")], "sofort", ("mixxx", "[ReplayGain]", "ReplayGainEnabled")),
+    ("dj_zielpegel", "Ton", "Zielpegel", "wie laut angeglichene Titel spielen: −16 · −14 · −12 LUFS",
+     [(str(ZIELPEGEL_NORMAL - 2), "leiser"), (str(ZIELPEGEL_NORMAL), "normal"), (str(ZIELPEGEL_NORMAL + 2), "lauter")],
+     "sofort", ("mixxx", "[ReplayGain]", "InitialReplayGainBoost")),
+    ("dj_limiter", "Ton", "Pegel-Schutz (Limiter)", "fängt Spitzen am Hauptausgang bei −1 dBFS ab (nicht in der Aufnahme)",
+     AN_AUS, "neustart", None),
     ("dj_schutz", "Ton", "Übersteuerungs-Schutz", "übersteuert der Ausgang, nimmt das Pult selbst etwas zurück",
      AN_AUS, "neustart", None),
     ("dj_handpan_fx", "Ton", "Handpan-Eingang", "Zynthian-Eingänge 1+2 im Mix, mit Handpan-Reglern · aus spart Rechenzeit",
@@ -71,7 +86,7 @@ ZEILEN = [
     # --- Bibliothek
     ("doppelte", "Bibliothek", "Doppelte Titel finden und löschen", "gleiche Dateien, Einträge ohne Datei, Titel mit Stem-Fassung",
      None, "doppelte", None),
-    ("dj_analyse", "Bibliothek", "Titel im Hintergrund analysieren", "Tempo und Tonart ermitteln, wenn Mixxx aus ist",
+    ("dj_analyse", "Bibliothek", "Titel im Hintergrund analysieren", "Tempo, Tonart und Lautheit ermitteln, wenn Mixxx aus ist",
      AN_AUS, "sofort", None),
     ("dj_stems", "Bibliothek", "Stems im Hintergrund erzeugen", "Spuren trennen (Gesang, Melodie, Bass, Drums)",
      AN_AUS, "sofort", None),
@@ -84,7 +99,8 @@ ZEILEN = [
 
 # Standardwerte, wenn noch nichts eingestellt ist (Mixxx-Werte: was Mixxx ohne Eintrag nimmt)
 STANDARD = {"dj_ansicht": "pult", "dj_keylock": False, "dj_quantize": False, "dj_lautstaerke": 100, "dj_schutz": True,
-            "dj_handpan_fx": False, "dj_auto_rec": False, "dj_analyse": True, "dj_stems": True, "dj_uebergang": 8,
+            "dj_handpan_fx": False, "dj_lautheit": "1", "dj_zielpegel": str(ZIELPEGEL_NORMAL),
+            "dj_limiter": True, "dj_auto_rec": False, "dj_analyse": True, "dj_stems": True, "dj_uebergang": 8,
             "dj_mx_tonart": "Traditional", "dj_mx_zeit": "1", "dj_mx_tempo": "8", "dj_mx_keylock_art": "0",
             "dj_mx_ladestelle": "0", "dj_mx_laden_laufend": "0", "dj_mx_autodj_art": "0", "dj_mx_autodj_zeit": "10"}
 
@@ -217,13 +233,46 @@ def mixxx_anwenden(data, einst):
     offen_erledigt()
 
 
+# Einmal für alle (auch bestehende Installationen, dj-einrichten.py mit Merkdatei): Lautstärke angleichen an.
+# Schlüssel und Bedeutung wie in Mixxx 2.6 (src/preferences/replaygainsettings.cpp, dlgprefreplaygain.cpp):
+LAUTHEIT_GRUNDWERTE = {
+    "ReplayGainEnabled": "1",                       # angleichen an
+    "InitialReplayGainBoost": str(ZIELPEGEL_NORMAL),  # Anhebung analysierter Titel in dB (−18 + 4 = −14 LUFS)
+    "InitialDefaultBoost": "0",                     # Titel ohne Messung: unverändert (Mixxx ab Werk: −6 dB)
+    "ReplayGainAnalyserEnabled": "1",               # Mixxx misst beim Laden ins Deck und in der Bibliotheks-Analyse
+    "ReplayGainAnalyserVersion": "2",               # 2 = EBU R128 (libebur128), 1 = altes ReplayGain
+    "ReplayGainReanalyze": "0",                     # vorhandene Messungen behalten
+}
+
+
+def lautheit_grundwerte(data, einst):
+    """Grundwerte in [ReplayGain] eintragen – was der Nutzer im ☰ selbst gewählt hat, gewinnt danach (mixxx_anwenden)."""
+    rg = data.setdefault("[ReplayGain]", {})
+    for k, v in LAUTHEIT_GRUNDWERTE.items():
+        rg[k] = v
+    for schl in ("dj_lautheit", "dj_zielpegel"):
+        if schl in einst:
+            z = zeile(schl)
+            if any(str(w) == str(einst[schl]) for w, _ in z[4]):
+                rg[z[6][2]] = str(einst[schl])
+
+
 def fuer_mixxx(einst):
     """Was das Mapping beim Start setzt (ZynV5Config)."""
     return {k: bool(einst[s]) for k, s in (("keylock", "dj_keylock"), ("quantize", "dj_quantize")) if s in einst}
 
 
 def live_befehl(schluessel, neu):
-    """CC 124 an Mixxx für Einstellungen, die sofort wirken: 0/1 Keylock, 2/3 Quantize, 4–7 Übergang 4/8/16/32 Takte."""
+    """CC 124 an Mixxx für Einstellungen, die sofort wirken: 0/1 Keylock, 2/3 Quantize, 4–7 Übergang 4/8/16/32 Takte,
+    8/9 Lautstärke angleichen aus/an, 16–40 Zielpegel (ReplayGain-Anhebung = Wert − 28 dB)."""
+    if schluessel == "dj_lautheit":
+        return 9 if str(neu) == "1" else 8
+    if schluessel == "dj_zielpegel":
+        try:
+            db = int(neu)
+        except (TypeError, ValueError):
+            return None
+        return 28 + db if -12 <= db <= 12 else None
     if schluessel == "dj_keylock":
         return 1 if neu else 0
     if schluessel == "dj_quantize":

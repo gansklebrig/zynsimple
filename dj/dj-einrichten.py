@@ -431,6 +431,88 @@ def effekt_reihe():
         return False
 
 
+# ---------------------------------------------------------------------------------------------
+# Lautstärke angleichen + Pegel-Schutz
+# ---------------------------------------------------------------------------------------------
+LAUTHEIT_ERLEDIGT = os.path.join(DATEN, ".lautheit-72")
+
+
+def lautheit_einmalig(data, s):
+    """7.2: Lautstärke angleichen (ReplayGain 2 / EBU R128) einmal für alle einschalten – auch bei bestehenden
+    Installationen. Danach gilt, was der Nutzer im ☰ → ⚙ wählt (mixxx_anwenden), die Merkdatei verhindert ein
+    erneutes Überschreiben."""
+    if os.path.exists(LAUTHEIT_ERLEDIGT):
+        return False
+    dj_einstellungen.lautheit_grundwerte(data, s)
+    with open(LAUTHEIT_ERLEDIGT, "w", encoding="utf-8") as f:
+        f.write("Lautstärke angleichen eingeschaltet (ZynSimple 7.2)\n")
+    log("Lautstärke angleichen: eingeschaltet (EBU R128, Ziel −14 LUFS, Titel ohne Messung 0 dB)")
+    return True
+
+
+# Mixxx 2.6 hat keinen eigenen Limiter. Es hat aber einen Effekt-Platz nur für den Hauptausgang
+# ([OutputEffectRack_[Master]_Effect1], in den Mixxx-Einstellungen „Main EQ“), der NACH der Gesamtlautstärke und vor
+# dem Pegelmesser sitzt und die Aufnahme nicht berührt. Dorthin legen wir den eingebauten Kompressor als Begrenzer:
+# Schwelle −1 dBFS, Verhältnis 1000:1 (praktisch eine Wand), sofortiger Einsatz (0 ms), 200 ms Rückkehr, keine
+# Aufholverstärkung. Die Effekt-Einheiten 1–4 (Effekt 1/2, Handpan, Pads) bleiben frei.
+# Gespeichert wird das in effects.xml unter <MainEQ> – Mixxx lädt es beim Start und schreibt es beim Beenden zurück.
+KOMPRESSOR = "org.mixxx.effects.compressor"
+PEGEL_SCHUTZ_NAME = "ZynSimple Pegel-Schutz"
+PEGEL_SCHUTZ_WERTE = [("automakeup", 0), ("threshold", -1), ("ratio", 1000), ("knee", 1), ("attack", 0),
+                      ("release", 200), ("level", 0)]
+
+
+def pegel_schutz(an, data=None):
+    """Begrenzer am Hauptausgang ein-/ausbauen. Ein anderer Haupt-EQ, den jemand in Mixxx gewählt hat, bleibt.
+    Gibt zurück: „an“, „aus“, „fremd“ (anderer Effekt dort) oder „spaeter“ (effects.xml gibt es noch nicht)."""
+    import xml.etree.ElementTree as ET
+    pfad = os.path.join(MIXXX, "effects.xml")
+    if not os.path.exists(pfad):
+        return "spaeter"                 # erster Start: Mixxx legt die Datei selbst an – ab dem nächsten Start
+    alt_eq = ((data or {}).get("[Mixer Profile]", {}).get("EffectForGroup_[Master]", "") or "").strip()
+    baum = ET.parse(pfad)
+    wurzel = baum.getroot()
+    haupt = wurzel.find("MainEQ")
+    kette = haupt.find("EffectChain") if haupt is not None else None
+    ids = [e.findtext("Id") or "" for e in kette.iter("Effect")] if kette is not None else []
+    ids = [i for i in ids if i]
+    unserer = ids == [KOMPRESSOR]
+    if (ids and not unserer) or (alt_eq and alt_eq != KOMPRESSOR):
+        return "fremd"
+    if not an:
+        if not unserer:
+            return "aus"
+        wurzel.remove(haupt)             # ohne <MainEQ> bleibt der Platz leer
+    else:
+        if unserer and (kette.findtext("Name") or "") == PEGEL_SCHUTZ_NAME:
+            werte = {p.findtext("Id"): p.findtext("Value") for p in kette.iter("Parameter")}
+            if all(werte.get(k) == str(v) for k, v in PEGEL_SCHUTZ_WERTE):
+                return "an"              # schon richtig – Datei nicht anfassen
+        if haupt is not None:
+            wurzel.remove(haupt)
+        haupt = ET.SubElement(wurzel, "MainEQ")
+        kette = ET.SubElement(haupt, "EffectChain")
+        ET.SubElement(kette, "Name").text = PEGEL_SCHUTZ_NAME
+        ET.SubElement(kette, "MixMode").text = "DRY/WET"
+        ET.SubElement(kette, "SuperParameterValue").text = "0"
+        effekte = ET.SubElement(kette, "Effects")
+        eff = ET.SubElement(effekte, "Effect")
+        ET.SubElement(eff, "MetaParameterValue").text = "0"
+        ET.SubElement(eff, "Id").text = KOMPRESSOR
+        ET.SubElement(eff, "BackendType").text = "Built-In"
+        par = ET.SubElement(eff, "Parameters")
+        for k, v in PEGEL_SCHUTZ_WERTE:
+            p = ET.SubElement(par, "Parameter")
+            ET.SubElement(p, "Id").text = k
+            ET.SubElement(p, "Value").text = str(v)
+            ET.SubElement(p, "LinkType").text = "NONE"
+            ET.SubElement(p, "LinkInversion").text = "0"
+            ET.SubElement(p, "Hidden").text = "0"
+    baum.write(pfad + ".neu", encoding="utf-8", xml_declaration=True)
+    os.replace(pfad + ".neu", pfad)
+    return "an" if an else "aus"
+
+
 def ddj400_padfx(orig, ziel, reihe_ok):
     """Kopie der Mixxx-Belegung für den DDJ-400 mit PAD FX 1/2 (fehlen im Original)."""
     try:
@@ -861,6 +943,10 @@ def main():
     data.setdefault("[Recording]", {})["Directory"] = rec
     data["[Recording]"].setdefault("Encoding", "FLAC")
     skin(data, s)
+    try:                                   # 7.2: Lautstärke angleichen einmal für alle an
+        lautheit_einmalig(data, s)
+    except Exception as e:
+        log("Lautstärke angleichen:", e)
     try:                                   # ☰ → ⚙ Einstellungen: Tempo-Bereich, Tonart-Schreibweise, Auto-DJ …
         dj_einstellungen.mixxx_anwenden(data, s)
     except Exception as e:
@@ -870,6 +956,14 @@ def main():
     except Exception as e:
         log("Keylock:", e)
     cfg_schreiben(pfad, data, order)
+    try:                                   # Pegel-Schutz (Limiter) am Hauptausgang – ☰ → ⚙ Einstellungen → Ton
+        stand = pegel_schutz(bool(s.get("dj_limiter", True)), data)
+        if stand == "fremd":
+            log("Pegel-Schutz: am Hauptausgang liegt schon ein anderer Effekt – bleibt so")
+        elif stand == "spaeter":
+            log("Pegel-Schutz: kommt ab dem nächsten Start (Mixxx legt effects.xml erst an)")
+    except Exception as e:
+        log("Pegel-Schutz:", e)
     try:                                   # „▶ Abspielen“ aus der Zentrale/dem Menü: Playlist → Auto-DJ
         sys.path.insert(0, HIER)
         import zentrale

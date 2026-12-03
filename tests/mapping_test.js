@@ -26,6 +26,7 @@ const BEKANNT = [
     /^\[Auxiliary1\],(talkover|main_mix|master|pregain|input_configured)$/,
     /^\[Library\],(MoveVertical|MoveUp|MoveDown|MoveFocusForward|MoveFocusBackward|focused_widget)$/,
     /^\[Recording\],(status|toggle_recording)$/,
+    /^\[ReplayGain\],(ReplayGainEnabled|ReplayGainBoost)$/,
     /^\[AutoDJ\],enabled$/, /^\[Skin\],(show_maximized_library|zs_pult)$/, /^\[InternalClock\],(bpm|sync_leader)$/,
 ];
 const START = {
@@ -515,6 +516,25 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     w.taste(N.F4, false); w.zeit(100);
     soll(w.werte["[QuickEffectRack1_[Channel1]],super1"] === 0.5 && !w.werte[slot + ",enabled"], "Aufbau losgelassen: der Drop – alles sofort wieder voll");
     soll(!w.fehler.length, "Pads: keine Skriptfehler" + (w.fehler.length ? ": " + w.fehler.join("; ") : ""));
+}
+
+// ---- Lautstärke angleichen / Zielpegel aus ☰ → ⚙ (CC 124) wirken sofort
+{
+    const w = neueWelt({ ddj: false, kopfhoerer: false }, true);
+    w.befehl(124, 8);
+    soll(w.werte["[ReplayGain],ReplayGainEnabled"] === 0 && w.letzte("T") === "Lautstärke angleichen: aus", "CC 124 = 8: angleichen aus");
+    w.befehl(124, 9);
+    soll(w.werte["[ReplayGain],ReplayGainEnabled"] === 1, "CC 124 = 9: angleichen an");
+    w.befehl(124, 32);
+    soll(Math.abs(w.werte["[ReplayGain],ReplayGainBoost"] - Math.pow(10, 4 / 20)) < 1e-9
+         && w.letzte("T").includes("-14 LUFS"), "CC 124 = 32: Zielpegel +4 dB (−14 LUFS)");
+    w.befehl(124, 30);
+    soll(Math.abs(w.werte["[ReplayGain],ReplayGainBoost"] - Math.pow(10, 2 / 20)) < 1e-9, "CC 124 = 30: Zielpegel leiser (+2 dB)");
+    const uebVorher = w.Z.uebTakte;
+    w.befehl(124, 12);
+    soll(w.Z.uebTakte === uebVorher && w.werte["[ReplayGain],ReplayGainBoost"] === Math.pow(10, 2 / 20), "CC 124 = 12 (frei): ändert nichts");
+    soll(!w.fehler.length && !w.unbekannt.size, "Lautstärke angleichen: keine Skriptfehler, nur bekannte Regler"
+         + (w.unbekannt.size ? ": " + [...w.unbekannt].join(", ") : "") + (w.fehler.length ? ": " + w.fehler.join("; ") : ""));
 }
 
 if (process.env.REGLER_LISTE) { fs.writeFileSync(process.env.REGLER_LISTE, [...BENUTZT].sort().join("\n")); }
