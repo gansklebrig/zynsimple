@@ -73,6 +73,17 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 7.8 – Regler bleiben, wie du sie belegt hast
+
+- **Fehler behoben:** ALT + ◀ ▶ wechselte die Regler-Ebene. Wer einen Titel „mit ALT“ nach B lud, hatte danach
+  unbemerkt die Ebene **Deck B** auf den Reglern: Ohne ALT steuerten sie plötzlich Deck B, und die eigene Belegung
+  (Regler halten + drehen) schien weg, weil sie zur Ebene Mischen gehört. Jetzt laden ◀ ▶ immer – mit und ohne ALT –
+  und die Ebene wechselt nur noch mit **ALT + MIXER**.
+- Belegst du einen Regler in einer anderen Ebene als Mischen, steht die Ebene jetzt in der Meldung dabei
+  („Ebene Deck B · R1 steuert jetzt …“).
+- Pad-Belegungen verstellen sich seit 7.6 nicht mehr nebenbei: Pad halten + Regler drehen tut wieder, was der Regler
+  tut; eingestellt wird nur mit PAD halten.
+
 ## Neu in Version 7.7 – Hotkey für Drehregler bleibt gespeichert
 
 - **Fehler behoben:** Belegte man im DJ-Pult (☰ → Hotkeys) eine Regler-Funktion – besonders von der zweiten
@@ -815,7 +826,7 @@ Mitte, geht es über die Lautstärken.
 - **MIXER halten + Regler drehen** = Länge: 4 · 8 · 16 · 32 Takte (wird gemerkt).
 - Passen die Tonarten nicht zusammen (Camelot-Rad) oder liegen die Tempi weit auseinander, steht das als Hinweis in
   der Leiste – der Übergang läuft trotzdem.
-- Ebene wechseln: jetzt **ALT + MIXER** (oder ALT + ◀ ▶).
+- Ebene wechseln: **ALT + MIXER** (ALT + ◀ ▶ lädt seit 7.8 wie ◀ ▶ einen Titel).
 
 **Nacht-Analyse:** Tonart und Tempo ermittelt der Zynthian ohnehin im Hintergrund, sobald nichts gespielt wird und das
 DJ-Pult zu ist. Neu: **☰ → „🌙 Nacht-Analyse“** zeigt, wie viele Titel noch fehlen, schließt das DJ-Pult und lässt den
@@ -1724,7 +1735,7 @@ Alles unter **Einstellungen → Geräte** (oder ⋯ → Neue Spur).
 **Hinweisleiste unten am Bildschirm:** zeigt immer, was die 4 Zynthian-Regler (drehen / ⏎ drücken) und F1–F4 gerade tun.
 Bei jeder Bedienung erscheint kurz darüber, was passiert ist („Filter A: 62 %“, „Loop 8 Schläge auf Deck A“ …).
 
-**Ebenen – MIXER wechselt (ALT + ◀ ▶ auch). Die MIXER-LED zeigt die Ebene:**
+**Ebenen – ALT + MIXER wechselt. Die MIXER-LED zeigt die Ebene:**
 
 | Ebene | R1 | R2 | R3 | R4 | F1–F4 |
 | --- | --- | --- | --- | --- | --- |

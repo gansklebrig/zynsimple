@@ -596,6 +596,30 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
          + (w.unbekannt.size ? ": " + [...w.unbekannt].join(", ") : "") + (w.fehler.length ? ": " + w.fehler.join("; ") : ""));
 }
 
+// ---- Regler-Belegung (Regler halten + drehen): A ohne ALT, B mit ALT – Laden nach B (auch mit ALT) ändert nichts daran
+{
+    const w = neueWelt({ ddj: false, kopfhoerer: false }, true), Z = w.Z;
+    const setze = (i, ziel, alt) => {
+        if (alt) { w.taste(N.ALT, true); }
+        w.taste(N.DREH1 + i, true);
+        for (let n = 0; n < 80 && Z.reglerIds(Z.ansicht(), alt)[i] !== ziel; n++) { w.dreh(i + 1, 1); }
+        w.taste(N.DREH1 + i, false); if (alt) { w.taste(N.ALT, false); } w.zeit(50);
+    };
+    const A = ["hoehenA", "mittenA", "tiefenA", "fx1"], B = ["hoehenB", "mittenB", "tiefenB", "fx2"];
+    A.forEach((z, i) => setze(i, z, false)); B.forEach((z, i) => setze(i, z, true));
+    w.werte["[Channel2],track_loaded"] = 1;
+    w.taste(N.ALT, true); w.tippe(N.RIGHT); w.taste(N.ALT, false); w.zeit(1000);
+    w.tippe(N.RIGHT); w.zeit(1000);
+    soll(w.Z.ansicht() === "MISCHEN", "ALT + ▶ lädt nach B und wechselt nie die Regler-Ebene");
+    const vorA = w.werte["[EqualizerRack1_[Channel1]_Effect1],parameter3"], vorB = w.werte["[EqualizerRack1_[Channel2]_Effect1],parameter3"];
+    w.dreh(1, -2);
+    soll(w.werte["[EqualizerRack1_[Channel1]_Effect1],parameter3"] < vorA && w.werte["[EqualizerRack1_[Channel2]_Effect1],parameter3"] === vorB,
+        "nach dem Laden auf B: R1 ohne ALT bleibt Höhen A");
+    w.taste(N.ALT, true); w.dreh(1, -2); w.taste(N.ALT, false);
+    soll(w.werte["[EqualizerRack1_[Channel2]_Effect1],parameter3"] < vorB, "R1 mit ALT = Höhen B");
+    soll(!w.fehler.length, "Regler-Belegung: keine Skriptfehler" + (w.fehler.length ? ": " + w.fehler.join("; ") : ""));
+}
+
 if (process.env.REGLER_LISTE) { fs.writeFileSync(process.env.REGLER_LISTE, [...BENUTZT].sort().join("\n")); }
 console.log(probleme ? `\n${probleme} Problem(e)` : "\nalles gut");
 process.exit(probleme ? 1 : 0);

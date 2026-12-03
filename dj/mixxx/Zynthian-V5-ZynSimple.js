@@ -8,7 +8,7 @@
 // CC 115 = Ton zurücksetzen (1 = Panik, 2 = alles auf normal).
 //
 // MIXER = ÜBERGANG zum anderen Deck (im Takt, 8 Takte, Bässe getauscht) · MIXER halten + Regler = Länge
-// EBENEN (ALT + MIXER oder ALT + ◀ ▶ wechselt) – und EFFEKTE, solange CTRL gehalten wird:
+// EBENEN (ALT + MIXER wechselt) – und EFFEKTE, solange CTRL gehalten wird:
 //   MISCHEN   R1 Titel wählen (drücken: ins freie Deck laden)
 //             R2 ohne DDJ: Überblenden A ⇄ B (drücken: Mitte) · mit DDJ: Gesamtlautstärke (drücken: normal)
 //             R3 Filter Deck A (drücken: aus) · R4 Filter Deck B (drücken: aus)
@@ -710,7 +710,7 @@ ZynV5.umbelegen = function(i, d) {
     for (var k in e) { if (e.hasOwnProperty(k)) { leer = false; } }
     if (leer) { delete ZynV5.eigen[sk]; } else { ZynV5.eigen[sk] = e; }
     var id = ZynV5.reglerIds(a, ZynV5.alt)[i];
-    ZynV5.zeige("R" + (i + 1) + (ZynV5.alt ? " mit ALT" : "") + " steuert jetzt: " + ZynV5.kName(id) +
+    ZynV5.zeige((a !== "MISCHEN" ? "Ebene " + (ZynV5.EBENE_TEXT[a] || "Effekte (CTRL)") + " · " : "") + "R" + (i + 1) + (ZynV5.alt ? " mit ALT" : "") + " steuert jetzt: " + ZynV5.kName(id) +
         (neu === "*" ? " (Standard)" : "") + "  ·  loslassen = fertig");
     ZynV5.ebeneMelden();
 };
@@ -916,9 +916,10 @@ ZynV5._taste = function(control, an) {
     switch (control) {
     // ---- immer gleich
     case N.MIXER: ZynV5.ebeneWechseln(1); return;
-    // ◀ = gewählten Titel in Deck A, ▶ = in Deck B. Läuft das Deck, erst nachfragen: nochmal dieselbe Richtung = trotzdem
-    case N.LEFT: if (ZynV5.alt) { ZynV5.ebeneWechseln(-1); } else { ZynV5.ladenIn(1); } return;
-    case N.RIGHT: if (ZynV5.alt) { ZynV5.ebeneWechseln(1); } else { ZynV5.ladenIn(2); } return;
+    // ◀ = gewählten Titel in Deck A, ▶ = in Deck B – auch mit ALT (früher wechselte ALT + ◀ ▶ die Regler-Ebene: wer B
+    // „mit ALT“ lud, hatte danach unbemerkt die Ebene Deck B auf den Reglern). Läuft das Deck: nochmal = trotzdem laden
+    case N.LEFT: ZynV5.ladenIn(1); return;
+    case N.RIGHT: ZynV5.ladenIn(2); return;
     case N.UP:
     case N.DOWN:
         if (ZynV5.alt) {
