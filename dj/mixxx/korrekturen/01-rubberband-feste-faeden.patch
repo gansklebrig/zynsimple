@@ -1,12 +1,8 @@
 diff --git a/src/engine/bufferscalers/rubberbandworkerpool.cpp b/src/engine/bufferscalers/rubberbandworkerpool.cpp
-index 48d4e40..70c024c 100644
+index 48d4e40..9ff782d 100644
 --- a/src/engine/bufferscalers/rubberbandworkerpool.cpp
 +++ b/src/engine/bufferscalers/rubberbandworkerpool.cpp
-@@ -2,11 +2,11 @@
- 
- #include <rubberband/RubberBandStretcher.h>
- 
-+#include "engine/bufferscalers/rubberbandtask.h"
+@@ -5,8 +5,7 @@
  #include "engine/engine.h"
  #include "util/assert.h"
  
@@ -16,7 +12,7 @@ index 48d4e40..70c024c 100644
      bool multiThreadedOnStereo = pConfig &&
              pConfig->getValue(ConfigKey(QStringLiteral("[App]"),
                                        QStringLiteral("keylock_multithreading")),
-@@ -19,10 +19,55 @@ RubberBandWorkerPool::RubberBandWorkerPool(UserSettingsPointer pConfig)
+@@ -19,10 +18,73 @@ RubberBandWorkerPool::RubberBandWorkerPool(UserSettingsPointer pConfig)
      int numCore = QThread::idealThreadCount();
      int numRBTasks = qMin(numCore, mixxx::kMaxEngineChannelInputCount / m_channelPerWorker);
  
@@ -52,7 +48,21 @@ index 48d4e40..70c024c 100644
 +    }
 +}
 +
-+bool RubberBandWorkerPool::tryStart(RubberBandTask* pTask) {
++int RubberBandWorkerPool::activeThreadCount() const {
++    int n = 0;
++    for (const auto& pWorker : m_workers) {
++        n += pWorker->busy.load() ? 1 : 0;
++    }
++    return n;
++}
++
++void RubberBandWorkerPool::waitForDone() const {
++    while (activeThreadCount() > 0) {
++        QThread::usleep(200);
++    }
++}
++
++bool RubberBandWorkerPool::tryStart(QRunnable* pTask) {
 +    for (auto& pWorker : m_workers) {
 +        bool idle = false;
 +        if (pWorker->busy.compare_exchange_strong(idle, true)) {
@@ -70,21 +80,26 @@ index 48d4e40..70c024c 100644
 +        if (m_stop.load()) {
 +            return;
 +        }
-+        RubberBandTask* pTask = pWorker->task.exchange(nullptr);
++        QRunnable* pTask = pWorker->task.exchange(nullptr);
 +        if (pTask) {
++            const bool autoDelete = pTask->autoDelete();
 +            pTask->run();
++            if (autoDelete) {
++                delete pTask;
++            }
 +        }
 +        pWorker->busy.store(false);
 +    }
  }
 diff --git a/src/engine/bufferscalers/rubberbandworkerpool.h b/src/engine/bufferscalers/rubberbandworkerpool.h
-index 4691431..6a35cc6 100644
+index 4691431..3f889bd 100644
 --- a/src/engine/bufferscalers/rubberbandworkerpool.h
 +++ b/src/engine/bufferscalers/rubberbandworkerpool.h
-@@ -1,26 +1,61 @@
+@@ -1,26 +1,67 @@
  #pragma once
  
 -#include <QThreadPool>
++#include <QRunnable>
 +#include <QSemaphore>
 +#include <QThread>
 +#include <atomic>
@@ -99,8 +114,6 @@ index 4691431..6a35cc6 100644
 -// allows a the Engine thread to use a pool of agnostic RubberBandWorker which
 -// can be distributed stretching job
 -class RubberBandWorkerPool : public QThreadPool, public Singleton<RubberBandWorkerPool> {
-+class RubberBandTask;
-+
 +// RubberBandWorkerPool is a global pool of RubberBand workers. It allows the
 +// Engine thread to distribute stretching jobs (e.g. for stem tracks).
 +//
@@ -124,8 +137,15 @@ index 4691431..6a35cc6 100644
 +    }
 +
 +    /// Hand the task to an idle worker. Returns false if every worker is busy;
-+    /// the caller then runs the task itself. Real-time safe.
-+    bool tryStart(RubberBandTask* pTask);
++    /// the caller then runs the task itself. Real-time safe. Like
++    /// QThreadPool, a task with autoDelete() is deleted after it ran.
++    bool tryStart(QRunnable* pTask);
++
++    /// Number of workers currently running a task.
++    int activeThreadCount() const;
++
++    /// Block until no worker runs a task (not for the Engine thread).
++    void waitForDone() const;
 +
 +    ~RubberBandWorkerPool() override;
 +
@@ -136,7 +156,7 @@ index 4691431..6a35cc6 100644
 -    ;
 +    struct Worker {
 +        QSemaphore wake;
-+        std::atomic<RubberBandTask*> task{nullptr};
++        std::atomic<QRunnable*> task{nullptr};
 +        std::atomic<bool> busy{false};
 +        std::unique_ptr<QThread> thread;
 +    };
