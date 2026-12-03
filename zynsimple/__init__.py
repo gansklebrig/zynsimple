@@ -8,6 +8,7 @@ Wird über zynsimple_boot.py beim Start der Zynthian-Oberfläche eingehängt.
 import json
 import logging
 import os
+import threading
 
 log = logging.getLogger("zynsimple")
 
@@ -484,8 +485,42 @@ def _hook_power(zyngui):
         log.warning(f"ZynSimple: System-Menü nicht eingehängt: {e}")
 
 
+def _rueckfall_zeigen(zyngui):
+    """Ging ein Update schief und hat die Wache automatisch die vorige Version zurückgeholt (dj/update_rueckfall.py)?
+    Dann einmal groß zeigen: „Update auf X ging schief – zurück auf Y, Bericht gespeichert“. True = wird gezeigt."""
+    try:
+        from . import updater
+        rf = updater.rueckfall_modul()
+        e = rf.meldung(max_alter=86400)
+        if not e or e.get("gezeigt"):
+            return False
+        threading.Thread(target=rf.als_gezeigt, name="zynsimple-rueckfall-gezeigt", daemon=True).start()
+    except Exception as ex:
+        log.debug(f"ZynSimple: Rückfall-Meldung: {ex}")
+        return False
+    try:
+        os.remove(os.path.join(HOME_DIR, ".update_fertig"))     # nicht zusätzlich „Update fertig“ zeigen
+    except OSError:
+        pass
+    text = e.get("text") or f"Update auf {e.get('neu')} ging schief – zurück auf {e.get('alt')}, Bericht gespeichert"
+    sub = f"Grund: {e.get('grund', '?')} · Bericht: {e.get('bericht') or 'Diagnose-Ordner'} · antippen schließt"
+
+    def zeigen():
+        scr = zyngui.screens.get(SCREEN_NAME)
+        if scr is not None:
+            scr.show_update(text, sub, error=True, abbrechbar=True)
+    try:
+        from zyngui import zynthian_gui_config
+        zynthian_gui_config.top.after(4500, zeigen)
+    except Exception:
+        pass
+    return True
+
+
 def _update_fertig_zeigen(zyngui):
     """War das ein Neustart nach einem Update? Dann kurz zeigen, dass alles geklappt hat."""
+    if _rueckfall_zeigen(zyngui):
+        return
     p = os.path.join(HOME_DIR, ".update_fertig")
     try:
         with open(p, encoding="utf-8") as f:

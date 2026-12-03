@@ -13,7 +13,7 @@ log = logging.getLogger("zynsimple")
 DEFAULT_REPO = "gansklebrig/zynsimple"
 UA = {"User-Agent": "ZynSimple-Updater"}
 
-status = {"current": None, "latest": None, "available": False, "checked": None, "error": None}
+status = {"current": None, "latest": None, "available": False, "checked": None, "error": None, "gesperrt": None}
 
 
 def _ver(s):
@@ -63,6 +63,28 @@ def zurueck():
     return install_aus_ordner(src, tmp, vorher_version() or "?")
 
 
+def rueckfall_modul():
+    """dj/update_rueckfall.py (Update mit Rückfall) – per Dateipfad, dieselbe Stelle wie die Wache."""
+    import importlib.util
+    import sys
+    m = sys.modules.get("zs_update_rueckfall")
+    if m is None:
+        pfad = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dj", "update_rueckfall.py")
+        spec = importlib.util.spec_from_file_location("zs_update_rueckfall", pfad)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        sys.modules["zs_update_rueckfall"] = m
+    return m
+
+
+def gesperrt(version):
+    """Ging diese Version schon einmal schief (automatischer Rückfall)? Dann wird sie nicht mehr angeboten."""
+    try:
+        return rueckfall_modul().gesperrt(version)
+    except Exception:
+        return False
+
+
 def check(settings=None, timeout=8):
     from . import VERSION
     repo, branch = _repo(settings)
@@ -79,7 +101,10 @@ def check(settings=None, timeout=8):
             url = f"https://raw.githubusercontent.com/{repo}/main/VERSION?t={int(time.time())}"
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
                 latest = r.read(64).decode("utf-8", "replace").strip()
-        status.update(latest=latest, available=_ver(latest) > _ver(VERSION), checked=time.time(), error=None)
+        neuer = _ver(latest) > _ver(VERSION)
+        schief = neuer and gesperrt(latest)        # ging beim letzten Mal schief → nicht nochmal anbieten
+        status.update(latest=latest, available=neuer and not schief, checked=time.time(), error=None,
+                      gesperrt=latest if schief else None)
     except urllib.error.HTTPError as e:
         status.update(checked=time.time(), error=f"GitHub antwortet mit Fehler {e.code}")
     except Exception:

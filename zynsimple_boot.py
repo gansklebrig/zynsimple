@@ -7,6 +7,10 @@ etwas, wenn die Zynthian-Oberfläche (zyngui.zynthian_gui) importiert wird.
 So bleibt der Zynthian-Code unverändert und Updates überschreiben nichts.
 
 Notbremse: Datei  zynsimple.disabled  neben dieser Datei anlegen.
+
+Geht beim Einhängen oder beim Start von ZynSimple etwas schief (Import-Fehler nach einem Update …), startet die
+Zynthian-Oberfläche trotzdem – der Fehler landet in boot-fehler.json neben dieser Datei. Daran erkennt der
+Update-Rückfall (dj/update_rueckfall.py) eine kaputte Version und geht auf die vorige zurück.
 """
 
 import os
@@ -14,6 +18,27 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _TARGET = "zyngui.zynthian_gui"
+_FEHLER = os.environ.get("ZS_BOOT_FEHLER", os.path.join(_HERE, "boot-fehler.json"))
+
+
+def _fehler_merken(wo):
+    """Den laufenden Fehler festhalten (für den Update-Rückfall und die Fehlersuche) – darf selbst nie scheitern."""
+    try:
+        import json
+        import time
+        import traceback
+        try:
+            with open(os.path.join(_HERE, "VERSION"), encoding="utf-8") as f:
+                ver = f.read().strip()
+        except OSError:
+            ver = "?"
+        tmp = _FEHLER + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"t": time.time(), "zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "wo": wo, "version": ver,
+                       "fehler": traceback.format_exc()[-4000:]}, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, _FEHLER)
+    except Exception:
+        pass
 
 
 def _patch(module):
@@ -35,6 +60,7 @@ def _patch(module):
             zynsimple.setup(self)
         except Exception as e:
             log.exception(f"ZynSimple: Start fehlgeschlagen: {e}")
+            _fehler_merken("start")
         return result
 
     def show_screen(self, *args, **kwargs):
@@ -72,7 +98,7 @@ class _Finder:
             try:
                 _patch(module)
             except Exception:
-                pass
+                _fehler_merken("einhaengen")
 
         loader.exec_module = exec_module
         return spec
@@ -90,4 +116,4 @@ def _install():
 try:
     _install()
 except Exception:
-    pass
+    _fehler_merken("boot")

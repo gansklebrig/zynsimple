@@ -5,6 +5,9 @@ set -e
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST="${ZS_DIR:-/zynthian/zynthian-my-data/zynsimple}"
+# ZS_OHNE_SYSTEM=1 (Tests): nur Dateien und .pth – keine Dienste, nichts unter /etc, /usr/local/bin, /boot
+SYSD=/run/systemd/system
+[ -n "$ZS_OHNE_SYSTEM" ] && SYSD=/nirgends/ohne-system
 
 echo "== ZynSimple wird installiert =="
 
@@ -58,6 +61,13 @@ if [ "$SRC" != "$DEST" ]; then
     cp "$SRC/install.sh" "$SRC/uninstall.sh" "$DEST/" 2>/dev/null || true
     cp "$SRC/ANLEITUNG.md" "$DEST/" 2>/dev/null || true
     cp "$SRC/VERSION" "$DEST/" 2>/dev/null || true
+    # Update mit Rückfall: die ersten Minuten prüft die Wache, ob die neue Version gesund läuft – sonst zurück auf
+    # .vorher (dj/update_rueckfall.py). Nur wenn die neue Version wirklich neuer ist als die gesicherte.
+    rm -f "$DEST/boot-fehler.json"
+    if [ -f "$DEST/dj/update_rueckfall.py" ] && [ -f "$DEST/.vorher/install.sh" ]; then
+        ZS_DIR="$DEST" "$PY" "$DEST/dj/update_rueckfall.py" scharf "$(cat "$SRC/VERSION" 2>/dev/null || echo 0)" \
+            "$(cat "$DEST/.vorher/VERSION" 2>/dev/null || echo 0)" || true
+    fi
 fi
 if [ ! -f "$DEST/zynsimple.json" ]; then
     cat > "$DEST/zynsimple.json" <<'JSON'
@@ -78,13 +88,13 @@ find "$DEST" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null ||
 
 echo "SCHRITT 3/6 Richte das DJ-Pult und den WLAN-Ordner ein"
 # 2b) DJ-Pult (Mixxx) einrichten – Mixxx selbst wird erst beim ersten Start installiert
-if [ -f "$DEST/dj/zynsimple-dj" ] && [ -d /run/systemd/system ]; then
+if [ -f "$DEST/dj/zynsimple-dj" ] && [ -d "$SYSD" ]; then
     ZS_DIR="$DEST" bash "$DEST/dj/zynsimple-dj" einrichten || echo "DJ-Pult: Einrichtung übersprungen"
 fi
 
 # 2b2) Bard Hero ist jetzt eine eigene App (github.com/gansklebrig/Bard-Hero). War es noch die alte, in ZynSimple
 #      eingebaute Fassung, wird die eigene App geholt und installiert – sonst bleibt die alte vorerst stehen.
-if [ -d "$DEST/spiel" ] && [ ! -f /zynthian/zynthian-my-data/bard-hero/bardhero.py ] && [ -d /run/systemd/system ]; then
+if [ -d "$DEST/spiel" ] && [ ! -f /zynthian/zynthian-my-data/bard-hero/bardhero.py ] && [ -d "$SYSD" ]; then
     BH_TMP=$(mktemp -d)
     if (cd "$BH_TMP" && { curl -fsSL -m 120 -o bh.zip https://codeload.github.com/gansklebrig/Bard-Hero/zip/refs/heads/stabil \
             || curl -fsSL -m 120 -o bh.zip https://codeload.github.com/gansklebrig/Bard-Hero/zip/refs/heads/main; } \
@@ -101,7 +111,7 @@ fi
 
 # 2c) Bühnen-Sicherheit: Speicherkarte nach Stromausfall beim Start automatisch prüfen und reparieren
 for CMDLINE in /boot/firmware/cmdline.txt /boot/cmdline.txt; do
-    [ -f "$CMDLINE" ] || continue
+    [ -f "$CMDLINE" ] && [ -z "$ZS_OHNE_SYSTEM" ] || continue
     if ! grep -q "fsck.repair" "$CMDLINE"; then
         cp "$CMDLINE" "$CMDLINE.vor-zynsimple" && sed -i '1 s/$/ fsck.repair=yes/' "$CMDLINE" \
             && echo "Speicherkarte: wird nach Stromausfall beim Start geprüft (fsck.repair=yes)"
@@ -111,7 +121,7 @@ done
 
 # 2c2) Virtueller MIDI-Anschluss: darüber gehen die Zynthian-Tasten im DJ-Pult an Mixxx. Einer genügt –
 #      frühere Versionen legten vier an („DJ + Instrumente“), die dann als leere MIDI-Geräte herumstanden.
-if [ -d /etc/modprobe.d ]; then
+if [ -d /etc/modprobe.d ] && [ -z "$ZS_OHNE_SYSTEM" ]; then
     VM=/etc/modprobe.d/zynsimple-virmidi.conf
     if [ ! -f "$VM" ] || grep -q "midi_devs=4" "$VM"; then
         printf '# ZynSimple: Zynthian-Tasten → Mixxx (DJ-Pult)\noptions snd-virmidi midi_devs=1\n' > "$VM" 2>/dev/null
@@ -125,11 +135,11 @@ fi
 #   Leistung  CPU immer voll, WLAN ohne Stromsparen
 #   Knopf     ♪ oben rechts im Mischpult → DJ-Pult (ersetzt den alten ♫-Knopf von Barden Beats)
 # Notausgang für alle Apps: BACK 10 s halten → Mischpult (die Tasten-Helfer der Apps rufen diesen Befehl)
-if [ -f "$DEST/dj/zynsimple-notfall" ] && [ -w /usr/local/bin ]; then
+if [ -f "$DEST/dj/zynsimple-notfall" ] && [ -w /usr/local/bin ] && [ -z "$ZS_OHNE_SYSTEM" ]; then
     rm -f /usr/local/bin/zynsimple-notfall; install -m 755 "$DEST/dj/zynsimple-notfall" /usr/local/bin/zynsimple-notfall 2>/dev/null \
         && echo "Notausgang: BACK 10 s in jeder App → Mischpult"
 fi
-if [ -d /run/systemd/system ]; then
+if [ -d "$SYSD" ]; then
     for D in analyse wache zentrale leistung usbspeicher; do
         [ -f "$DEST/dj/zynsimple-$D.service" ] && cp "$DEST/dj/zynsimple-$D.service" /etc/systemd/system/ 2>/dev/null
     done
@@ -149,13 +159,13 @@ if [ -d /run/systemd/system ]; then
     echo "Dienste: Wache, Zentrale (http://$(hostname).local:8091), Titel-Analyse, Leistung"
 fi
 # NetworkManager: WLAN-Stromsparen dauerhaft aus (falls NetworkManager benutzt wird)
-if [ -d /etc/NetworkManager/conf.d ] && [ ! -f /etc/NetworkManager/conf.d/zynsimple-wlan.conf ]; then
+if [ -d /etc/NetworkManager/conf.d ] && [ -z "$ZS_OHNE_SYSTEM" ] && [ ! -f /etc/NetworkManager/conf.d/zynsimple-wlan.conf ]; then
     printf '[connection]\nwifi.powersave = 2\n' > /etc/NetworkManager/conf.d/zynsimple-wlan.conf 2>/dev/null
 fi
 
 # 2e) Wachhund des Raspberry Pi: friert das ganze Gerät ein, startet es nach 15 s von selbst neu.
 #     Kostet keine Rechenzeit – systemd tippt nur alle paar Sekunden einen Zähler im Chip an. Gilt ab dem nächsten Einschalten.
-if [ -d /run/systemd/system ] && [ ! -f /etc/systemd/system.conf.d/zynsimple-wachhund.conf ]; then
+if [ -d "$SYSD" ] && [ ! -f /etc/systemd/system.conf.d/zynsimple-wachhund.conf ]; then
     mkdir -p /etc/systemd/system.conf.d
     printf '# ZynSimple: Gerät eingefroren → nach 15 s Neustart\n[Manager]\nRuntimeWatchdogSec=15s\nRebootWatchdogSec=2min\n' \
         > /etc/systemd/system.conf.d/zynsimple-wachhund.conf 2>/dev/null && echo "Wachhund: eingerichtet (gilt ab dem nächsten Einschalten)"
@@ -167,8 +177,10 @@ fi
 echo "SCHRITT 4/6 Hänge ZynSimple in die Oberfläche ein"
 # 3) Startdatei (.pth) anlegen – wird bei jedem Python-Start gelesen,
 #    hängt sich aber nur in die Zynthian-Oberfläche ein.
+#    Geht beim Einhängen etwas schief (z. B. Import-Fehler), startet die Zynthian-Oberfläche trotzdem; der Fehler
+#    landet in boot-fehler.json – daran erkennt der Update-Rückfall (dj/update_rueckfall.py) eine kaputte Version.
 cat > "$SITE/zynsimple.pth" <<PTH
-import sys, os; p='$DEST'; os.path.isfile(p + '/zynsimple_boot.py') and (p in sys.path or sys.path.append(p)) or True; os.path.isfile(p + '/zynsimple_boot.py') and __import__('zynsimple_boot')
+import sys, os; p='$DEST'; exec("try:\n if os.path.isfile(p + '/zynsimple_boot.py'):\n  p in sys.path or sys.path.append(p)\n  __import__('zynsimple_boot')\nexcept Exception:\n try:\n  import json, time, traceback\n  open(p + '/boot-fehler.json', 'w').write(json.dumps({'t': time.time(), 'wo': 'pth', 'fehler': traceback.format_exc()[-4000:]}))\n except Exception:\n  pass", {'p': p, 'os': os, 'sys': sys})
 PTH
 echo "Startdatei:    $SITE/zynsimple.pth"
 # Reste früherer Installationen an anderer Stelle entfernen
@@ -183,6 +195,7 @@ echo "SCHRITT 5/6 Selbsttest"
 # Merker für die Oberfläche: nach dem Neustart „Update fertig“ zeigen
 VER=$(cat "$SRC/VERSION" 2>/dev/null || echo "?")
 echo "$VER" > "$DEST/.update_fertig"
+[ -f "$DEST/update-probe.json" ] && { ZS_DIR="$DEST" "$PY" "$DEST/dj/update_rueckfall.py" fertig || true; }
 echo "Fertig! Version $VER ist installiert."
 echo "SCHRITT 6/6 Die Oberfläche startet neu"
 # 5) Oberfläche neu starten

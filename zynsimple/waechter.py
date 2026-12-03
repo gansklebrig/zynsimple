@@ -17,7 +17,12 @@ Ton setzt dabei einige Sekunden aus. Darum nur bei echten, langen Hängern, und 
 noch protokollieren). Jeder Neustart steht mit Zeit und Grund in haenger.log und haenger-neustart.json; nach dem
 Neustart zeigt das Mischpult kurz, was passiert ist. Abschaltbar: Einstellung „haenger_neustart“.
 
-Umstellbar (für Tests): ZS_DATEN (Datenordner), ZS_HAENGER_LOG (die Datei selbst), ZS_HAENGER_NEUSTART_S.
+Herzschlag nach außen: solange die Oberfläche flüssig läuft, schreibt der Wächter-Faden alle HERZ_NACH_AUSSEN_S
+Sekunden „Zeit PID Version“ nach /run/zynsimple-herzschlag (Arbeitsspeicher, nicht die Karte). Daran sieht der
+Update-Rückfall (dj/update_rueckfall.py, läuft in der Wache), dass eine neue Version wirklich hochgekommen ist.
+
+Umstellbar (für Tests): ZS_DATEN (Datenordner), ZS_HAENGER_LOG (die Datei selbst), ZS_HAENGER_NEUSTART_S,
+ZS_HERZSCHLAG (Herzschlag-Datei).
 """
 import json
 import logging
@@ -40,6 +45,8 @@ TIEFE = 30              # Rahmen je Faden
 NEUSTART_S = float(os.environ.get("ZS_HAENGER_NEUSTART_S", "20"))   # so lange Hänger → Oberfläche neu starten
 NEUSTART_JSON = os.path.join(os.path.dirname(DATEI) or ".", "haenger-neustart.json")
 NEUSTART_MAX, NEUSTART_FENSTER_S = 3, 30 * 60                       # Schutz vor einer Neustart-Schleife
+HERZ_DATEI = os.environ.get("ZS_HERZSCHLAG", "/run/zynsimple-herzschlag")
+HERZ_NACH_AUSSEN_S = 10.0
 
 _laufend = {"w": None}
 
@@ -101,12 +108,31 @@ class Waechter:
 
     # ---------------- im Wächter-Faden ----------------
     def _wache(self):
+        naechster_herz = 0.0
         while self.lauf:
             time.sleep(self.takt / 2)
             try:
                 self._pruefen()
+                jetzt = time.monotonic()
+                if jetzt >= naechster_herz and self.scharf and self.haenger is None and jetzt - self.letzter < self.grenze:
+                    naechster_herz = jetzt + HERZ_NACH_AUSSEN_S
+                    self.herz_nach_aussen()
             except Exception as e:             # der Wächter darf nie sterben
                 log.debug(f"ZynSimple: Hänger-Wächter: {e}")
+
+    def herz_nach_aussen(self):
+        """„Zeit PID Version“ nach HERZ_DATEI – im Wächter-Faden, nie im Tk-Faden."""
+        try:
+            from . import VERSION
+        except Exception:
+            VERSION = "?"
+        try:
+            tmp = f"{HERZ_DATEI}.{os.getpid()}"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(f"{time.time():.0f} {os.getpid()} {VERSION}\n")
+            os.replace(tmp, HERZ_DATEI)
+        except Exception as e:
+            log.debug(f"ZynSimple: Herzschlag-Datei: {e}")
 
     def _pruefen(self):
         if not self.scharf:
