@@ -554,7 +554,7 @@ class Menue:
             ("MUSIK", [("auflegen", "▶  Auflegen", "Menü schließen, zurück zu Mixxx", GOLD, True),
                        ("einlesen", "⟳  USB-Stick neu einlesen", "nach dem Einstecken – Mixxx startet kurz neu", GRUEN, False),
                        ("importieren", "⇩  Musik kopieren", "vom Stick auf den Zynthian · nur Neues", None, False),
-                       ("playlists", "♫  Playlist abspielen", "Auto-DJ spielt eine Playlist", None, False),
+                       ("playlists", "♫  Playlist wählen", "als Titelliste (Set-Auswahl) oder Auto-DJ", None, False),
                        ("nacht", "🌙  Nacht-Analyse", self.nacht_sub(), None, False)]),
             ("HILFE", [("ton", "⚠  Kein Ton?", self.ton_sub(), ROT if ton_problem() else None, False),
                        ("hilfe", "?  So geht's", "Tasten und Regler auf einen Blick", GOLD, False),
@@ -879,12 +879,17 @@ class Menue:
                             GOLD if phys == jetzt else None, phys == jetzt)
 
     def zeichnen_playlists(self):
-        """Playlists aus der Bibliothek – antippen: Mixxx startet kurz neu und Auto-DJ spielt sie."""
+        """Playlists aus der Bibliothek (auch die aus Bandcamp). Zwei Arten:
+        „Titelliste“ – die Liste im DJ-Pult zeigt nur noch die Titel dieser Playlist (Set-Auswahl, kein Neustart);
+        „Auto-DJ“ – Mixxx startet kurz neu und spielt sie selbst."""
         cv, W, H = self.cv, self.W, self.H
-        cv.create_text(18, 26, anchor="w", text="♫ Playlist abspielen", font=(SCHRIFT, 18, "bold"), fill=GOLD)
+        liste_modus = getattr(self, "pl_modus", "liste") == "liste"
+        cv.create_text(18, 26, anchor="w", text="♫ Playlist wählen", font=(SCHRIFT, 18, "bold"), fill=GOLD)
         self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
-        self.kachel(W - 360, 8, W - 178, 46, "pl-zufall", "🔀 zufällig: " + ("an" if getattr(self, "pl_zufall", False) else "aus"),
-                    None, GOLD if getattr(self, "pl_zufall", False) else None)
+        self.kachel(W - 400, 8, W - 178, 46, "pl-modus", "als Titelliste" if liste_modus else "Auto-DJ spielt", None, GOLD)
+        if not liste_modus:
+            self.kachel(W - 560, 8, W - 408, 46, "pl-zufall", "🔀 " + ("zufällig" if getattr(self, "pl_zufall", False) else "der Reihe"),
+                        None, GOLD if getattr(self, "pl_zufall", False) else None)
         try:
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
             import zentrale
@@ -896,15 +901,19 @@ class Menue:
         if not liste:
             cv.create_text(W / 2, H / 2, font=(SCHRIFT, 13), fill=TX2, width=W - 80, justify="center",
                            text=fehler or "Noch keine Playlists.\nAm PC in der Zynthian-Zentrale (" + zentrale_adresse() +
-                           ") unter ♪ Musik Titel wählen → „＋ In Playlist“.")
+                           ") unter ♪ Musik Titel wählen → „＋ In Playlist“ – oder unter Bandcamp deine Bandcamp-Playlists holen.")
             return
-        cols = 2 if len(liste) > 4 else 1
-        rows = max(1, min(5, (len(liste) + cols - 1) // cols))
+        eintraege = ([{"id": "alle", "name": "Alle Titel", "anzahl": None}] if liste_modus else []) + list(liste)
+        cols = 2 if len(eintraege) > 4 else 1
+        rows = max(1, min(5, (len(eintraege) + cols - 1) // cols))
         kw, kh = (W - 24) / cols, (H - 80) / rows
-        for j, e in enumerate(liste[:cols * rows]):
+        for j, e in enumerate(eintraege[:cols * rows]):
             x0, y0 = 12 + (j % cols) * kw, 58 + (j // cols) * kh
-            self.kachel(x0 + 4, y0 + 4, x0 + kw - 4, y0 + kh - 6, f"pl:{e['id']}", "▶  " + e["name"],
-                        f"{e['anzahl']} Titel · Mixxx startet kurz neu", None)
+            if e["id"] == "alle":
+                self.kachel(x0 + 4, y0 + 4, x0 + kw - 4, y0 + kh - 6, "pl-alle", "☰  Alle Titel", "Titelliste ohne Beschränkung", GOLD)
+                continue
+            unter = (f"{e['anzahl']} Titel · Liste zeigt nur diese" if liste_modus else f"{e['anzahl']} Titel · Mixxx startet kurz neu")
+            self.kachel(x0 + 4, y0 + 4, x0 + kw - 4, y0 + kh - 6, f"pl:{e['id']}", ("♫  " if liste_modus else "▶  ") + e["name"], unter, None)
 
     def zeichnen_programme(self):
         """Zu den anderen Programmen auf dem Zynthian wechseln."""
@@ -1263,6 +1272,26 @@ class Menue:
         elif key == "pl-zufall":
             self.pl_zufall = not getattr(self, "pl_zufall", False)
             self.zeichnen()
+        elif key == "pl-modus":
+            self.pl_modus = "autodj" if getattr(self, "pl_modus", "liste") == "liste" else "liste"
+            self.zeichnen()
+        elif key == "pl-alle" or (key.startswith("pl:") and getattr(self, "pl_modus", "liste") == "liste"):
+            name = ""
+            if key != "pl-alle":
+                try:
+                    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                    import zentrale
+                    name = next((e["name"] for e in zentrale.playlists() if str(e["id"]) == key[3:]), "")
+                except Exception as e:
+                    print("DJ-Menü: Playlist:", e, file=sys.stderr)
+            self.schliessen()                           # erst das Menü zu, dann tippt die Suche ins Mixxx-Fenster
+            try:
+                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                import bibliothek
+                bibliothek.quelle_zeigen(("♫ " + name) if name else "", an_mixxx)
+            except Exception as e:
+                print("DJ-Menü: Titelliste:", e, file=sys.stderr)
+            return
         elif key.startswith("pl:"):
             try:
                 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

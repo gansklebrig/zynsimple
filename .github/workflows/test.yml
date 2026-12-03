@@ -45,6 +45,7 @@ jobs:
           python3 tests/mixxx_korrektur_test.py
           python3 tests/fern_test.py
           python3 tests/absturz_titel_test.py
+          python3 tests/playlist_kisten_test.py
           python3 tests/bandcamp_test.py
           python3 tests/zentrale_test.py
           python3 tests/zentrale_extra_test.py

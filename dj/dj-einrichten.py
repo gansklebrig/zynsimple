@@ -723,6 +723,41 @@ def bibliothek_pflegen():
         log(f"Bibliothek: {n_stem} Stem-Titel markiert, {n_weg} Einträge ohne Datei ausgetragen")
 
 
+PL_KISTE = "♫ "                    # Kisten, die eine Playlist spiegeln: „♫ Name“ (für die Titelliste als Quelle)
+
+
+def playlist_kisten():
+    """Zu jeder Playlist (auch den aus Bandcamp) eine Kiste „♫ Name“ mit denselben Titeln – vor jedem Start frisch.
+    Mixxx kann die Titelliste nach einer Kiste filtern (crate:"…"); so wird eine Playlist zur Quelle der Titelliste,
+    ohne dass man in der Seitenleiste suchen muss (☰ → ♫ Playlist → „als Titelliste“). Kisten zu gelöschten Playlists gehen."""
+    db = os.path.join(MIXXX, "mixxxdb.sqlite")
+    if not os.path.exists(db):
+        return
+    con = sqlite3.connect(db, timeout=5)
+    try:
+        pls = con.execute("SELECT id, name FROM Playlists WHERE hidden = 0 AND IFNULL(name, '') != ''").fetchall()
+        soll = {PL_KISTE + n: pid for pid, n in pls}
+        da = {n: kid for kid, n in con.execute("SELECT id, name FROM crates WHERE name LIKE ?", (PL_KISTE + "%",))}
+        for name, kid in da.items():
+            if name not in soll:
+                con.execute("DELETE FROM crate_tracks WHERE crate_id = ?", (kid,))
+                con.execute("DELETE FROM crates WHERE id = ?", (kid,))
+        for name, pid in soll.items():
+            kid = da.get(name) or con.execute("INSERT INTO crates (name, count, show, locked, autodj_source) VALUES (?, 0, 1, 0, 0)",
+                                              (name,)).lastrowid
+            con.execute("DELETE FROM crate_tracks WHERE crate_id = ?", (kid,))
+            con.execute("INSERT OR IGNORE INTO crate_tracks (crate_id, track_id) SELECT ?, track_id FROM PlaylistTracks "
+                        "WHERE playlist_id = ?", (kid, pid))
+            n = con.execute("SELECT COUNT(*) FROM crate_tracks WHERE crate_id = ?", (kid,)).fetchone()[0]
+            try:
+                con.execute("UPDATE crates SET count = ? WHERE id = ?", (n, kid))
+            except sqlite3.Error:
+                pass
+        con.commit()
+    finally:
+        con.close()
+
+
 def favoriten_kiste():
     """Kiste „★ Favoriten“: alle Tracks mit mindestens vier Sternen (vor jedem Start neu gefüllt)."""
     db = os.path.join(MIXXX, "mixxxdb.sqlite")
@@ -977,7 +1012,7 @@ def main():
         log("Auto-DJ:", e)
     for schritt in (lambda: config_js(s), wiederauf_leeren, lambda: bibliothek(ordner), zentrale_aenderungen,
                     lambda: passende_kiste(s),
-                    stem_kiste, favoriten_kiste, stick_status, spalten_einrichten, bibliothek_pflegen):
+                    stem_kiste, favoriten_kiste, stick_status, spalten_einrichten, bibliothek_pflegen, playlist_kisten):
         try:
             schritt()
         except Exception as e:

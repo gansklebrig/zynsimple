@@ -73,6 +73,14 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 7.5 – Playlist als Titelliste (Set-Auswahl)
+
+Im DJ-Pult: ☰ → **♫ Playlist wählen**. Oben schaltest du zwischen
+- **als Titelliste**: die Liste im DJ-Pult zeigt nur noch die Titel dieser Playlist (z. B. deine Bandcamp-Playlist
+  „Abend“) – ▲ ▼ und SEL wie gewohnt, kein Neustart. „☰ Alle Titel“ hebt die Beschränkung wieder auf.
+- **Auto-DJ spielt**: wie bisher – Mixxx startet kurz neu und spielt die Playlist selbst (wahlweise zufällig).
+Dafür gibt es zu jeder Playlist eine Kiste „♫ Name“ (wird bei jedem Start des DJ-Pults frisch gefüllt).
+
 ## Neu in Version 7.4 – Titel und Stem-Fassung: Aufräumen findet jetzt alle
 
 - Lag ein Lied nur im Ordner „Stems erzeugen“ (hineinkopiert statt verknüpft), fand „Duplikate suchen“ das Paar aus

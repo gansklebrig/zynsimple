@@ -101,6 +101,26 @@ def _xdo(*args):
         return 1
 
 
+def quelle_zeigen(kiste, senden):
+    """Titelliste auf eine Kiste beschränken (z. B. „♫ Abend“ = Playlist aus Bandcamp) – über das Suchfeld von Mixxx:
+    crate:"Name". kiste = "" zeigt wieder alle Titel."""
+    if subprocess.call(["which", "xdotool"], stdout=subprocess.DEVNULL) != 0:
+        raise RuntimeError("xdotool fehlt – DJ-Pult einmal über die Einstellungen neu einrichten")
+    for w in _x_fenster():
+        _xdo("windowmap", w)
+        _xdo("windowraise", w)
+        _xdo("windowfocus", w)
+    time.sleep(0.2)
+    senden(112, 1)                     # Suchfeld
+    time.sleep(0.25)
+    _xdo("key", "--clearmodifiers", "ctrl+a", "BackSpace")
+    if kiste:
+        _xdo("type", "--delay", "8", 'crate:"' + kiste.replace('"', "") + '"')
+    time.sleep(0.9)                    # Mixxx filtert mit kurzer Verzögerung
+    senden(112, 3)                     # zurück in die Liste: ▲ ▼ wählen darin
+    return f"Titelliste: {kiste}" if kiste else "Titelliste: alle Titel"
+
+
 def laden(track_id, deck, senden, fenster_zeigen=True):
     """Titel ins Deck 1 (A) oder 2 (B) laden. senden(cc, wert) schickt einen Befehl an das Mixxx-Mapping."""
     deck = 2 if int(deck) == 2 else 1
