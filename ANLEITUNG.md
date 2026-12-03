@@ -73,6 +73,12 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.99 – Bandcamp-Playlists immer sichtbar
+
+- Die Karte „Deine Bandcamp-Playlists“ steht jetzt immer da, sobald du angemeldet bist – mit Stand („3 Playlists ·
+  geholt …“) und dem Knopf **„↻ Playlists holen“** (holt nur die Playlists, ohne die ganze Sammlung).
+- Wurden die Playlists noch nie geholt (Sammlung stammt von vor 6.78), holt die Zentrale sie beim Öffnen einmal von selbst.
+- Findet Bandcamp keine, steht dort ein Hinweis warum, statt dass die Karte einfach fehlt.
 ## Neu in Version 6.98 – Einstellungen im DJ-Pult
 
 Im DJ-Pult gibt es jetzt **☰ → ⚙ Einstellungen** (an der Stelle der alten Kachel „▦ Pult / Liste“). Eine Liste mit

@@ -241,7 +241,8 @@ def playlists(bibliothek=()):
                     "voll": bool(p.get("titel_liste_voll", True)),
                     "kaeufe": len(noetig), "fehlen": fehlen, "fremd": fremd,
                     "im_pult": "" if not o else f"{o.get('gefunden', 0)} von {len(o['titel'])} Titeln im DJ-Pult"})
-    return {"playlists": erg, "geholt": _lesen(PLAYLISTS, {}).get("geholt", 0), "fehler": _lesen(PLAYLISTS, {}).get("fehler", "")}
+    roh = _lesen(PLAYLISTS, {})
+    return {"playlists": erg, "geholt": roh.get("geholt", 0), "fehler": roh.get("fehler", ""), "hinweis": roh.get("hinweis", "")}
 
 
 def playlist_titel(pid, bibliothek=()):
@@ -589,13 +590,20 @@ def playlists_holen():
     """Die Playlists aus der Bandcamp-App holen (Liste, dann je Playlist die Titel). Diese Wege sind noch jünger und
     wackliger als die Sammlung – scheitert es, bleibt die Sammlung trotzdem heil."""
     netz, k = _netz()
-    liste, marke = [], None
+    if not k.get("fan_id"):
+        raise Fehler("Konto noch nicht geprüft – erst „Sammlung neu holen“")
+    liste, marke, gesamt = [], None, None
     for _ in range(50):
         frage = {"page_fan_id": k["fan_id"], "page_size": 20, "query": ""}
         if marke:
             frage["next_cursor"] = marke
         d = json.loads(netz.hol(BASIS + "/api/fan_collection/1/playlists", frage))
+        if not isinstance(d, dict):
+            raise Fehler("Bandcamp antwortet bei den Playlists unerwartet")
+        if d.get("error"):
+            raise Fehler(f"Bandcamp meldet bei den Playlists: {str(d.get('error_message') or d.get('error'))[:120]}")
         liste += d.get("items") or []
+        gesamt = d.get("totalCount") if gesamt is None else gesamt
         marke = d.get("nextCursor")
         if not marke or not d.get("items"):
             break
@@ -619,7 +627,10 @@ def playlists_holen():
                                "album_id": (t.get("album") or {}).get("id"), "album": (t.get("album") or {}).get("title") or ""}
                               for t in titel if t.get("id") and t.get("title")]})
         time.sleep(PAUSE_ZWISCHEN)
-    _schreiben(PLAYLISTS, {"geholt": int(time.time()), "playlists": erg, "fehler": ""})
+    hinweis = "" if erg else ("Bandcamp meldet für dieses Konto keine Playlists. Sie entstehen in der Bandcamp-App und brauchen "
+                              "eigene Käufe; sind sie privat, sieht sie nur dein angemeldetes Konto." if not gesamt else
+                              f"Bandcamp nennt {gesamt} Playlists, gab aber keine heraus – bitte „Playlists holen“ nochmal tippen.")
+    _schreiben(PLAYLISTS, {"geholt": int(time.time()), "playlists": erg, "fehler": "", "hinweis": hinweis})
     return len(erg)
 
 
@@ -862,12 +873,24 @@ def main():
             print(json.dumps(dict(pruefen(), ok=True), ensure_ascii=False))
         elif was == "sammlung":
             print(json.dumps({"ok": True, "anzahl": sammlung_holen()}))
+        elif was == "playlists":
+            melden(phase="playlists", fehler="", text="Playlists werden geholt …")
+            try:
+                n = playlists_holen()
+            except Fehler as e:
+                alt = _lesen(PLAYLISTS, {})
+                alt.update(fehler=f"Playlists ließen sich nicht holen: {e}", geholt=int(time.time()))
+                alt.setdefault("playlists", [])
+                _schreiben(PLAYLISTS, alt)
+                raise
+            melden(phase="", text=f"✓ {n} Playlists gefunden" if n else "Keine Playlists gefunden – siehe Hinweis bei den Playlists")
+            print(json.dumps({"ok": True, "anzahl": n}))
         elif was == "arbeiten":
             print(json.dumps({"ok": True, "fertig": arbeiten()}))
         elif was == "einrichten":
             print(json.dumps({"ok": einrichten()}))
         else:
-            print("bandcamp.py pruefen | sammlung | arbeiten | einrichten")
+            print("bandcamp.py pruefen | sammlung | playlists | arbeiten | einrichten")
             return 2
     except Fehler as e:
         melden(phase="", fehler=str(e), text=str(e), abgewiesen=isinstance(e, Abgewiesen))

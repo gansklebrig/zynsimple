@@ -179,6 +179,8 @@ pruef("Playlist geholt, lange Liste nachgeladen (ohne Doppelte)", len(pl) == 1 a
       and gesehen["nachgeladen"] == {"playlist_id": 900, "track_ids": [41, 99]})
 pruef("Playlist: 3 Käufe nötig, 2 fehlen, 1 Titel nicht in der Sammlung", (pl[0]["kaeufe"], pl[0]["fehlen"], pl[0]["fremd"]) == (3, 2, 1))
 pruef("Meldung nennt Käufe und Playlists", "5 Käufe und 1 Playlists" in bc.stand()["text"])
+pruef("Playlists: geholt-Zeit und kein Hinweis, wenn welche da sind", bc.playlists()["geholt"] > 0 and bc.playlists()["hinweis"] == "")
+pruef("Playlists einzeln neu holen (Knopf „Playlists holen“)", bc.playlists_holen() == 1)
 # einzelne Titel einer Playlist durchsehen und nur diese holen
 pt = bc.playlist_titel(900)
 st_ = {t["titel"]: t["stand"] for t in pt["titel"]}

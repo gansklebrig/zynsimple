@@ -436,6 +436,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
         <h2>Deine Bandcamp-Playlists</h2>
         <p class="klein">Eine Playlist im Ganzen holen – oder mit „Titel wählen“ durchscrollen und nur einzelne Titel nehmen: Der Zynthian lädt, was dafür fehlt (im Format unten), und legt sie im DJ-Pult als Playlist an.
           Dort erscheint sie, sobald das DJ-Pult die neuen Titel einmal eingelesen hat.</p>
+        <div class="reihe"><button id="bc-pl-holen">↻ Playlists holen</button><span class="klein" id="bc-pl-stand" style="flex:1"></span></div>
         <div class="reihe"><label class="klein"><input type="checkbox" id="bc-pl-ganz"> ganze Alben laden (sonst nur die Titel der Playlist – spart Platz)</label></div>
         <div id="bc-pl-liste" style="margin-top:6px"></div>
         <p class="klein" id="bc-pl-fehler" style="color:#ffb3bf"></p>
@@ -1469,8 +1470,10 @@ async function bcLaden(mitSammlung) {
   $("#bc-weiter").hidden = !(s.wartend && !s.laeuft) || d.auftritt; $("#bc-leeren").hidden = !s.wartend;
   $("#bc-gescheitert").innerHTML = (s.gescheitert || []).map(g => `✗ ${esc(g.name)}: ${esc(g.grund)}`).join("<br>");
   const pl = d.playlists || { playlists: [] };
-  $("#bc-pl-karte").hidden = !k.angemeldet || (!pl.playlists.length && !pl.fehler);
+  $("#bc-pl-karte").hidden = !k.angemeldet;
   $("#bc-pl-fehler").textContent = pl.fehler || "";
+  $("#bc-pl-stand").textContent = !pl.geholt ? "Noch nicht geholt." :
+    `${pl.playlists.length} Playlists · geholt ${new Date(pl.geholt * 1000).toLocaleString("de-DE")}` + (pl.hinweis ? " · " + pl.hinweis : "");
   $("#bc-pl-liste").innerHTML = pl.playlists.map(p => `<div class="reihe" style="padding:6px 0;border-top:1px solid var(--line)">
       <span style="flex:1;min-width:150px"><b>${esc(p.name)}</b><br><span class="klein">${p.anzahl} Titel aus ${p.kaeufe} Käufen · ` +
       (p.fehlen ? `<span style="color:var(--gold)">${p.fehlen} davon fehlen auf dem Zynthian</span>` : `<span style="color:var(--gruen)">alles da</span>`) +
@@ -1487,6 +1490,7 @@ async function bcLaden(mitSammlung) {
   if ($("#s-bandcamp").classList.contains("an") && (laeuft || s.wartend)) bcTakt = setTimeout(() => bcLaden(false), 2000);
 }
 $("#bc-an").onclick = async () => { if (await tu("/api/bandcamp", { was: "anmelden", keks: $("#bc-keks").value })) { $("#bc-keks").value = ""; bcWarLaeuft = true; setTimeout(() => bcLaden(true), 800); } };
+$("#bc-pl-holen").onclick = async () => { await tu("/api/bandcamp", { was: "playlists" }); bcWarLaeuft = true; setTimeout(() => bcLaden(false), 800); };
 $("#bc-neu").onclick = async () => { await tu("/api/bandcamp", { was: "neu" }); bcWarLaeuft = true; setTimeout(() => bcLaden(false), 800); };
 $("#bc-weiter").onclick = async () => { await tu("/api/bandcamp", { was: "weiter" }); setTimeout(() => bcLaden(false), 800); };
 $("#bc-leeren").onclick = function () { doppelt(this, "Nochmal tippen = leeren", async () => { await tu("/api/bandcamp", { was: "leeren" }); bcLaden(true); }); };

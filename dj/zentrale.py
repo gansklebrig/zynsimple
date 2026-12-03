@@ -1016,6 +1016,13 @@ def bandcamp_stand(mit_sammlung=False):
         alben = _bibliothek_alben()
         d["sammlung"] = bc.sammlung(alben)
         d["playlists"] = bc.playlists(alben)
+        if d["konto"].get("angemeldet") and d["sammlung"].get("geholt") and not d["playlists"].get("geholt") \
+                and not d["arbeitet"] and not _bc_pl.get("auto"):
+            _bc_pl["auto"] = True                       # noch nie geholt: einmal von selbst (danach über den Knopf)
+            try:
+                _bc_kette("playlists")
+            except ValueError:
+                pass
         if time.time() - _bc_pl["t"] > 60:            # vorgemerkte Playlists nachziehen (höchstens einmal pro Minute)
             _bc_pl["t"] = time.time()
             try:
@@ -1040,6 +1047,9 @@ def bandcamp_befehl(d):
     if was == "neu":
         _bc_kette("sammlung")
         return "Sammlung wird neu geholt …"
+    if was == "playlists":
+        _bc_kette("playlists")
+        return "Deine Bandcamp-Playlists werden geholt …"
     if was == "format":
         bc.format_merken(str(d.get("format", "")))
         return "✓ Format gemerkt"
