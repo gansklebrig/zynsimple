@@ -430,6 +430,14 @@ def dauertest_befehl(was, stunden=6, minuten=5, nur=None):
             nur = [x for x in nur.split(",") if x.strip()]
         nur = [str(x).strip() for x in (nur or []) if str(x).strip() and str(x).strip() != "alle"] or None
         return dt.start(stunden, minuten, nur)
+    if was == "abendprobe":
+        # 🌙 Abendprobe: eine halbe Stunde nur das Mischpult, alle 3 Minuten beendet und neu gestartet
+        text = dt.start(ABENDPROBE["stunden"], ABENDPROBE["minuten"], list(ABENDPROBE["nur"]))
+        return ("🌙 Abendprobe läuft: 30 Minuten nur das Mischpult, alle 3 Minuten neu gestartet"
+                if str(text).startswith("Stresstest läuft") else text)
     if was == "stopp":
         return dt.stopp()
     raise ValueError("Unbekannter Befehl")
+
+
+ABENDPROBE = {"stunden": 0.5, "minuten": 3, "nur": ("zynthian",)}

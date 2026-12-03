@@ -504,7 +504,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
             <label><input type="checkbox" value="tekk" checked> Tekk-Maschine</label>
             <label><input type="checkbox" value="bardhero" checked> Bard Hero</label>
           </div>
-          <div class="reihe" style="margin-top:8px"><button class="haupt" id="dt-start">▶ Dauertest starten</button></div>
+          <div class="reihe" style="margin-top:8px"><button class="haupt" id="dt-start">▶ Dauertest starten</button>
+            <button id="dt-abend" title="Eine halbe Stunde nur das Mischpult: alle 3 Minuten beendet und neu gestartet, dazwischen Töne und wahllose Tasten">🌙 Abendprobe Mischpult (30 min)</button></div>
           <div class="reihe" style="margin-top:10px"><button class="gefahr" id="dt-stopp" hidden>■ Dauertest beenden</button></div>
           <p class="klein">Wechselt reihum durch alle Programme, drückt wahllos Tasten (auch mehrere zusammen und Tasten + Regler), spielt Musik und misst
             Wechselzeit, Aussetzer, Wärme und Speicher. Nichts wird gelöscht, nichts aktualisiert, deine Einstellungen kommen danach zurück.
@@ -1746,6 +1747,7 @@ $("#dt-start").onclick = async () => {
   await tu("/api/dauertest", { was: "start", stunden: +$("#dt-std").value, minuten: +$("#dt-min").value, nur: alle ? "alle" : an.join(",") });
   setTimeout(stabilLaden, 1500);
 };
+$("#dt-abend").onclick = async () => { await tu("/api/dauertest", { was: "abendprobe" }); setTimeout(stabilLaden, 1500); };
 $("#dt-stopp").onclick = async () => { await tu("/api/dauertest", { was: "stopp" }); setTimeout(stabilLaden, 1500); };
 
 // ---- Start

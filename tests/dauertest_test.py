@@ -285,5 +285,238 @@ txt = dt.app_berichte(time.time() - 60)
 pruef("Fehlerbericht der Tekk-Maschine steht im Dauertest-Bericht", "tekkmaschine/absturz-1.txt (hochgeladen)" in txt and "abgestürzt" in txt)
 pruef("ältere Berichte bleiben draußen", dt.app_berichte(time.time() + 60) == "")
 
+# ---- 9) Kontext zu jedem Fehler: letzte Aktionen, Prüfung, Prozesse, Wache, haenger.log, Mixxx-Bericht ----
+import ctypes  # noqa: E402
+import struct  # noqa: E402
+spec2 = importlib.util.spec_from_file_location("dauertest2", os.path.join(HIER, "dj", "dauertest.py"))
+dt = importlib.util.module_from_spec(spec2)            # frisch geladen: ohne die Attrappen von oben
+spec2.loader.exec_module(dt)
+dt.time.sleep = lambda s: None
+w = Welt()
+w.result = "success"
+dt.aktiv = lambda d: d in w.an
+dt.wechseln = w.wechseln
+dt.ergebnis = lambda d: w.result
+dt.messen = lambda: {"last": 0.6, "temp": 34.0, "frei": 7300}
+dt.http = lambda url, daten=None, zeit=6: {}
+dt.an_helfer = lambda text: None
+dt.kennt_dauertest = lambda ziel: ziel == "dj"
+dt.journal = lambda dienst, von, bis, n=25: [f"{dienst}: letzte Zeile aus dem Journal"]
+dt.dienst_zustand = lambda d: "ActiveState=active · SubState=running"
+cg = os.path.join(tmp, "cgroup")
+os.makedirs(os.path.join(cg, "zynthian.service"))
+with open(os.path.join(cg, "zynthian.service", "cgroup.procs"), "w") as f:
+    f.write(f"{os.getpid()}\n")
+dt.CGROUP = cg
+pr = dt.prozesse("zynthian", warten=0.01)
+pruef("Prozesse eines Dienstes: Zustand, CPU, Speicher, Fäden", len(pr) == 1 and pr[0]["pid"] == os.getpid()
+      and pr[0]["zustand"] in "RSD" and "mb" in pr[0] and pr[0].get("faeden", 0) >= 1)
+pruef("Prozesse: Dienst ohne cgroup → leer, keine Ausnahme", dt.prozesse("gibt-es-nicht", warten=0.01) == [])
+os.makedirs(dt.DATEN, exist_ok=True)
+dt.HAENGER = os.path.join(dt.DATEN, "haenger.log")
+with open(dt.WACHE, "w", encoding="utf-8") as f:
+    for i in range(0, 400, 10):
+        f.write(time.strftime("%F %T", time.localtime(w.t + i)) + f" strom=0x0 last=0.5 aussetzer=0 aktiv=[zynthian] top: python3 0.3% 137MB #{i}\n")
+with open(dt.HAENGER, "w", encoding="utf-8") as f:
+    f.write(time.strftime("%F %T", time.localtime(w.t - 9000)) + " alt: hing in screen.tick\n")
+    f.write(time.strftime("%F %T", time.localtime(w.t + 60)) + " Oberfläche stand 7 s – hing in zynthian_gui.start\n")
+    f.write('  File "zynthian_gui.py", line 1, in start\n')
+fenster = dt.zeilen_im_fenster(dt.HAENGER, w.t, w.t + 300)
+pruef("haenger.log: nur Zeilen im Zeitfenster, Aufrufliste gehört dazu", len(fenster) == 2 and "zynthian_gui.start" in fenster[0])
+pruef("fehlende Datei → None", dt.zeilen_im_fenster(os.path.join(tmp, "fehlt.log"), 0, 1) is None)
+
+# „gestartet, aber nicht bedienbar“: woran es scheiterte, steht im Bericht
+w.an = set()
+dt.bereit = lambda ziel: False
+dt.bereit_pruefen = lambda ziel: (False, ["Handy-Seite http://127.0.0.1:8090/api/state: keine Antwort nach 3.0 s (timed out)",
+                                          "Port 8090 zu (Connection refused)"])
+dt.notiere("Taste F2 (0.3 s)")
+e = dt.abschnitt(dt.PROGRAMME[0], 20, schlaf=w.schlaf, uhr=w.uhr)
+k = "\n".join(e["kontext"][0]) if e.get("kontext") else ""
+pruef("nicht bedienbar: Meldung nennt die gescheiterte Prüfung", e.get("fehler") and "nicht bedienbar" in e["meldung"]
+      and "Port 8090 zu" in e["meldung"])
+pruef("Kontext: letzte Aktionen mit Zeit (Wechsel zum Mischpult)", "Letzte" in k and "Wechsel zu Mischpult" in k
+      and time.strftime("%H:%M:%S", time.localtime(e["beginn"])) in k)
+pruef("Kontext: Bedienbar-Prüfung mit Port-Antworten", "Bedienbar-Prüfung" in k and "Connection refused" in k and "/api/state" in k)
+pruef("Kontext: Prozesse mit CPU und Zustand", "Prozesse von zynthian" in k and "CPU" in k and "Zustand" in k)
+pruef("Kontext: Wache-Zeilen im Zeitfenster, Speicher/Last", "Wache " in k and "python3 0.3%" in k and "frei 7300 MB" in k)
+pruef("Kontext: haenger.log des Mischpults, nur passende Zeilen", "zynthian_gui.start" in k and "alt: hing" not in k)
+pruef("Kontext: journalctl des Dienstes", "journalctl -u zynthian" in k and "letzte Zeile aus dem Journal" in k)
+ber = dt.bericht([e], e["beginn"], e["ende"], "Zeit um")
+pruef("Bericht: Abschnitt „Fehler im Einzelnen“ mit dem Kontext", "Fehler im Einzelnen" in ber and "Port 8090 zu" in ber
+      and "[Mischpult]" in ber)
+
+# Mixxx-Absturz: Kontext zur Absturzzeit und Verweis auf den passenden Absturzbericht
+dt.bereit = lambda ziel: True
+dt.MIXXX_ABSTUERZE = os.path.join(tmp, "mixxx-abstuerze-2")
+open(dt.MIXXX_ABSTUERZE, "w").close()
+os.makedirs(dt.DIAG, exist_ok=True)
+w.an = set()
+
+
+def schlaf_mixxx(s):
+    Welt.schlaf(w, s)
+    if not getattr(w, "_m2", False) and "zynsimple-dj" in w.an and w.t > w.gestartet["zynsimple-dj"] + 40:
+        w._m2 = w.t
+        with open(dt.MIXXX_ABSTUERZE, "a") as f:
+            f.write(f"{w.t:.0f} 139\n")
+        open(os.path.join(dt.DIAG, "mixxx-absturz-" + time.strftime("%Y-%m-%d_%H%M%S", time.localtime(w.t + 3)) + ".txt"), "w").close()
+        open(os.path.join(dt.DIAG, "mixxx-absturz-" + time.strftime("%Y-%m-%d_%H%M%S", time.localtime(w.t - 4000)) + ".txt"), "w").close()
+
+
+e = dt.abschnitt(dt.PROGRAMME[1], 120, schlaf=schlaf_mixxx, uhr=w.uhr)
+k = "\n".join(e["kontext"][0]) if e.get("kontext") else ""
+pruef("Mixxx-Absturz: Kontext mit Absturzzeit und den Tasten davor", e.get("fehler") and "Mixxx abgestürzt" in k
+      and time.strftime("%H:%M:%S", time.localtime(w._m2)) in k and "Taste" in k)
+pruef("Mixxx-Absturz: verweist auf den passenden Absturzbericht",
+      "mixxx-absturz-" + time.strftime("%Y-%m-%d_%H%M%S", time.localtime(w._m2 + 3)) + ".txt" in k)
+akt = dt.letzte_aktionen(w._m2)
+pruef("höchstens 20 letzte Aktionen, keine nach dem Absturz", len(akt) == 20 and all(t <= w._m2 + 1 for t, _ in akt))
+
+# ---- 10) Töne im Mischpult über einen eigenen ALSA-Sequencer-Anschluss ----
+ev = dt.seq_ereignis(0x90, 60, 90, 3)
+pruef("Sequencer-Ereignis: 28 Bytes, Note an, direkt an alle Abonnenten",
+      len(ev) == 28 and ev[0] == dt.SEQ_NOTEON and ev[3] == 253 and ev[13] == 3 and ev[14:16] == bytes([254, 253])
+      and ev[16:19] == bytes([0, 60, 90]))
+ev = dt.seq_ereignis(0xB3, 123, 0, 0)
+pruef("Sequencer-Ereignis: Regler (CC 123 auf Kanal 4)", ev[0] == dt.SEQ_CONTROLLER and ev[16] == 3
+      and struct.unpack("<Ii", ev[20:28]) == (123, 0))
+PROC = """Client info
+  cur  clients : 5
+
+Client   0 : "System" [Kernel]
+  Port   0 : "Timer" (Rwe-)
+  Port   1 : "Announce" (R-e-)
+    Connecting To: 128:0
+Client  14 : "Midi Through" [Kernel]
+  Port   0 : "Midi Through Port-0" (RWe-)
+Client  32 : "f_midi" [Kernel]
+  Port   0 : "f_midi" (RWeX)
+Client  36 : "Virtual Raw MIDI 4-0" [Kernel]
+  Port   0 : "VirMIDI 4-0" (RWeX)
+    Connecting To: 128:0
+    Connected From: 128:0
+Client 128 : "a2j" [User UMP 1.0]
+  Port   0 : "a2j" (-We-)
+    Connected From: 0:1, 36:0
+Client 140 : "Dauertest" [User]
+  Port   0 : "Noten" (R-e-)
+"""
+pc = os.path.join(tmp, "seq-clients")
+open(pc, "w").write(PROC)
+cl = dt.seq_clients(pc)
+pruef("/proc/asound/seq/clients gelesen", sorted(cl) == [0, 14, 32, 36, 128, 140] and cl[36]["ports"][0]["zu"] == [(128, 0)]
+      and cl[128]["name"] == "a2j")
+da, vor = dt.seq_ziele(cl, 140, 0)
+pruef("niemand abonniert → selbst mit VirMIDI verbinden (nie f_midi)", da == [] and vor == ("Virtual Raw MIDI 4-0", 36, 0))
+open(pc, "w").write(PROC.rstrip("\n") + "\n    Connecting To: 128:0\n")
+da, vor = dt.seq_ziele(dt.seq_clients(pc), 140, 0)
+pruef("a2jmidid hat den Anschluss abonniert → nichts weiter verbinden", da == [("a2j", 128, 0)] and vor is None)
+ohne = "\n".join(z for z in PROC.splitlines() if "Virtual" not in z and "VirMIDI" not in z)
+open(pc, "w").write(ohne)
+pruef("ohne VirMIDI → Midi Through", dt.seq_ziele(dt.seq_clients(pc), 140, 0)[1] == ("Midi Through", 14, 0))
+open(pc, "w").write('Client  32 : "f_midi" [Kernel]\n  Port   0 : "f_midi" (RWeX)\n')
+pruef("nur f_midi da → kein Ziel", dt.seq_ziele(dt.seq_clients(pc), 140, 0) == ([], None))
+pruef("Sequencer nicht geladen → None", dt.seq_clients(os.path.join(tmp, "keine-datei")) is None)
+
+
+class LibAttrappe:
+    """libasound zum Mitschreiben: was der Dauertest aufruft und welche Ereignisse er sendet."""
+    def __init__(self, oeffnen=0):
+        self.aufrufe, self.ereignisse, self._oeffnen = [], [], oeffnen
+        self.snd_strerror = lambda r: b"Keine Berechtigung"
+
+    def snd_seq_open(self, ref, name, art, modus):
+        self.aufrufe.append(("open", name, art, modus))
+        if self._oeffnen == 0:
+            ref._obj.value = 4711
+        return self._oeffnen
+
+    def snd_seq_set_client_name(self, h, name):
+        self.aufrufe.append(("name", name))
+
+    def snd_seq_create_simple_port(self, h, name, caps, typ):
+        self.aufrufe.append(("port", name, caps, typ))
+        return 0
+
+    def snd_seq_client_id(self, h):
+        return 140
+
+    def snd_seq_connect_to(self, h, port, c, p):
+        self.aufrufe.append(("verbinden", port, c, p))
+        return 0
+
+    def snd_seq_event_output_direct(self, h, ev):
+        self.ereignisse.append(bytes(ctypes.string_at(ev, 28)))
+        return 28
+
+    def snd_seq_close(self, h):
+        self.aufrufe.append(("zu",))
+
+
+open(pc, "w").write(PROC)
+dt.SEQ_CLIENTS = pc
+lib = LibAttrappe()
+sa = dt.SeqAnschluss(lib=lib, warten=0)
+pruef("Sequencer: Ausgang „Noten“ lesbar und abonnierbar, Client „Dauertest“",
+      ("name", b"Dauertest") in lib.aufrufe and ("port", b"Noten", 1 | 32, 2 | (1 << 20)) in lib.aufrufe
+      and lib.aufrufe[0] == ("open", b"default", 1, 1))
+pruef("Sequencer: ohne Abonnenten selbst mit VirMIDI verbunden", ("verbinden", 0, 36, 0) in lib.aufrufe and "Virtual Raw MIDI 4-0 (36:0, selbst verbunden)" in sa.weg)
+dt.time.sleep = lambda s: None
+n = dt.Noten(seq_fabrik=lambda: dt.SeqAnschluss(lib=lib, warten=0))
+for _ in range(5):
+    n.naechster()
+n.aus()
+an = [x for x in lib.ereignisse if x[0] == dt.SEQ_NOTEON]
+aus_ = [x for x in lib.ereignisse if x[0] == dt.SEQ_NOTEOFF]
+pruef("Noten über den Sequencer: 5 Töne, jeder wieder aus, am Ende „alle Noten aus“, Anschluss zu",
+      n.zahl == 5 and len(an) == 5 and len(aus_) == 5 and lib.ereignisse[-1][0] == dt.SEQ_CONTROLLER
+      and lib.aufrufe[-1] == ("zu",) and "Virtual Raw MIDI" in n.weg)
+lib2 = LibAttrappe(oeffnen=-13)
+try:
+    dt.SeqAnschluss(lib=lib2, warten=0)
+    _ok = False
+except OSError as x:
+    _ok = "Keine Berechtigung" in str(x)
+pruef("Sequencer lässt sich nicht öffnen → klare Meldung", _ok)
+open(pc, "w").write('Client  32 : "f_midi" [Kernel]\n  Port   0 : "f_midi" (RWeX)\n')
+lib3 = LibAttrappe()
+try:
+    dt.SeqAnschluss(lib=lib3, warten=0)
+    _ok = False
+except OSError as x:
+    _ok = "niemand hört" in str(x) and ("zu",) in lib3.aufrufe and not any(a[0] == "verbinden" for a in lib3.aufrufe)
+pruef("niemand hört zu → nicht senden, Anschluss wieder zu (nie an f_midi)", _ok)
+
+
+def kaputt():
+    raise OSError("snd_seq_open: No such file or directory")
+
+
+n = dt.Noten(seq_fabrik=kaputt)
+n.naechster()
+n.aus()
+pruef("Rückfall aufs alte Verhalten (Gerät direkt), Grund nennt beide Wege",
+      (n.zahl == 0 and "Sequencer: snd_seq_open" in n.grund) or (n.zahl == 1 and n.weg.startswith("/dev/snd/")))
+
+# Mischpult-Abschnitt nennt den Weg der Töne
+w = Welt()
+dt.aktiv = lambda d: d in w.an
+dt.wechseln = w.wechseln
+dt.Noten = lambda: type("N", (), {"zahl": 3, "weg": "ALSA-Sequencer 140:0 → a2j (128:0)", "grund": "",
+                                  "naechster": lambda s: None, "aus": lambda s: None})()
+e = dt.abschnitt(dt.PROGRAMME[0], 20, schlaf=w.schlaf, uhr=w.uhr)
+pruef("Bericht: Töne mit Weg („über ALSA-Sequencer … a2j“)", "3 Töne gespielt über ALSA-Sequencer 140:0 → a2j" in e["aktion"])
+
+# ---- 11) 🌙 Abendprobe: nur das Mischpult, 3-Minuten-Abschnitte, eine halbe Stunde ----
+_ab = []
+_ze.dauertest = lambda: type("D", (), {"start": staticmethod(lambda s_, m_, n_: _ab.append((s_, m_, n_)) or "Stresstest läuft: …")})
+_t = _ze.dauertest_befehl("abendprobe")
+pruef("Abendprobe startet 0,5 h nur Mischpult mit 3-Minuten-Abschnitten", _ab == [(0.5, 3, ["zynthian"])] and "Abendprobe" in _t)
+_html = open(os.path.join(HIER, "dj", "www", "zentrale.html"), encoding="utf-8").read()
+pruef("Zentrale: Knopf „🌙 Abendprobe Mischpult (30 min)“ auf der Seite Stabilität",
+      "🌙 Abendprobe Mischpult (30 min)" in _html and 'was: "abendprobe"' in _html
+      and _html.index("dt-abend") > _html.index('id="s-stabil"'))
+
 print("Dauertest-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

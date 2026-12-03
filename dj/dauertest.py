@@ -7,6 +7,11 @@ Bard Hero), bleibt in jedem ein paar Minuten, lässt dort etwas klingen und drü
 gestartet und beobachtet), und schreibt mit: wie lange jeder Wechsel dauerte, ob ein Programm abgestürzt ist oder hing, Ton-Aussetzer,
 Last, Wärme, freier Speicher, Meldungen des Kernels (Unterspannung …).
 
+Zu jedem Fehler (Absturz, Hänger, „nicht bedienbar“, Mixxx-Absturz) steht im Bericht unter „Fehler im Einzelnen“, was
+davor geschah: die letzten 20 Aktionen des Tests mit Uhrzeit, welche Prüfung scheiterte und was die Ports antworteten,
+die Prozesse des Programms (Zustand, CPU, Speicher, worauf sie warten), Speicher/Last, die Zeilen der Wache und von
+haenger.log im Zeitfenster, das System-Protokoll des Dienstes und – im DJ-Pult – der passende Mixxx-Absturzbericht.
+
 Am Ende steht ein Bericht im Ordner „MUSIK gekauft/_Diagnose“ (wird wie alle Diagnosen hochgeladen,
 falls eingerichtet), und das Mischpult zeigt die Kurzfassung unter Einstellungen → System → Dauertest.
 
@@ -23,12 +28,16 @@ Aufruf:  dauertest.py start [--stunden 6] [--minuten 5]   startet losgelöst (ei
          dauertest.py stand                               JSON: läuft?, wo gerade, letztes Ergebnis
          dauertest.py lauf …                              der eigentliche Lauf (ruft „start“ auf)
 """
+import collections
+import ctypes
+import ctypes.util
 import json
 import os
 import random
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -185,24 +194,65 @@ def wechseln(ziel):
 
 def bereit(ziel):
     """Ist das Programm nicht nur gestartet, sondern bedienbar? (soweit sich das von außen sagen lässt)"""
-    if ziel == "zynthian":          # die Handy-Seite des Mischpults antwortet erst, wenn die Oberfläche steht
-        return http(f"http://127.0.0.1:{web_port()}/api/state", zeit=3) is not None \
-            or http(f"http://127.0.0.1:{web_port()}/", zeit=3) is not None or _port_offen(web_port())
-    if ziel == "dj":
-        r = _lauf(["pgrep", "-x", "mixxx"], 3)
-        return bool(r) and r.returncode == 0 and _port_offen(web_port())
-    if ziel == "imres":
-        j = http("http://127.0.0.1:8790/zyn/status", zeit=3)
-        return bool(j) and j.get("modus") == "imres" and bool(j.get("seite"))
-    return True
+    return bereit_pruefen(ziel)[0]
 
 
-def _port_offen(port):
+def _http_probe(url, zeit=3):
+    """Fragt eine Seite ab und sagt, was dabei herauskam: (Antwort oder None, Text für den Bericht)."""
+    t0 = time.monotonic()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url), timeout=zeit) as r:
+            roh = r.read()
+            try:
+                j = json.loads(roh or b"{}")
+            except ValueError:
+                j = {}
+            return (j if isinstance(j, dict) else {}), f"Antwort {r.status} nach {time.monotonic() - t0:.1f} s"
+    except Exception as x:
+        grund = getattr(x, "reason", None) or x
+        return None, f"keine Antwort nach {time.monotonic() - t0:.1f} s ({str(grund)[:80]})"
+
+
+def _port_text(port):
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=2):
-            return True
-    except OSError:
-        return False
+            return True, f"Port {port} offen"
+    except OSError as x:
+        return False, f"Port {port} zu ({x.strerror or x})"
+
+
+def bereit_pruefen(ziel):
+    """Wie bereit(), aber mit Begründung: (bedienbar?, [was genau geprüft wurde und was herauskam]).
+    Steht im Bericht, wenn ein Programm zwar läuft, aber nicht bedienbar wurde."""
+    texte = []
+    if ziel == "zynthian":          # die Handy-Seite des Mischpults antwortet erst, wenn die Oberfläche steht
+        basis = f"http://127.0.0.1:{web_port()}"
+        j, t = _http_probe(basis + "/api/state")
+        texte.append(f"Handy-Seite {basis}/api/state: {t}")
+        if j is not None:
+            return True, texte
+        j, t = _http_probe(basis + "/")
+        texte.append(f"Handy-Seite {basis}/: {t}")
+        if j is not None:
+            return True, texte
+        ok, t = _port_text(web_port())
+        texte.append(t)
+        return ok, texte
+    if ziel == "dj":
+        r = _lauf(["pgrep", "-x", "mixxx"], 3)
+        mixxx = bool(r) and r.returncode == 0
+        texte.append("Mixxx läuft" + (f" (PID {r.stdout.split()[0]})" if mixxx and r.stdout.split() else "") if mixxx
+                     else "Mixxx läuft nicht (pgrep fand nichts)")
+        ok, t = _port_text(web_port())
+        texte.append(t + " (Handy-Seite des DJ-Pults)")
+        return mixxx and ok, texte
+    if ziel == "imres":
+        j, t = _http_probe("http://127.0.0.1:8790/zyn/status")
+        texte.append(f"Brücke /zyn/status: {t}")
+        if j is not None:
+            texte.append(f"Modus „{j.get('modus')}“, Seite „{j.get('seite') or '–'}“ (gebraucht: Modus imres und eine Seite)")
+        return bool(j) and j.get("modus") == "imres" and bool(j.get("seite")), texte
+    return True, texte
 
 
 def messen():
@@ -250,6 +300,191 @@ def wache_auswerten(von, bis, pfad=None):
     except OSError:
         pass
     return aus, kernel
+
+
+# ---------------------------------------------------------------------------------------------
+# Kontext zu jedem Fehler: was der Test zuletzt tat, was die Programme und die Wache dazu schrieben
+# ---------------------------------------------------------------------------------------------
+AKTIONEN = collections.deque(maxlen=4000)    # (zeit, text) – jede Taste, jeder Ton, jeder Wechsel des Tests
+_UHR = [time.time]                           # abschnitt() stellt hier seine Uhr ein (in den Tests eine falsche)
+HAENGER = os.environ.get("ZS_DT_HAENGER", os.path.join(DATEN, "haenger.log"))
+CGROUP = os.environ.get("ZS_DT_CGROUP", "/sys/fs/cgroup/system.slice")
+KONTEXT_AKTIONEN = 20
+
+
+def notiere(text):
+    """Eine Aktion des Tests merken – sie steht im Bericht, falls kurz danach etwas schiefgeht."""
+    try:
+        AKTIONEN.append((_UHR[0](), str(text)[:140]))
+    except Exception:
+        pass
+
+
+def letzte_aktionen(bis, n=KONTEXT_AKTIONEN):
+    return [x for x in list(AKTIONEN) if x[0] <= bis + 1][-n:]
+
+
+def _zeit(t):
+    return time.strftime("%H:%M:%S", time.localtime(t))
+
+
+def zeilen_im_fenster(pfad, von, bis, n=12):
+    """Die letzten n Zeilen einer Protokolldatei, deren Zeitstempel („JJJJ-MM-TT hh:mm:ss“ am Anfang) zwischen von und
+    bis liegt; Zeilen ohne eigene Zeit (Aufrufliste, KERNEL …) gehören zur Zeile davor."""
+    erg = []
+    try:
+        with open(pfad, encoding="utf-8", errors="replace") as f:
+            drin = False
+            for z in f:
+                m = re.match(r"\[?(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d)", z)
+                if m:
+                    try:
+                        t = time.mktime(time.strptime(m.group(1).replace("T", " "), "%Y-%m-%d %H:%M:%S"))
+                        drin = von <= t <= bis
+                    except ValueError:
+                        pass
+                if drin and z.strip():
+                    erg.append(z.rstrip()[:220])
+    except OSError:
+        return None
+    return erg[-n:]
+
+
+def prozesse(dienst, warten=0.5):
+    """Was tun die Prozesse eines Dienstes gerade? Zustand (R läuft, S schläft, D wartet aufs Gerät), Rechenzeit über
+    eine halbe Sekunde, Speicher und worauf der Kern sie warten lässt (wchan). Kostet nur ein paar Dateizugriffe."""
+    pids = []
+    try:
+        with open(os.path.join(CGROUP, dienst + ".service", "cgroup.procs")) as f:
+            pids = [int(x) for x in f.read().split()]
+    except (OSError, ValueError):
+        r = _lauf(["systemctl", "show", "-p", "MainPID", "--value", dienst], 4)
+        try:
+            pids = [int(r.stdout.strip())] if r and int(r.stdout.strip()) > 0 else []
+        except (ValueError, AttributeError):
+            pids = []
+
+    def zeit_von(pid):
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                teile = f.read().rsplit(")", 1)[1].split()
+            return int(teile[11]) + int(teile[12]), teile[0]
+        except (OSError, IndexError, ValueError):
+            return None, "?"
+    vorher = {p: zeit_von(p)[0] for p in pids[:40]}
+    if vorher:
+        time.sleep(warten)
+    takt = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+    erg = []
+    for pid, v in vorher.items():
+        n, zustand = zeit_von(pid)
+        if n is None:
+            continue
+        info = {"pid": pid, "zustand": zustand, "cpu": round(100.0 * (n - (v or n)) / takt / max(warten, 0.01), 1)}
+        try:
+            with open(f"/proc/{pid}/comm") as f:
+                info["name"] = f.read().strip()
+        except OSError:
+            info["name"] = "?"
+        try:
+            with open(f"/proc/{pid}/status") as f:
+                for z in f:
+                    if z.startswith("VmRSS:"):
+                        info["mb"] = int(z.split()[1]) // 1024
+                    elif z.startswith("Threads:"):
+                        info["faeden"] = int(z.split()[1])
+        except (OSError, ValueError):
+            pass
+        try:
+            with open(f"/proc/{pid}/wchan") as f:
+                info["wartet"] = f.read().strip()
+        except OSError:
+            pass
+        erg.append(info)
+    erg.sort(key=lambda x: (-x["cpu"], -x.get("mb", 0)))
+    return erg
+
+
+def dienst_zustand(dienst):
+    r = _lauf(["systemctl", "show", "-p", "ActiveState,SubState,Result,ExecMainStatus,NRestarts", dienst], 4)
+    if not r or not getattr(r, "stdout", ""):
+        return ""
+    return " · ".join(z.strip() for z in r.stdout.splitlines() if z.strip())
+
+
+def journal(dienst, von, bis, n=25):
+    """Zeilen aus dem System-Protokoll des Dienstes im Zeitfenster (None, wenn journalctl fehlt)."""
+    if not shutil.which("journalctl"):
+        return None
+    r = _lauf(["journalctl", "-u", dienst, "--since", f"@{int(von)}", "--until", f"@{int(bis) + 1}", "--no-pager", "-q",
+               "-o", "short-iso", "-n", str(n)], 8)
+    if not r or getattr(r, "returncode", 1) != 0:
+        return None
+    return [z[:220] for z in r.stdout.splitlines() if z.strip()][-n:]
+
+
+def mixxx_bericht(t, fenster=120):
+    """Der Absturzbericht von Mixxx (mixxx-absturz-JJJJ-MM-TT_hhmmss.txt im Diagnose-Ordner), der zu dieser Zeit passt."""
+    beste = None
+    try:
+        namen = os.listdir(DIAG)
+    except OSError:
+        return ""
+    for n in namen:
+        m = re.match(r"mixxx-absturz-(\d{4}-\d\d-\d\d_\d{6})\.txt$", n)
+        if not m:
+            continue
+        try:
+            d = abs(time.mktime(time.strptime(m.group(1), "%Y-%m-%d_%H%M%S")) - t)
+        except ValueError:
+            continue
+        if d <= fenster and (beste is None or d < beste[0]):
+            beste = (d, n)
+    return beste[1] if beste else ""
+
+
+def kontext(ziel, dienst, meldung, t, von, pruefung=None, mit_prozessen=True):
+    """Alles, was zu einem Fehler im Bericht stehen soll: letzte Aktionen, Prüfung, Prozesse, Speicher/Last, Wache,
+    Protokolle des Programms. → Liste von Zeilen (schon eingerückt)."""
+    z = [f"  {_zeit(t)}  {meldung}"]
+    akt = letzte_aktionen(t)
+    z.append(f"    Letzte {len(akt)} Aktionen des Tests:" if akt else "    Letzte Aktionen des Tests: keine")
+    z += [f"      {_zeit(a)}  {txt}" for a, txt in akt]
+    if pruefung:
+        z.append("    Bedienbar-Prüfung:")
+        z += [f"      {x}" for x in pruefung]
+    zst = dienst_zustand(dienst)
+    if zst:
+        z.append(f"    Dienst {dienst}: {zst}")
+    if mit_prozessen:
+        pr = prozesse(dienst)
+        if pr:
+            z.append(f"    Prozesse von {dienst} (Rechenzeit über ½ s):")
+            for p in pr[:6]:
+                z.append(f"      {p['pid']:>7} {p['name'][:16]:16s} Zustand {p['zustand']}  CPU {p['cpu']:5.1f} %  "
+                         f"{p.get('mb', '?')} MB  {p.get('faeden', '?')} Fäden" + (f"  wartet in {p['wartet']}" if p.get("wartet") not in (None, "", "0") else ""))
+        elif aktiv(dienst):
+            z.append(f"    Prozesse von {dienst}: nicht lesbar")
+        else:
+            z.append(f"    Prozesse von {dienst}: keiner läuft")
+    m = messen()
+    z.append(f"    Gerät jetzt: Last {m.get('last', '?')} · frei {m.get('frei', '?')} MB · {m.get('temp', '?')} °C")
+    w = zeilen_im_fenster(WACHE, von - 30, t + 15, 8)
+    if w is not None:
+        z.append(f"    Wache {_zeit(von - 30)}–{_zeit(t + 15)}:" + ("" if w else " nichts"))
+        z += [f"      {x}" for x in w]
+    if ziel == "zynthian":
+        h = zeilen_im_fenster(HAENGER, von - 60, t + 15, 15)
+        z.append("    haenger.log (Mischpult): " + ("gibt es nicht" if h is None else "nichts im Zeitfenster" if not h else ""))
+        z += [f"      {x}" for x in h or []]
+    if ziel == "dj":
+        n = mixxx_bericht(t)
+        z.append("    Mixxx-Absturzbericht: " + (n + " (im Diagnose-Ordner)" if n else "keiner zu dieser Zeit"))
+    j = journal(dienst, von - 30, t + 15)
+    if j is not None:
+        z.append(f"    journalctl -u {dienst}:" + ("" if j else " nichts im Zeitfenster"))
+        z += [f"      {x}" for x in j]
+    return z
 
 
 # ---------------------------------------------------------------------------------------------
@@ -414,11 +649,16 @@ def bb_zufall():
     if r < 0.6:
         name = random.choice(BB_TASTEN)
         art = "kurz" if name in ("MENU", "BACK") else random.choice(["kurz", "kurz", "kurz", "mittel", "lang"])
+        notiere(f"Taste {name} ({art})")
         http("http://127.0.0.1:8790/zyn/taste", {"name": name, "art": art}, zeit=3)
     elif r < 0.7:
-        http("http://127.0.0.1:8790/zyn/taste", {"name": "ALT", "art": random.choice(["druck", "los"])}, zeit=3)
+        art = random.choice(["druck", "los"])
+        notiere(f"Taste ALT ({art})")
+        http("http://127.0.0.1:8790/zyn/taste", {"name": "ALT", "art": art}, zeit=3)
     else:
-        http("http://127.0.0.1:8790/zyn/dreh", {"nr": random.randrange(4), "d": random.choice([-5, -1, 1, 1, 3, 12])}, zeit=3)
+        nr, d = random.randrange(4), random.choice([-5, -1, 1, 1, 3, 12])
+        notiere(f"Regler {nr + 1} um {d:+d}")
+        http("http://127.0.0.1:8790/zyn/dreh", {"nr": nr, "d": d}, zeit=3)
 
 
 # Programme mit eigenem Tasten-Helfer (tasten.py → Socket): dieselben Meldungen, die der Helfer schickt.
@@ -463,21 +703,28 @@ def an_app(ziel, text):
 def app_zufall(ziel):
     if random.random() < 0.2:                   # mehrere Tasten zusammen (Hotkeys, Ebenen)
         namen = random.sample(APP_TASTEN, random.choice([2, 2, 3]))
+        notiere("Tasten zusammen: " + " + ".join(namen))
         for n in namen:
             an_app(ziel, f"T {n} 1 {time.monotonic():.6f}")
             time.sleep(random.choice([0.02, 0.1, 0.5]))
         if random.random() < 0.3:
-            an_app(ziel, f"D {random.randrange(4)} {random.choice([-3, 1, 2])}")
+            nr, d = random.randrange(4), random.choice([-3, 1, 2])
+            notiere(f"  dabei Regler {nr + 1} um {d:+d}")
+            an_app(ziel, f"D {nr} {d}")
         for n in reversed(namen):
             an_app(ziel, f"T {n} 0 {time.monotonic():.6f}")
         return
     if random.random() < 0.75:
         name = random.choice(APP_TASTEN)
+        dauer = random.choice([0.05, 0.05, 0.3, 1.0])
+        notiere(f"Taste {name} ({dauer:g} s)")
         an_app(ziel, f"T {name} 1 {time.monotonic():.6f}")
-        time.sleep(random.choice([0.05, 0.05, 0.3, 1.0]))
+        time.sleep(dauer)
         an_app(ziel, f"T {name} 0 {time.monotonic():.6f}")
     else:
-        an_app(ziel, f"D {random.randrange(4)} {random.choice([-5, -1, 1, 1, 3, 12])}")
+        nr, d = random.randrange(4), random.choice([-5, -1, 1, 1, 3, 12])
+        notiere(f"Regler {nr + 1} um {d:+d}")
+        an_app(ziel, f"D {nr} {d}")
 
 
 def dj_zufall():
@@ -486,22 +733,29 @@ def dj_zufall():
     erlaubt = [n for n in range(1, 21) if n not in (1, 9, 10, 13)]         # ohne MENU, REC, STOP, BACK
     if random.random() < 0.25:
         namen = random.sample(erlaubt, random.choice([2, 2, 3]))
+        notiere("Tasten zusammen: " + " + ".join(str(x) for x in namen))
         for nr in namen:
             an_helfer(f"T {nr} 1")
             time.sleep(random.choice([0.02, 0.1, 0.6]))
         if random.random() < 0.4:
             for _ in range(random.randint(1, 4)):
-                an_helfer(f"D {random.randint(1, 4)} {random.choice([-3, -1, 1, 2])}")
+                nr, d = random.randint(1, 4), random.choice([-3, -1, 1, 2])
+                notiere(f"  dabei Regler {nr} um {d:+d}")
+                an_helfer(f"D {nr} {d}")
         for nr in reversed(namen):
             an_helfer(f"T {nr} 0")
         return
     if random.random() < 0.7:
         nr = random.choice([n for n in range(1, 25) if n not in (1, 9, 13)])     # ohne MENU, REC, BACK
+        dauer = random.choice([0.05, 0.05, 0.3, 1.2])
+        notiere(f"Taste {nr} ({dauer:g} s)")
         an_helfer(f"T {nr} 1")
-        time.sleep(random.choice([0.05, 0.05, 0.3, 1.2]))
+        time.sleep(dauer)
         an_helfer(f"T {nr} 0")
     else:
-        an_mixxx(random.randint(1, 4), 64 + random.choice([-5, -1, 1, 1, 3, 12]))
+        nr, d = random.randint(1, 4), random.choice([-5, -1, 1, 1, 3, 12])
+        notiere(f"Regler {nr} um {d:+d}")
+        an_mixxx(nr, 64 + d)
 
 
 def dj_spielen(deck):
@@ -512,30 +766,190 @@ def dj_spielen(deck):
     if not titel:
         return "keine Titel in der Bibliothek"
     t = random.choice(titel)
+    notiere(f"Titel {t.get('id')} in Deck {'A' if deck == 1 else 'B'} laden")
     r = http(basis + "/api/bib/laden", {"id": t.get("id"), "deck": deck}, zeit=25)
     if r is None or r.get("fehler"):
         return "Laden ging nicht: " + str((r or {}).get("fehler") or "keine Antwort")
     time.sleep(4)
+    notiere(f"Deck {'A' if deck == 1 else 'B'} starten")
     an_mixxx(114, deck)
     return f"Deck {'A' if deck == 1 else 'B'} spielt „{str(t.get('title') or t.get('titel') or '?')[:40]}“"
 
 
 def buehne_spielen():
+    notiere("PLAY (Band spielt)")
     r = http("http://127.0.0.1:8790/zyn/taste", {"name": "PLAY", "art": "kurz"})
     return "PLAY gedrückt – die Band spielt" if r is not None else "PLAY ging nicht"
 
 
+# ALSA-Sequencer (libasound über ctypes, keine Zusatzpakete). Werte aus alsa/seq.h und alsa/seq_event.h.
+SEQ_OPEN_OUTPUT, SEQ_NONBLOCK = 1, 1
+SEQ_CAP_READ, SEQ_CAP_SUBS_READ = 1 << 0, 1 << 5
+SEQ_TYPE_MIDI_GENERIC, SEQ_TYPE_APPLICATION = 1 << 1, 1 << 20
+SEQ_NOTEON, SEQ_NOTEOFF, SEQ_CONTROLLER = 6, 7, 10
+SEQ_QUEUE_DIRECT, SEQ_ADR_SUBSCRIBERS, SEQ_ADR_UNKNOWN = 253, 254, 253
+SEQ_CLIENTS = os.environ.get("ZS_DT_SEQ_CLIENTS", "/proc/asound/seq/clients")
+SEQ_NAME = b"Dauertest"           # bewusst ohne „ZynSimple“: das Mischpult blendet eigene Anschlüsse in der Geräteliste aus
+
+
+def seq_ereignis(status, d1, d2, port):
+    """Ein MIDI-Befehl (status, d1, d2) als snd_seq_event_t (28 Bytes): direkt, an alle Abonnenten des Ports.
+    Aufbau: type flags tag queue | time (8) | source (client, port) | dest (client, port) | data (12)."""
+    art, kanal = status & 0xF0, status & 0x0F
+    if art == 0x90:
+        typ, daten = SEQ_NOTEON, struct.pack("<BBBBI4x", kanal, d1 & 0x7F, d2 & 0x7F, 0, 0)
+    elif art == 0x80:
+        typ, daten = SEQ_NOTEOFF, struct.pack("<BBBBI4x", kanal, d1 & 0x7F, d2 & 0x7F, 0, 0)
+    elif art == 0xB0:
+        typ, daten = SEQ_CONTROLLER, struct.pack("<B3xIi", kanal, d1 & 0x7F, d2 & 0x7F)
+    else:
+        raise ValueError(f"MIDI-Befehl {status:#x} wird nicht gebraucht")
+    return struct.pack("<BBBB8xBBBB", typ, 0, 0, SEQ_QUEUE_DIRECT, 0, port & 0xFF, SEQ_ADR_SUBSCRIBERS, SEQ_ADR_UNKNOWN) + daten
+
+
+def seq_clients(pfad=None):
+    """/proc/asound/seq/clients lesen → {client: {"name", "art", "ports": {port: {"name", "zu": [(c, p)], "von": [(c, p)]}}}}
+    (None, wenn die Datei fehlt – dann ist der Sequencer nicht geladen)."""
+    try:
+        with open(pfad or SEQ_CLIENTS, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return None
+    erg, cl, po = {}, None, None
+    for z in text.splitlines():
+        m = re.match(r'\s*Client\s+(\d+)\s*:\s*"([^"]*)"\s*\[([^\]]*)\]', z)
+        if m:
+            cl = erg.setdefault(int(m.group(1)), {"name": m.group(2), "art": m.group(3), "ports": {}})
+            po = None
+            continue
+        m = re.match(r'\s*Port\s+(\d+)\s*:\s*"([^"]*)"', z)
+        if m and cl is not None:
+            po = cl["ports"].setdefault(int(m.group(1)), {"name": m.group(2), "zu": [], "von": []})
+            continue
+        m = re.match(r"\s*(Connecting To|Connected From):\s*(.*)", z)
+        if m and po is not None:
+            ziele = [(int(a), int(b)) for a, b in re.findall(r"(\d+):(\d+)", m.group(2))]
+            po["zu" if m.group(1).startswith("Connecting") else "von"] += ziele
+    return erg
+
+
+def seq_ziele(clients, ich, port):
+    """Wohin gehen die Töne? Abonnenten unseres Ports (a2jmidid holt jeden neuen Anschluss von selbst nach JACK) –
+    sonst ein Vorschlag, wohin wir uns selbst verbinden: der virtuelle MIDI-Anschluss (sein Sequencer-Port ist
+    nie „belegt“, JACK liest ihn als Hardware-Eingang) oder Midi Through. Nie f_midi (USB zum Rechner)!
+    → (schon_verbunden: [(name, c, p)], vorschlag: (name, c, p) oder None)"""
+    if not clients:
+        return [], None
+    meins = ((clients.get(ich) or {}).get("ports") or {}).get(port) or {}
+    da = [((clients.get(c) or {}).get("name") or f"Client {c}", c, p) for c, p in meins.get("zu", [])]
+    if da:
+        return da, None
+    for muster in (r"Virtual Raw MIDI|VirMIDI", r"Midi Through"):
+        for c in sorted(clients):
+            if c != ich and re.search(muster, clients[c]["name"], re.I) and clients[c]["ports"]:
+                return [], (clients[c]["name"], c, min(clients[c]["ports"]))
+    return [], None
+
+
+class SeqAnschluss:
+    """Eigener ALSA-Sequencer-Client „Dauertest“ mit einem Ausgang „Noten“ – kann nie „belegt“ sein, anders als die
+    Geräte von snd-virmidi, die jackd (MIDI-Treiber „raw“) samt aller 16 Unteranschlüsse selbst öffnet."""
+
+    def __init__(self, lib=None, warten=1.5):
+        self.lib = lib or ctypes.CDLL(ctypes.util.find_library("asound") or "libasound.so.2")
+        self.h = ctypes.c_void_p()
+        self.port = -1
+        self.weg = ""
+        self.fehlgeschlagen = 0
+        L = self.lib
+        L.snd_strerror.restype = ctypes.c_char_p
+        r = L.snd_seq_open(ctypes.byref(self.h), b"default", SEQ_OPEN_OUTPUT, SEQ_NONBLOCK)
+        if r < 0:
+            raise OSError(f"snd_seq_open: {L.snd_strerror(r).decode(errors='replace')}")
+        try:
+            L.snd_seq_set_client_name(self.h, SEQ_NAME)
+            self.port = L.snd_seq_create_simple_port(self.h, b"Noten", SEQ_CAP_READ | SEQ_CAP_SUBS_READ,
+                                                     SEQ_TYPE_MIDI_GENERIC | SEQ_TYPE_APPLICATION)
+            if self.port < 0:
+                raise OSError(f"Port anlegen: {L.snd_strerror(self.port).decode(errors='replace')}")
+            self.client = L.snd_seq_client_id(self.h)
+            self._verbinden(warten)
+        except Exception:
+            self.schliessen()
+            raise
+
+    def _verbinden(self, warten):
+        da, vorschlag = [], None
+        t0 = time.monotonic()
+        while True:                                # a2jmidid braucht einen Augenblick, bis es den neuen Anschluss abonniert
+            cl = seq_clients()
+            da, vorschlag = seq_ziele(cl, self.client, self.port)
+            if da or cl is None or time.monotonic() - t0 >= warten:
+                break
+            time.sleep(0.25)
+        if da:
+            self.weg = f"ALSA-Sequencer {self.client}:{self.port} → " + ", ".join(f"{n} ({c}:{p})" for n, c, p in da)
+        elif vorschlag:
+            n, c, p = vorschlag
+            r = self.lib.snd_seq_connect_to(self.h, self.port, c, p)
+            if r < 0:
+                raise OSError(f"Verbinden mit {n}: {self.lib.snd_strerror(r).decode(errors='replace')}")
+            self.weg = f"ALSA-Sequencer {self.client}:{self.port} → {n} ({c}:{p}, selbst verbunden)"
+        elif cl is None:
+            self.weg = f"ALSA-Sequencer {self.client}:{self.port} (Verbindungen nicht lesbar)"
+        else:
+            raise OSError("niemand hört auf den Sequencer-Anschluss (kein a2jmidid, kein VirMIDI, kein Midi Through)")
+
+    def senden(self, status, d1, d2):
+        if not self.h:
+            return False
+        ev = ctypes.create_string_buffer(seq_ereignis(status, d1, d2, self.port), 28)
+        r = self.lib.snd_seq_event_output_direct(self.h, ev)
+        if r < 0:
+            self.fehlgeschlagen += 1
+        return r >= 0
+
+    def schliessen(self):
+        if self.h:
+            try:
+                self.lib.snd_seq_close(self.h)
+            except Exception:
+                pass
+            self.h = ctypes.c_void_p()
+
+
 class Noten:
-    """Spielt im Mischpult Töne über einen virtuellen MIDI-Anschluss (so, als wäre ein Keyboard angesteckt).
-    Ob sie ankommen, hängt davon ab, ob eine Spur auf MIDI hört – das Mischpult meldet in /run/zynsimple-spielt,
-    wenn Ton anliegt; daraus liest der Bericht „Ton kam an“."""
+    """Spielt im Mischpult Töne, so als wäre ein Keyboard angesteckt. Ob sie ankommen, hängt davon ab, ob eine Spur auf
+    MIDI hört – das Mischpult meldet in /run/zynsimple-spielt, wenn Ton anliegt; daraus liest der Bericht „Ton kam an“.
+
+    Weg 1 (seit 8.2): eigener ALSA-Sequencer-Anschluss (SeqAnschluss). a2jmidid reicht ihn nach JACK weiter, sonst
+    verbinden wir ihn mit dem Sequencer-Port des virtuellen MIDI-Anschlusses.
+    Weg 2 (Rückfall, wie bis 8.1): das Gerät /dev/snd/midiC*D* von snd-virmidi direkt beschreiben. Das ging auf dem
+    Gerät nie: jackd öffnet mit dem MIDI-Treiber „raw“ alle 16 Unteranschlüsse selbst → „Device or resource busy“."""
     TOENE = [50, 53, 55, 57, 60, 62, 65, 67]
 
-    def __init__(self):
+    def __init__(self, seq_fabrik=None):
         self.fd = None
+        self.seq = None
         self.an = None
         self.zahl = 0
         self.grund = ""
+        self.weg = ""
+        try:
+            self.seq = (seq_fabrik or SeqAnschluss)()
+            self.weg = self.seq.weg
+            notiere(f"Töne über {self.weg}")
+            return
+        except Exception as x:
+            self.seq = None
+            seq_grund = f"Sequencer: {x}"
+        self._raw_oeffnen()
+        if self.fd is not None:
+            notiere(f"Töne über {self.weg} (Sequencer ging nicht: {seq_grund})")
+        else:
+            self.grund = f"{seq_grund} · {self.grund}" if self.grund else seq_grund
+
+    def _raw_oeffnen(self):
         try:
             karten = open("/proc/asound/cards").read()
             if "VirMIDI" not in karten:
@@ -545,7 +959,7 @@ class Noten:
             m = re.search(r"^\s*(\d+)\s+\[[^\]]*\]:\s+VirMIDI", karten, re.M)
             self.grund = "kein virtueller MIDI-Anschluss"
             if m:
-                # Ein Anschluss kann schon belegt sein (DJ-Helfer, Mixxx-Controller „VirMIDI 4-0“ …) – dann den nächsten
+                # Ein Anschluss kann schon belegt sein (jackd, DJ-Helfer …) – dann den nächsten
                 for d in range(8):
                     pf = f"/dev/snd/midiC{m.group(1)}D{d}"
                     if not os.path.exists(pf):
@@ -553,6 +967,7 @@ class Noten:
                     try:
                         self.fd = os.open(pf, os.O_WRONLY | os.O_NONBLOCK)
                         self.grund = ""
+                        self.weg = pf
                         break
                     except OSError as x:
                         self.grund = f"virtueller MIDI-Anschluss belegt ({x.strerror})"
@@ -560,27 +975,41 @@ class Noten:
             self.fd = None
             self.grund = f"virtueller MIDI-Anschluss: {x}"
 
+    def bereit(self):
+        return self.seq is not None or self.fd is not None
+
     def _schreiben(self, b):
+        if self.seq is not None:
+            try:
+                return self.seq.senden(*b)
+            except Exception:
+                return False
         if self.fd is None:
-            return
+            return False
         try:
             os.write(self.fd, bytes(b))
+            return True
         except OSError:
-            pass
+            return False
 
     def naechster(self):
         if self.an is not None:
             self._schreiben([0x80, self.an, 0])
         self.an = random.choice(self.TOENE)
-        self._schreiben([0x90, self.an, 90])
-        self.zahl += 1 if self.fd is not None else 0
+        if self._schreiben([0x90, self.an, 90]):
+            self.zahl += 1
+            notiere(f"Ton {self.an}")
 
     def aus(self):
         if self.an is not None:
             self._schreiben([0x80, self.an, 0])
             self.an = None
-        if self.fd is not None:
+        if self.bereit():
             self._schreiben([0xB0, 123, 0])     # alle Noten aus
+        if self.seq is not None:
+            self.seq.schliessen()
+            self.seq = None
+        if self.fd is not None:
             try:
                 os.close(self.fd)
             except OSError:
@@ -614,11 +1043,15 @@ def stand_lesen():
 def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
     """Ein Programm: hin wechseln, bleiben, messen. Liefert ein Wörterbuch für den Bericht."""
     ziel, dienst, name = prog
-    e = {"name": name, "ziel": ziel, "beginn": uhr(), "meldung": "", "aktion": "", "abbruch": False}
+    _UHR[0] = uhr
+    e = {"name": name, "ziel": ziel, "beginn": uhr(), "meldung": "", "aktion": "", "abbruch": False, "kontext": []}
     # 1) wechseln und Zeit nehmen
     t0 = uhr()
     if not aktiv(dienst):
+        notiere(f"Wechsel zu {name}")
         wechseln(ziel)
+    else:
+        notiere(f"{name} läuft schon")
     while uhr() - t0 < WECHSEL_GRENZE and not (aktiv(dienst) and bereit(ziel)):
         if os.path.exists(STOPP):
             e["abbruch"] = True
@@ -629,10 +1062,16 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
     if not aktiv(dienst):
         e["meldung"] = f"HÄNGT: nach {WECHSEL_GRENZE} s nicht gestartet"
         e["fehler"] = True
+        e["kontext"].append(_kontext_sicher(ziel, dienst, e["meldung"], uhr(), t0))
         return e
     if not bereit(ziel):
+        # noch einmal mit Begründung: welche Prüfung scheiterte, was antworteten die Ports, lief der Prozess, wie viel CPU
+        pruefung = _pruefen_sicher(ziel)[1]
         e["meldung"] = f"gestartet, aber nach {WECHSEL_GRENZE} s nicht bedienbar"
+        if pruefung:
+            e["meldung"] += f" ({pruefung[-1]})"
         e["fehler"] = True
+        e["kontext"].append(_kontext_sicher(ziel, dienst, e["meldung"], uhr(), t0, pruefung))
     # 2) bleiben, etwas klingen lassen, messen
     noten = Noten() if ziel == "zynthian" else None
     tasten = TASTEN_AN and ziel != "zynthian" and kennt_dauertest(ziel)
@@ -694,11 +1133,15 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
                 else:
                     e["meldung"] = f"ABSTURZ nach {int(uhr() - start)} s ({ergebnis(dienst)})"
                     e["fehler"] = True
+                    e["kontext"].append(_kontext_sicher(ziel, dienst, e["meldung"], uhr(), max(start, uhr() - 120),
+                                                        mit_prozessen=False))
                 break
     if noten:
         noten.aus()
-        e["aktion"] = (f"{noten.zahl} Töne gespielt · Ton kam an: {'ja' if ton else 'nein (keine Spur hört auf MIDI?)'}"
-                       if noten.zahl else f"{noten.grund or 'kein virtueller MIDI-Anschluss'} – ohne Töne")
+        weg = getattr(noten, "weg", "")
+        e["aktion"] = (f"{noten.zahl} Töne gespielt{' über ' + weg if weg else ''} · Ton kam an: "
+                       f"{'ja' if ton else 'nein (keine Spur hört auf MIDI?)'}"
+                       if noten.zahl else f"{getattr(noten, 'grund', '') or 'kein MIDI-Anschluss für Töne'} – ohne Töne")
     e["ende"] = uhr()
     if ziel == "imres":                       # Barden Beats zählt seine Ruckler selbst (Bild oder Ton stand kurz)
         j = http("http://127.0.0.1:8790/zyn/haenger", zeit=4) or {}
@@ -713,20 +1156,38 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
     # Mixxx startet nach einem Absturz von selbst neu (dj-sitzung.sh) – der Dienst bleibt also „aktiv“. Damit der
     # Absturz trotzdem zählt, schreibt die Sitzung jeden in MIXXX_ABSTUERZE (bis 6.91 blieb das unbemerkt: „Fehler 0“).
     if ziel == "dj":
-        n = mixxx_abstuerze(e["beginn"], e["ende"] + 5)
-        if n:
+        zeiten = mixxx_absturz_zeiten(e["beginn"], e["ende"] + 5)
+        if zeiten:
             e["fehler"] = True
             e["meldung"] = (e["meldung"] + " · " if e["meldung"] else "") + \
-                f"Mixxx {n}× abgestürzt (von selbst neu gestartet, Bericht im Diagnose-Ordner)"
+                f"Mixxx {len(zeiten)}× abgestürzt (von selbst neu gestartet, Bericht im Diagnose-Ordner)"
+            for t in zeiten:
+                e["kontext"].append(_kontext_sicher(ziel, dienst, "Mixxx abgestürzt", t, max(e["beginn"], t - 120),
+                                                    mit_prozessen=False))
     return e
+
+
+def _pruefen_sicher(ziel):
+    try:
+        return bereit_pruefen(ziel)
+    except Exception as x:
+        return False, [f"Prüfung selbst ging schief: {x}"]
+
+
+def _kontext_sicher(ziel, dienst, meldung, t, von, pruefung=None, mit_prozessen=True):
+    """kontext(), aber nie mit Ausnahme – der Test selbst darf nie das Problem sein."""
+    try:
+        return kontext(ziel, dienst, meldung, t, von, pruefung, mit_prozessen)
+    except Exception as x:
+        return [f"  {_zeit(t)}  {meldung}", f"    (Kontext ließ sich nicht sammeln: {x})"]
 
 
 MIXXX_ABSTUERZE = os.environ.get("ZS_DT_MIXXX_ABSTUERZE", "/run/zynsimple-mixxx-abstuerze")
 
 
-def mixxx_abstuerze(von, bis):
-    """Wie oft ist Mixxx zwischen von und bis abgestürzt? (Zeilen „zeit rückgabe“ von dj-sitzung.sh)"""
-    n = 0
+def mixxx_absturz_zeiten(von, bis):
+    """Wann ist Mixxx zwischen von und bis abgestürzt? (Zeilen „zeit rückgabe“ von dj-sitzung.sh)"""
+    erg = []
     try:
         with open(MIXXX_ABSTUERZE, encoding="utf-8") as f:
             for z in f:
@@ -734,10 +1195,16 @@ def mixxx_abstuerze(von, bis):
                     t = float(z.split()[0])
                 except (ValueError, IndexError):
                     continue
-                n += von <= t <= bis
+                if von <= t <= bis:
+                    erg.append(t)
     except OSError:
         pass
-    return n
+    return erg
+
+
+def mixxx_abstuerze(von, bis):
+    """Wie oft ist Mixxx zwischen von und bis abgestürzt?"""
+    return len(mixxx_absturz_zeiten(von, bis))
 
 
 def kurzfassung(liste, beginn, ende):
@@ -779,6 +1246,14 @@ def bericht(liste, beginn, ende, grund, nur=None):
                  + (f"  ← {x['meldung']}" if x.get("meldung") else ""))
         for k in x.get("kernel") or []:
             z.append(f"            {k}")
+    mit = [x for x in liste if x.get("kontext")]
+    if mit:
+        z += ["", "Fehler im Einzelnen (was davor geschah):"]
+        for x in mit:
+            for block in x["kontext"]:
+                z.append("")
+                z.append(f"  [{x['name']}]")
+                z += block
     return "\n".join(z) + "\n"
 
 
