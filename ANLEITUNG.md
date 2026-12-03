@@ -73,6 +73,17 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 8.2 – Mischpult hängt nicht mehr fest, Stresstest sagt warum
+
+- Das Mischpult wartet nie mehr auf langsame Dinge (USB-Stick, Speichern auf die Karte, Strom-Messung, Dienste): das läuft im Hintergrund, solange steht „…“.
+- Hänger-Wächter: steht das Bild länger als 2 s, schreibt ZynSimple nach `haenger.log`, wo es hing (geht mit dem Diagnose-Upload mit).
+- Steht es länger als 20 s, startet nur die Oberfläche neu (höchstens 3× in 30 min) – danach steht kurz „Oberfläche hing … s – neu gestartet“. Abschalten: Einstellungen → Erweitert → „Hängt das Bild: neu starten“.
+- Achtung: beim Neustart der Oberfläche starten auch Synths und Effekte neu – der Ton setzt dabei einige Sekunden aus; geladen wird der zuletzt automatisch gesicherte Stand.
+- Einstellungen werden jetzt atomar gespeichert (nie halb geschrieben, letzte gute Kopie als `.bak`), mehrere Programme überschreiben sich nicht mehr gegenseitig.
+- Dauertest-Bericht: zu jedem Absturz, Hänger und „nicht bedienbar“ steht unter „Fehler im Einzelnen“, was davor geschah – letzte 20 Tasten/Wechsel mit Uhrzeit, welche Prüfung scheiterte, Prozesse (CPU, worauf sie warten), Speicher, Last, Wache, `haenger.log`, System-Protokoll; im DJ-Pult der passende Mixxx-Absturzbericht.
+- Zentrale → Stabilität → „🌙 Abendprobe Mischpult (30 min)“: eine halbe Stunde nur das Mischpult, alle 3 Minuten neu gestartet, dazwischen Töne und wahllose Tasten.
+- Die Töne im Dauertest kommen jetzt über einen eigenen MIDI-Anschluss „Dauertest“ (ALSA-Sequencer) – der alte virtuelle Anschluss war immer vom Ton-Server belegt. „Ton kam an: nein“ im Bericht heißt: keine Spur hört auf MIDI-Eingänge.
+
 ## Neu in Version 8.1 – Fernzugriff: Freischalten geht von selbst weiter
 
 - **Bisher:** Beim ersten Öffnen zeigt Tailscale einen Link zum Freischalten von „Funnel“. Der Zynthian wartete nur
