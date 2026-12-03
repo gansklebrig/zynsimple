@@ -250,6 +250,12 @@ class zynsimple_screen(zynthian_gui_base):
         if not getattr(self, "fokus_aktiv", False):
             self.fokus_aktiv, self.fokus_i = True, 0
             return self._fokus_neu()
+        self._fokus_schritt(richtung, z)
+        self._fokus_neu()
+
+    def _fokus_schritt(self, richtung, z):
+        """Ein Schritt des Fokus in diese Richtung, ohne zu zeichnen. Gibt zurück: "" (stehen geblieben, Listenende),
+        "zug" (Rahmen wandert) oder "seite" (umgeblättert – die Seite hat sich schon selbst neu gezeichnet)."""
         x0, y0, x1, y1 = z[min(self.fokus_i, len(z) - 1)]
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
         dx, dy = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}[richtung]
@@ -266,9 +272,11 @@ class zynsimple_screen(zynthian_gui_base):
                 best, bi = wert, i
         if bi is not None:
             self.fokus_i = bi
-        elif dy and self._blaettern(dy):              # unten/oben am Rand: nächste/vorige Seite
-            self.fokus_i = 0
-        self._fokus_neu()
+            return "zug"
+        if dy and self._blaettern(dy):                # unten/oben am Rand: nächste/vorige Seite
+            self.fokus_i = 0 if dy > 0 else max(0, len(self._fokus_ziele()) - 1)
+            return "seite"
+        return ""
 
     def fokus_ausloesen(self):
         if self.mode == "stick":
@@ -296,6 +304,105 @@ class zynsimple_screen(zynthian_gui_base):
             self.fokus_i = 0
         if self.mode in self.FOKUS_MODES:
             self._fokus_zeichnen()
+
+    # ------------------------------------------------------------------
+    # ▲ ▼ gedrückt halten: rollt in Stufen immer schneller durch die Liste (im tk-Takt, nie blockierend)
+    # Kurz getippt = ein Eintrag · ab 0,4 s ~9/s · ab 1,5 s ~18/s · ab 3 s ~55/s · ab 5 s ~180/s.
+    # Loslassen oder jede andere Taste hält sofort an, am Listenende bleibt es stehen.
+    # ------------------------------------------------------------------
+    ROLLEN_TAKT_MS = 55
+    ROLLEN_START_S = 0.4
+    # (ab Sekunden, Schritte je Takt, nur jeder n-te Takt)
+    ROLLEN_STUFEN = ((5.0, 10, 1), (3.0, 3, 1), (1.5, 1, 1), (0.0, 1, 2))
+    _rollen_uhr = staticmethod(time.monotonic)
+
+    def _rollen_start(self, taste, richtung):
+        self._rollen_stopp()
+        self._rollen = {"taste": taste, "richtung": richtung, "modus": self.mode, "t0": self._rollen_uhr(), "takt": 0,
+                        "job": self.canvas.after(int(self.ROLLEN_START_S * 1000), self._rollen_takt)}
+
+    def _rollen_stopp(self):
+        r = getattr(self, "_rollen", None)
+        self._rollen = None
+        if r and r.get("job"):
+            try:
+                self.canvas.after_cancel(r["job"])
+            except Exception:
+                pass
+
+    def _rollen_stufe(self, sek):
+        for ab, schritte, jeder in self.ROLLEN_STUFEN:
+            if sek >= ab:
+                return schritte, jeder
+        return 1, 2
+
+    def _rollen_takt(self):
+        r = getattr(self, "_rollen", None)
+        if not r:
+            return
+        r["job"] = None
+        if self.mode != r["modus"]:
+            return self._rollen_stopp()
+        schritte, jeder = self._rollen_stufe(self._rollen_uhr() - r["t0"])
+        r["takt"] += 1
+        if r["takt"] % jeder == 0:
+            try:
+                weiter = self._rollen_schritt(r["richtung"], schritte)
+            except Exception as e:
+                log.debug(f"Rollen: {e}")
+                weiter = False
+            if not weiter or self.mode != r["modus"] or getattr(self, "_rollen", None) is not r:
+                return self._rollen_stopp()                  # Listenende (oder Seite gewechselt): stehen bleiben
+        self._touch()
+        r["job"] = self.canvas.after(self.ROLLEN_TAKT_MS, self._rollen_takt)
+
+    def _rollen_schritt(self, richtung, anzahl):
+        """`anzahl` Einträge weiter – gezeichnet wird nur einmal und nur, was nötig ist. True, wenn sich etwas bewegt hat."""
+        d = 1 if richtung == "DOWN" else -1
+        if self.mode == "browse":
+            b = self.browser
+            if not b or b.get("busy"):
+                return False
+            seiten = max(1, math.ceil(len(b["items"]) / 9))
+            neu = max(0, min(seiten - 1, b["page"] + d * anzahl))
+            if neu == b["page"]:
+                return False
+            b["page"] = neu
+            self.draw_browser()
+            return True
+        if self.mode == "stick":
+            st = self.stick
+            if not st.get("daten") or not getattr(self, "fokus_aktiv", False):
+                return False
+            n = st.get("n_zeilen", 0)
+            gesamt = n + len(st.get("leiste") or [])
+            cur = min(st.get("cur", 0), max(0, gesamt - 1))
+            neu = max(0, min(gesamt - 1, cur + d * anzahl))
+            if neu == cur:
+                return False
+            st["cur"] = neu
+            start = st.get("start", 0)
+            if neu < n and not (start <= neu < start + st.get("pro", 1)):
+                self.draw_stick()                       # Liste rollt mit
+            else:
+                self._stick_rahmen()                    # nur der Rahmen wandert
+            return True
+        if self.mode not in self.FOKUS_MODES:
+            return False
+        z = self._fokus_ziele()
+        if not z or not getattr(self, "fokus_aktiv", False):
+            return False
+        bewegt = False
+        for _ in range(anzahl):
+            erg = self._fokus_schritt(richtung, z)
+            if not erg:
+                break
+            bewegt = True
+            if erg == "seite":                          # höchstens einmal je Takt umblättern
+                break
+        if bewegt:
+            self._fokus_neu()
+        return bewegt
 
     def _anchor(self, x0, y0, x1, y1, text, side="in"):
         """Merkt sich ein Bedienelement für die Hilfe-Ansicht (?)."""
@@ -428,6 +535,7 @@ class zynsimple_screen(zynthian_gui_base):
         except Exception:
             pass
         self._back_abbrechen()
+        self._rollen_stopp()
         if self.shown:
             self._save_soon()
         if self.timer:
@@ -2431,6 +2539,7 @@ class zynsimple_screen(zynthian_gui_base):
     def on_press(self, ev):
         if not getattr(self, "_fokus_tippen", False):
             self.fokus_aktiv = False
+            self._rollen_stopp()
         if self.mode == "splash":
             return self.stop_splash()
         if self.mode == "geraetneu":
@@ -5135,6 +5244,7 @@ class zynsimple_screen(zynthian_gui_base):
     # ------------------------------------------------------------------
 
     def zynpot_cb(self, i, dval):
+        self._rollen_stopp()
         # Drücken + Drehen: das Loslassen danach darf nichts auslösen (kein Ansichtswechsel, kein Klick)
         try:
             if self.zyngui.zynpot_pr_state[i] > 0:
@@ -5272,6 +5382,7 @@ class zynsimple_screen(zynthian_gui_base):
             erk.druck("ALT", False)
 
     def switch(self, i, t):
+        self._rollen_stopp()                                  # loslassen oder jede andere Taste: Rollen hält an
         if self.mode == "hklernen" and i >= 4:
             return self._hk_taste(i, t)
         if i < 4 or self.mode != "mix":
@@ -5500,6 +5611,8 @@ class zynsimple_screen(zynthian_gui_base):
         if self.mode in self.FOKUS_MODES and role in ("UP", "DOWN", "LEFT", "RIGHT"):
             if t == "P":
                 self.fokus_richtung(role)
+                if role in ("UP", "DOWN"):
+                    self._rollen_start(i, role)          # gedrückt halten = immer schneller weiter
             return True
         if self.mode == "help" and t == "P":
             self.on_press(type("E", (), {"x": 0, "y": 0})())
@@ -5509,6 +5622,11 @@ class zynsimple_screen(zynthian_gui_base):
             if role in ("LEFT", "RIGHT") and self.mode == "browse" and t == "P":
                 self.browser["page"] += -1 if role == "LEFT" else 1
                 self.draw_browser()
+                return True
+            if role in ("UP", "DOWN") and self.mode == "browse":
+                # ▲ ▼ blättern die Klang-Auswahl seitenweise · halten = immer schneller
+                if t == "P" and self._rollen_schritt(role, 1):
+                    self._rollen_start(i, role)
                 return True
             if role in ("LEFT", "RIGHT") and self.mode == "edit" and t == "P":
                 self.fxedit["page"] += -1 if role == "LEFT" else 1
@@ -5652,6 +5770,7 @@ class zynsimple_screen(zynthian_gui_base):
     def cuia_v5_zynpot_switch(self, params):
         """Drehknopf drücken (V5). In ZynSimple nur Funktionen der aktuellen Seite – nie eine andere Ansicht
         (der Zynthian würde sonst z. B. bei langem Drücken das XY-Feld oder den Profi-Mischer öffnen)."""
+        self._rollen_stopp()
         try:
             i, t = int(params[0]), str(params[1]).upper()
         except Exception:
@@ -5695,6 +5814,7 @@ class zynsimple_screen(zynthian_gui_base):
         self._back_lang_erledigt = False
 
     def switch_select(self, t="S"):
+        self._rollen_stopp()
         self._touch()
         if self.mode == "geraetneu":
             if t == "S":

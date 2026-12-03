@@ -259,6 +259,11 @@ class Bridge:
 
 # ---------- Bildschirm bauen ----------
 import zyngui.zynthian_gui_config as cfg  # noqa: E402
+# Pfeiltasten wie am V5 belegen (nur hier im Test): ▲ ◀ ▼ ▶ auf den Tasten 17, 20, 21, 22 – so drückt (und hält) der Zufall sie auch
+cfg.custom_switch_ui_actions = list(cfg.custom_switch_ui_actions)
+for _i, _a in ((17, "ARROW_UP"), (20, "ARROW_LEFT"), (21, "ARROW_DOWN"), (22, "ARROW_RIGHT")):
+    cfg.custom_switch_ui_actions[_i - 4] = {"S": _a, "B": _a, "L": ""}
+TASTE_HOCH, TASTE_RUNTER = 17, 21
 import builtins
 builtins._ZG = ZG()
 HOTKEYS = collections.Counter()           # welche Hotkey-Aktionen der Zufall ausgelöst hat
@@ -625,6 +630,86 @@ try:
     o.mode, o.sig = "mix", None
 except Exception:
     FEHLER.setdefault("Teil-Neuzeichnen: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+
+# ▲ ▼ gedrückt halten: rollt in Stufen immer schneller; loslassen (oder jede andere Taste) hält sofort an; am Listenende Schluss
+def zeit_fein(sek):
+    """Uhr in kleinen Schritten vorstellen, damit der 55-ms-Takt wie am Gerät läuft."""
+    for _ in range(int(round(sek / 0.005))):
+        zeit(0.005)
+
+
+try:
+    echt_uhr = o._rollen_uhr
+    o._rollen_uhr = lambda: UHR[0]
+    for _ in range(8):
+        if o.mode == "mix":
+            break
+        o.switch(16, "P"); o.switch(16, "S")
+    if o._pad_role(TASTE_RUNTER) != "DOWN" or o._pad_role(TASTE_HOCH) != "UP":
+        raise AssertionError(f"Pfeiltasten im Test falsch belegt: {o._pad_role(TASTE_HOCH)} {o._pad_role(TASTE_RUNTER)}")
+    # 1) Tempo: eine endlose Liste, jeder Schritt wird gezählt (mit Zeitpunkt)
+    o.open_settings()
+    o.fokus_aktiv, o.fokus_i = True, 0
+    schritte = []
+    echt_schritt = o._rollen_schritt
+    o._rollen_schritt = lambda r, n: (schritte.extend([UHR[0]] * n), True)[1]
+    t0 = UHR[0]
+    o.switch(TASTE_RUNTER, "P")                     # der erste Schritt passiert sofort (über fokus_richtung)
+    zeit_fein(0.35)
+    if schritte:
+        FEHLER.setdefault(f"Rollen: rollt schon vor 0,4 s ({len(schritte)} Schritte)", ("", []))
+    zeit_fein(6.2 - 0.35)
+
+    def rate(a, b):
+        return sum(1 for x in schritte if t0 + a <= x < t0 + b) / (b - a)
+    stufen = [rate(0.5, 1.4), rate(1.6, 2.9), rate(3.1, 4.9), rate(5.1, 6.1)]
+    print("Rollen: Einträge je Sekunde in den Stufen", [round(x) for x in stufen])
+    for (soll_min, soll_max), ist, name in zip(((7, 11), (15, 21), (45, 65), (150, 200)), stufen, ("0,4 s", "1,5 s", "3 s", "5 s")):
+        if not soll_min <= ist <= soll_max:
+            FEHLER.setdefault(f"Rollen: Stufe ab {name} rollt {ist:.0f}/s statt {soll_min}–{soll_max}/s", ("", []))
+    if not all(a < b for a, b in zip(stufen, stufen[1:])):
+        FEHLER.setdefault(f"Rollen: wird nicht immer schneller {stufen}", ("", []))
+    o.switch(TASTE_RUNTER, "S")                     # loslassen
+    n_los = len(schritte)
+    zeit_fein(1.0)
+    if len(schritte) != n_los or o._rollen is not None:
+        FEHLER.setdefault(f"Rollen: loslassen hält nicht an ({len(schritte) - n_los} Schritte danach)", ("", []))
+    # jede andere Taste hält ebenfalls an (hier: ein Regler und SEL)
+    o.switch(TASTE_HOCH, "P")
+    zeit_fein(0.8)
+    o.zynpot_cb(0, 1)
+    n_los = len(schritte)
+    zeit_fein(1.0)
+    if len(schritte) != n_los:
+        FEHLER.setdefault("Rollen: ein Regler hält das Rollen nicht an", ("", []))
+    o._rollen_schritt = echt_schritt
+    # 2) echte Liste: am Ende stehen bleiben, die Seite wird dabei nicht bei jedem Schritt neu aufgebaut
+    o.mode = "more"
+    o.draw_more()
+    o.fokus_aktiv, o.fokus_i = True, 0
+    n_ziele = len(o._fokus_ziele())
+    n_more = [0]
+    echt_more = o.draw_more
+
+    def more_gezaehlt():
+        n_more[0] += 1
+        return echt_more()
+    o.draw_more = more_gezaehlt
+    o.switch(TASTE_RUNTER, "P")
+    zeit_fein(8.0)
+    o.draw_more = echt_more
+    if o._rollen is not None:
+        FEHLER.setdefault("Rollen: läuft am Listenende weiter", ("", []))
+    if o.mode != "more" or n_ziele < 3 or o.fokus_i == 0:
+        FEHLER.setdefault(f"Rollen: Menü – Fokus bewegt sich nicht ({o.mode}, {o.fokus_i}/{n_ziele})", ("", []))
+    if n_more[0]:
+        FEHLER.setdefault(f"Rollen: Menü wird beim Rollen {n_more[0]}× neu aufgebaut", ("", []))
+    o.switch(TASTE_RUNTER, "S")
+    print(f"Rollen: Menü bis zum Ende gerollt – Fokus {o.fokus_i + 1} von {n_ziele}, Seite neu aufgebaut: {n_more[0]}×")
+    o._rollen_uhr = echt_uhr
+    o.mode, o.sig = "mix", None
+except Exception:
+    FEHLER.setdefault("Rollen: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
 
 print("Modi besucht:", dict(MODI))
 print("Hotkeys ausgelöst:", dict(HOTKEYS))
