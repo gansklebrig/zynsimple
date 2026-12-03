@@ -484,9 +484,9 @@ try:
         o.paint_leds(_ws)
         _hellste.add(max(range(20), key=lambda i: sum(_ws.wsleds[i])))
     if len(_hellste) < 3:
-        fehler_merken("Ruhebild: die hellste Taste wechselt nicht", str(_hellste)) if "fehler_merken" in globals() else print("FEHLER Ruhebild-LEDs", _hellste)
+        raise AssertionError(f"Ruhebild: die hellste Taste wechselt nicht {_hellste}")
     if "ente_x" not in o.anim:
-        print("FEHLER Ruhebild: keine Ente")
+        raise AssertionError("Ruhebild: keine Ente")
     o.stop_idle()
     open(o.NACHT, "w").close(); o._nacht_cache = None
     if os.path.exists(o.NACHT_AUS):
