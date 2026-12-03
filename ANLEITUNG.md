@@ -73,6 +73,14 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 7.4 – Titel und Stem-Fassung: Aufräumen findet jetzt alle
+
+- Lag ein Lied nur im Ordner „Stems erzeugen“ (hineinkopiert statt verknüpft), fand „Duplikate suchen“ das Paar aus
+  Titel und Stem-Fassung nicht – beide blieben im DJ-Pult. Jetzt wird auch dort gesucht; gibt es denselben Dateinamen
+  in zwei Alben, entscheiden Künstler und Titel.
+- Löschen geht auch, während das DJ-Pult läuft: es startet dafür kurz neu und räumt dabei auf (vorher war der Knopf
+  gesperrt). Deine Wahl „Stem-Fassung behalten / Original behalten“ merkt sich der Browser.
+
 ## Neu in Version 7.3 – DJ-Pult: Lautstärke angleichen und Pegel-Schutz
 
 Leise und laute Titel spielen jetzt **gleich laut** – du musst nicht mehr bei jedem Titel nachregeln.

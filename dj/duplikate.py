@@ -33,6 +33,9 @@ STEMS = os.path.join(MUSIK, "Stems")
 EINGANG = os.path.join(MUSIK, "Stems erzeugen")
 DB = os.path.join(DATEN, ".mixxx", "mixxxdb.sqlite")
 ERGEBNIS = os.path.join(DATEN, ".duplikate.json")
+# Löschen, während das DJ-Pult läuft: vormerken – beim kurzen Neustart des DJ-Pults (Mixxx ist dann aus) wird aufgeräumt
+VORGEMERKT = os.path.join(DATEN, ".duplikate-vorgemerkt.json")
+VORGEMERKT_STAND = os.path.join(DATEN, ".duplikate-vorgemerkt-stand.json")
 ENDUNGEN = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".aif", ".aiff", ".opus", ".wv", ".alac", ".mp4")
 STEM_MARKE = " [Stems]"
 
@@ -142,6 +145,34 @@ def _wertung(p, st, bib):
     return w
 
 
+def vormerken(auswahl, stem_behalten):
+    with open(VORGEMERKT + ".neu", "w", encoding="utf-8") as f:
+        json.dump({"auswahl": auswahl, "stem_behalten": stem_behalten, "zeit": int(time.time())}, f, ensure_ascii=False)
+    os.replace(VORGEMERKT + ".neu", VORGEMERKT)
+
+
+def vorgemerkt_ausfuehren():
+    """Beim Start des DJ-Pults (vor Mixxx): ein vorgemerktes Aufräumen erledigen. → Ergebnis oder None"""
+    try:
+        with open(VORGEMERKT, encoding="utf-8") as f:
+            v = json.load(f)
+    except (OSError, ValueError):
+        return None
+    try:
+        os.remove(VORGEMERKT)
+    except OSError:
+        pass
+    try:
+        r = aufraeumen(v.get("auswahl"), laeuft=lambda: False, stem_behalten=v.get("stem_behalten"))
+        bibliothek_pflegen(laeuft=lambda: False)
+        r = dict(r, fertig=int(time.time()))
+    except Exception as e:
+        r = {"fehler": str(e), "fertig": int(time.time())}
+    with open(VORGEMERKT_STAND, "w", encoding="utf-8") as f:
+        json.dump(r, f)
+    return r
+
+
 def suchen(fortschritt=None):
     """Den ganzen Musik-Ordner und die DJ-Bibliothek durchsuchen. Ergebnis wird auch in ERGEBNIS gemerkt."""
     melden = fortschritt or (lambda **k: None)
@@ -223,21 +254,42 @@ def suchen(fortschritt=None):
 
     # 5) Titel und Stem-Fassung: die Stem-Datei heißt wie das Original (Dateiname), Länge passt (± 3 s, wenn bekannt)
     melden(schritt="suche Titel mit Stem-Fassung …", prozent=94)
-    originale = {}
+    # Bis 7.3 zählten nur Originale außerhalb von „Stems erzeugen“ – lag ein Lied nur dort (hineinkopiert statt verknüpft),
+    # standen Titel und Stem-Fassung doppelt im DJ-Pult, ohne dass das Aufräumen sie fand. Jetzt: erst außerhalb suchen,
+    # sonst auch dort; mehrere Kandidaten mit derselben Datei (Verknüpfungen) zählen als einer, sonst entscheiden
+    # Künstler und Titel aus der Bibliothek.
+    originale, im_eingang = {}, {}
     for p, st in dateien.items():
-        if not _ist_stem(p) and p not in doppelt and not _im(EINGANG, p):
-            originale.setdefault(os.path.splitext(os.path.basename(p))[0].lower(), []).append(p)
+        if _ist_stem(p) or p in doppelt:
+            continue
+        ziel_ = im_eingang if _im(EINGANG, p) else originale
+        ziel_.setdefault(os.path.splitext(os.path.basename(p))[0].lower(), []).append(p)
     stem_paare = []
     for p, st in dateien.items():
         if not _ist_stem(p) or p in doppelt:
             continue
         name = os.path.basename(p)
         basis = name[:-len(".stem.mp4")] if name.lower().endswith(".stem.mp4") else name[:-len(".stem.m4a")]
-        kandidaten = originale.get(basis.lower(), [])
         ds = (bib.get(p) or {}).get("dauer") or 0
-        passend = [o for o in kandidaten if not ds or not (bib.get(o) or {}).get("dauer") or abs(bib[o]["dauer"] - ds) <= 3]
+        passend = []
+        for quelle_ in (originale, im_eingang):
+            kandidaten = quelle_.get(basis.lower(), [])
+            passend = [o for o in kandidaten if not ds or not (bib.get(o) or {}).get("dauer") or abs(bib[o]["dauer"] - ds) <= 3]
+            eindeutig = {}
+            for o in passend:                                # Verknüpfungen derselben Datei sind ein Kandidat
+                eindeutig.setdefault((dateien[o].st_dev, dateien[o].st_ino), o)
+            passend = list(eindeutig.values())
+            if len(passend) > 1:                             # gleicher Dateiname in zwei Alben: Künstler + Titel entscheiden
+                es_ = bib.get(p) or {}
+                t_s = norm(re.sub(r"\s*\[stems?\]\s*$", "", es_.get("title") or "", flags=re.I))
+                a_s = norm(es_.get("artist") or "")
+                gleich_ = [o for o in passend if t_s and norm((bib.get(o) or {}).get("title") or "") == t_s
+                           and (not a_s or norm((bib.get(o) or {}).get("artist") or "") == a_s)]
+                passend = gleich_ if len(gleich_) == 1 else passend
+            if passend:
+                break
         if len(passend) != 1:
-            continue                                      # keins oder mehrdeutig (gleicher Name in zwei Alben) → lieber nichts
+            continue                                      # keins oder weiter mehrdeutig → lieber nichts
         o = passend[0]
         eo, es = bib.get(o) or {}, bib.get(p) or {}
         stem_paare.append({"original": _rel(o), "stem": _rel(p), "groesse_original": dateien[o].st_size,
@@ -357,7 +409,7 @@ def aufraeumen(auswahl=None, laeuft=mixxx_laeuft, stem_behalten=None):
             weg.append(p)
             if art == "stem" and _ist_stem(p):
                 stems_weg.append(behalten)             # Stems bewusst gelöscht → das Original nicht wieder einreihen
-            if _im(EINGANG, p) and not _ist_stem(p):
+            if _im(EINGANG, p) and not _ist_stem(p) and art != "stem":
                 stems_nachholen.append(behalten)       # war zum Stem-Machen eingereiht → mit dem Original weiter
             if con is not None:
                 neu = bib.get(behalten)

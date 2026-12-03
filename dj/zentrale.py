@@ -1115,6 +1115,12 @@ def duplikate_befehl(d):
         wahl = d.get("stem_behalten") or None
         if wahl not in (None, "stem", "original"):
             raise ValueError("Unbekannte Wahl")
+        if duplikate.mixxx_laeuft():                     # DJ-Pult läuft: vormerken, kurz neu starten – dabei wird aufgeräumt
+            if not duplikate.letztes():
+                raise ValueError("Erst nach Duplikaten suchen")
+            duplikate.vormerken(auswahl, wahl)
+            _befehl("neu-einlesen")
+            return "Das DJ-Pult startet kurz neu und räumt dabei auf – in einer halben Minute ist es wieder da"
         with _lock:
             r = duplikate.aufraeumen(auswahl, stem_behalten=wahl)
             try:

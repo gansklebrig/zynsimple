@@ -230,5 +230,37 @@ dp.suchen()
 r = dp.aufraeumen(None, laeuft=lambda: False, stem_behalten="stem")
 pruef("kaputte Stem-Datei: das Original wird nicht gelöscht", os.path.exists(sherpa) and r["uebersprungen"] >= 1)
 
+
+# ---- 7) Lied liegt NUR in „Stems erzeugen“ (hineinkopiert, keine Verknüpfung): Paar wird trotzdem gefunden ----
+nur_ein = datei("Stems erzeugen/Wolkenbruch.mp3", b"WOLK" * 3000)
+nur_ein_st = datei("Stems/Wolkenbruch.stem.mp4", b"\x00\x00\x00\x18ftypM4A " + b"W" * 40000)
+c = sqlite3.connect(DB)
+c.execute("INSERT INTO track_locations (id, location, fs_deleted) VALUES (40, ?, 0)", (nur_ein,))
+c.execute("INSERT INTO library (id, artist, title, album, duration, location, mixxx_deleted) VALUES (40, 'X', 'Wolkenbruch', '', 200, 40, 0)")
+c.execute("INSERT INTO track_locations (id, location, fs_deleted) VALUES (41, ?, 0)", (nur_ein_st,))
+c.execute("INSERT INTO library (id, artist, title, album, duration, location, mixxx_deleted) VALUES (41, 'X', 'Wolkenbruch [Stems]', '', 200, 41, 0)")
+# gleicher Name in zwei Alben, aber Künstler + Titel der Stem-Datei passen nur zu einem
+for i, p_, a_, t_ in ((42, intro_a, "Band A", "Intro"), (43, intro_b, "Band B", "Intro"), (44, intro_st, "Band B", "Intro [Stems]")):
+    c.execute("INSERT INTO track_locations (id, location, fs_deleted) VALUES (?, ?, 0)", (i, p_))
+    c.execute("INSERT INTO library (id, artist, title, album, duration, location, mixxx_deleted) VALUES (?, ?, ?, '', 0, ?, 0)", (i, a_, t_, i))
+c.commit()
+c.close()
+e = dp.suchen()
+paare = {x["original"]: x["stem"] for x in e["stem_paare"]}
+pruef("Lied nur in „Stems erzeugen“: Paar mit der Stem-Fassung erkannt", paare.get("Stems erzeugen/Wolkenbruch.mp3") == "Stems/Wolkenbruch.stem.mp4")
+pruef("gleicher Dateiname in zwei Alben: Künstler + Titel entscheiden", paare.get("B/Zwei/01 Intro.mp3") == "Stems/01 Intro.stem.mp4"
+      and "A/Eins/01 Intro.mp3" not in paare)
+r = dp.aufraeumen(None, laeuft=lambda: False, stem_behalten="stem")
+pruef("„alle löschen“ mit Wahl Stem: die Originale sind weg, die Stem-Fassungen bleiben, nichts neu eingereiht",
+      not os.path.exists(nur_ein) and os.path.exists(nur_ein_st) and not os.path.exists(intro_b) and os.path.exists(intro_a)
+      and nur_ein_st not in sl.lesen())
+
+# ---- 8) Löschen, während das DJ-Pult läuft: vormerken, beim nächsten Start des DJ-Pults erledigen ----
+dp.suchen()
+dp.vormerken(None, "stem")
+r = dp.vorgemerkt_ausfuehren()
+pruef("vorgemerktes Aufräumen wird beim Start des DJ-Pults erledigt und ist danach weg", r is not None and "fehler" not in r
+      and not os.path.exists(dp.VORGEMERKT) and dp.vorgemerkt_ausfuehren() is None)
+
 print("Duplikate-Test: " + ("alles in Ordnung" if not fehler else f"{fehler} Fehler"))
 sys.exit(1 if fehler else 0)

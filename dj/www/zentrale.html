@@ -1582,7 +1582,7 @@ function doppelt(btn, text, fn) {
   fn();
 }
 // ---- Duplikate
-let dupTakt = null, DUP = null, DUP_WAHL = "";
+let dupTakt = null, DUP = null, DUP_WAHL = (() => { try { return localStorage.getItem("dup-wahl") || ""; } catch (x) { return ""; } })();
 async function dupLaden() {
   let d; try { d = await api("/api/duplikate"); } catch (e) { return; }
   DUP = d;
@@ -1603,10 +1603,10 @@ async function dupLaden() {
   $("#dup-stand").textContent = `${e.dateien} Dateien durchsucht (${e.dauer_s} s) · ` + (n || g || sp ? `${n} doppelte Dateien` +
     (e.frei_bytes ? ` (${gr(e.frei_bytes)} frei machbar)` : "") + (g ? ` · ${g} Einträge ohne Datei` : "") +
     (sp ? ` · ${sp} Titel mit Stem-Fassung` : "") : "keine Duplikate ✓") +
-    (d.mixxx ? " · zum Löschen erst das DJ-Pult schließen" : "");
+    (d.mixxx ? " · beim Löschen startet das DJ-Pult kurz neu" : "");
   const anzahl = n + g + (wahl ? sp : 0);
   $("#dup-weg").hidden = !(n || g || sp);
-  $("#dup-weg").disabled = d.mixxx || !anzahl;
+  $("#dup-weg").disabled = !anzahl;
   $("#dup-weg").textContent = anzahl ? `🗑 Alle ${anzahl} Duplikate löschen` + (e.frei_bytes + spBytes ? ` (${gr(e.frei_bytes + spBytes)})` : "") :
     "🗑 Alle Duplikate löschen (erst unten wählen)";
   const zeile = (ok, pfad, extra) => `<div class="klein" style="padding:1px 0 1px ${ok ? 0 : 18}px;color:${ok ? "var(--gruen)" : "var(--tx2)"}">` +
@@ -1621,7 +1621,7 @@ async function dupLaden() {
         <option value="">– bitte wählen –</option>
         <option value="stem" ${wahl === "stem" ? "selected" : ""}>Stem-Fassung behalten – die Originale gehen (spart ${gr(gO)})</option>
         <option value="original" ${wahl === "original" ? "selected" : ""}>Original behalten – die Stem-Dateien gehen (spart ${gr(gS)})</option>
-      </select><button id="dup-stemlos" class="gefahr" ${wahl && !d.mixxx ? "" : "disabled"}>🗑 Angekreuzte Paare aufräumen</button>
+      </select><button id="dup-stemlos" class="gefahr" ${wahl ? "" : "disabled"}>🗑 Angekreuzte Paare aufräumen</button>
       <label class="klein"><input type="checkbox" id="dup-stemalle" checked> alle</label></div>
       <p class="klein">Stem-Fassung behalten: Klang wird minimal neu kodiert (AAC 256 kbit/s), Cues, Playlists und Kisten wandern mit.
         Original behalten: die Stems sind weg; neu rechnen kostet wieder Zeit (am PC gesicherte lassen sich zurückspielen).</p>` +
@@ -1646,7 +1646,7 @@ async function dupLaden() {
   if (e.stem_titel) teile.push(`<p class="klein">${e.stem_titel} Stem-Dateien bekommen beim nächsten Start des DJ-Pults „[Stems]“ hinter den Titel, damit sie nicht wie ein Duplikat aussehen.</p>`);
   $("#dup-liste").innerHTML = teile.join("");
   if (sp) {
-    $("#dup-stemwahl").onchange = ev => { DUP_WAHL = ev.target.value; dupLaden(); };
+    $("#dup-stemwahl").onchange = ev => { DUP_WAHL = ev.target.value; try { localStorage.setItem("dup-wahl", DUP_WAHL); } catch (x) {} dupLaden(); };
     $("#dup-stemalle").onchange = ev => $$("#dup-liste [data-dups]").forEach(x => x.checked = ev.target.checked);
     $("#dup-stemlos").onclick = function () { doppelt(this, "Nochmal tippen = aufräumen", async () => {
       const alle = $("#dup-stemalle").checked && $$("#dup-liste [data-dups]:not(:checked)").length === 0;
@@ -1656,7 +1656,7 @@ async function dupLaden() {
   }
   const ah = $("#dup-aehnlich");
   if (ah) {
-    $("#dup-liste").onchange = () => { const n_ = $$("#dup-liste [data-dupa]:checked").length; ah.disabled = !n_ || d.mixxx; ah.textContent = n_ ? `🗑 ${n_} angekreuzte löschen` : "🗑 Angekreuzte löschen"; };
+    $("#dup-liste").onchange = () => { const n_ = $$("#dup-liste [data-dupa]:checked").length; ah.disabled = !n_; ah.textContent = n_ ? `🗑 ${n_} angekreuzte löschen` : "🗑 Angekreuzte löschen"; };
     ah.onclick = function () { doppelt(this, "Nochmal tippen = löschen", async () => {
       await tu("/api/duplikate", { was: "loeschen", pfade: $$("#dup-liste [data-dupa]:checked").map(x => x.dataset.dupa) }); dupLaden(); }); };
   }

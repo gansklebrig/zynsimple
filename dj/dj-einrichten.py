@@ -715,6 +715,9 @@ def bibliothek_pflegen():
     """Stem-Dateien „[Stems]“ im Titel, Reste aus „Stems erzeugen“ ohne Datei austragen (dj/duplikate.py)."""
     sys.path.insert(0, HIER)
     import duplikate
+    r = duplikate.vorgemerkt_ausfuehren()             # in der Zentrale gelöscht, während das DJ-Pult lief
+    if r:
+        log("Duplikate aufgeräumt (vorgemerkt):", {k: v for k, v in r.items() if k != "fertig"})
     n_stem, n_weg = duplikate.bibliothek_pflegen(laeuft=lambda: False)     # Mixxx startet erst danach
     if n_stem or n_weg:
         log(f"Bibliothek: {n_stem} Stem-Titel markiert, {n_weg} Einträge ohne Datei ausgetragen")
