@@ -137,6 +137,30 @@
     main { padding: 12px 12px 120px; }
   }
 input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
+
+  /* Alles prüfen (Ampel) */
+  .ampel { display: inline-block; width: 14px; height: 14px; border-radius: 50%; flex: none; margin-top: 3px; background: #5e554c; }
+  .ampel.rot { background: rgb(229, 72, 77); box-shadow: 0 0 8px rgba(229, 72, 77, .55); }
+  .ampel.gelb { background: rgb(245, 217, 10); box-shadow: 0 0 8px rgba(245, 217, 10, .45); }
+  .ampel.gruen { background: rgb(61, 214, 140); box-shadow: 0 0 8px rgba(61, 214, 140, .45); }
+  .ampel.gross { width: 30px; height: 30px; margin-top: 0; }
+  #gh-kopf { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  #gh-kopf .was { flex: 1; min-width: 180px; }
+  #gh-gesamt-t { font-size: 18px; font-weight: 800; }
+  #gh-gesamt-t.rot { color: rgb(229, 72, 77); } #gh-gesamt-t.gelb { color: rgb(245, 217, 10); } #gh-gesamt-t.gruen { color: rgb(61, 214, 140); }
+  .gh-gruppe { margin-top: 14px; }
+  .gh-zeile { display: grid; grid-template-columns: 18px minmax(140px, 210px) minmax(0, 1fr); gap: 4px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: start; }
+  .gh-zeile .name { font-weight: 700; }
+  .gh-zeile .wert { overflow-wrap: anywhere; }
+  .gh-zeile .tun { grid-column: 2 / -1; font-size: 13px; color: var(--tx2); }
+  .gh-zeile.rot .tun { color: #ffb0a8; } .gh-zeile.gelb .tun { color: #f5e27a; }
+  .gh-zeile.rot { background: linear-gradient(90deg, rgba(229, 72, 77, .10), transparent 60%); }
+  #gh-roh { white-space: pre-wrap; }
+  @media (max-width: 760px) {
+    .gh-zeile { grid-template-columns: 18px minmax(0, 1fr); }
+    .gh-zeile .wert, .gh-zeile .tun { grid-column: 2; }
+    #gh-kopf .reihe { width: 100%; } #gh-kopf .reihe button { flex: 1; padding: 11px 12px; }
+  }
 </style>
 </head>
 <body>
@@ -153,6 +177,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <button data-s="tasten">⌨ Tasten</button>
     <button data-s="sichern">🛟 Sichern</button>
     <button data-s="stabil">📈 Stabilität</button>
+    <button data-s="pruefen">🩺 Alles prüfen</button>
     <button data-s="wlan">📶 WLAN</button>
     <button data-s="fern">🌐 Fernzugriff</button>
     <button data-s="system">⚙ System &amp; Updates</button>
@@ -241,6 +266,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
         <div class="karte">
           <h2>Gerät</h2>
           <div class="werte" id="geraet"></div>
+          <div class="reihe" style="margin-top:8px"><button data-geh="pruefen">🩺 Alles prüfen</button></div>
         </div>
       </div>
     </section>
@@ -533,6 +559,20 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
       </div>
     </section>
 
+    <!-- ALLES PRÜFEN -->
+    <section class="seite" id="s-pruefen">
+      <h1>🩺 Alles prüfen</h1>
+      <div class="karte" id="gh-kopf">
+        <span class="ampel gross" id="gh-ampel"></span>
+        <div class="was"><div id="gh-gesamt-t">noch nicht geprüft</div><div class="klein" id="gh-wann"></div></div>
+        <div class="reihe"><button class="haupt" id="gh-los">🩺 Alles prüfen</button><button id="gh-kopieren" disabled>📋 Kopieren</button></div>
+      </div>
+      <div id="gh-liste"></div>
+      <details style="margin-top:14px"><summary class="klein">Text für einen Fehlerbericht</summary><pre id="gh-roh"></pre></details>
+      <p class="klein">Prüft Speicher, Strom, Wärme, Ton, MIDI, Netz, Versionen und die letzten Probleme – alles gleichzeitig, in wenigen Sekunden,
+        ohne etwas zu ändern. Grün = gut, Gelb = ansehen, wenn Zeit ist, Rot = vor dem Auftritt beheben, Grau = ließ sich nicht feststellen.</p>
+    </section>
+
     <!-- FERNZUGRIFF -->
     <section class="seite" id="s-fern">
       <h1>Fernzugriff von unterwegs</h1>
@@ -787,6 +827,7 @@ function geh(s) {
   if (s === "tasten") tastenLaden();
   if (s === "sichern") sichernLaden();
   if (s === "stabil") stabilLaden();
+  if (s === "pruefen") gesundheitLaden();
   if (s === "bandcamp") bcLaden(true);
   if (s === "wlan") wlanLaden(false);
   if (s === "fern") fernLaden();
@@ -1772,6 +1813,50 @@ $("#dt-start").onclick = async () => {
   const alle = an.length === $$("#dt-nur input").length;
   await tu("/api/dauertest", { was: "start", stunden: +$("#dt-std").value, minuten: +$("#dt-min").value, nur: alle ? "alle" : an.join(",") });
   setTimeout(stabilLaden, 1500);
+};
+// ---- Alles prüfen (Ampel)
+let GH = null;
+const GH_NAME = { rot: "Rot", gelb: "Gelb", gruen: "Grün", grau: "Unbekannt" };
+async function gesundheitLaden() {
+  const b = $("#gh-los");
+  if (b.disabled) return;
+  b.disabled = true; b.textContent = "⏳ prüft …";
+  $("#gh-wann").textContent = "dauert höchstens ein paar Sekunden";
+  try { GH = await api("/api/gesundheit"); ghZeigen(); }
+  catch (e) { $("#gh-gesamt-t").textContent = "Prüfen ging nicht"; $("#gh-wann").textContent = e.message; toast(e.message, true); }
+  finally { b.disabled = false; b.textContent = "🩺 Nochmal prüfen"; }
+}
+function ghZeigen() {
+  const d = GH;
+  $("#gh-ampel").className = "ampel gross " + d.gesamt;
+  $("#gh-gesamt-t").className = d.gesamt; $("#gh-gesamt-t").textContent = GH_NAME[d.gesamt] + " – " + d.gesamt_text;
+  $("#gh-wann").textContent = `geprüft ${new Date(d.zeit * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} · ${d.dauer} s · ${d.version || ""}`;
+  let gruppe = null, html = "";
+  for (const e of d.pruefungen) {
+    if (e.gruppe !== gruppe) { html += (gruppe === null ? "" : "</div>") + `<div class="karte gh-gruppe"><h2>${esc(e.gruppe)}</h2>`; gruppe = e.gruppe; }
+    html += `<div class="gh-zeile ${e.stufe}" title="${esc(GH_NAME[e.stufe])} · ${e.dauer ?? "?"} s"><span class="ampel ${e.stufe}"></span>
+      <span class="name">${esc(e.name)}</span><span class="wert">${esc(e.wert)}</span>
+      ${e.tun && e.stufe !== "gruen" ? `<span class="tun">→ ${esc(e.tun)}</span>` : ""}</div>`;
+  }
+  $("#gh-liste").innerHTML = html + (gruppe === null ? "" : "</div>");
+  $("#gh-roh").textContent = d.text || "";
+  $("#gh-kopieren").disabled = !d.text;
+}
+async function inAblage(text) {
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* weiter unten */ }
+  const t = document.createElement("textarea");           // ohne https (Zentrale im Heimnetz, Android-App): der alte Weg
+  t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.top = "0"; t.style.opacity = "0";
+  document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  t.remove();
+  return ok;
+}
+$("#gh-los").onclick = gesundheitLaden;
+$("#gh-kopieren").onclick = async () => {
+  if (!GH?.text) return;
+  if (await inAblage(GH.text)) toast("📋 Kopiert – in den Fehlerbericht einfügen");
+  else { $("#gh-roh").closest("details").open = true; toast("Kopieren ging hier nicht – Text unten markieren und kopieren", true); }
 };
 $("#dt-abend").onclick = async () => { await tu("/api/dauertest", { was: "abendprobe" }); setTimeout(stabilLaden, 1500); };
 $("#dt-stopp").onclick = async () => { await tu("/api/dauertest", { was: "stopp" }); setTimeout(stabilLaden, 1500); };

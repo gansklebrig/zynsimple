@@ -6,6 +6,7 @@ Zynthian-Zentrale – Erweiterungen:
     ZIP-Datei – herunterladen, zurückspielen (mit Rückgängig), dazu täglich eine automatische Sicherung auf dem Gerät
   • Protokoll: Abstürze, Hänger, Aussetzer, Wechsel, Unterspannung als Zeitleiste – und eine Übersicht je Tag
   • Dauertest: starten, beenden, Stand und Berichte
+  • Alles prüfen: Gesundheits-Check des ganzen Geräts als Ampel (dj/gesundheit.py, GET /api/gesundheit)
 Keine Musik in der Sicherung (die liegt ohnehin auf der Karte bzw. dem Stick).
 """
 import glob
@@ -18,6 +19,8 @@ import subprocess
 import threading
 import time
 import zipfile
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import parse_qs, urlparse
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 MEIN = os.environ.get("ZS_MEIN", "/zynthian/zynthian-my-data")
@@ -40,6 +43,10 @@ def _modul(name, datei):
 
 def kombis():
     return _modul("zs_dj_kombis", "kombis.py")
+
+
+def gesundheit():
+    return _modul("zs_dj_gesundheit", "gesundheit.py")
 
 
 def dauertest():
@@ -443,3 +450,65 @@ def dauertest_befehl(was, stunden=6, minuten=5, nur=None):
 
 
 ABENDPROBE = {"stunden": 0.5, "minuten": 3, "nur": ("zynthian",)}
+
+
+# =============================================================================================================
+# Zusätzliche Endpunkte – ohne dj/zentrale.py anzufassen
+# =============================================================================================================
+_ZENTRALE = {}                  # das Modul der Zentrale (für die gemerkte Update-Suche), sobald sein Handler entsteht
+
+
+def _update_merker():
+    """Was die Zentrale zuletzt bei GitHub gefunden hat (ohne selbst ins Netz zu gehen) – oder None"""
+    m = _ZENTRALE.get("modul")
+    u = getattr(m, "_update", None) or {}
+    return u.get("daten") if u.get("t") and time.time() - u["t"] < 12 * 3600 else None
+
+
+def _gesundheit_get(handler, q):
+    return gesundheit().pruefe_alles(_update_merker)
+
+
+ZUSATZ_GET = {"/api/gesundheit": _gesundheit_get}
+
+
+def einhaengen(klasse):
+    """Hängt die Endpunkte aus ZUSATZ_GET vor das do_GET der Zentrale. Gleiche Regeln wie dort: PIN bzw. Anmeldung
+    (erlaubt()), Antwort als JSON, Fehler als {"fehler": …}. Mehrfach aufrufen schadet nicht."""
+    if klasse.__dict__.get("_zusatz_eingehaengt"):
+        return klasse
+    vorher = klasse.do_GET
+
+    def do_GET(self):
+        p = urlparse(self.path).path
+        tu = ZUSATZ_GET.get(p)
+        if tu is None:
+            return vorher(self)
+        if not self.erlaubt():
+            return self.antwort(401, {"fehler": "pin"})
+        try:
+            return self.antwort(200, tu(self, parse_qs(urlparse(self.path).query)))
+        except (ValueError, RuntimeError) as e:
+            return self.antwort(400, {"fehler": str(e)})
+        except Exception as e:
+            return self.antwort(500, {"fehler": f"{type(e).__name__}: {e}"})
+
+    klasse.do_GET = do_GET
+    klasse._zusatz_eingehaengt = True
+    return klasse
+
+
+def _beim_klassenbau(cls, **kw):
+    """Entsteht in dj/zentrale.py die Klasse „Handler“, werden die Zusatz-Endpunkte eingehängt. (zentrale.py importiert
+    dieses Modul, bevor es Handler baut; der „Eingang für draußen“ erbt davon und prüft vorher die Anmeldung.)"""
+    super(BaseHTTPRequestHandler, cls).__init_subclass__(**kw)
+    import sys
+    modul = sys.modules.get(cls.__module__)
+    if cls.__name__ == "Handler" and os.path.basename(getattr(modul, "__file__", "") or "") == "zentrale.py":
+        _ZENTRALE["modul"] = modul
+        einhaengen(cls)
+
+
+if not getattr(BaseHTTPRequestHandler, "_zs_zusatz_haken", False):
+    BaseHTTPRequestHandler.__init_subclass__ = classmethod(_beim_klassenbau)
+    BaseHTTPRequestHandler._zs_zusatz_haken = True
