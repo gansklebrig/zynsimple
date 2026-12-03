@@ -684,7 +684,7 @@ class Menue:
         cv.create_text(18, 26, anchor="w", text=f"{pads.tastenname(i)}: welcher Effekt?", font=(SCHRIFT, 16, "bold"), fill=GOLD)
         self.kachel(W - 170, 8, W - 12, 46, "pads", "← Zurück", None, GOLD)
         n = len(pads.EFFEKTE)
-        sp = 4
+        sp = 4 if n <= 20 else 5
         zeilen = (n + sp - 1) // sp
         cw, rh = (W - 24) / sp, (H - 62) / zeilen
         for j, (k, name, erkl) in enumerate(pads.EFFEKTE):

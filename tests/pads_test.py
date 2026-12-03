@@ -66,7 +66,7 @@ r.push(werte["[EffectRack1_EffectUnit4_Effect2]loaded_effect"] === 3 && werte["[
 ZynV5._regler(1, 1);                          // Pad halten + drehen → nächster Effekt (Kennung nach „hall“)
 var neu = ZynV5.padBelegung[1];
 ZynV5._taste(F2, false);
-r.push(neu !== "hall" && werte["[EffectRack1_EffectUnit4_Effect2]enabled"] === 0);
+r.push(neu !== "hall" && werte["[EffectRack1_EffectUnit4_Effect2]parameter4"] === 0);   // Hall klingt aus, nimmt nichts Neues mehr auf
 r.push(gesendet.some(function(s) { return s.indexOf("P|") === 0 && JSON.parse(s.slice(2))[1] === neu; }));
 ZynV5._taste(F4, true); r.push(werte["brake1"] === 1); ZynV5._taste(F4, false); r.push(werte["brake1"] === 0);
 ZynV5._taste(ZynV5.N.ALT, true); ZynV5._taste(F4, true); r.push(werte["[EqualizerRack1_[Channel1]_Effect1]button_parameter1"] === 1);
@@ -86,7 +86,7 @@ except Exception:
     r = None
     print(aus.stdout[-800:], aus.stderr[-1500:])
 namen = ["F1 Stotter an (nur laufendes Deck)", "nicht auf dem stillen Deck", "loslassen = aus", "F2 Hall lädt Effekt und schaltet an",
-         "halten + drehen = anderer Effekt, loslassen = aus", "neue Belegung wird gespeichert (P|…)", "Bandbremse an", "Bandbremse aus",
+         "halten + drehen = anderer Effekt, Hall klingt aus", "neue Belegung wird gespeichert (P|…)", "Bandbremse an", "Bandbremse aus",
          "ALT + F4 = Bass weg", "ALT zuerst losgelassen: Bass kommt trotzdem zurück", "freies Pad ohne Fehler",
          "Menü-Befehl belegt Pad 3 um", "CTRL gehalten: F1 ist Loop, kein Pad"]
 for i, n in enumerate(namen):

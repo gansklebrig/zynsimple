@@ -80,6 +80,26 @@ des DJ-Pults ▲ / ▼ gedrückt halten: es rollt in Stufen immer schneller – 
 Sekunde, ab 1,5 s 18, ab 3 s 55, ab 5 s 180. Loslassen oder jede andere Taste hält sofort an, am Listenende bleibt es
 stehen. In der Klang-Auswahl blättern ▲ / ▼ seitenweise (halten = schneller).
 
+## Neu in Version 7.2 – Pad-Effekte: nichts bleibt mehr hängen, Echo und Hall klingen aus, neue Effekte
+
+- **Fehler behoben:** Hielt man ein Pad und drehte über Wirbel oder Stotter hinweg, lief der Stotter weiter – oft erst
+  weit hinten in der Liste war er wieder weg. Jetzt endet jede Wirkung beim Weiterdrehen sofort, und beim Loslassen
+  werden alle Schleifen gelöst. Außerdem springt ein Effekt beim Durchdrehen erst an, wenn man kurz (0,3 s) stehen
+  bleibt – schnelles Drehen spielt nicht mehr jeden Effekt unterwegs an.
+- **Echo und Hall klingen besser:** Der Titel bleibt dabei voll laut (vorher wurde er leiser, sobald das Echo kam).
+  Das Echo läuft im Takt (punktierte Achtel). Beim Loslassen kommt nichts Neues mehr hinein, das Vorhandene klingt
+  aus – wie an einem DJ-Mischpult – statt hart abzureißen.
+- **Neue Effekte**, passend für Techno und Ambient:
+  - **Dub-Echo** – langes Echo (1½ Schläge) mit viel Rückkopplung und Ping-Pong, hallt lange nach.
+  - **Echo-Ausstieg** – erst ins Echo, nach einem Schlag ist der Titel weg und nur das Echo klingt; loslassen = Titel wieder da.
+  - **Ferne** – der Titel rückt weit weg: dumpf und ganz viel Hall, klingt lange nach.
+  - **Aufbau** – Rauschen und Hochpass steigen über vier Takte; loslassen = der Drop.
+  - **Gate** – hackt den Klang im Achtel-Takt an und aus.
+- **Neue Werks-Belegung** der Seiten 2 und 3 (Seite 1 bleibt): **2 Klang** Strudel, Phaser, Gate, Ferne · ALT: Dub-Echo,
+  Zerre, Bitcrusher, Autopan. **3 Band** Echo-Ausstieg, Aufbau, Break, Rückwärts · ALT: Schleife 1 Schlag, Stotter schnell,
+  Spinback, Tremolo. Wer seine Pads schon selbst belegt hat, behält seine Belegung – „↺ Standard“ unter ☰ → Pad-Effekte
+  holt die neue.
+
 ## Neu in Version 7.1 – Tempo angleichen, lesbare BPM, Dauertest räumt alles auf
 
 - **TEMPO 1 s halten** (Metronom-Taste) im DJ-Pult: Deck A bekommt das Tempo von Deck B – aber nur, wenn A gerade
@@ -680,9 +700,8 @@ Jede Funktion lässt sich auf eine eigene Tasten-Kombination legen – ohne Comp
   der Bildschirm. Der DJ-Helfer zieht es jetzt alle paar Sekunden auf die volle Größe (nur das Hauptfenster, nie
   einen Dialog).
 - **PAD = Pad-Seite.** Drei Seiten zu je 8 Pads (F1–F4, ALT + F1–F4): **1 Live** (Stotter, Echo, Hall, Bandbremse,
-  Wirbel, Tauchen, Steigen, Bass weg) · **2 Klang** (Strudel, Phaser, Zerre, Bitcrusher, Tremolo, Autopan, Stotter
-  schnell, Schleife 1 Schlag) · **3 Band** (Rückwärts, Spinback, Break, Schleife, Stotter schnell, Wirbel, Tauchen,
-  Bass weg). Die PAD-Taste leuchtet in der Farbe der Seite (rot · gold · gelb), die Leiste zeigt die Belegung.
+  Wirbel, Tauchen, Steigen, Bass weg) · **2 Klang** (Strudel, Phaser, Gate, Ferne, Dub-Echo, Zerre, Bitcrusher,
+  Autopan) · **3 Band** (Echo-Ausstieg, Aufbau, Break, Rückwärts, Schleife 1 Schlag, Stotter schnell, Spinback, Tremolo). Die PAD-Taste leuchtet in der Farbe der Seite (rot · gold · gelb), die Leiste zeigt die Belegung.
   ALT + PAD bleibt Auto-DJ; „Handpan im Mix“ liegt in der Ebene Handpan auf F1.
 - **Alle 24 Pads frei belegbar:** ☰ → „◉ Pads“ → Seite wählen → Pad antippen → Effekt antippen. Oder direkt am Gerät:
   Pad halten und einen Regler drehen. Eine alte Belegung (8 Pads) wird zu Seite 1.
@@ -766,9 +785,10 @@ gerade laufen (beide, wenn beide laufen). Vorher lagen dort die Sampler, die mei
 
 - **Ab Werk:** F1 Stotter · F2 Echo · F3 Hall · F4 Bandbremse · ALT + F1 Wirbel (Stotter, der jede Zählzeit schneller
   wird) · ALT + F2 Tauchen (Filter geht zu) · ALT + F3 Steigen (wird dünn) · ALT + F4 Bass weg.
-- **Zur Auswahl:** Stotter, Stotter schnell, Wirbel, Schleife 1 Schlag, Echo, Hall, Tauchen, Steigen, Bass weg, Break
-  (nur noch Höhen), Strudel (Flanger), Phaser, Zerre, Bitcrusher, Tremolo, Autopan, Rückwärts, Bandbremse, Spinback.
-- **Umbelegen, ohne das Pult zu verlassen:** Pad halten und einen Drehregler drehen – man hört den neuen Effekt gleich,
+- **Zur Auswahl:** Stotter, Stotter schnell, Wirbel, Schleife 1 Schlag, Echo, Dub-Echo, Echo-Ausstieg, Hall, Ferne,
+  Aufbau, Tauchen, Steigen, Bass weg, Break (nur noch Höhen), Gate, Strudel (Flanger), Phaser, Zerre, Bitcrusher,
+  Tremolo, Autopan, Rückwärts, Bandbremse, Spinback.
+- **Umbelegen, ohne das Pult zu verlassen:** Pad halten und einen Drehregler drehen – bleibt man kurz stehen, hört man den neuen Effekt,
   loslassen = gespeichert. Oder **☰ → „Pad-Effekte“**: die acht Pads wie am Gerät angeordnet, antippen = Effekt wählen,
   „↺ Standard“ setzt alles zurück. Gilt sofort, ohne Neustart.
 - **Tastenlicht:** Stotter/Bremse rot, Klang-Effekte gold, Filter/Bass gelb, gehaltenes Pad grün, freies Pad aus.

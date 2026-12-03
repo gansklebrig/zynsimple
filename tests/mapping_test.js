@@ -13,13 +13,13 @@ const BEKANNT = [
     /^\[Master\],(gain|headGain|balance|crossfader|num_decks)$/, /^\[Main\],peak_indicator$/,
     /^\[Channel[12]\],(play|pfl|volume|mute|pregain|orientation|track_loaded|LoadSelectedTrack|stem_count|loop_enabled|beatloop_size|beatloop_(4|8|16)_toggle|reloop_toggle|beatsync|beatsync_tempo|bpm_tap|bpm|sync_enabled|beat_active|stars_up|stars_down|start_stop|rate|jog|duration|playposition|file_bpm|CloneFromDeck|eject)$/,
     /^\[Channel[34]\],(play|beat_active|volume|orientation|bpm)$/,
-    /^\[Channel[12]\],(quantize|key)$/,
+    /^\[Channel[12]\],(quantize|keylock|key)$/,
     /^\[Channel[12]_Stem[1-4]\],(mute|volume)$/,
     /^\[QuickEffectRack1_\[Channel[12]\]\],super1$/,
     /^\[EqualizerRack1_\[Channel[12]\]_Effect1\],(parameter[123]|button_parameter[123])$/,
     /^\[Channel[12]\],(beatlooproll_(0\.03125|0\.0625|0\.125|0\.25|0\.5|1|2|4)_activate|reverseroll)$/,
-    /^\[EffectRack1_EffectUnit4\],(enabled|mix|group_\[Channel[12]\]_enable)$/,
-    /^\[EffectRack1_EffectUnit4_Effect2\],(loaded_effect|enabled)$/,
+    /^\[EffectRack1_EffectUnit4\],(enabled|mix|mix_mode|group_\[Channel[12]\]_enable)$/,
+    /^\[EffectRack1_EffectUnit4_Effect2\],(loaded_effect|enabled|parameter[1-5]|button_parameter[12])$/,
     /^\[EffectRack1_EffectUnit[1-3]\],(enabled|mix|super1|focused_effect|group_\[(Channel[12]|Master|Auxiliary1)\]_enable)$/,
     /^\[EffectRack1_EffectUnit[1-3]_Effect1\],(effect_selector|loaded_effect|enabled|loaded)$/,
     /^\[Sampler[1-4]\],(play|play_indicator|track_loaded|cue_gotoandstop|cue_gotoandplay)$/,
@@ -453,6 +453,68 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     soll(schritte - vorher > -12, "eine andere Taste hält das Rollen an");
     w.taste(N.UP, false);
     soll(!w.fehler.length, "Rollen: keine Skriptfehler" + (w.fehler.length ? ": " + w.fehler.join("; ") : ""));
+}
+
+// ---- Pad-Effekte durchdrehen: nichts bleibt hängen (früher lief Wirbel/Stotter weiter, bis man weit weggedreht hatte)
+{
+    const quelle = fs.readFileSync(path.join(__dirname, "..", "dj", "pads.py"), "utf8");
+    const padListe = [...quelle.slice(quelle.indexOf("EFFEKTE = ["), quelle.indexOf("IDS = ")).matchAll(/\("([a-z0-9]*)", "([^"]+)",/g)].map(m => [m[1], m[2]]);
+    const w = neueWelt({ ddj: false, kopfhoerer: false, padListe }, true);
+    Object.assign(w.werte, { "[Channel1],track_loaded": 1, "[Channel1],play": 1, "[Channel1],bpm": 120 });
+    const rollen = () => Object.keys(w.werte).filter(k => /beatlooproll_.*_activate|reverseroll/.test(k) && w.werte[k]);
+    const kills = () => [1, 2, 3].filter(k => w.werte["[EqualizerRack1_[Channel1]_Effect1],button_parameter" + k]);
+    soll(padListe.length >= 25 && padListe.some(p => p[0] === "dubecho"), "Pad-Liste aus dj/pads.py gelesen (" + padListe.length + ")");
+    for (const pause of [400, 40]) {                              // langsam (jeder Effekt springt an) und schnell
+        w.taste(N.F1, true); w.zeit(100);
+        let ok = true;
+        for (let i = 0; i < padListe.length * 2; i++) {
+            w.dreh(1, 1); w.zeit(pause);
+            const id = w.Z.padBelegung[0], art = w.Z.PAD_ART[id] || {};
+            if (pause > 300 && !art.roll && !art.wirbel && !art.rueck && rollen().length) { ok = false; console.log("  hängt bei " + id + ": " + rollen()); }
+        }
+        w.taste(N.F1, false); w.zeit(100);
+        soll(ok, "Durchdrehen (" + pause + " ms je Schritt): kein Stotter läuft unter einem anderen Effekt weiter");
+        soll(!rollen().length && !kills().length && w.werte["[QuickEffectRack1_[Channel1]],super1"] === 0.5,
+            "Loslassen: alles wieder normal (" + rollen().concat(kills()) + " Filter " + w.werte["[QuickEffectRack1_[Channel1]],super1"] + ")");
+        w.zeit(30000);
+        soll(!rollen().length && !kills().length && !w.werte["[EffectRack1_EffectUnit4_Effect2],enabled"], "… und bleibt es, auch 30 s später");
+    }
+    // Wirbel halten, weiterdrehen, Wirbel ist sofort weg
+    w.Z.padBelegung[0] = "wirbel";
+    w.taste(N.F1, true); w.zeit(1600);
+    soll(rollen().length >= 1, "Wirbel läuft und wird schneller");
+    w.dreh(1, 1); w.zeit(200);
+    soll(!rollen().length, "Weitergedreht: Wirbel ist sofort aus (jetzt " + w.Z.padBelegung[0] + ")");
+    w.taste(N.F1, false); w.zeit(5000);
+    // Echo: Titel bleibt voll (Trocken + Effekt), klingt nach dem Loslassen aus
+    w.Z.padBelegung[1] = "echo";
+    w.taste(N.F2, true); w.zeit(200);
+    const slot = "[EffectRack1_EffectUnit4_Effect2]";
+    soll(w.werte["[EffectRack1_EffectUnit4],mix_mode"] === 1 && w.werte[slot + ",loaded_effect"] === 1 && w.werte[slot + ",parameter4"] === 1,
+        "Echo: Trocken + Echo, Send offen");
+    w.taste(N.F2, false); w.zeit(100);
+    soll(w.werte[slot + ",enabled"] === 1 && w.werte[slot + ",parameter4"] === 0, "Echo losgelassen: nichts Neues mehr hinein, klingt aus");
+    w.zeit(4000);
+    soll(!w.werte[slot + ",enabled"], "… nach ein paar Schlägen aus");
+    w.taste(N.F2, true); w.zeit(200); w.taste(N.F2, false); w.zeit(1000);
+    w.taste(N.F2, true); w.zeit(1000);
+    soll(w.werte[slot + ",enabled"] === 1, "neues Echo während der alten Fahne: die alte schaltet das neue nicht ab");
+    w.taste(N.F2, false); w.zeit(10000);
+    // Echo-Ausstieg: nach einem Schlag ist der Titel weg (alle Bänder aus), Loslassen = wieder da
+    w.Z.padBelegung[2] = "echoraus";
+    w.taste(N.F3, true); w.zeit(700);
+    soll(kills().length === 3, "Echo-Ausstieg: nach einem Schlag nur noch das Echo");
+    w.taste(N.F3, false); w.zeit(100);
+    soll(!kills().length, "Echo-Ausstieg losgelassen: Titel wieder da");
+    // Aufbau: Filter und Rauschen steigen, Loslassen = Drop
+    w.Z.padBelegung[3] = "aufbau";
+    w.taste(N.F4, true); w.zeit(4000);
+    const mitte = w.werte["[QuickEffectRack1_[Channel1]],super1"];
+    w.zeit(4500);
+    soll(mitte > 0.5 && w.werte["[QuickEffectRack1_[Channel1]],super1"] > mitte && w.werte[slot + ",parameter1"] > 0.3, "Aufbau: Hochpass und Rauschen steigen");
+    w.taste(N.F4, false); w.zeit(100);
+    soll(w.werte["[QuickEffectRack1_[Channel1]],super1"] === 0.5 && !w.werte[slot + ",enabled"], "Aufbau losgelassen: der Drop – alles sofort wieder voll");
+    soll(!w.fehler.length, "Pads: keine Skriptfehler" + (w.fehler.length ? ": " + w.fehler.join("; ") : ""));
 }
 
 if (process.env.REGLER_LISTE) { fs.writeFileSync(process.env.REGLER_LISTE, [...BENUTZT].sort().join("\n")); }

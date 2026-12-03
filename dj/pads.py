@@ -18,33 +18,38 @@ DATEI = os.environ.get("ZS_PADS", "/zynthian/zynthian-my-data/dj/pads.json")
 
 # (Kennung, Name, kurze Erklärung) – Reihenfolge = Reihenfolge beim Durchdrehen
 EFFEKTE = [
-    ("stotter", "Stotter", "wiederholt die letzte Achtel, solange gehalten – danach läuft der Titel weiter, als wäre nichts"),
+    ("stotter", "Stotter", "wiederholt die letzte Achtel, solange gehalten"),
     ("stotter16", "Stotter schnell", "wie Stotter, aber Sechzehntel"),
-    ("wirbel", "Wirbel", "Stotter, der jede Zählzeit schneller wird (¼ → ⅛ → 1/16 → 1/32) – zum Aufbauen"),
+    ("wirbel", "Wirbel", "Stotter, der jede Zählzeit schneller wird – zum Aufbauen"),
     ("roll1", "Schleife 1 Schlag", "wiederholt einen ganzen Schlag"),
-    ("echo", "Echo", "Echo auf die laufenden Decks"),
-    ("hall", "Hall", "großer Hall auf die laufenden Decks"),
-    ("tauchen", "Tauchen", "Filter geht langsam zu (wird dumpf), loslassen = sofort wieder offen"),
-    ("steigen", "Steigen", "Filter geht langsam nach oben (wird dünn), loslassen = sofort wieder voll"),
+    ("echo", "Echo", "Echo im Takt, der Titel bleibt voll – klingt aus"),
+    ("dubecho", "Dub-Echo", "langes Echo mit Ping-Pong, hallt lange nach"),
+    ("echoraus", "Echo-Ausstieg", "Titel geht ins Echo und ist weg – loslassen = wieder da"),
+    ("hall", "Hall", "großer Hall, der Titel bleibt voll – klingt aus"),
+    ("ferne", "Ferne", "weit weg: dumpf und viel Hall, klingt lange nach"),
+    ("aufbau", "Aufbau", "Rauschen und Hochpass steigen 4 Takte – loslassen = Drop"),
+    ("tauchen", "Tauchen", "Filter geht langsam zu (wird dumpf)"),
+    ("steigen", "Steigen", "Filter geht langsam auf (wird dünn)"),
     ("bassweg", "Bass weg", "Tiefen aus, solange gehalten"),
     ("break", "Break", "Tiefen und Mitten aus – nur noch Höhen"),
+    ("gate", "Gate", "hackt den Klang im Achtel-Takt an und aus"),
     ("flanger", "Strudel", "Flanger"),
     ("phaser", "Phaser", "Phaser"),
     ("zerre", "Zerre", "Verzerrung"),
     ("bitcrusher", "Bitcrusher", "grob und kratzig"),
     ("tremolo", "Tremolo", "Lautstärke pumpt im Takt"),
     ("autopan", "Autopan", "wandert links ⇄ rechts"),
-    ("rueck", "Rückwärts", "spielt rückwärts, loslassen = weiter an der richtigen Stelle"),
+    ("rueck", "Rückwärts", "spielt rückwärts, danach an der richtigen Stelle weiter"),
     ("bremse", "Bandbremse", "Plattenteller bremst ab"),
     ("spinback", "Spinback", "Platte wird zurückgedreht"),
-    ("", "frei", "nichts – Pad halten + Regler drehen legt einen Effekt darauf"),
+    ("", "frei", "nichts – Pad halten + Regler = Effekt wählen"),
 ]
 IDS = [e[0] for e in EFFEKTE]
 NAMEN = {e[0]: e[1] for e in EFFEKTE}
 SEITEN = ["Live", "Klang", "Band"]
 STANDARD = ["stotter", "echo", "hall", "bremse", "wirbel", "tauchen", "steigen", "bassweg",          # Seite 1 Live
-            "flanger", "phaser", "zerre", "bitcrusher", "tremolo", "autopan", "stotter16", "roll1",   # Seite 2 Klang
-            "rueck", "spinback", "break", "roll1", "stotter16", "wirbel", "tauchen", "bassweg"]       # Seite 3 Band
+            "flanger", "phaser", "gate", "ferne", "dubecho", "zerre", "bitcrusher", "autopan",      # Seite 2 Klang
+            "echoraus", "aufbau", "break", "rueck", "roll1", "stotter16", "spinback", "tremolo"]   # Seite 3 Band
 ANZAHL = len(STANDARD)
 TASTEN = ["F1", "F2", "F3", "F4", "ALT + F1", "ALT + F2", "ALT + F3", "ALT + F4"]
 

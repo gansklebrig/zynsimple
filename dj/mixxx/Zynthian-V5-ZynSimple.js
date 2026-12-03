@@ -1010,23 +1010,40 @@ ZynV5._taste = function(control, an) {
 // Pad halten + Regler drehen = anderer Effekt (man hört ihn gleich), loslassen = gespeichert.
 // ---------------------------------------------------------------------------------------------
 ZynV5.PAD_STANDARD = ["stotter", "echo", "hall", "bremse", "wirbel", "tauchen", "steigen", "bassweg",
-    "flanger", "phaser", "zerre", "bitcrusher", "tremolo", "autopan", "stotter16", "roll1",
-    "rueck", "spinback", "break", "roll1", "stotter16", "wirbel", "tauchen", "bassweg"];
+    "flanger", "phaser", "gate", "ferne", "dubecho", "zerre", "bitcrusher", "autopan",
+    "echoraus", "aufbau", "break", "rueck", "roll1", "stotter16", "spinback", "tremolo"];
 ZynV5.PAD_SEITEN = (ZynV5.cfg.padSeiten && ZynV5.cfg.padSeiten.length === 3) ? ZynV5.cfg.padSeiten : ["Live", "Klang", "Band"];
 ZynV5.PAD_SEITE_FARBE = [3, 2, 5];      // PAD-Taste: Seite 1 rot · 2 gold · 3 gelb
 ZynV5.padSeite = 0;
 ZynV5.PAD_LISTE = (ZynV5.cfg.padListe && ZynV5.cfg.padListe.length) ? ZynV5.cfg.padListe :
     [["stotter", "Stotter"], ["echo", "Echo"], ["hall", "Hall"], ["bremse", "Bandbremse"], ["wirbel", "Wirbel"],
      ["tauchen", "Tauchen"], ["steigen", "Steigen"], ["bassweg", "Bass weg"], ["", "frei"]];
-// Wie jeder Effekt gemacht wird (Kennungen wie in dj/pads.py)
+// Wie jeder Effekt gemacht wird (Kennungen wie in dj/pads.py).
+// fx = Nummer in der Effekt-Liste (dj-einrichten.py EFFEKT_REIHE: 1 Echo, 2 Flanger, 3 Hall, 4 Phaser, 5 Bitcrusher,
+//      6 Tremolo, 7 Autopan, 8 Verzerrung, 9 Filter, 10 Moog-Filter, 11 Tonhöhe, 12 Rauschen)
+// plus = trockenes Signal bleibt voll, der Effekt kommt dazu (Echo, Hall) – sonst wird überblendet (mix)
+// regler/knopf = Effekt-Regler parameterN / button_parameterN (0…1 über den Bereich, Reihenfolge wie in Mixxx)
+// fahne = beim Loslassen nichts Neues mehr hineinschicken (Regler „Send“), aber noch so viele Schläge ausklingen lassen
+// Echo: 1 Zeit (0…2 Schläge), 2 Rückkopplung, 3 Ping-Pong, 4 Send · Knopf 1 im Takt. Hall: 1 Länge, 2 Bandbreite, 3 Dämpfung, 4 Send.
+// Tremolo: 1 Tiefe, 2 Tempo (¼…8 je Schlag, logarithmisch), 3 Breite, 4 Form, 5 Phase · Knopf 1 im Takt. Rauschen: 1 Anteil.
 ZynV5.PAD_ART = {
     "stotter": { roll: 0.125 }, "stotter16": { roll: 0.0625 }, "roll1": { roll: 1 }, "wirbel": { wirbel: true },
-    "echo": { fx: 1 }, "hall": { fx: 3 }, "flanger": { fx: 2 }, "phaser": { fx: 4 }, "bitcrusher": { fx: 5 },
+    "echo": { fx: 1, plus: true, mix: 0.75, regler: [0.375, 0.5, 0.25, 1], knopf: [1], fahne: { regler: 4, schlaege: 6 } },
+    "dubecho": { fx: 1, plus: true, mix: 0.8, regler: [0.75, 0.78, 0.6, 0.8], knopf: [1], fahne: { regler: 4, schlaege: 16 } },
+    "echoraus": { fx: 1, plus: true, mix: 0.85, regler: [0.375, 0.62, 0.35, 1], knopf: [1], fahne: { regler: 4, schlaege: 8 }, raus: true },
+    "hall": { fx: 3, plus: true, mix: 0.8, regler: [0.85, 1, 0.2, 0.9], fahne: { regler: 4, schlaege: 8 } },
+    "ferne": { fx: 3, plus: true, mix: 0.9, regler: [0.97, 0.6, 0.5, 1], fahne: { regler: 4, schlaege: 12 }, fahrt: 0.22, fahrtSchlaege: 2 },
+    "aufbau": { fx: 12, mix: 1, regler: [0], aufbau: { schlaege: 16, rauschen: 0.35, filter: 0.88 } },
+    "gate": { fx: 6, mix: 1, regler: [1, 0.6, 0.45, 0, 0], knopf: [1] },
+    "flanger": { fx: 2 }, "phaser": { fx: 4 }, "bitcrusher": { fx: 5 },
     "tremolo": { fx: 6 }, "autopan": { fx: 7 }, "zerre": { fx: 8 },
     "tauchen": { fahrt: 0.06 }, "steigen": { fahrt: 0.94 }, "bassweg": { kill: [1] }, "break": { kill: [1, 2] },
     "rueck": { rueck: true }, "bremse": { brems: true }, "spinback": { spin: true }, "": {}
 };
 ZynV5.WIRBEL = [0.25, 0.125, 0.0625, 0.03125];
+ZynV5.ROLLEN = [1, 0.25, 0.125, 0.0625, 0.03125];     // alle Größen, die ein Pad je anfasst
+ZynV5.padGen = 0;             // jede gestartete Pad-Wirkung bekommt eine Nummer – alte Zeitgeber merken so, dass sie vorbei sind
+ZynV5.padFxGen = 0;           // Nummer der letzten Effekt-Wirkung (darf eine ausklingende Fahne noch abschalten?)
 ZynV5.PAD_UNIT = "[EffectRack1_EffectUnit4]";
 ZynV5.PAD_SLOT = "[EffectRack1_EffectUnit4_Effect2]";       // Effect1 gehört den PAD FX am DDJ-400
 ZynV5.padBelegung = (function() {
@@ -1073,9 +1090,13 @@ ZynV5.padLeds = function() {
 
 ZynV5.padStart = function(e) {
     var art = ZynV5.PAD_ART[e.id] || {};
+    var gen = e.gen = ++ZynV5.padGen;
+    var lebt = function() { return e.laeuft && e.gen === gen; };       // gilt dieser Zeitgeber noch?
     e.alt = {};
+    e.stufe = 0;
     e.decks.forEach(function(d) {
         var g = "[Channel" + d + "]";
+        if (art.roll || art.wirbel) { e.rolle = true; }
         if (art.roll) { ZynV5.setze(g, "beatlooproll_" + art.roll + "_activate", 1); }
         else if (art.wirbel) { ZynV5.setze(g, "beatlooproll_" + ZynV5.WIRBEL[0] + "_activate", 1); }
         else if (art.rueck) { ZynV5.setze(g, "reverseroll", 1); }
@@ -1087,41 +1108,63 @@ ZynV5.padStart = function(e) {
                 e.alt[d + "k" + k] = ZynV5.hole(q, "button_parameter" + k);
                 ZynV5.setze(q, "button_parameter" + k, 1);
             });
-        } else if (art.fahrt) { e.alt[d] = ZynV5.hole("[QuickEffectRack1_" + g + "]", "super1"); }
+        }
+        if (art.fahrt || art.aufbau) { e.alt[d] = ZynV5.hole("[QuickEffectRack1_" + g + "]", "super1"); }
+        if (art.raus) {
+            [1, 2, 3].forEach(function(k) { e.alt[d + "k" + k] = ZynV5.hole("[EqualizerRack1_" + g + "_Effect1]", "button_parameter" + k); });
+        }
     });
+    e.laeuft = true;
     if (art.fx) {
         if (!ZynV5.reiheOk()) { ZynV5.zeige("Pad-Effekte mit Echo, Hall … brauchen einmal einen Neustart des DJ-Pults"); return; }
-        ZynV5.setze(ZynV5.PAD_SLOT, "loaded_effect", art.fx);
+        ZynV5.padFxGen = gen;
+        // derselbe Effekt klingt noch aus? Dann nicht neu laden – sonst bricht die Fahne hart ab
+        if (!(ZynV5.hole(ZynV5.PAD_SLOT, "enabled") && ZynV5.hole(ZynV5.PAD_SLOT, "loaded_effect") === art.fx)) {
+            ZynV5.setze(ZynV5.PAD_SLOT, "loaded_effect", art.fx);
+        }
         ZynV5.setze(ZynV5.PAD_UNIT, "group_[Channel1]_enable", e.decks.indexOf(1) >= 0 ? 1 : 0);
         ZynV5.setze(ZynV5.PAD_UNIT, "group_[Channel2]_enable", e.decks.indexOf(2) >= 0 ? 1 : 0);
-        ZynV5.setze(ZynV5.PAD_UNIT, "mix", 0.7);
+        ZynV5.setze(ZynV5.PAD_UNIT, "mix_mode", art.plus ? 1 : 0);
+        ZynV5.setze(ZynV5.PAD_UNIT, "mix", art.mix !== undefined ? art.mix : 0.7);
+        (art.regler || []).forEach(function(v, i) { ZynV5.setze(ZynV5.PAD_SLOT, "parameter" + (i + 1), v); });
+        (art.knopf || []).forEach(function(v, i) { ZynV5.setze(ZynV5.PAD_SLOT, "button_parameter" + (i + 1), v); });
         ZynV5.setze(ZynV5.PAD_UNIT, "enabled", 1);
         ZynV5.setze(ZynV5.PAD_SLOT, "enabled", 1);
     }
     if (art.wirbel) {                      // jede Zählzeit eine Stufe schneller
-        e.stufe = 0;
         var weiter = function() {
-            if (!e.laeuft || e.stufe >= ZynV5.WIRBEL.length - 1) { return; }
+            if (!lebt() || e.stufe >= ZynV5.WIRBEL.length - 1) { return; }
             e.stufe++;
             e.decks.forEach(function(d) { ZynV5.setze("[Channel" + d + "]", "beatlooproll_" + ZynV5.WIRBEL[e.stufe] + "_activate", 1); });
             ZynV5.timer(ZynV5.padSchlag(e), weiter, true);
         };
         ZynV5.timer(ZynV5.padSchlag(e), weiter, true);
     }
-    if (art.fahrt) {                       // Filter in 1,5 s langsam zu bzw. auf
+    if (art.raus) {                        // Echo-Ausstieg: einen Schlag lang ins Echo, dann ist der Titel weg, das Echo klingt
+        ZynV5.timer(ZynV5.padSchlag(e), function() {
+            if (!lebt()) { return; }
+            e.decks.forEach(function(d) {
+                [1, 2, 3].forEach(function(k) { ZynV5.setze("[EqualizerRack1_[Channel" + d + "]_Effect1]", "button_parameter" + k, 1); });
+            });
+            e.rausAn = true;
+        }, true);
+    }
+    if (art.fahrt || art.aufbau) {         // Filter langsam zu bzw. auf (Aufbau: dazu Rauschen, über mehrere Takte)
         var t0 = Date.now();
+        var dauer = art.aufbau ? art.aufbau.schlaege * ZynV5.padSchlag(e) : (art.fahrtSchlaege ? art.fahrtSchlaege * ZynV5.padSchlag(e) : 1500);
+        var ziel = art.aufbau ? art.aufbau.filter : art.fahrt;
         var fahren = function() {
-            if (!e.laeuft) { return; }
-            var x = Math.min(1, (Date.now() - t0) / 1500);
+            if (!lebt()) { return; }
+            var x = Math.min(1, (Date.now() - t0) / dauer);
             e.decks.forEach(function(d) {
                 var von = e.alt[d] !== undefined ? e.alt[d] : 0.5;
-                ZynV5.setze("[QuickEffectRack1_[Channel" + d + "]]", "super1", von + (art.fahrt - von) * x);
+                ZynV5.setze("[QuickEffectRack1_[Channel" + d + "]]", "super1", von + (ziel - von) * (art.aufbau ? x * x : x));
             });
+            if (art.aufbau && art.fx) { ZynV5.setze(ZynV5.PAD_SLOT, "parameter1", art.aufbau.rauschen * x * x); }
             if (x < 1) { ZynV5.timer(40, fahren, true); }
         };
         fahren();
     }
-    e.laeuft = true;
 };
 ZynV5.padSchlag = function(e) {
     var bpm = ZynV5.hole("[Channel" + e.decks[0] + "]", "bpm") || 120;
@@ -1130,28 +1173,48 @@ ZynV5.padSchlag = function(e) {
 ZynV5.padStopp = function(e) {
     var art = ZynV5.PAD_ART[e.id] || {};
     e.laeuft = false;
+    e.gen = -1;                            // alle Zeitgeber dieser Wirkung sind ab jetzt vorbei
     e.decks.forEach(function(d) {
         var g = "[Channel" + d + "]";
-        if (art.roll) { ZynV5.setze(g, "beatlooproll_" + art.roll + "_activate", 0); }
-        else if (art.wirbel) {
-            for (var s = (e.stufe || 0); s >= 0; s--) { ZynV5.setze(g, "beatlooproll_" + ZynV5.WIRBEL[s] + "_activate", 0); }
-        } else if (art.rueck) { ZynV5.setze(g, "reverseroll", 0); }
+        if (e.rolle) {                     // Stotter, Wirbel, Schleifen: wirklich alle Größen lösen, die es gibt
+            ZynV5.ROLLEN.forEach(function(r) { ZynV5.setze(g, "beatlooproll_" + r + "_activate", 0); });
+        }
+        if (art.rueck) { ZynV5.setze(g, "reverseroll", 0); }
         else if (art.brems) { engine.brake(d, false); }
         else if (art.spin) { engine.spinback(d, false); }
         else if (art.kill) {
             art.kill.forEach(function(k) {
                 ZynV5.setze("[EqualizerRack1_" + g + "_Effect1]", "button_parameter" + k, e.alt[d + "k" + k] ? 1 : 0);
             });
-        } else if (art.fahrt) {
+        }
+        if (art.raus) {
+            [1, 2, 3].forEach(function(k) {
+                ZynV5.setze("[EqualizerRack1_" + g + "_Effect1]", "button_parameter" + k, e.alt[d + "k" + k] ? 1 : 0);
+            });
+        }
+        if (art.fahrt || art.aufbau) {
             ZynV5.setze("[QuickEffectRack1_" + g + "]", "super1", e.alt[d] !== undefined ? e.alt[d] : 0.5);
         }
     });
+    e.rolle = false;
     if (art.fx) {                          // Effekt nur aus, wenn kein anderes Effekt-Pad mehr gehalten wird
         var noch = false, k;
         for (k in ZynV5.padAktiv) {
-            if (ZynV5.padAktiv.hasOwnProperty(k) && ZynV5.padAktiv[k] !== e && (ZynV5.PAD_ART[ZynV5.padAktiv[k].id] || {}).fx) { noch = true; }
+            if (ZynV5.padAktiv.hasOwnProperty(k) && ZynV5.padAktiv[k] !== e && ZynV5.padAktiv[k].laeuft
+                && (ZynV5.PAD_ART[ZynV5.padAktiv[k].id] || {}).fx) { noch = true; }
         }
-        if (!noch) { ZynV5.setze(ZynV5.PAD_SLOT, "enabled", 0); }
+        if (!noch) {
+            if (art.fahne && ZynV5.padFxGen >= 0) {
+                // nichts Neues mehr ins Echo/den Hall, das Vorhandene klingt aus – dann aus (wenn inzwischen nichts Neues kam)
+                ZynV5.setze(ZynV5.PAD_SLOT, "parameter" + art.fahne.regler, 0);
+                var fg = ZynV5.padFxGen;
+                ZynV5.timer(art.fahne.schlaege * ZynV5.padSchlag(e), function() {
+                    if (ZynV5.padFxGen === fg) { ZynV5.setze(ZynV5.PAD_SLOT, "enabled", 0); }
+                }, true);
+            } else {
+                ZynV5.setze(ZynV5.PAD_SLOT, "enabled", 0);
+            }
+        }
     }
 };
 
@@ -1193,7 +1256,15 @@ ZynV5.padUmbelegen = function(d) {
     e.id = ids[pos];
     e.gedreht = true;
     ZynV5.padBelegung[e.nr] = e.id;
-    if (e.id) { ZynV5.padStart(e); }
+    // Erst wenn man kurz stehen bleibt, ist der neue Effekt zu hören – beim Durchdrehen springt nichts an
+    // (früher lief z. B. Wirbel weiter, nachdem man schon weitergedreht hatte)
+    if (e.umTimer) { try { engine.stopTimer(e.umTimer); } catch (x) { } }
+    e.umTimer = ZynV5.timer(300, function() {
+        e.umTimer = 0;
+        var gehalten = false, j;
+        for (j in ZynV5.padAktiv) { if (ZynV5.padAktiv.hasOwnProperty(j) && ZynV5.padAktiv[j] === e) { gehalten = true; } }
+        if (gehalten && e.id && !e.laeuft) { ZynV5.padStart(e); ZynV5.padLeds(); }
+    }, true);
     ZynV5.zeige(ZynV5.padTasteName(e.nr) + " → " + ZynV5.padName(e.id) + "  ·  loslassen = gespeichert");
     ZynV5.padLeds();
     return true;
