@@ -187,12 +187,20 @@ elif a[:3] == ["funnel", "status", "--json"]:
     print(json.dumps({{"Web": w, "AllowFunnel": {{"zynthian.gans.ts.net:443": True}} if z["funnel"] else {{}}}}))
 elif a[:1] == ["funnel"] and "off" in a or a[:2] == ["funnel", "reset"]:
     z["funnel"] = False
+elif a[:1] == ["funnel"] and z.get("wartend"):        # wie das echte tailscale: Link zeigen, warten bis freigeschaltet
+    import time
+    print("Funnel is not enabled on your tailnet.\\nTo enable, visit:\\n\\n         https://login.tailscale.com/f/funnel?node=abc123\\n", flush=True)
+    while not json.load(open(Z))["erlaubt"]:
+        time.sleep(0.2)
+    z = json.load(open(Z))
+    z["funnel"] = True
 elif a[:1] == ["funnel"]:
     if not z["erlaubt"]:
         print("Funnel is not enabled on your tailnet.\\nTo enable, visit:\\n\\n         https://login.tailscale.com/f/funnel?node=abc123\\n")
         sys.exit(1)
     z["funnel"] = True
-json.dump(z, open(Z, "w"))
+if a[:1] == ["funnel"] and a[1:2] != ["status"]:        # nur wer etwas ändert, schreibt (sonst überschreiben sich Aufrufe)
+    json.dump(z, open(Z, "w"))
 """)
 os.chmod(os.environ["ZS_TAILSCALE"], 0o755)
 fern.PORT_AUSSEN = 8092
@@ -211,6 +219,34 @@ open(os.environ["ZS_AUFTRITT"], "w").close()
 pruef("Auftritts-Modus an → Fernzugriff geht zu", fern.soll_anwenden() == "aus" and not json.load(open(ZUSTAND))["funnel"])
 fern.einstellen(auftritt=True)
 pruef("„auch im Auftritt“ → wieder offen", fern.soll_anwenden() == "an")
+# Freischalten im Browser, während der Zynthian wartet: geht danach von selbst auf (kein „Jetzt öffnen“ nötig)
+import threading as _th  # noqa: E402               time.sleep ist oben für fern abgeschaltet – echt warten so:
+
+
+def _warte(s_):
+    _th.Event().wait(s_)
+fern.funnel_aus()
+z_ = json.load(open(ZUSTAND))
+z_.update(erlaubt=False, wartend=True, funnel=False)
+json.dump(z_, open(ZUSTAND, "w"))
+fern.FUNNEL_ERSTE_WARTE = 1
+pruef("wartet aufs Freischalten: Link da, Befehl läuft im Hintergrund weiter",
+      fern.soll_anwenden() == "an-fehler" and fern._ts["freischalt_url"].endswith("abc123") and fern._funnel_lauf_aktiv())
+pruef("Stand zeigt, dass er wartet, und was Tailscale sagt", fern.stand()["funnel_wartet"] and fern.stand()["funnel_ausgabe"])
+pruef("„Jetzt öffnen“ startet währenddessen keinen zweiten", fern.funnel_an() is False and fern._funnel_lauf_aktiv())
+z_ = json.load(open(ZUSTAND))
+z_["erlaubt"] = True
+json.dump(z_, open(ZUSTAND, "w"))
+for _ in range(50):
+    if json.load(open(ZUSTAND))["funnel"] and not fern._funnel_lauf_aktiv():
+        break
+    _warte(0.2)
+_warte(2.5)
+pruef("nach dem Bestätigen im Browser von selbst offen, Link weg",
+      fern.stand()["offen"] and not fern.stand()["freischalt_url"] and "geöffnet (nach dem Freischalten)" in "".join(fern.protokoll_lesen()))
+z_ = json.load(open(ZUSTAND))
+z_["wartend"] = False
+json.dump(z_, open(ZUSTAND, "w"))
 os.remove(os.environ["ZS_AUFTRITT"])
 fern.einstellen(an=False)
 pruef("Fernzugriff aus → zu", fern.soll_anwenden() == "aus")

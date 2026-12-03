@@ -1817,8 +1817,11 @@ async function fernLaden() {
     ((d.ausgabe || []).length ? `<pre class="klein" style="white-space:pre-wrap">${esc(d.ausgabe.join("\n"))}</pre>` : "");
   if (d.anmelde_url) h += `<p><b>Einmalig beim eigenen Tailscale-Konto anmelden</b> (kostenlos, z. B. mit Google, Apple oder GitHub):</p>
       <p><a href="${esc(d.anmelde_url)}" target="_blank" rel="noopener">${esc(d.anmelde_url)}</a></p><div id="fe-qr" style="background:#f3e9d8;display:inline-block;padding:8px;border-radius:8px"></div>`;
-  if (d.freischalt_url) h += `<p><b>Einmalig „Funnel“ für dieses Gerät erlauben</b> – Link öffnen, bestätigen, dann hier „Jetzt öffnen“:</p>
+  if (d.freischalt_url) h += `<p><b>Einmalig „Funnel“ für dieses Gerät erlauben</b> – Link öffnen und dort bestätigen.
+      Wichtig: im Browser mit <b>demselben Tailscale-Konto</b> angemeldet sein, mit dem der Zynthian verbunden ist.
+      ${d.funnel_wartet ? "Der Zynthian wartet darauf und öffnet danach von selbst (bis zu 15 Minuten)." : "Danach hier „Jetzt öffnen“."}</p>
       <p><a href="${esc(d.freischalt_url)}" target="_blank" rel="noopener">${esc(d.freischalt_url)}</a></p>`;
+  if (!d.offen && (d.funnel_ausgabe || []).length) h += `<p class="klein">Tailscale sagt:</p><pre class="klein" style="white-space:pre-wrap">${esc(d.funnel_ausgabe.join("\n"))}</pre>`;
   if (d.adresse && d.offen) h += `<p class="klein">Diese Adresse auf dem Handy als Lesezeichen speichern – sie bleibt immer gleich.</p><div id="fe-qr2" style="background:#f3e9d8;display:inline-block;padding:8px;border-radius:8px"></div>`;
   $("#fe-hinweis").innerHTML = h;
   const qr = (id, text) => { const el = $(id); if (!el || typeof qrcode !== "function") return; const q = qrcode(0, "M"); q.addData(text); q.make(); el.innerHTML = q.createSvgTag(4, 0); };

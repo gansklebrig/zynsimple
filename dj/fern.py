@@ -316,7 +316,8 @@ def soll_offen():
 
 
 # ------------------------------------------------------------------ Tailscale
-_ts = {"einrichten": False, "schritt": "", "fehler": "", "anmelde_url": "", "freischalt_url": "", "proz": None}
+_ts = {"einrichten": False, "schritt": "", "fehler": "", "anmelde_url": "", "freischalt_url": "", "proz": None,
+       "funnel_proz": None, "funnel_ausgabe": []}
 
 
 def _lauf(befehl, zeit=10):
@@ -363,7 +364,8 @@ def stand():
          "protokoll": protokoll_lesen(), "auftritt": os.path.exists(AUFTRITT), "einrichten": _ts["einrichten"],
          "schritt": _ts["schritt"], "fehler": _ts["fehler"], "freischalt_url": _ts["freischalt_url"],
          "anmelde_url": "", "zustand": "fehlt", "adresse": "", "offen": False, "soll_offen": soll_offen(),
-         "ausgabe": list(_ausgabe[-12:]) if _ts["fehler"] else []}
+         "ausgabe": list(_ausgabe[-12:]) if _ts["fehler"] else [],
+         "funnel_ausgabe": list(_ts["funnel_ausgabe"][-6:]), "funnel_wartet": _funnel_lauf_aktiv()}
     if d["installiert"]:
         j = _ts_json()
         zustand = j.get("BackendState", "") or "aus"
@@ -375,6 +377,9 @@ def stand():
         if zustand == "Running":
             d["offen"] = _funnel_an_dran()
             _ts["anmelde_url"] = ""
+            if d["offen"]:
+                d["freischalt_url"] = _ts["freischalt_url"] = ""
+                d["funnel_ausgabe"] = []
     return d
 
 
@@ -527,29 +532,78 @@ def _anmelde_link_holen(warte=90):
     _einricht_log("Fertig – jetzt beim eigenen Tailscale-Konto anmelden (Link/QR-Code)")
 
 
+FUNNEL_ERSTE_WARTE = 20       # so lange wartet „Jetzt öffnen“ selbst auf Tailscale
+FREISCHALT_WARTEN = 900        # so lange wartet „tailscale funnel“ im Hintergrund auf das Freischalten im Browser
+
+
+def _funnel_lauf_aktiv():
+    p = _ts.get("funnel_proz")
+    return p is not None and p.poll() is None
+
+
 def funnel_an():
     """Funnel auf unseren Eingang legen. Ist Funnel im Tailnet noch nicht erlaubt, gibt Tailscale einen Link zum
-    Freischalten aus (einmalig) – der steht dann in der Zentrale."""
-    def versuch(extra):
+    Freischalten aus (einmalig) – der steht dann in der Zentrale. Bis zu 15 Minuten wartet der Befehl im Hintergrund
+    weiter: wer den Link im Browser bestätigt, hat den Fernzugriff danach von selbst offen (vorher wurde nach 20 s
+    abgebrochen, und „Jetzt öffnen“ fing jedes Mal von vorn an). Was Tailscale dazu sagt, steht in der Zentrale."""
+    if _funnel_lauf_aktiv():                       # wartet schon auf das Freischalten – nicht noch einen starten
+        return _funnel_an_dran()
+
+    def starten(extra):
         proz = subprocess.Popen([TS, "funnel", "--bg"] + extra + ["--https=443", f"http://127.0.0.1:{PORT_AUSSEN}"],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        zeilen = []
+
+        def lesen():
+            for zeile in proz.stdout:
+                if zeile.strip():
+                    zeilen.append(zeile.rstrip())
+                    del zeilen[:-20]
+                    m_ = re.search(r"https://login\.tailscale\.com/\S+", zeile)
+                    if m_:
+                        _ts["freischalt_url"] = m_.group(0).rstrip(".")
+        leser = threading.Thread(target=lesen, daemon=True, name="funnel-lesen")
+        leser.start()
         try:
-            return proz.communicate(timeout=20)[0] or ""
-        except subprocess.TimeoutExpired:            # wartet auf das Freischalten – der Link stand schon in der Ausgabe
-            proz.kill()
-            return proz.communicate()[0] or ""
-    aus = versuch(["--yes"])
-    if "flag provided but not defined" in aus:      # ältere Tailscale-Fassung ohne --yes
-        aus = versuch([])
-    m = re.search(r"https://login\.tailscale\.com/\S+", aus or "")
-    _ts["freischalt_url"] = m.group(0).rstrip(".") if m else ""
+            proz.wait(timeout=FUNNEL_ERSTE_WARTE)
+        except subprocess.TimeoutExpired:
+            pass
+        leser.join(timeout=1)
+        return proz, zeilen
+    _ts["freischalt_url"] = ""
+    proz, zeilen = starten(["--yes"])
+    if any("flag provided but not defined" in z for z in zeilen):     # ältere Tailscale-Fassung ohne --yes
+        proz, zeilen = starten([])
+    _ts["funnel_proz"] = proz
+    _ts["funnel_ausgabe"] = zeilen
+    if proz.poll() is None:                        # wartet auf das Freischalten → im Hintergrund weiter warten
+        protokoll("Fernzugriff wartet aufs Freischalten im Browser (Link in der Zentrale) – " + (zeilen[-1] if zeilen else ""))
+
+        def warten():
+            try:
+                proz.wait(timeout=FREISCHALT_WARTEN)
+            except subprocess.TimeoutExpired:
+                proz.kill()
+                protokoll("Freischalten kam nicht innerhalb von 15 Minuten – „Jetzt öffnen“ versucht es nochmal")
+                return
+            time.sleep(2)
+            if _funnel_an_dran():
+                _ts["freischalt_url"] = ""
+                protokoll("Fernzugriff geöffnet (nach dem Freischalten)")
+            else:
+                protokoll("Fernzugriff ließ sich nicht öffnen – Tailscale: " + " · ".join(zeilen[-3:])[-300:])
+        threading.Thread(target=warten, daemon=True, name="funnel-warten").start()
+        return False
     ok = _funnel_an_dran()
-    protokoll("Fernzugriff geöffnet" if ok else "Fernzugriff ließ sich nicht öffnen" + (" – Freischalten nötig" if m else
-              " – " + (aus or "").strip()[-160:]))
+    if ok:
+        _ts["freischalt_url"] = ""
+    protokoll("Fernzugriff geöffnet" if ok else "Fernzugriff ließ sich nicht öffnen – Tailscale: " + " · ".join(zeilen[-3:])[-300:])
     return ok
 
 
 def funnel_aus():
+    if _funnel_lauf_aktiv():                       # wartete noch aufs Freischalten
+        _ts["funnel_proz"].kill()
     c, t = _lauf([TS, "funnel", "--https=443", "off"], 15)
     if c != 0:
         _lauf([TS, "funnel", "reset"], 15)

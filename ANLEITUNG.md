@@ -73,6 +73,17 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 8.1 – Fernzugriff: Freischalten geht von selbst weiter
+
+- **Bisher:** Beim ersten Öffnen zeigt Tailscale einen Link zum Freischalten von „Funnel“. Der Zynthian wartete nur
+  20 Sekunden darauf und brach dann ab; danach musste man „Jetzt öffnen“ tippen, und jedes Mal kam wieder nur
+  „Freischalten nötig“ ins Protokoll – ohne zu sagen, was Tailscale wirklich meldet.
+- **Jetzt** wartet der Zynthian bis zu 15 Minuten im Hintergrund. Sobald du den Link im Browser bestätigt hast, geht
+  der Fernzugriff von selbst auf („Fernzugriff geöffnet (nach dem Freischalten)“ im Protokoll). Unter dem Link steht,
+  was Tailscale gerade sagt, und im Protokoll die echte Meldung, falls es trotzdem nicht klappt.
+- Wichtig beim Freischalten: im Browser mit **demselben Tailscale-Konto** angemeldet sein, mit dem der Zynthian
+  verbunden ist (sonst landet die Freigabe im falschen Tailnet und der Zynthian wartet weiter).
+
 ## Neu in Version 8.0 – Decks bleiben gleich breit
 
 - **Fehler behoben:** Lag auf einem Deck ein Stem-Titel und auf dem anderen ein normaler, wurde das Deck mit Stems
