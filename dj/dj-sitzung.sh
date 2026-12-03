@@ -79,17 +79,29 @@ ABSTURZ=0
 # Mixxx unerwartet zu (Absturz)? Log-Ende sichern, damit sich die Ursache finden lässt
 # Speicherabbild nach einem Absturz: nur im Arbeitsspeicher (/tmp), nur wenn genug frei ist und der Kernel es in den
 # Arbeitsordner schreibt („core“) – dann holt gdb die Aufrufliste heraus, danach wird das Abbild sofort gelöscht.
+# Bis 6.93 lag das Abbild in /tmp (Arbeitsspeicher): bei einem Mixxx mit über 2 GB lief /tmp voll, das Abbild
+# war abgeschnitten und gdb fand nichts („Cannot access memory“). Jetzt: /tmp nur, wenn dort reichlich Platz ist,
+# sonst auf dem Datenträger – gelöscht wird es in beiden Fällen sofort nach dem Auslesen.
 KERN="/tmp/zynsimple-mixxx-kern"
+platz_mb() { df -Pm "$1" 2>/dev/null | awk 'NR==2{print $4}'; }
 kern_erlaubt() {
+  case "$(cat /proc/sys/kernel/core_pattern 2>/dev/null)" in core|core.%p|core.*) ;; *) return 1 ;; esac
   local frei; frei=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo 2>/dev/null)
-  [ "${frei:-0}" -gt 2500 ] || return 1
-  case "$(cat /proc/sys/kernel/core_pattern 2>/dev/null)" in core|core.%p|core.*) return 0 ;; esac
+  if [ "${frei:-0}" -gt 5000 ] && [ "$(platz_mb /tmp)" -gt 5000 ] 2>/dev/null; then
+    KERN="/tmp/zynsimple-mixxx-kern"; return 0
+  fi
+  mkdir -p "$DATEN/.mixxx-kern" 2>/dev/null || return 1
+  if [ "$(platz_mb "$DATEN/.mixxx-kern")" -gt 6000 ] 2>/dev/null; then
+    KERN="$DATEN/.mixxx-kern"; return 0
+  fi
   return 1
 }
 absturz_sichern() {
   mkdir -p "$DIAG" 2>/dev/null || return
   local BT=""
   local K; K=$(ls -1t "$KERN"/core* 2>/dev/null | head -n1)
+  local KGROESSE=""
+  [ -n "$K" ] && KGROESSE="$(du -m --apparent-size "$K" 2>/dev/null | cut -f1) MB in $KERN (frei danach $(platz_mb "$KERN") MB)"
   if [ -n "$K" ] && command -v gdb >/dev/null; then
     BT=$(timeout 60 nice -n 10 gdb -q -batch -ex "info sharedlibrary" -ex "thread apply all bt 25" "$MIXXX" "$K" 2>/dev/null \
          | grep -v -E "^\[New LWP|^warning: (Could not|Unable)" | head -n 600)
@@ -101,11 +113,15 @@ absturz_sichern() {
     echo "Keylock: $(grep -m1 '^keylock_engine' "$DATEN/.mixxx/mixxx.cfg" 2>/dev/null || echo Standard) · Wiederaufnahme: ${#TITEL_LETZT[@]} Titel"
     for T in "${TITEL_LETZT[@]}"; do echo "  im Deck beim Start: $T"; done
     echo "Strom: $(vcgencmd get_throttled 2>/dev/null) · $(vcgencmd measure_temp 2>/dev/null)"
+    [ -n "$KGROESSE" ] && echo "Speicherabbild: $KGROESSE"
     if [ -n "$BT" ]; then echo "--- Aufrufliste (gdb) ---"; echo "$BT"
     elif [ -n "$K" ]; then echo "--- Aufrufliste: gdb fehlt (kommt mit dem nächsten Mixxx-2.6-Paket) ---"; fi
     echo "--- letzte Kernel-Meldungen ---"; dmesg 2>/dev/null | grep -v -E "rp1dsi|systemd-sysv-generator" | tail -n 25
     echo "--- mixxx.log (Ende) ---"; tail -n 300 "$DATEN/.mixxx/mixxx.log" 2>/dev/null
   } > "$DIAG/mixxx-absturz-$(date +%F_%H%M%S).txt" 2>/dev/null
+  # Analysierte Mixxx gerade einen Titel? Dann zählt er – nach zwei Abstürzen wird er repariert bzw. ausgeblendet
+  BERICHT=$(ls -1t "$DIAG"/mixxx-absturz-*.txt 2>/dev/null | head -n1)
+  [ -n "$BERICHT" ] && /usr/bin/python3 "$HIER/absturz_titel.py" merken "$BERICHT" 2>/dev/null
   ls -1t "$DIAG"/mixxx-absturz-*.txt 2>/dev/null | tail -n +11 | while read -r ALT; do rm -f "$ALT"; done
   # für den Dauertest und die Wache: Abstürze dieser Sitzung zählen
   echo "$(date +%s) $1" >> /run/zynsimple-mixxx-abstuerze 2>/dev/null
@@ -136,11 +152,15 @@ while [ $VERSUCH -lt 8 ]; do
   # LV2-Effekte des Zynthian aus: manche bringen Mixxx beim Durchschalten der Effekte zum Absturz
   # (Mixxx bekommt nur seine eigenen, erprobten Effekte – Filter, Echo, Hall …)
   TITEL_LETZT=("${TITEL[@]}")
+  # Titel, bei denen Mixxx mehrmals abstürzte: erst reparieren, dann ausblenden (dj/absturz_titel.py)
+  /usr/bin/python3 "$HIER/absturz_titel.py" pflegen 2>/dev/null
+  # Log sofort schreiben (sonst fehlen bei einem Absturz die letzten Sekunden – genau die wichtigen)
+  LOGFLUSS=(--log-flush-level debug)
   if kern_erlaubt; then
     mkdir -p "$KERN"; rm -f "$KERN"/core* 2>/dev/null
-    ( cd "$KERN" && ulimit -c unlimited && LV2_PATH=/nonexistent-zynsimple exec "$MIXXX" --fullScreen "${TITEL[@]}" )
+    ( cd "$KERN" && ulimit -c unlimited && LV2_PATH=/nonexistent-zynsimple exec "$MIXXX" --fullScreen "${LOGFLUSS[@]}" "${TITEL[@]}" )
   else
-    LV2_PATH=/nonexistent-zynsimple "$MIXXX" --fullScreen "${TITEL[@]}"
+    LV2_PATH=/nonexistent-zynsimple "$MIXXX" --fullScreen "${LOGFLUSS[@]}" "${TITEL[@]}"
   fi
   RC=$?
   TITEL=()

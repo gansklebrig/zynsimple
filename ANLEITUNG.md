@@ -73,6 +73,24 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.94 – Tailscale-Einrichtung repariert, Mixxx-Abstürze beim Analysieren
+
+**Fernzugriff:** „Tailscale einrichten“ scheiterte, wenn gerade ein anderes Programm Pakete installierte (z. B. das
+Mixxx-Paket): „Paketverwaltung belegt“ → „Installation gescheitert“, und es kam nie ein Anmelde-Link. Jetzt wartet die
+Einrichtung, bis die Paketverwaltung frei ist (bis 20 min), liest den Anmelde-Link direkt aus der Ausgabe von Tailscale
+und zeigt bei einem Fehler die letzten Zeilen von Tailscale auf der Seite. Die Seite schaut von selbst wieder nach,
+bis die Anmeldung durch ist. → Einfach nochmal **„Tailscale einrichten“** tippen.
+
+**Mixxx-Abstürze:** Im Dauertest stürzte Mixxx bei fast jedem Start ab, und zwar immer, während es einen Titel
+analysierte – meist denselben („Marvellous Clouds“). Weil die Analyse nie fertig wurde, kam der Titel beim nächsten
+Start wieder dran. Jetzt:
+- Nach einem Absturz wird der gerade analysierte Titel gezählt (steht auch im Absturz-Bericht).
+- Nach 2 Abstürzen wird die Datei **ohne Neukodieren** neu geschrieben (Ton bitgleich, Tags bleiben, kaputte
+  MP3-Rahmen fallen weg); das Original liegt im Ordner `dj/papierkorb`.
+- Stürzt es danach nochmal 2× ab, wird der Titel in Mixxx **ausgeblendet** und kommt in die Kiste **„⚠ Absturz-Titel“**.
+- Bessere Absturz-Berichte: Mixxx schreibt sein Protokoll sofort (bisher fehlten die letzten Sekunden), und das
+  Speicherabbild landet dort, wo genug Platz ist (bisher war es abgeschnitten – die Aufrufliste blieb leer).
+
 ## Neu in Version 6.93 – Zentrale von unterwegs (Fernzugriff mit Anmeldung)
 
 Die Zentrale geht jetzt auch von unterwegs – egal, wo der Zynthian am Internet hängt (Heim-WLAN, LAN-Kabel im

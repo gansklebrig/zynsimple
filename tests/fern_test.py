@@ -10,6 +10,7 @@ import stat
 import sys
 import tempfile
 import threading
+import time
 
 T = tempfile.mkdtemp(prefix="fern-test-")
 BIN = os.path.join(T, "bin")
@@ -25,9 +26,9 @@ fern.ITERATIONEN = 2000                      # schneller Test
 fehler = 0
 
 
-def pruef(text, ok):
+def pruef(text, ok, info=""):
     global fehler
-    print(("ok   " if ok else "FEHLER ") + text)
+    print(("ok   " if ok else "FEHLER ") + text + ("" if ok or not info else f"  [{info}]"))
     fehler += 0 if ok else 1
 
 
@@ -222,6 +223,68 @@ z_ = json.load(open(ZUSTAND))
 z_["state"] = "NeedsLogin"
 json.dump(z_, open(ZUSTAND, "w"))
 pruef("Tailscale nicht angemeldet → nichts anfassen", fern.soll_anwenden() == "")
+
+# ---- Installieren: Paketverwaltung gerade belegt (anderes apt läuft) → warten und neu versuchen ----
+ZAEHL = os.path.join(T, "versuche")
+fern.INSTALL_BEFEHL = ["bash", "-c", f"n=$(cat {ZAEHL} 2>/dev/null || echo 0); n=$((n+1)); echo $n > {ZAEHL}; "
+                       "if [ $n -lt 3 ]; then echo 'E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 4367 (apt-get)'; exit 100; fi; "
+                       "echo installiert; exit 0"]
+_inst = fern.installiert
+fern.installiert = lambda: os.path.exists(ZAEHL) and open(ZAEHL).read().strip() == "3"
+gewartet_ = []
+fern._installieren(pause=0, schlaf=gewartet_.append)
+pruef("belegte Paketverwaltung: gewartet und beim 3. Versuch installiert", len(gewartet_) == 2 and fern.installiert())
+fern.INSTALL_BEFEHL = ["bash", "-c", "echo 'E: Package tailscale has no installation candidate'; exit 100"]
+fern.installiert = lambda: False
+pruef("anderer Fehler: klare Meldung, letzte Zeilen für die Seite",
+      wirft(fern._installieren, pause=0, schlaf=lambda x: None) and any("no installation candidate" in z for z in fern._ausgabe))
+fern.installiert = _inst
+
+# ---- Einrichten: der Anmelde-Link steht nur in der Ausgabe von „tailscale up“ (nicht in status --json) ----
+UP = os.path.join(T, "up.json")
+with open(UP, "w") as f:
+    json.dump({"state": "NeedsLogin"}, f)
+with open(os.environ["ZS_TAILSCALE"], "w") as f:
+    f.write(f"""#!/usr/bin/env python3
+import json, sys, time
+Z = {UP!r}
+z = json.load(open(Z))
+a = sys.argv[1:]
+if a[:2] == ["status", "--json"]:
+    print(json.dumps({{"BackendState": z["state"], "AuthURL": "", "Self": {{"DNSName": ""}}}}))
+elif a[:1] == ["up"]:
+    print("", flush=True)
+    print("To authenticate, visit:", flush=True)
+    print("", flush=True)
+    print("\\thttps://login.tailscale.com/a/1a2b3c4d5e", flush=True)
+    time.sleep(30)
+""")
+os.chmod(os.environ["ZS_TAILSCALE"], 0o755)
+fern._ts.update(anmelde_url="", fehler="", einrichten=False)
+fern._soll_anwenden_bald = lambda: None
+t0_ = time.time()
+fern.einrichten()
+while fern._ts["einrichten"] and time.time() - t0_ < 20:
+    time.sleep(0.2)
+st_ = fern.stand()
+pruef("Einrichten: Anmelde-Link aus der Ausgabe von „tailscale up“ erkannt",
+      st_["anmelde_url"] == "https://login.tailscale.com/a/1a2b3c4d5e" and not st_["fehler"], st_["anmelde_url"] or st_["fehler"])
+pruef("… und schnell (nicht erst nach Ablauf der Wartezeit)", time.time() - t0_ < 10)
+if fern._ts.get("proz"):
+    fern._ts["proz"].kill()
+with open(os.environ["ZS_TAILSCALE"], "w") as f:
+    f.write("""#!/bin/sh
+[ "$1" = status ] && echo '{"BackendState": "NeedsLogin"}'
+[ "$1" = up ] && echo 'backend error: kaputt'
+exit 0
+""")
+fern._ts.update(anmelde_url="", fehler="")
+fern.einrichten()
+t0_ = time.time()
+while fern._ts["einrichten"] and time.time() - t0_ < 20:
+    time.sleep(0.2)
+st_ = fern.stand()
+pruef("ohne Link: klare Fehlermeldung samt Ausgabe von Tailscale", st_["fehler"] and any("kaputt" in z for z in st_["ausgabe"]), st_)
 
 print("Fernzugriff-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

@@ -362,7 +362,8 @@ def stand():
     d = {"installiert": installiert(), "einstellung": einstellung(), "konten": konten(), "sitzungen": sitzungen(),
          "protokoll": protokoll_lesen(), "auftritt": os.path.exists(AUFTRITT), "einrichten": _ts["einrichten"],
          "schritt": _ts["schritt"], "fehler": _ts["fehler"], "freischalt_url": _ts["freischalt_url"],
-         "anmelde_url": "", "zustand": "fehlt", "adresse": "", "offen": False, "soll_offen": soll_offen()}
+         "anmelde_url": "", "zustand": "fehlt", "adresse": "", "offen": False, "soll_offen": soll_offen(),
+         "ausgabe": list(_ausgabe[-12:]) if _ts["fehler"] else []}
     if d["installiert"]:
         j = _ts_json()
         zustand = j.get("BackendState", "") or "aus"
@@ -394,19 +395,56 @@ def einrichten():
         if _ts["einrichten"]:
             return "Läuft schon"
         _ts.update(einrichten=True, fehler="", schritt="Wird vorbereitet …")
+        _ausgabe.clear()
     threading.Thread(target=_einrichten_lauf, daemon=True, name="fern-einrichten").start()
     return "Tailscale wird eingerichtet – das dauert 1–3 Minuten"
+
+
+SPERRE = "Could not get lock"
+INSTALL_BEFEHL = ["bash", "-c", "curl -fsSL --retry 3 https://tailscale.com/install.sh | sh"]
+
+
+def _installieren(versuche=40, pause=15, schlaf=time.sleep):
+    """Offizielles Skript von tailscale.com. Installiert gerade etwas anderes Pakete (Update, Stem-Werkzeug, Mixxx-Paket),
+    ist die Paketverwaltung gesperrt – dann warten (apt selbst bis 10 min, danach bis zu 10 min neu versuchen) statt
+    mit „Installation gescheitert“ aufzugeben."""
+    apt = os.path.join(os.path.dirname(EINRICHT_LOG) or "/tmp", "fern-apt.conf")
+    try:
+        with open(apt, "w", encoding="utf-8") as f:
+            f.write('DPkg::Lock::Timeout "600";\n')
+    except OSError:
+        apt = ""
+    umg = dict(os.environ, **({"APT_CONFIG": apt} if apt else {}))
+    for nr in range(versuche):
+        _einricht_log("Tailscale wird geladen und installiert (offizielles Skript von tailscale.com) …" if nr == 0 else
+                      f"Paketverwaltung war belegt – neuer Versuch ({nr + 1}) …")
+        try:
+            r = subprocess.run(INSTALL_BEFEHL,
+                               capture_output=True, text=True, timeout=1500, env=umg)
+            c, t = r.returncode, (r.stdout or "") + (r.stderr or "")
+        except subprocess.TimeoutExpired:
+            c, t = 124, "Zeit abgelaufen"
+        except OSError as e:
+            c, t = 1, str(e)
+        with open(EINRICHT_LOG, "a", encoding="utf-8") as f:
+            f.write(t[-4000:] + "\n")
+        if c == 0 and installiert():
+            return
+        _ausgabe[:] = [z for z in t.splitlines() if z.strip()][-12:]
+        if SPERRE in t:
+            _einricht_log("Warte, bis ein anderes Programm mit dem Installieren fertig ist (Update o. ä.) …")
+            schlaf(pause)
+            continue
+        if "curl" in t and ("Could not resolve" in t or "Failed to connect" in t):
+            raise Fehler("Kein Internet – tailscale.com nicht erreichbar")
+        raise Fehler("Installation gescheitert – die letzten Zeilen stehen unten")
+    raise Fehler("Die Paketverwaltung blieb über 20 Minuten belegt – später „Tailscale einrichten“ nochmal tippen")
 
 
 def _einrichten_lauf():
     try:
         if not installiert():
-            _einricht_log("Tailscale wird geladen und installiert (offizielles Skript von tailscale.com) …")
-            c, t = _lauf(["bash", "-c", "curl -fsSL --retry 3 https://tailscale.com/install.sh | sh"], 900)
-            with open(EINRICHT_LOG, "a", encoding="utf-8") as f:
-                f.write(t[-4000:] + "\n")
-            if c != 0 or not installiert():
-                raise Fehler("Installation gescheitert (Internet?) – Protokoll: fern-einrichten.log")
+            _installieren()
         _einricht_log("Tailscale-Dienst wird gestartet …")
         _lauf(["systemctl", "enable", "--now", "tailscaled"], 60)
         for _ in range(20):
@@ -416,20 +454,9 @@ def _einrichten_lauf():
         j = _ts_json()
         if j.get("BackendState") != "Running":
             _einricht_log("Anmelde-Link wird geholt …")
-            # --accept-dns=false: der Zynthian behält seine Namensauflösung; --hostname: Adresse zynthian.<tailnet>.ts.net
-            proz = subprocess.Popen([TS, "up", "--hostname=zynthian", "--accept-dns=false", "--timeout=600s"],
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            _ts["proz"] = proz
-            ende = time.time() + 30
-            while time.time() < ende and proz.poll() is None:
-                url = _ts_json().get("AuthURL", "")
-                if url:
-                    _ts["anmelde_url"] = url
-                    break
-                time.sleep(1)
-            # der Prozess wartet bis zu 10 min auf die Anmeldung; danach räumt er sich selbst ab
-        _einricht_log("Fertig – jetzt beim eigenen Tailscale-Konto anmelden (Link/QR-Code)" if _ts["anmelde_url"]
-                      else "Fertig")
+            _anmelde_link_holen()
+        else:
+            _einricht_log("Fertig – Tailscale ist schon verbunden")
         _soll_anwenden_bald()
     except Fehler as e:
         _ts["fehler"] = str(e)
@@ -439,6 +466,65 @@ def _einrichten_lauf():
         _einricht_log("FEHLER " + _ts["fehler"])
     finally:
         _ts["einrichten"] = False
+
+
+LINK = re.compile(r"https://login\.tailscale\.com/[A-Za-z0-9/_?=&.-]+")
+_ausgabe = []                                                     # letzte Zeilen von „tailscale up“ (für die Seite)
+
+
+def _anmelde_link_holen(warte=90):
+    """„tailscale up“ starten und den Anmelde-Link finden – aus seiner Ausgabe (dort steht er zuerst) oder aus
+    „tailscale status --json“ (AuthURL). Die Ausgabe wird laufend gelesen, sonst bliebe der Prozess an einer vollen
+    Leitung hängen. Der Prozess selbst wartet bis zu 10 min auf die Anmeldung und endet dann von allein."""
+    alt = _ts.get("proz")
+    if alt is not None and alt.poll() is None:
+        try:
+            alt.terminate()
+        except OSError:
+            pass
+    del _ausgabe[:]
+    # --accept-dns=false: der Zynthian behält seine Namensauflösung; --hostname: Adresse zynthian.<tailnet>.ts.net
+    # --reset: frühere, halb fertige Einstellungen stören nicht („changing settings requires mentioning all …“)
+    proz = subprocess.Popen([TS, "up", "--reset", "--hostname=zynthian", "--accept-dns=false", "--timeout=600s"],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    _ts["proz"] = proz
+
+    def lesen():
+        for zeile in proz.stdout:
+            zeile = zeile.rstrip()
+            if not zeile:
+                continue
+            _ausgabe.append(zeile)
+            del _ausgabe[:-30]
+            try:
+                with open(EINRICHT_LOG, "a", encoding="utf-8") as f:
+                    f.write(time.strftime("%F %T ") + "tailscale: " + zeile + "\n")
+            except OSError:
+                pass
+            m = LINK.search(zeile)
+            if m and "/f/funnel" not in m.group(0):
+                _ts["anmelde_url"] = m.group(0).rstrip(".")
+    threading.Thread(target=lesen, daemon=True, name="fern-up-lesen").start()
+    ende = time.time() + warte
+    while time.time() < ende:
+        if _ts["anmelde_url"]:
+            break
+        j = _ts_json()
+        if j.get("AuthURL"):
+            _ts["anmelde_url"] = j["AuthURL"]
+            break
+        if j.get("BackendState") == "Running":
+            _einricht_log("Fertig – Tailscale ist verbunden")
+            return
+        if proz.poll() is not None:
+            time.sleep(0.5)                                           # letzte Zeilen noch lesen lassen
+            if not _ts["anmelde_url"]:
+                raise Fehler("„tailscale up“ hat sich beendet, ohne Anmelde-Link – Ausgabe siehe unten")
+            break
+        time.sleep(1)
+    if not _ts["anmelde_url"]:
+        raise Fehler(f"Nach {warte} s noch kein Anmelde-Link von Tailscale (Internet?) – „Neu verbinden“ versucht es nochmal")
+    _einricht_log("Fertig – jetzt beim eigenen Tailscale-Konto anmelden (Link/QR-Code)")
 
 
 def funnel_an():

@@ -1739,7 +1739,8 @@ async function fernLaden() {
       (!d.konten.length ? "<br><span class='klein'>Erst ein Konto anlegen</span>" : "") + `</b>` +
     (d.adresse ? `<span>Adresse</span><b><a href="${esc(d.adresse)}" target="_blank" rel="noopener">${esc(d.adresse)}</a></b>` : "");
   let h = "";
-  if (d.fehler) h += `<p style="color:var(--rot)">${esc(d.fehler)}</p>`;
+  if (d.fehler) h += `<p style="color:var(--rot)">${esc(d.fehler)}</p>` +
+    ((d.ausgabe || []).length ? `<pre class="klein" style="white-space:pre-wrap">${esc(d.ausgabe.join("\n"))}</pre>` : "");
   if (d.anmelde_url) h += `<p><b>Einmalig beim eigenen Tailscale-Konto anmelden</b> (kostenlos, z. B. mit Google, Apple oder GitHub):</p>
       <p><a href="${esc(d.anmelde_url)}" target="_blank" rel="noopener">${esc(d.anmelde_url)}</a></p><div id="fe-qr" style="background:#f3e9d8;display:inline-block;padding:8px;border-radius:8px"></div>`;
   if (d.freischalt_url) h += `<p><b>Einmalig „Funnel“ für dieses Gerät erlauben</b> – Link öffnen, bestätigen, dann hier „Jetzt öffnen“:</p>
@@ -1766,7 +1767,10 @@ async function fernLaden() {
   $("#fe-sitzungen").innerHTML = d.sitzungen.length ? d.sitzungen.map(x => `<div class="klein">${esc(x.email)} · angemeldet seit ${new Date(x.seit * 1000).toLocaleString("de-DE")} · zuletzt ${new Date(x.zuletzt * 1000).toLocaleString("de-DE")} · ${esc(x.ip || "")}</div>`).join("")
     : `<p class="klein">Niemand angemeldet.</p>`;
   $("#fe-log").textContent = (d.protokoll || []).join("\n") || "Noch nichts.";
-  if (d.einrichten) setTimeout(() => { if ($("#s-fern").classList.contains("an")) fernLaden(); }, 2000);
+  // weiter nachsehen, solange etwas passiert – auch nach dem Einrichten, bis die Anmeldung bei Tailscale durch ist
+  const warten = d.einrichten || (d.installiert && ["NeedsLogin", "Starting", "NoState"].includes(d.zustand)) || (d.einstellung.an && d.zustand === "Running" && !d.offen);
+  clearTimeout(fernLaden.t);
+  if (warten) fernLaden.t = setTimeout(() => { if ($("#s-fern").classList.contains("an")) fernLaden(); }, d.einrichten ? 2000 : 4000);
 }
 $("#fe-knoepfe").addEventListener("click", fernKnopf);
 $("#fe-konten").addEventListener("click", fernKnopf);
