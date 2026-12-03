@@ -1675,6 +1675,38 @@ def _kein_auftritt():
         raise ValueError("Auftritts-Modus ist an – keine Updates. Ausschalten: am Zynthian in jedem Programm im Menü")
 
 
+BEFEHLE = {"tekk": "/usr/local/bin/tekk-maschine", "bardhero": "/usr/local/bin/bard-hero"}
+
+
+def app_entfernen(wer, systemctl=None):
+    """Programm deinstallieren, das man nicht benutzt: Dienst, Befehl, Programm-Ordner und vorige Fassung weg. Die Daten
+    (Projekte, Einstellungen, eigene Klänge, Aufnahmen) bleiben – „installieren“ holt es jederzeit zurück, alles ist wie vorher."""
+    if wer not in APPS:
+        raise ValueError("Dieses Programm lässt sich hier nicht entfernen")
+    if _app_lauf.get(wer):
+        raise ValueError("Gerade läuft ein Update – danach entfernen")
+    a = APPS[wer]
+    if not _app_version(wer):
+        return f"{a['name']} ist nicht installiert"
+    sc = systemctl or (lambda *x: subprocess.call(["systemctl"] + list(x), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60))
+    lief = sc("is-active", "-q", a["dienst"]) == 0
+    sc("stop", a["dienst"])
+    sc("disable", a["dienst"])
+    for p in ("/etc/systemd/system/" + a["dienst"], BEFEHLE.get(wer, "")):
+        try:
+            if p:
+                os.remove(p)
+        except OSError:
+            pass
+    sc("daemon-reload")
+    for p in (a["app"], a["app"] + ".vorher"):
+        shutil.rmtree(p, ignore_errors=True)
+    if lief:                                            # lief es gerade, geht es zurück ins Mischpult
+        sc("start", "--no-block", "zynthian.service")
+    _update["t"] = 0
+    return f"✓ {a['name']} entfernt – deine Daten bleiben; „installieren“ holt es zurück"
+
+
 def update_starten(was):
     _kein_auftritt()
     if was == "zynsimple":
@@ -2324,6 +2356,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": dj_laden(d.get("id"), d.get("deck", 1))})
             if p == "/api/update":
                 return self.antwort(200, {"ok": True, "text": update_starten(d.get("was", ""))})
+            if p == "/api/update/entfernen":
+                return self.antwort(200, {"ok": True, "text": app_entfernen(d.get("was", ""))})
             if p == "/api/update/zurueck":
                 return self.antwort(200, {"ok": True, "text": zurueck_starten(d.get("was", ""))})
             if p == "/api/update/aufraeumen":

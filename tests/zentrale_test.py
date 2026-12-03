@@ -507,6 +507,26 @@ soll(r.get("ok") and os.path.getsize(os.path.join(EIN, "0.wav")) == 2000 and os.
 seite = urllib.request.urlopen(BASIS + "/").read().decode()
 soll("kp-ordner" in seite and "webkitdirectory" in seite and "Pack neu vermessen" in seite, "Klang-Pack: die Seite hat Ordner-Wahl und Vermessen")
 
+# ---- Programme entfernen (Daten bleiben) ----
+_EA = tempfile.mkdtemp()
+_eapp, _edat = os.path.join(_EA, "bard-hero"), os.path.join(_EA, "bardhero")
+for _d in (_eapp, _eapp + ".vorher", _edat):
+    os.makedirs(_d)
+open(os.path.join(_eapp, "VERSION"), "w").write("1.5")
+open(os.path.join(_edat, "einstellungen.json"), "w").write("{}")
+_alt_apps = z.APPS
+z.APPS = dict(z.APPS, bardhero=dict(z.APPS["bardhero"], app=_eapp, daten=_edat))
+_sc = []
+_text = z.app_entfernen("bardhero", systemctl=lambda *a: (_sc.append(a), 0 if a[0] == "is-active" else 0)[1])
+soll(not os.path.exists(_eapp) and not os.path.exists(_eapp + ".vorher") and os.path.exists(os.path.join(_edat, "einstellungen.json")),
+     "Entfernen: Programm und vorige Fassung weg, Daten bleiben")
+soll(("stop", "bard-hero.service") in _sc and ("start", "--no-block", "zynthian.service") in _sc and "Daten bleiben" in _text,
+     "Entfernen: lief es gerade, geht es zurück ins Mischpult")
+soll("nicht installiert" in z.app_entfernen("bardhero", systemctl=lambda *a: 1), "Entfernen: zweimal tippen schadet nicht")
+soll("fehler" in post("/api/update/entfernen", {"was": "zynsimple"}), "Entfernen: ZynSimple selbst lässt sich hier nicht entfernen")
+z.APPS = _alt_apps
+soll("data-entfernen" in urllib.request.urlopen(BASIS + "/").read().decode(), "Entfernen: Knopf auf der Seite")
+
 z.subprocess.call = subprocess_call
 print("\nalles gut" if not probleme else f"\n{probleme} Problem(e)")
 sys.exit(1 if probleme else 0)

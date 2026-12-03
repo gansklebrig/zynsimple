@@ -424,7 +424,10 @@ def dauertest_befehl(was, stunden=6, minuten=5, nur=None):
     if was == "start":
         stunden = max(0.1, min(24.0, float(stunden)))
         minuten = max(1.0, min(60.0, float(minuten)))
-        nur = [str(nur)] if nur and str(nur) != "alle" else None
+        # nur: ein Schlüssel ("tekk"), eine Liste (["tekk", "dj"]) oder "alle" – leer/alle = jedes eingerichtete Programm
+        if isinstance(nur, str):
+            nur = [x for x in nur.split(",") if x.strip()]
+        nur = [str(x).strip() for x in (nur or []) if str(x).strip() and str(x).strip() != "alle"] or None
         return dt.start(stunden, minuten, nur)
     if was == "stopp":
         return dt.stopp()

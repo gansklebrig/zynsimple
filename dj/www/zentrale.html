@@ -492,15 +492,18 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
             <label class="klein">Dauer</label>
             <select id="dt-std"><option value="1">1 Stunde</option><option value="2">2 Stunden</option><option value="4">4 Stunden</option>
               <option value="6" selected>6 Stunden</option><option value="8">8 Stunden (über Nacht)</option><option value="12">12 Stunden</option></select>
-            <label class="klein">Programme</label>
-            <select id="dt-nur" title="Nur ein Programm: gezielter Stresstest – es wird alle paar Minuten beendet und neu gestartet">
-              <option value="alle" selected>alle reihum</option><option value="tekk">nur Tekk-Maschine</option>
-              <option value="zynthian">nur Mischpult</option><option value="dj">nur DJ-Pult</option>
-              <option value="imres">nur Barden Beats</option><option value="bardhero">nur Bard Hero</option></select>
-            <label class="klein">je Abschnitt</label>
+            <label class="klein">je Abschnitt</label>            <label class="klein">je Abschnitt</label>
             <select id="dt-min"><option value="3">3 Minuten</option><option value="5" selected>5 Minuten</option><option value="10">10 Minuten</option></select>
-            <button class="haupt" id="dt-start">▶ Dauertest starten</button>
           </div>
+          <div class="reihe" style="margin-top:8px" id="dt-nur" title="Was nicht angehakt ist, bleibt beim Test außen vor. Nur eins angehakt: gezielter Stresstest – es wird alle paar Minuten beendet und neu gestartet">
+            <label class="klein">Programme:</label>
+            <label><input type="checkbox" value="zynthian" checked> Mischpult</label>
+            <label><input type="checkbox" value="dj" checked> DJ-Pult</label>
+            <label><input type="checkbox" value="imres" checked> Barden Beats</label>
+            <label><input type="checkbox" value="tekk" checked> Tekk-Maschine</label>
+            <label><input type="checkbox" value="bardhero" checked> Bard Hero</label>
+          </div>
+          <div class="reihe" style="margin-top:8px"><button class="haupt" id="dt-start">▶ Dauertest starten</button></div>
           <div class="reihe" style="margin-top:10px"><button class="gefahr" id="dt-stopp" hidden>■ Dauertest beenden</button></div>
           <p class="klein">Wechselt reihum durch alle Programme, drückt wahllos Tasten (auch mehrere zusammen und Tasten + Regler), spielt Musik und misst
             Wechselzeit, Aussetzer, Wärme und Speicher. Nichts wird gelöscht, nichts aktualisiert, deine Einstellungen kommen danach zurück.
@@ -1149,6 +1152,8 @@ async function systemLaden(frisch) {
       zeilen += `<span>${esc(a.name)}</span><b>${st}${a.fehler ? ` · <span style="color:var(--rot, #e0524a)">${esc(a.fehler)}</span>` : ""}</b>`;
       knoepfe += `<button data-app="${wer}" ${a.laeuft ? "disabled" : ""} class="${a.neu || !a.installiert ? "haupt" : ""}">${esc(a.name)} ${
         a.laeuft ? "…" : !a.installiert ? "installieren" : a.neu ? esc(a.online) + " installieren" : "neu installieren"}</button>`;
+      if (a.installiert) knoepfe += `<button class="gefahr" data-entfernen="${wer}" data-text="${esc(a.name)} entfernen" ${a.laeuft ? "disabled" : ""}
+        title="Programm weg, deine Daten bleiben – „installieren“ holt es zurück">${esc(a.name)} entfernen</button>`;
       if (a.laeuft) laeuft = true;
       if (a.installiert && a.vorher) { const t = `${esc(a.name)}: zurück zu Version ${esc(a.vorher)}`; zurueck += `<button class="gefahr" data-zurueck="${wer}" data-text="${t}" ${a.laeuft ? "disabled" : ""}>${t}</button>`; }
     }
@@ -1161,6 +1166,10 @@ async function systemLaden(frisch) {
     const r = u.reste || {};
     $("#upd-reste").textContent = r.anzahl ? `${r.anzahl === 1 ? "Es liegt 1 Rest" : `Es liegen ${r.anzahl} Reste`} herum (${gr(r.groesse)}): ${(r.liste || []).join(" · ")}` : "Es liegt nichts herum.";
     $("#upd-aufraeumen").hidden = !r.anzahl; $("#upd-aufraeumen").textContent = `Update-Reste aufräumen (${gr(r.groesse)})`;
+    $$("[data-entfernen]").forEach(b => b.onclick = async () => {      // nochmal tippen statt Rückfrage-Fenster
+      if (!b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = "Nochmal tippen = entfernen (Daten bleiben)"; setTimeout(() => { b.classList.remove("frage"); b.textContent = b.dataset.text; }, 4000); return; }
+      b.disabled = true; await tu("/api/update/entfernen", { was: b.dataset.entfernen }); setTimeout(() => systemLaden(false), 800);
+    });
     $$("[data-app]").forEach(b => b.onclick = async () => { b.disabled = true; await tu("/api/update", { was: b.dataset.app }); setTimeout(() => systemLaden(false), 800); });
     clearTimeout(window.appsUhr); if (laeuft) window.appsUhr = setTimeout(() => systemLaden(false), 2000);
   } catch (e) { $("#upd").textContent = e.message; }
@@ -1648,7 +1657,7 @@ async function stabilLaden() {
       `<span>läuft</span><b>seit ${wann(dt.beginn)} · bis ${wann(dt.bis)}</b><span>gerade</span><b>${esc(dt.jetzt || "")} (Abschnitt ${dt.nr || 0})</b>` +
       (dt.bisher ? `<span>bisher</span><b>${esc(dt.bisher)}</b>` : "") :
       `<span>Stand</span><b>läuft nicht</b>` + (dt.bisher ? `<span>zuletzt</span><b>${esc(dt.bisher)}</b>` : "");
-    $("#dt-start-reihe").hidden = l; $("#dt-stopp").hidden = !l;
+    $("#dt-start-reihe").hidden = $("#dt-nur").hidden = $("#dt-start").parentElement.hidden = l; $("#dt-stopp").hidden = !l;
     $("#dt-berichte").innerHTML = (dt.berichte || []).length ? "<h2 style='margin-top:12px'>Berichte</h2>" + dt.berichte.map(b =>
       `<div><a href="${mitPin("/api/diagnose/datei?name=" + encodeURIComponent(b.name))}" target="_blank">${esc(b.name)}</a> <span class="klein">${wann(b.t)}</span></div>`).join("") : "";
     const A = pr.arten, sp = ["absturz", "haenger", "aussetzer", "wechsel", "strom", "warm", "start", "dauertest"];
@@ -1671,7 +1680,21 @@ function prListe() {
     '<p class="klein">Nichts dabei – gut so.</p>';
 }
 $("#pr-filter").onclick = e => { const b = e.target.closest("[data-prf]"); if (!b) return; PR.filter = b.dataset.prf; prListe(); };
-$("#dt-start").onclick = async () => { await tu("/api/dauertest", { was: "start", stunden: +$("#dt-std").value, minuten: +$("#dt-min").value, nur: $("#dt-nur").value }); setTimeout(stabilLaden, 1500); };
+// Auswahl der Programme merken (nur in diesem Browser)
+try { const g = JSON.parse(localStorage.getItem("dt-nur") || "null"); if (Array.isArray(g)) $$("#dt-nur input").forEach(c => c.checked = g.includes(c.value)); } catch (e) {}
+$$("#dt-nur input").forEach(c => c.onchange = () => {
+  const an = $$("#dt-nur input").filter(x => x.checked).map(x => x.value);
+  try { localStorage.setItem("dt-nur", JSON.stringify(an)); } catch (e) {}
+  $("#dt-start").disabled = !an.length;
+  $("#dt-start").textContent = !an.length ? "Mindestens ein Programm anhaken" : an.length === 1 ? "▶ Stresstest nur für dieses Programm" : "▶ Dauertest starten";
+});
+$$("#dt-nur input")[0].onchange();
+$("#dt-start").onclick = async () => {
+  const an = $$("#dt-nur input").filter(x => x.checked).map(x => x.value);
+  const alle = an.length === $$("#dt-nur input").length;
+  await tu("/api/dauertest", { was: "start", stunden: +$("#dt-std").value, minuten: +$("#dt-min").value, nur: alle ? "alle" : an.join(",") });
+  setTimeout(stabilLaden, 1500);
+};
 $("#dt-stopp").onclick = async () => { await tu("/api/dauertest", { was: "stopp" }); setTimeout(stabilLaden, 1500); };
 
 // ---- Start

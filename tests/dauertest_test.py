@@ -210,6 +210,16 @@ alle = [dt.PROGRAMME[0], dt.PROGRAMME[1], dt.PROGRAMME[3]]
 pruef("Runde: alle, Mischpult zuletzt", [p[0] for p in dt.runde_fuer(None, alle)] == ["dj", "tekk", "zynthian"])
 pruef("Runde: nur Tekk-Maschine", [p[0] for p in dt.runde_fuer(["tekk"], alle)] == ["tekk"])
 pruef("Runde: nicht eingerichtet → leer", dt.runde_fuer(["bardhero"], alle) == [])
+pruef("Runde: zwei ausgewählt, der Rest ausgeschlossen", [p[0] for p in dt.runde_fuer(["zynthian", "tekk"], alle)] == ["tekk", "zynthian"])
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dj"))
+import zentrale_extra as _ze  # noqa: E402
+_gestartet = []
+_ze.dauertest = lambda: type("D", (), {"start": staticmethod(lambda s_, m_, n_: _gestartet.append(n_) or "ok")})
+_ze.dauertest_befehl("start", 1, 5, "tekk,dj")
+_ze.dauertest_befehl("start", 1, 5, ["imres"])
+_ze.dauertest_befehl("start", 1, 5, "alle")
+_ze.dauertest_befehl("start", 1, 5, "")
+pruef("Zentrale: Auswahl als Liste oder „a,b“, „alle“/leer = alle", _gestartet == [["tekk", "dj"], ["imres"], None, None])
 w = Welt()
 w.result = "success"
 dt.wechseln = w.wechseln

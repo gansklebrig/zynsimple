@@ -73,6 +73,15 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.95 – Programme entfernen, Dauertest mit Auswahl
+
+- **Programme entfernen:** Zentrale → System → Updates: unter jedem installierten Programm (Tekk-Maschine, Bard Hero)
+  „… entfernen“ – zweimal tippen. Das Programm ist weg, deine Daten (Projekte, Einstellungen, Klänge, Aufnahmen)
+  bleiben; „installieren“ holt es jederzeit zurück, alles wie vorher.
+- **Dauertest nur für bestimmte Programme:** Zentrale → Stabilität: Häkchen bei den Programmen, die mitmachen sollen.
+  Was nicht angehakt ist, bleibt außen vor. Nur eins angehakt = gezielter Stresstest für dieses Programm.
+  Die Auswahl merkt sich der Browser.
+
 ## Neu in Version 6.94 – Tailscale-Einrichtung repariert, Mixxx-Abstürze beim Analysieren
 
 **Fernzugriff:** „Tailscale einrichten“ scheiterte, wenn gerade ein anderes Programm Pakete installierte (z. B. das
