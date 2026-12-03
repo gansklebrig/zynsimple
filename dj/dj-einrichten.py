@@ -23,6 +23,9 @@ import sqlite3
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dj_einstellungen  # noqa: E402
+
 HIER = os.path.dirname(os.path.abspath(__file__))
 DATEN = os.environ.get("HOME", "/zynthian/zynthian-my-data/dj")
 MIXXX = os.path.join(DATEN, ".mixxx")
@@ -701,6 +704,7 @@ def config_js(s):
             **pad_belegung(),
             "uebergangTakte": uebergang_takte(),
             "kombiIds": kombi_ids(),
+            **dj_einstellungen.fuer_mixxx(s),
         }) + ";\n")
 
 
@@ -857,6 +861,10 @@ def main():
     data.setdefault("[Recording]", {})["Directory"] = rec
     data["[Recording]"].setdefault("Encoding", "FLAC")
     skin(data, s)
+    try:                                   # ☰ → ⚙ Einstellungen: Tempo-Bereich, Tonart-Schreibweise, Auto-DJ …
+        dj_einstellungen.mixxx_anwenden(data, s)
+    except Exception as e:
+        log("DJ-Einstellungen:", e)
     try:
         keylock_sicher(data)
     except Exception as e:

@@ -48,6 +48,7 @@ jobs:
           python3 tests/bandcamp_test.py
           python3 tests/zentrale_test.py
           python3 tests/zentrale_extra_test.py
+          python3 tests/dj_einstellungen_test.py
 
   stabil:
     # grün auf main → diese Version bekommen jetzt auch alle im Update-Kanal „Stabil“

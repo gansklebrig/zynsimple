@@ -491,3 +491,65 @@ def bibliothek_pflegen(laeuft=mixxx_laeuft):
         return n_stem, n_weg
     finally:
         con.close()
+
+
+# ---------------------------------------------------------------------------
+# Für das DJ-Pult (☰ → ⚙ Einstellungen → Doppelte Titel):
+#   duplikate.py suchen  STAND-DATEI           – sucht (geht auch, während Mixxx läuft), Fortschritt als JSON in STAND-DATEI
+#   duplikate.py auftrag AUFTRAG-DATEI         – räumt auf; ruft dj-sitzung.sh auf, während Mixxx kurz zu ist
+#        Auftrag: {"stem": null | "stem" | "original"}  ·  Ergebnis: eine Zeile Text auf stdout
+def _stand_schreiben(pfad, **k):
+    try:
+        with open(pfad + ".neu", "w", encoding="utf-8") as f:
+            json.dump(dict(k, t=int(time.time())), f, ensure_ascii=False)
+        os.replace(pfad + ".neu", pfad)
+    except OSError:
+        pass
+
+
+def auftrag_ausfuehren(pfad, laeuft=lambda: False):
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            a = json.load(f)
+    except (OSError, ValueError):
+        return "Kein Auftrag"
+    finally:
+        try:
+            os.remove(pfad)                          # nur einmal – nie beim nächsten Start nochmal löschen
+        except OSError:
+            pass
+    stem = a.get("stem") if a.get("stem") in ("stem", "original") else None
+    try:
+        r = aufraeumen(None, laeuft=laeuft, stem_behalten=stem)
+    except Fehler as e:
+        return "✕ " + str(e)
+    try:
+        bibliothek_pflegen(laeuft=laeuft)
+    except Exception:
+        pass
+    teile = [f"{r['dateien']} Dateien gelöscht"]
+    if r["bytes"]:
+        teile.append(f"{r['bytes'] / 1e6:.0f} MB frei")
+    if r["geister"]:
+        teile.append(f"{r['geister']} Einträge ohne Datei entfernt")
+    if r["stem_paare"]:
+        teile.append(f"{r['stem_paare']} Titel/Stem-Paare zusammengelegt")
+    if r["uebersprungen"]:
+        teile.append(f"{r['uebersprungen']} übersprungen (Datei hatte sich geändert)")
+    return "✓ " + " · ".join(teile)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "suchen":
+        ziel = sys.argv[2]
+        _stand_schreiben(ziel, laeuft=True, schritt="startet …", prozent=0)
+        try:
+            e = suchen(lambda **k: _stand_schreiben(ziel, laeuft=True, **k))
+            _stand_schreiben(ziel, laeuft=False, schritt="fertig", prozent=100, dateien=e["dateien"])
+        except Exception as ex:
+            _stand_schreiben(ziel, laeuft=False, fehler=str(ex))
+    elif len(sys.argv) == 3 and sys.argv[1] == "auftrag":
+        print(auftrag_ausfuehren(sys.argv[2]))
+    else:
+        print("Aufruf: duplikate.py suchen STAND-DATEI | auftrag AUFTRAG-DATEI", file=sys.stderr)
+        sys.exit(2)

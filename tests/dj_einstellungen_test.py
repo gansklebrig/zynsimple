@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""DJ-Pult ☰ → ⚙ Einstellungen: Liste, Werte, Mixxx-Übernahme, Doppelte Titel – mit einer Tk-Attrappe (läuft ohne Bildschirm).
+Mit Argument „bilder ORDNER“ werden die Seiten zusätzlich als SVG gespeichert (zum Anschauen)."""
+import importlib.util
+import json
+import os
+import random
+import sys
+import tempfile
+import types
+
+HIER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+T = tempfile.mkdtemp(prefix="dj-einst-")
+os.environ["ZS_EINST"] = os.path.join(T, "zynsimple.json")
+os.environ["ZS_DJ_DATEN"] = os.path.join(T, "dj")
+os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(T, "stems-liste.json"))
+os.makedirs(os.path.join(T, "dj", ".mixxx"))
+sys.path.insert(0, os.path.join(HIER, "dj"))
+sys.path.insert(0, os.path.join(HIER, "tests"))
+from canvas_attrappe import C  # noqa: E402
+
+fehler = 0
+
+
+def pruef(text, ok):
+    global fehler
+    print(("ok   " if ok else "FEHLER ") + text)
+    fehler += 0 if ok else 1
+
+
+import dj_einstellungen as dje  # noqa: E402
+dje.OFFEN = os.path.join(T, "offen")
+
+# --- Liste selbst
+schluessel = [z[0] for z in dje.ZEILEN]
+pruef("Liste: keine doppelten Schlüssel", len(schluessel) == len(set(schluessel)))
+for z in dje.ZEILEN:
+    if z[4]:
+        pruef(f"{z[0]}: Standardwert ist einer der Werte", any(w == dje.STANDARD.get(z[0]) or str(w) == str(dje.STANDARD.get(z[0]))
+                                                             for w, _ in z[4]))
+        pruef(f"{z[0]}: wirkt sofort oder nach Neuladen", z[5] in ("sofort", "neustart"))
+pruef("Schalter-Gruppen in sinnvoller Reihenfolge", [g for i, g in enumerate([z[1] for z in dje.ZEILEN]) if i == 0 or g != dje.ZEILEN[i - 1][1]]
+      == ["Ansicht", "Tempo & Tonart", "Titel laden", "Mischen", "Ton", "Bibliothek", "Bedienung"])
+
+# --- Werte: ohne Eintrag gilt, was Mixxx hat, sonst Standard
+with open(dje.MIXXX_CFG, "w") as f:
+    f.write("[Controls]\nRateRangePercent 16\nkeylockMode 7\n\n[Key]\nKeyNotation OpenKey\n")
+pruef("ohne Einstellung: Wert aus mixxx.cfg", dje.wert("dj_mx_tempo") == "16" and dje.anzeige("dj_mx_tonart") == "Open Key (8m)")
+pruef("unbekannter Mixxx-Wert → Standard", dje.wert("dj_mx_keylock_art") == "0")
+neu, wann = dje.weiter("dj_mx_tempo")
+pruef("weiter: nächster Wert, merkt „Übernehmen“", neu == "24" and wann == "neustart" and dje.offen() == ["dj_mx_tempo"])
+neu, _ = dje.weiter("dj_mx_tempo", -1)
+neu, _ = dje.weiter("dj_mx_tempo", -1)
+pruef("zurück: voriger Wert", neu == "10")
+for _ in range(len(dje.zeile("dj_mx_tempo")[4])):
+    dje.weiter("dj_mx_tempo")
+pruef("einmal rum = wieder derselbe", dje.wert("dj_mx_tempo") == "10")
+dje.weiter("dj_keylock")
+pruef("Schalter: aus → an, wirkt sofort (nicht in „Übernehmen“)", dje.wert("dj_keylock") is True and "dj_keylock" not in dje.offen())
+pruef("Live-Befehl Keylock an = 1", dje.live_befehl("dj_keylock", True) == 1 and dje.live_befehl("dj_quantize", False) == 2)
+# Übergang lebt in uebergang.json (das Pult ändert ihn auch selbst über MIXER halten + Regler)
+dje.setzen("dj_uebergang", 16)
+pruef("Übergang: in uebergang.json, nicht doppelt gemerkt", json.load(open(dje.UEBERGANG))["takte"] == 16
+      and "dj_uebergang" not in json.load(open(os.environ["ZS_EINST"])))
+with open(dje.UEBERGANG, "w") as f:
+    json.dump({"takte": 32}, f)
+pruef("Übergang: was das Pult geändert hat, gilt", dje.anzeige("dj_uebergang") == "32 Takte")
+pruef("Live-Befehl Übergang 32 = 7", dje.live_befehl("dj_uebergang", 32) == 7)
+
+# --- in mixxx.cfg übernehmen
+data = {"[Controls]": {"RateRangePercent": "8"}}
+einst = json.load(open(os.environ["ZS_EINST"]))
+einst["dj_mx_tonart"] = "kaputt"
+dje.mixxx_anwenden(data, einst)
+pruef("Übernehmen: Tempo-Bereich in [Controls]", data["[Controls"
+                                                     "]"]["RateRangePercent"] == "10")
+pruef("Übernehmen: unsinnige Werte bleiben draußen", "[Key]" not in data)
+pruef("Übernehmen: nicht Eingestelltes bleibt, wie Mixxx es hat", "CueRecall" not in data["[Controls]"])
+pruef("Übernehmen: „wartet“ ist danach weg", dje.offen() == [])
+pruef("Mapping: Keylock nur, wenn eingestellt", dje.fuer_mixxx(einst) == {"keylock": True} and dje.fuer_mixxx({}) == {})
+
+# --- dj-einrichten nimmt beides mit (statisch geprüft, ohne Mixxx)
+quelle = open(os.path.join(HIER, "dj", "dj-einrichten.py"), encoding="utf-8").read()
+pruef("dj-einrichten: mixxx_anwenden und fuer_mixxx eingebaut", "dj_einstellungen.mixxx_anwenden(data, s)" in quelle
+      and "dj_einstellungen.fuer_mixxx(s)" in quelle)
+js = open(os.path.join(HIER, "dj", "mixxx", "Zynthian-V5-ZynSimple.js"), encoding="utf-8").read()
+xml = open(os.path.join(HIER, "dj", "mixxx", "Zynthian-V5-ZynSimple.midi.xml"), encoding="utf-8").read()
+pruef("Mapping: CC 124 da (JS und XML)", "control === 124" in js and "<midino>0x7C</midino>" in xml)
+
+# --- Tk-Attrappe
+class Wurzel:
+    def __init__(self):
+        self.nach = []
+    def overrideredirect(self, *a): pass
+    def winfo_screenwidth(self): return 800
+    def winfo_screenheight(self): return 480
+    def geometry(self, *a): pass
+    def configure(self, **k): pass
+    def after(self, ms, f=None, *a): self.nach.append(f); return 1
+    def lift(self): pass
+    def attributes(self, *a): pass
+    def update(self): pass
+    def winfo_exists(self): return True
+    def destroy(self): self.zu = True
+    def mainloop(self): pass
+
+
+class Leinwand(C):
+    def __init__(self, root, width=800, height=480, **k):
+        super().__init__(width, height)
+    def pack(self, **k): pass
+    def bind(self, *a): pass
+
+
+tk = types.ModuleType("tkinter")
+tk.Tk = Wurzel
+tk.Canvas = Leinwand
+sys.modules["tkinter"] = tk
+spec = importlib.util.spec_from_file_location("dj_menue", os.path.join(HIER, "dj", "dj-menue.py"))
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+m.SOCK = os.path.join(T, "menue.sock")
+m.DUP_STAND = os.path.join(T, "dup-stand.json")
+m.DUP_AUFTRAG = os.path.join(T, "auftrag.json")
+m.DUP_ERGEBNIS = os.path.join(T, "auftrag.txt")
+m.NUR_LADEN = os.path.join(T, "nur-laden")
+gesendet, befohlen = [], []
+m.an_mixxx = lambda cc, w: gesendet.append((cc, w)) or True
+m.ausfuehren = lambda a: befohlen.append(a)
+m.musik_laeuft = lambda: False
+m.anzahl_titel = lambda: 120
+m.sticks = lambda: []
+m.zentrale_adresse = lambda: "192.168.0.9:8091"
+menue = m.Menue()
+bilder = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "bilder" else None
+
+
+def bild(name):
+    if bilder:
+        os.makedirs(bilder, exist_ok=True)
+        with open(os.path.join(bilder, name + ".svg"), "w") as f:
+            f.write(menue.cv.svg())
+
+
+def im_bild():
+    return all(0 <= x0 < x1 <= 800 and 0 <= y0 < y1 <= 480 for x0, y0, x1, y1, _ in menue.hits)
+
+
+pruef("Startseite: Kachel „Einstellungen“", any(k == "einstellungen" for *_, k in menue.hits))
+menue.ausloesen("einstellungen")
+bild("einstellungen-oben")
+pruef("Einstellungen: Seite offen, alles im Bild", menue.seite == "einstellungen" and im_bild())
+n = len(menue.e_eintraege())
+gesehen = set()
+for _ in range(n + 3):                               # mit dem Drehregler bis ganz unten
+    gesehen |= {k[2:] for *_, k in menue.hits if k.startswith("e:")}
+    pruef_ok = im_bild()
+    if not pruef_ok:
+        break
+    menue.e_taste("DREH:1")
+bild("einstellungen-unten")
+pruef("Drehregler: jede Zeile kommt ins Bild, alles bleibt im Rahmen", gesehen == set(schluessel) and pruef_ok)
+pruef("Drehregler: unten bleibt unten", menue.e_index == n - 1)
+menue.e_index = 0
+menue.e_taste("RIGHT")
+pruef("◀ ▶ ändern die Ansicht sofort (CC 118)", gesendet[-1] == (118, 0) and dje.wert("dj_ansicht") == "liste")
+menue.e_taste("LEFT")
+pruef("… und zurück", gesendet[-1] == (118, 1) and dje.wert("dj_ansicht") == "pult")
+menue.ausloesen("e:dj_quantize")
+pruef("Quantize antippen → sofort an Mixxx (CC 124 = 3)", gesendet[-1] == (124, 3))
+menue.ausloesen("e:dj_mx_ladestelle")
+menue.zeichnen()
+pruef("Neuladen nötig: „Übernehmen“ steht ganz oben", menue.e_eintraege()[0][0] == "uebernehmen")
+bild("einstellungen-uebernehmen")
+m.musik_laeuft = lambda: True
+menue.ausloesen("e:uebernehmen")
+pruef("Übernehmen bei laufender Musik: nichts passiert", not befohlen)
+m.musik_laeuft = lambda: False
+menue.ausloesen("e:uebernehmen")
+pruef("Übernehmen: Mixxx lädt neu, ohne die Musik neu einzulesen", befohlen == ["neu-einlesen"] and os.path.exists(m.NUR_LADEN))
+befohlen.clear()
+# Unterseiten: hin und mit BACK zurück in die Einstellungen
+for k in ("hotkeys", "pads", "tasten", "hilfe", "doppelte"):
+    menue.seite = "einstellungen"
+    menue.ausloesen("e:" + k)
+    ok = menue.seite == k and im_bild()
+    menue.zurueck()
+    pruef(f"Unterseite {k}: öffnet, BACK führt zurück in die Einstellungen", ok and menue.seite == "einstellungen")
+menue.zurueck()
+pruef("BACK aus den Einstellungen → Startseite", menue.seite == "start")
+menue.ausloesen("hotkeys")
+menue.zurueck()
+pruef("Hotkeys von der Startseite → BACK → Startseite", menue.seite == "start")
+
+# --- Doppelte Titel
+import duplikate  # noqa: E402
+duplikate.ERGEBNIS = os.path.join(T, "dj", ".duplikate.json")
+menue.seite = "doppelte"
+menue.zeichnen()
+bild("doppelte-leer")
+pruef("Doppelte: ohne Suche „nichts zu löschen“", any(k == "dup-weg" for *_, k in menue.hits))
+menue.ausloesen("dup-weg")
+pruef("… und Löschen tut nichts", not befohlen and not os.path.exists(m.DUP_AUFTRAG))
+with open(duplikate.ERGEBNIS, "w") as f:
+    json.dump({"zeit": 1764800000, "dateien": 300, "gruppen": [{"art": "gleich", "behalten": "A/x.mp3", "weg": ["B/x.mp3"], "bytes": 9e6}],
+               "geister": [{"id": 4, "pfad": "weg.mp3"}], "aehnlich": [], "stem_paare": [{"original": "a.mp3", "stem": "a.stem.mp4"}],
+               "weg_dateien": 1, "frei_bytes": 9e6}, f)
+with open(m.DUP_STAND, "w") as f:
+    json.dump({"laeuft": True, "prozent": 40, "schritt": "vergleiche …", "t": 9e12}, f)
+menue.zeichnen()
+bild("doppelte-sucht")
+menue.ausloesen("dup-weg")
+menue.ausloesen("dup-weg")
+pruef("Während der Suche wird nicht gelöscht", not befohlen)
+os.remove(m.DUP_STAND)
+menue.ausloesen("dup-stem")
+menue.zeichnen()
+bild("doppelte-ergebnis")
+pruef("Stem-Wahl schaltet durch", menue.dup_stem == "stem" and im_bild())
+menue.ausloesen("dup-weg")
+pruef("Löschen: erst „Wirklich? Nochmal tippen“", not befohlen and menue.scharf.get("dup-weg"))
+menue.ausloesen("dup-weg")
+pruef("zweimal tippen: Auftrag liegt bereit, Mixxx lädt neu", befohlen == ["neu-einlesen"]
+      and json.load(open(m.DUP_AUFTRAG))["stem"] == "stem")
+
+# --- Auftrag selbst (so ruft ihn dj-sitzung.sh, während Mixxx zu ist)
+musik = os.path.join(T, "dj", "MUSIK gekauft")
+for d in ("A", "B"):
+    os.makedirs(os.path.join(musik, d), exist_ok=True)
+    with open(os.path.join(musik, d, "x.mp3"), "wb") as f:
+        f.write(b"gleich" * 1000)
+duplikate.MUSIK = musik
+duplikate.STEMS = os.path.join(musik, "Stems")
+duplikate.EINGANG = os.path.join(musik, "Stems erzeugen")
+duplikate.DB = os.path.join(T, "dj", ".mixxx", "gibtsnicht.sqlite")
+duplikate.suchen()
+with open(m.DUP_AUFTRAG, "w") as f:
+    json.dump({"stem": None}, f)
+text = duplikate.auftrag_ausfuehren(m.DUP_AUFTRAG)
+pruef("Auftrag: löscht die Kopie, behält eine", text.startswith("✓ 1 Dateien") and
+      sum(os.path.exists(os.path.join(musik, d, "x.mp3")) for d in ("A", "B")) == 1)
+pruef("Auftrag: Datei weg – läuft nie zweimal", not os.path.exists(m.DUP_AUFTRAG)
+      and duplikate.auftrag_ausfuehren(m.DUP_AUFTRAG) == "Kein Auftrag")
+sitzung = open(os.path.join(HIER, "dj", "dj-sitzung.sh"), encoding="utf-8").read()
+pruef("dj-sitzung.sh: Auftrag und „nur laden“ eingebaut", "duplikate.py\" auftrag" in sitzung and "zynsimple-dj-nur-laden" in sitzung)
+
+# --- Zufällige Bedienung: nichts darf abstürzen, Fokus und Treffer bleiben im Bild
+rnd = random.Random(7)
+menue.seite = "einstellungen"
+for i in range(3000):
+    ev = rnd.choice(["UP", "DOWN", "LEFT", "RIGHT", "SEL", "DREH:1", "DREH:-1", "DREH:3", "TIPP", "BACK"])
+    try:
+        if ev == "TIPP" and menue.hits:
+            menue.ausloesen(rnd.choice(menue.hits)[4])
+        elif ev == "BACK":
+            if menue.seite != "start":
+                menue.zurueck()
+        elif menue.seite == "einstellungen":
+            menue.e_taste(ev)
+        elif ev.startswith("DREH:"):
+            menue.bewegen_linear(1 if int(ev[5:]) > 0 else -1)
+        elif ev == "SEL" and menue.hits:
+            menue.ausloesen(menue.hits[min(menue.fokus, len(menue.hits) - 1)][4])
+        elif ev in ("UP", "DOWN", "LEFT", "RIGHT"):
+            menue.bewegen(ev)
+        if menue.seite == "start" and rnd.random() < 0.3:
+            menue.ausloesen("einstellungen")
+        menue.zeichnen()
+        if not im_bild():
+            raise AssertionError("Treffer außerhalb des Bildes auf " + menue.seite)
+    except Exception as e:
+        pruef(f"Zufall Schritt {i} ({ev} auf {menue.seite}): {e!r}", False)
+        break
+else:
+    pruef("3000 zufällige Eingaben ohne Fehler", True)
+
+print("DJ-Einstellungen: alles in Ordnung" if not fehler else f"{fehler} Fehler")
+sys.exit(1 if fehler else 0)

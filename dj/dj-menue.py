@@ -23,6 +23,7 @@ import tkinter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tastenbelegung as tb  # noqa: E402
 import kombis  # noqa: E402
+import dj_einstellungen as dje  # noqa: E402
 
 BEFEHL = "/usr/local/bin/zynsimple-dj"
 IMRES = "/usr/local/bin/imres-modus"
@@ -55,6 +56,12 @@ FUSS = ("¹ mit DDJ: Gesamtlautstärke (der DDJ hat Fader und Crossfader)   ² m
         "Regler HALTEN + drehen = anderen Inhalt für diesen Regler wählen (bleibt gespeichert, „Standard“ = zurück)")
 TON_DATEI = "/run/zynsimple-dj-ton.txt"
 BEFEHL_SOCK = "/tmp/zynsimple-dj-befehl.sock"
+# ⚙ Einstellungen → Doppelte Titel: Suche läuft als eigener Prozess, gelöscht wird beim Neuladen (Mixxx kurz zu)
+DUP_STAND = "/run/zynsimple-dj-dup-stand.json"
+DUP_AUFTRAG = "/run/zynsimple-dj-auftrag.json"
+DUP_ERGEBNIS = "/run/zynsimple-dj-auftrag.txt"
+NUR_LADEN = "/run/zynsimple-dj-nur-laden"           # neu laden ohne die Musik neu einzulesen (schneller)
+UNTERSEITEN = ("hotkeys", "pads", "tasten", "hilfe", "doppelte")   # aus ⚙ Einstellungen geöffnet → BACK führt dorthin
 
 
 def an_mixxx(cc, wert):
@@ -187,6 +194,37 @@ def sticks():
         return []
 
 
+def dup_stand():
+    """Fortschritt der Suche nach doppelten Titeln (oder None, wenn keine läuft)."""
+    try:
+        with open(DUP_STAND, encoding="utf-8") as f:
+            d = json.load(f)
+        if d.get("laeuft") and time.time() - d.get("t", 0) > 600:
+            d["laeuft"] = False                         # hängengeblieben (Strom weg o. ä.)
+        return d
+    except Exception:
+        return None
+
+
+def dup_letztes():
+    try:
+        import duplikate
+        return duplikate.letztes()
+    except Exception:
+        return None
+
+
+def dup_ergebnis(alter=None):
+    """Ergebnis des letzten Aufräumens (eine Zeile), wenn es jünger als `alter` Sekunden ist."""
+    try:
+        if alter is not None and time.time() - os.path.getmtime(DUP_ERGEBNIS) > alter:
+            return ""
+        with open(DUP_ERGEBNIS, encoding="utf-8", errors="replace") as f:
+            return f.read().strip().splitlines()[-1]
+    except (OSError, IndexError):
+        return ""
+
+
 def mixxx_version():
     return "2.6 (mit Stems)" if os.path.exists("/opt/mixxx-2.6/bin/mixxx") and not os.path.exists(
         os.path.join(DATEN, ".mixxx26-aus")) else "2.4"
@@ -254,6 +292,9 @@ class Menue:
             if ev == "PING":
                 continue
             self.t0 = time.monotonic()
+            if self.seite == "einstellungen" and (ev in ("UP", "DOWN", "LEFT", "RIGHT", "SEL") or ev.startswith("DREH:")):
+                self.e_taste(ev)
+                continue
             if ev.startswith("DREH:"):
                 try:
                     self.bewegen_linear(1 if int(ev[5:]) > 0 else -1)
@@ -279,18 +320,14 @@ class Menue:
                 self.seite = "hotkeys"
                 self.zeichnen()
             elif ev == "BACK" and self.seite == "hotkeys":
-                self.seite = "start"
-                self.fokus = 0
-                self.zeichnen()
+                self.zurueck()
             elif ev == "BACK":
                 if self.seite in ("tastenwahl", "padwahl"):
                     self.seite = "tasten" if self.seite == "tastenwahl" else "pads"
                     self.fokus = 0
                     self.zeichnen()
                 elif self.seite != "start":
-                    self.seite = "start"
-                    self.fokus = 0
-                    self.zeichnen()
+                    self.zurueck()
                 else:
                     self.schliessen()
                     return
@@ -325,10 +362,12 @@ class Menue:
             self.zeichnen()
 
     def zeit(self):
-        if time.monotonic() - self.t0 > SCHLIESSEN_NACH and not self.import_laeuft:
+        sucht = self.seite == "doppelte" and (dup_stand() or {}).get("laeuft")
+        if time.monotonic() - self.t0 > SCHLIESSEN_NACH and not self.import_laeuft and not sucht:
             self.schliessen()
             return
-        if self.import_laeuft:
+        if self.import_laeuft or sucht or getattr(self, "dup_lief", False):
+            self.dup_lief = bool(sucht)
             self.zeichnen()
         self.root.after(1000, self.zeit)
 
@@ -354,6 +393,10 @@ class Menue:
     # ------------------------------------------------------------------
     def zeichnen(self):
         self._zeichnen()
+        if self.seite == "einstellungen":
+            self.cv.create_text(self.W - 18, self.H - 6, anchor="se", font=(SCHRIFT, 8), fill=TX2,
+                                text="Regler/↑↓ wählen · ◀ ▶ Wert · SEL ändern/öffnen · BACK zurück")
+            return
         if self.hits:
             self.fokus = min(self.fokus, len(self.hits) - 1)
             x0, y0, x1, y1, _ = self.hits[self.fokus]
@@ -389,6 +432,10 @@ class Menue:
             return self.zeichnen_pads()
         if self.seite == "padwahl":
             return self.zeichnen_padwahl()
+        if self.seite == "einstellungen":
+            return self.zeichnen_einstellungen()
+        if self.seite == "doppelte":
+            return self.zeichnen_doppelte()
         # Kopf mit Status
         cv.create_text(18, 24, anchor="w", text="♪ DJ-Pult", font=(SCHRIFT, 18, "bold"), fill=GOLD)
         n = anzahl_titel()
@@ -420,6 +467,8 @@ class Menue:
                 pass
         elif self.grund:
             hinweis = self.grund
+        elif dup_ergebnis(alter=900):
+            hinweis = "Doppelte Titel: " + dup_ergebnis()
         if hinweis:
             self.rrect(12, y, W - 12, y + 46, 10, fill=CARD2, outline=GOLD, width=2)
             cv.create_text(24, y + 23, anchor="w", text=hinweis, font=(SCHRIFT, 10), fill=CHAMP, width=W - 48)
@@ -433,8 +482,8 @@ class Menue:
                        ("nacht", "🌙  Nacht-Analyse", self.nacht_sub(), None, False)]),
             ("HILFE", [("ton", "⚠  Kein Ton?", self.ton_sub(), ROT if ton_problem() else None, False),
                        ("hilfe", "?  So geht's", "Tasten und Regler auf einen Blick", GOLD, False),
-                       ("ansicht", "▦  " + ("Liste" if ansicht() == "liste" else "Pult"),
-                        "Ansicht · tippen: " + ("Pult (große Decks)" if ansicht() == "liste" else "Liste (mehr Titel)"), None, False),
+                       ("einstellungen", "⚙  Einstellungen", "Ansicht · Tempo · Tonart · Auto-DJ · Doppelte",
+                        ROT if dje.offen() else GOLD, False),
                        ("pads", "◉  Pads", "F1–F4 · ALT: Stotter, Echo …", GOLD, False),
                        ("programme", "⇄  Apps", "Mischpult · Barden Beats · …", GOLD, False)]),
             ("SYSTEM", [("auftritt-aus", "🎤  Auftritts-Modus ist an", "keine Updates · tippen = ausschalten", GOLD, False)
@@ -813,6 +862,192 @@ class Menue:
         for j, (key, t, sub) in enumerate(items):
             self.kachel(12 + j * kw + 4, 70, 12 + (j + 1) * kw - 4, H - 20, key, t, sub, GOLD if j == 0 else None)
 
+    # ------------------------------------------------------------------
+    # ⚙ Einstellungen: eine flache, blätterbare Liste mit Überschriften (Inhalt: dj_einstellungen.ZEILEN)
+    def zurueck(self):
+        """Eine Ebene zurück: aus einer Unterseite der Einstellungen in die Einstellungen, sonst zur Startseite."""
+        if self.seite in UNTERSEITEN and getattr(self, "aus_einst", False):
+            self.seite = "einstellungen"
+        else:
+            self.seite = "start"
+            self.aus_einst = False
+        self.fokus = 0
+        self.zeichnen()
+
+    def e_eintraege(self):
+        """Wählbare Zeilen: (schluessel, gruppe, text, erklaerung, werte, wann) – oben „Übernehmen“, wenn etwas wartet."""
+        z = []
+        if dje.offen():
+            z.append(("uebernehmen", "Wartet auf Übernehmen", "↻  Übernehmen – DJ-Pult neu laden",
+                      "Mixxx startet kurz neu (etwa 20 s), die Musik bleibt in der Bibliothek", None, "aktion"))
+        return z + [r[:6] for r in dje.ZEILEN]
+
+    def zeichnen_einstellungen(self):
+        cv, W, H = self.cv, self.W, self.H
+        cv.create_text(18, 26, anchor="w", text="⚙ Einstellungen", font=(SCHRIFT, 18, "bold"), fill=GOLD)
+        self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
+        meldung = getattr(self, "e_meldung", None)
+        if meldung and meldung[1] > time.monotonic():
+            cv.create_text(220, 26, anchor="w", text=meldung[0], font=(SCHRIFT, 10, "bold"), fill=GRUEN, width=W - 420)
+        eintr = self.e_eintraege()
+        self.e_index = max(0, min(getattr(self, "e_index", 0), len(eintr) - 1))
+        einst, cfg = dje._einst(), dje._mixxx_cfg()
+        # Inhalt mit Überschriften auslegen (Koordinaten im Inhalt, dann verschieben)
+        KOPF, ZEILE = 24, 46
+        teile, y, gruppe = [], 0, None
+        for i, e in enumerate(eintr):
+            if e[1] != gruppe:
+                gruppe = e[1]
+                teile.append(("kopf", y, y + KOPF, gruppe, i))
+                y += KOPF
+            teile.append(("zeile", y, y + ZEILE, e, i))
+            y += ZEILE
+        oben, unten = 56, H - 22
+        hoehe = unten - oben
+        sx = W - 52                                      # rechts: Leiste zum Blättern
+        sel = next(t for t in teile if t[0] == "zeile" and t[4] == self.e_index)
+        kopf_davor = next((t for t in teile if t[0] == "kopf" and t[2] == sel[1]), None)
+        anfang = kopf_davor[1] if kopf_davor else sel[1]
+        scroll = getattr(self, "e_scroll", 0)
+        if anfang < scroll:
+            scroll = anfang
+        if sel[2] > scroll + hoehe:
+            scroll = sel[2] - hoehe
+        scroll = max(0, min(scroll, max(0, y - hoehe)))
+        self.e_scroll = scroll
+        for art, y0, y1, inhalt, i in teile:
+            if y0 < scroll or y1 > scroll + hoehe:
+                continue
+            yy0, yy1 = oben + y0 - scroll, oben + y1 - scroll
+            if art == "kopf":
+                cv.create_text(18, yy0 + KOPF / 2 + 2, anchor="w", text=inhalt.upper(), font=(SCHRIFT, 9, "bold"),
+                               fill=ROT if i == 0 and inhalt.startswith("Wartet") else TX2)
+                cv.create_line(18 + 10 * len(inhalt) + 14, yy0 + KOPF / 2 + 2, sx - 8, yy0 + KOPF / 2 + 2, fill=LINIE)
+                continue
+            key, _, text, erkl, werte, wann = inhalt
+            gewaehlt = i == self.e_index
+            self.rrect(12, yy0 + 2, sx - 6, yy1 - 2, 10, fill=CARD2 if gewaehlt else CARD,
+                       outline=GOLD2 if gewaehlt else LINIE, width=3 if gewaehlt else 1)
+            farbe = ROT if key == "uebernehmen" else (GOLD if gewaehlt else CHAMP)
+            cv.create_text(26, yy0 + 15, anchor="w", text=text, font=(SCHRIFT, 11, "bold"), fill=farbe)
+            cv.create_text(26, yy0 + 32, anchor="w", text=erkl, font=(SCHRIFT, 8), fill=TX2, width=sx - 300)
+            wx0, wx1 = sx - 250, sx - 14
+            if werte:
+                wert = dje.anzeige(key, einst, cfg)
+                gr = GRUEN if wert in ("an",) else (TX2 if wert == "aus" else GOLD)
+                self.rrect(wx0, yy0 + 8, wx1, yy1 - 8, 8, fill=BG, outline=gr if gewaehlt else LINIE, width=1)
+                cv.create_text(wx0 + 16, (yy0 + yy1) / 2, text="◀", font=(SCHRIFT, 10), fill=GOLD if gewaehlt else TX2)
+                cv.create_text(wx1 - 16, (yy0 + yy1) / 2, text="▶", font=(SCHRIFT, 10), fill=GOLD if gewaehlt else TX2)
+                cv.create_text((wx0 + wx1) / 2, (yy0 + yy1) / 2, text=wert, font=(SCHRIFT, 11, "bold"), fill=gr)
+                if wann == "neustart" and key in dje.offen():
+                    cv.create_text(wx0 - 8, (yy0 + yy1) / 2, anchor="e", text="↻", font=(SCHRIFT, 12, "bold"), fill=ROT)
+                self.hits.append((wx0, yy0, wx0 + 40, yy1, "el:" + key))      # ◀ antippen = voriger Wert
+            else:
+                cv.create_text(wx1, (yy0 + yy1) / 2, anchor="e", text="öffnen  ›" if key != "uebernehmen" else "tippen  ›",
+                               font=(SCHRIFT, 11, "bold"), fill=GOLD if gewaehlt else TX2)
+            self.hits.append((12, yy0, sx - 6, yy1, "e:" + key))
+        # Blätter-Leiste rechts: ▲ ▼ und wo man gerade ist
+        self.kachel(sx, oben, W - 12, oben + 56, "e-hoch", "▲", None, GOLD if scroll > 0 else None)
+        self.kachel(sx, unten - 56, W - 12, unten, "e-runter", "▼", None, GOLD if scroll + hoehe < y else None)
+        if y > hoehe:
+            bahn0, bahn1 = oben + 64, unten - 64
+            a = bahn0 + (bahn1 - bahn0) * scroll / y
+            b = bahn0 + (bahn1 - bahn0) * min(1, (scroll + hoehe) / y)
+            cv.create_line((sx + W - 12) / 2, bahn0, (sx + W - 12) / 2, bahn1, fill=LINIE, width=4)
+            cv.create_line((sx + W - 12) / 2, a, (sx + W - 12) / 2, b, fill=GOLD, width=4)
+
+    def e_taste(self, ev):
+        eintr = self.e_eintraege()
+        i = getattr(self, "e_index", 0)
+        if ev.startswith("DREH:") or ev in ("UP", "DOWN"):
+            try:
+                schritt = (1 if int(ev[5:]) > 0 else -1) if ev.startswith("DREH:") else (1 if ev == "DOWN" else -1)
+            except ValueError:
+                return
+            self.e_index = max(0, min(len(eintr) - 1, i + schritt))
+            self.zeichnen()
+        elif ev in ("LEFT", "RIGHT", "SEL"):
+            key, werte = eintr[min(i, len(eintr) - 1)][0], eintr[min(i, len(eintr) - 1)][4]
+            if werte:
+                self.e_aendern(key, -1 if ev == "LEFT" else 1)
+            elif ev != "LEFT":
+                self.ausloesen("e:" + key)
+
+    def e_aendern(self, key, schritt):
+        """Wert umschalten, speichern – und was sofort wirkt, gleich an Mixxx schicken."""
+        try:
+            neu, wann = dje.weiter(key, schritt)
+        except Exception as e:
+            print("DJ-Menü: Einstellung:", e, file=sys.stderr)
+            return
+        if key == "dj_ansicht":
+            an_mixxx(118, 1 if neu == "pult" else 0)
+        cc = dje.live_befehl(key, neu)
+        if cc is not None:
+            an_mixxx(124, cc)
+        text = dje.zeile(key)[2] + ": " + dje.anzeige(key)
+        self.e_meldung = (text + (" · gilt sofort" if wann == "sofort" else " · wirkt nach ↻ Übernehmen"),
+                          time.monotonic() + 4)
+        self.root.after(4100, lambda: self.seite == "einstellungen" and self.zeichnen())
+        self.zeichnen()
+
+    def zeichnen_doppelte(self):
+        """Doppelte Titel finden und löschen – Übersicht, Suche, Stem-Wahl, Löschen (zweimal tippen)."""
+        cv, W, H = self.cv, self.W, self.H
+        cv.create_text(18, 26, anchor="w", text="⧉ Doppelte Titel", font=(SCHRIFT, 18, "bold"), fill=GOLD)
+        self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
+        st = dup_stand() or {}
+        erg = dup_letztes()
+        zeilen = []
+        if st.get("laeuft"):
+            kopf, farbe = f"🔍 Suche läuft … {st.get('prozent', 0)} %  ·  {st.get('schritt', '')}", GOLD
+        elif st.get("fehler"):
+            kopf, farbe = "✕ Suche ging schief: " + st["fehler"], ROT
+        elif erg:
+            weg, geist = erg.get("weg_dateien", 0), len(erg.get("geister", []))
+            kopf = (f"Gesucht am {time.strftime('%d.%m. %H:%M', time.localtime(erg.get('zeit', 0)))} · "
+                    f"{erg.get('dateien', 0)} Dateien geprüft")
+            farbe = GOLD if (weg or geist) else GRUEN
+            zeilen.append((("1 doppelte Datei" if weg == 1 else f"{weg} doppelte Dateien") + (f" · {erg.get('frei_bytes', 0) / 1e6:.0f} MB frei nach dem Löschen" if weg else ""),
+                           CHAMP if weg else TX2))
+            zeilen.append((f"{geist} Einträge ohne Datei (in Mixxx „nicht gefunden“)", CHAMP if geist else TX2))
+            sp = erg.get("stem_paare", [])
+            zeilen.append((f"{len(sp)} Titel gibt es auch als Stem-Fassung", CHAMP if sp else TX2))
+            if erg.get("aehnlich"):
+                zeilen.append((f"{len(erg['aehnlich'])} ähnliche Titel (z. B. MP3 und FLAC) – bleiben; einzeln wählen am PC "
+                               "in der Zentrale", TX2))
+            for g in erg.get("gruppen", [])[:3]:
+                zeilen.append(("   behalten: " + g["behalten"] + "   ·   weg: " + ", ".join(g["weg"][:2]), TX2))
+        else:
+            kopf, farbe = "Noch nicht gesucht – „Neu suchen“ tippen (dauert je nach Bibliothek 1–10 Minuten)", GOLD
+        ergebnis = dup_ergebnis(alter=6 * 3600)
+        y = 58
+        if ergebnis:
+            cv.create_text(18, y + 10, anchor="w", text="Zuletzt aufgeräumt: " + ergebnis, font=(SCHRIFT, 10, "bold"),
+                           fill=GRUEN if ergebnis.startswith("✓") else ROT, width=W - 36)
+            y += 26
+        self.rrect(12, y, W - 12, y + 30 + 19 * len(zeilen), 10, fill=CARD, outline=farbe, width=2)
+        cv.create_text(26, y + 16, anchor="w", text=kopf, font=(SCHRIFT, 11, "bold"), fill=farbe, width=W - 52)
+        for k, (t, f_) in enumerate(zeilen):
+            cv.create_text(26, y + 40 + 19 * k, anchor="w", text=t, font=(SCHRIFT, 9 if t.startswith("   ") else 10),
+                           fill=f_, width=W - 52)
+        # unten drei große Kacheln
+        wahl = getattr(self, "dup_stem", None)
+        stem_text = {None: "nicht anfassen", "stem": "Stem-Fassung behalten", "original": "Original behalten"}[wahl]
+        stem_sub = {None: "Titel und Stem-Datei bleiben beide",
+                    "stem": "das Original geht · wenig Platz gespart, Spuren bleiben",
+                    "original": "die Stem-Datei geht · viel Platz gespart, Spuren weg"}[wahl]
+        nichts = not erg or not (erg.get("weg_dateien") or erg.get("geister") or (wahl and erg.get("stem_paare")))
+        kw = (W - 24) / 3
+        y0, y1 = H - 150, H - 28
+        self.kachel(12 + 4, y0, 12 + kw - 4, y1, "dup-suchen", "🔍  Neu suchen",
+                    "läuft im Hintergrund, auch während Musik spielt", GOLD, not erg)
+        self.kachel(12 + kw + 4, y0, 12 + 2 * kw - 4, y1, "dup-stem", "Titel + Stems: " + stem_text, stem_sub,
+                    GOLD if wahl else None)
+        self.kachel(12 + 2 * kw + 4, y0, W - 16, y1, "dup-weg", "🗑  Doppelte löschen",
+                    "nichts zu löschen" if nichts else "Mixxx lädt dafür kurz neu · ähnliche Titel bleiben",
+                    None if nichts else ROT, not nichts)
+
     def import_text(self):
         try:
             with open(IMPORT_LOG, encoding="utf-8", errors="replace") as f:
@@ -843,6 +1078,98 @@ class Menue:
     def ausloesen(self, key):
         if key == "auflegen":
             self.schliessen()
+        elif key == "einstellungen":
+            self.seite = "einstellungen"
+            self.aus_einst = False
+            self.fokus = 0
+            self.zeichnen()
+        elif key in ("e-hoch", "e-runter"):
+            n = len(self.e_eintraege())
+            self.e_index = max(0, min(n - 1, getattr(self, "e_index", 0) + (6 if key == "e-runter" else -6)))
+            self.zeichnen()
+        elif key.startswith("el:"):
+            self.e_index = next((i for i, e in enumerate(self.e_eintraege()) if e[0] == key[3:]), 0)
+            self.e_aendern(key[3:], -1)
+        elif key == "e:uebernehmen":
+            self.cv.delete("all")
+            if musik_laeuft():
+                self.cv.create_text(self.W / 2, self.H / 2, font=(SCHRIFT, 15, "bold"), fill=GOLD, justify="center",
+                                    width=self.W - 60, text="Gerade läuft Musik – erst anhalten, dann „Übernehmen“ tippen")
+                self.root.update()
+                self.root.after(2200, self.zeichnen)
+                return
+            self.cv.create_text(self.W / 2, self.H / 2, font=(SCHRIFT, 16, "bold"), fill=GOLD, justify="center",
+                                text="↻ Einstellungen werden übernommen …\nMixxx startet kurz neu")
+            self.root.update()
+            try:
+                open(NUR_LADEN, "w").close()
+            except OSError:
+                pass
+            ausfuehren("neu-einlesen")
+            self.root.after(1500, self.schliessen)
+        elif key.startswith("e:"):
+            k = key[2:]
+            eintr = self.e_eintraege()
+            self.e_index = next((i for i, e in enumerate(eintr) if e[0] == k), 0)
+            zeile = next(e for e in eintr if e[0] == k)
+            if zeile[4]:
+                self.e_aendern(k, 1)
+            else:                                   # Sprung auf eine Detail-Seite – BACK führt hierher zurück
+                self.seite = zeile[5]
+                self.aus_einst = True
+                self.fokus = 0
+                self.zeichnen()
+        elif key == "dup-suchen":
+            if not (dup_stand() or {}).get("laeuft"):
+                cmd = ["nice", "-n", "15", sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "duplikate.py"),
+                       "suchen", DUP_STAND]
+                try:
+                    import shutil
+                    if shutil.which("ionice"):
+                        cmd = ["ionice", "-c", "3"] + cmd
+                    with open(DUP_STAND, "w", encoding="utf-8") as f:
+                        json.dump({"laeuft": True, "schritt": "startet …", "prozent": 0, "t": int(time.time())}, f)
+                    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                except OSError as e:
+                    print("DJ-Menü: Duplikate suchen:", e, file=sys.stderr)
+            self.zeichnen()
+        elif key == "dup-stem":
+            reihe = [None, "stem", "original"]
+            self.dup_stem = reihe[(reihe.index(getattr(self, "dup_stem", None)) + 1) % 3]
+            self.zeichnen()
+        elif key == "dup-weg":
+            erg = dup_letztes()
+            wahl = getattr(self, "dup_stem", None)
+            if not erg or not (erg.get("weg_dateien") or erg.get("geister") or (wahl and erg.get("stem_paare"))):
+                return
+            if (dup_stand() or {}).get("laeuft"):
+                return
+            if self.scharf.get(key, 0) < time.monotonic():
+                self.scharf = {key: time.monotonic() + 3}
+                self.root.after(3100, self.zeichnen)
+                self.zeichnen()
+                return
+            self.scharf = {}
+            self.cv.delete("all")
+            if musik_laeuft():
+                self.cv.create_text(self.W / 2, self.H / 2, font=(SCHRIFT, 15, "bold"), fill=GOLD, justify="center",
+                                    width=self.W - 60, text="Gerade läuft Musik – erst anhalten, dann nochmal löschen")
+                self.root.update()
+                self.root.after(2200, self.zeichnen)
+                return
+            try:
+                with open(DUP_AUFTRAG, "w", encoding="utf-8") as f:
+                    json.dump({"stem": wahl, "t": int(time.time())}, f)
+                open(NUR_LADEN, "w").close()
+            except OSError as e:
+                print("DJ-Menü: Duplikate löschen:", e, file=sys.stderr)
+                self.zeichnen()
+                return
+            self.cv.create_text(self.W / 2, self.H / 2, font=(SCHRIFT, 16, "bold"), fill=GOLD, justify="center",
+                                text="🗑 Doppelte Titel werden gelöscht …\nMixxx startet kurz neu, danach steht hier das Ergebnis")
+            self.root.update()
+            ausfuehren("neu-einlesen")
+            self.root.after(1500, self.schliessen)
         elif key == "ton":
             ok = an_mixxx(115, 2)
             self.cv.delete("all")
@@ -1035,9 +1362,7 @@ class Menue:
                 self.scharf = {}
             self.zeichnen()
         elif key == "zurueck":
-            self.seite = "start"
-            self.fokus = 0
-            self.zeichnen()
+            self.zurueck()
         elif key in ("aus", "neustart") and self.scharf.get(key, 0) < time.monotonic():
             self.scharf = {key: time.monotonic() + 3}
             self.zeichnen()

@@ -188,7 +188,18 @@ while [ $VERSUCH -lt 8 ]; do
     phase start
     [ -n "$TKPY" ] && "$TKPY" "$HIER/dj-splash.py" &
     phase einrichten
-    ZS_NEU_EINLESEN=1 /usr/bin/python3 "$HIER/dj-einrichten.py"
+    # ☰ → ⚙ Einstellungen → Doppelte Titel löschen: nur hier, während Mixxx zu ist (keine Datei liegt im Deck)
+    if [ -f /run/zynsimple-dj-auftrag.json ]; then
+      echo "DJ-Pult: räume doppelte Titel auf"
+      /usr/bin/python3 "$HIER/duplikate.py" auftrag /run/zynsimple-dj-auftrag.json > /run/zynsimple-dj-auftrag.txt 2>&1 \
+        || echo "✕ Aufräumen ging schief" > /run/zynsimple-dj-auftrag.txt
+    fi
+    if [ -f /run/zynsimple-dj-nur-laden ]; then          # ⚙ Einstellungen übernehmen: Musik nicht neu einlesen
+      rm -f /run/zynsimple-dj-nur-laden
+      /usr/bin/python3 "$HIER/dj-einrichten.py"
+    else
+      ZS_NEU_EINLESEN=1 /usr/bin/python3 "$HIER/dj-einrichten.py"
+    fi
     phase mixxx
     continue
   fi

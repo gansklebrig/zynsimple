@@ -73,6 +73,35 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.98 – Einstellungen im DJ-Pult
+
+Im DJ-Pult gibt es jetzt **☰ → ⚙ Einstellungen** (an der Stelle der alten Kachel „▦ Pult / Liste“). Eine Liste mit
+Überschriften, die man mit dem Drehregler oder ↑ ↓ durchgeht; **◀ ▶** ändert den Wert, **SEL** oder Antippen schaltet
+weiter, **BACK** geht zurück. Unten rechts ▲ ▼ blättern per Finger.
+
+| Abschnitt | Einstellungen |
+|---|---|
+| Ansicht | Bildschirm Pult / Liste · Tonart schreiben als (Camelot, Noten, Open Key) · Zeit an den Decks (Restzeit, gespielt, beides) |
+| Tempo & Tonart | Tempo-Bereich ±6 … ±50 % · Tonhöhe halten (Keylock) · was Keylock hält · Auf den Takt einrasten (Quantize) |
+| Titel laden | Wo ein neuer Titel startet (Cue, Anfang, erster Ton, Intro) · In ein laufendes Deck laden (nie / Deck hält an / spielt weiter) |
+| Mischen | Übergang auf MIXER 4–32 Takte · Auto-DJ-Art und -Überblendzeit |
+| Ton | Lautstärke beim Start · Übersteuerungs-Schutz · Handpan-Eingang · Set automatisch aufnehmen |
+| Bibliothek | **Doppelte Titel finden und löschen** · Analyse und Stems im Hintergrund |
+| Bedienung | Hotkeys · Pad-Effekte · Tasten tauschen · So geht's |
+
+- Ansicht, Keylock, Quantize und Übergang wirken **sofort**. Der Rest braucht ein Neuladen von Mixxx: Solche Zeilen
+  bekommen ein rotes ↻, und ganz oben erscheint **„↻ Übernehmen – DJ-Pult neu laden“** (etwa 20 s, die Musik wird dabei
+  nicht neu eingelesen; geht nicht, solange Musik läuft).
+- „In ein laufendes Deck laden“ steht von Haus aus auf **nie** – so ersetzt man beim Auftritt nicht aus Versehen den
+  spielenden Titel.
+- **Doppelte Titel** (Detail-Seite): „🔍 Neu suchen“ läuft im Hintergrund, auch während Musik spielt, und zeigt den
+  Fortschritt. Danach steht da, wie viele doppelte Dateien, Einträge ohne Datei und Titel mit Stem-Fassung es gibt.
+  „Titel + Stems“ wählt, was bei Paaren bleibt (nicht anfassen / Stem-Fassung / Original). **„🗑 Doppelte löschen“**
+  zweimal tippen: Mixxx geht dafür kurz zu, damit keine Datei verschwindet, die im Deck liegt; danach steht das Ergebnis
+  oben auf der Seite und auf der Startseite des Menüs. Ähnliche Titel (z. B. MP3 und FLAC) bleiben – die wählt man
+  einzeln am PC in der Zentrale.
+- Alle Werte landen in den ZynSimple-Einstellungen und kommen auch mit der Sicherung aus der Zentrale mit.
+
 ## Neu in Version 6.97 – Bandcamp-Playlists Titel für Titel
 
 Zentrale → Bandcamp → „Deine Bandcamp-Playlists“: bei jeder Playlist **„Titel wählen ▸“** klappt ihre Titelliste auf.
@@ -654,7 +683,7 @@ Dazwischen wahlweise:
 - **Liste** – schmale Deckzeilen mit Überblender, darunter die Übersicht beider Titel und viel Platz für die Titelliste;
   die Lautstärken stehen dann unten in den Regler-Spalten.
 
-Umschalten: **☰ → „▦ Pult / Liste“** (sofort, ohne Neustart) oder Einstellungen → DJ-Pult → „DJ-Pult: Ansicht“.
+Umschalten: **☰ → ⚙ Einstellungen → Bildschirm** (sofort, ohne Neustart) oder Einstellungen → DJ-Pult → „DJ-Pult: Ansicht“.
 **ZS3** macht die Titelliste groß (die Regler bleiben stehen) und wieder klein. Die frühere Umschaltung „≡ Liste / ▦ Pult“
 gibt es nicht mehr – die Liste ist immer zu sehen.
 

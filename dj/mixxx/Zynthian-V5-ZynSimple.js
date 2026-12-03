@@ -207,6 +207,12 @@ ZynV5.tonPruefen = function() {
 // Start
 // ---------------------------------------------------------------------------------------------
 ZynV5.init = function(id, debugging) {
+    // ☰ → ⚙ Einstellungen: Keylock und Quantize für beide Decks (nur, wenn dort etwas eingestellt wurde)
+    ["keylock", "quantize"].forEach(function(was) {
+        if (typeof ZynV5.cfg[was] === "boolean") {
+            ZynV5.setze("[Channel1]", was, ZynV5.cfg[was] ? 1 : 0); ZynV5.setze("[Channel2]", was, ZynV5.cfg[was] ? 1 : 0);
+        }
+    });
     // Handpan/Mikro (Zynthian-Eingänge) in den Mix, mit eigener Effekt-Einheit 3
     // Handpan-Eingang nur anfassen, wenn Mixxx dafür wirklich ein Eingangsgerät hat – sonst öffnet Mixxx eine
     // Rückfrage („kein Eingabegerät für diesen Aux“), die am Zynthian niemand wegtippen kann
@@ -1473,6 +1479,17 @@ ZynV5._befehl = function(control, value) {
         if (ZynV5.hole("[InternalClock]", "sync_leader") !== 2) { ZynV5.setze("[InternalClock]", "sync_leader", 2); }
         if (Math.abs(bpm - ZynV5.extBpm) >= 0.5) { ZynV5.zeige("Takt von außen: " + bpm.toFixed(1) + " BPM · SYNC-Decks folgen"); }
         ZynV5.extBpm = bpm;
+        return;
+    }
+    if (control === 124) {                 // DJ-Menü → ⚙ Einstellungen: wirkt sofort, ohne Neustart
+        if (value <= 3) {
+            var was = value <= 1 ? "keylock" : "quantize", an = value % 2;
+            ZynV5.setze("[Channel1]", was, an); ZynV5.setze("[Channel2]", was, an);
+            ZynV5.zeige((was === "keylock" ? "Tonhöhe halten (Keylock)" : "Auf den Takt einrasten (Quantize)") + (an ? ": an" : ": aus"));
+        } else if (value - 4 < ZynV5.UEB_TAKTE.length) {
+            ZynV5.uebTakte = ZynV5.UEB_TAKTE[value - 4];
+            ZynV5.zeige("Übergang auf MIXER: " + ZynV5.uebTakte + " Takte");
+        }
         return;
     }
     if (control === 118) {                 // DJ-Menü: Ansicht Pult (1) oder Liste (0) – sofort, ohne Neustart
