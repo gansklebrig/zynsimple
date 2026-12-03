@@ -73,6 +73,14 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.97 – Bandcamp-Playlists Titel für Titel
+
+Zentrale → Bandcamp → „Deine Bandcamp-Playlists“: bei jeder Playlist **„Titel wählen ▸“** klappt ihre Titelliste auf.
+Jeder Titel zeigt, ob er schon da ist (✓), fehlt oder in deiner Sammlung keinen Download hat. Häkchen setzen
+(„alle“, „keine“, „nur die fehlenden“) und **„⬇ Auswahl laden + als Playlist“**: Der Zynthian lädt nur, was für diese
+Titel fehlt, und legt die Playlist im DJ-Pult mit genau diesen Titeln an – in der Reihenfolge aus Bandcamp. Wählst du
+später weitere Titel derselben Playlist, kommen sie dazu. „⬇ ganze Playlist“ nimmt wie bisher alles.
+
 ## Neu in Version 6.96 – Ruhebild mit Teich
 
 - Das Ruhebild des Mischpults (nach einer Weile ohne Bedienung) zeigt jetzt einen nächtlichen Teich: Mond, Hügel, Schilf,

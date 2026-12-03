@@ -1056,7 +1056,9 @@ def bandcamp_befehl(d):
             " · gerade wird gespielt, es geht danach los" if bc.wird_gespielt() else "")
     if was == "playlist":
         fmt = str(d.get("format") or bc.konto()["format"])
-        n = bc.playlist_einreihen(d.get("playlist"), fmt, ganze_alben=bool(d.get("ganz")))
+        nur = d.get("titel")
+        n = bc.playlist_einreihen(d.get("playlist"), fmt, ganze_alben=bool(d.get("ganz")),
+                                  nur=[str(x) for x in nur] if isinstance(nur, list) else None)
         bc.format_merken(fmt)
         if n and os.path.exists(AUFTRITT):
             return f"✓ {n} Käufe vorgemerkt – im Auftritts-Modus wird nichts geladen, es geht danach weiter"
@@ -2222,6 +2224,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, status())
             if p == "/api/stems":
                 return self.antwort(200, stems_stand())
+            if p == "/api/bandcamp/playlist":
+                return self.antwort(200, bc.playlist_titel(q.get("id", [""])[0], _bibliothek_alben()))
             if p == "/api/bandcamp":
                 return self.antwort(200, bandcamp_stand(q.get("sammlung", [""])[0] == "1"))
             if p == "/api/stems/pc/naechster":

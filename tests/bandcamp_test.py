@@ -179,6 +179,26 @@ pruef("Playlist geholt, lange Liste nachgeladen (ohne Doppelte)", len(pl) == 1 a
       and gesehen["nachgeladen"] == {"playlist_id": 900, "track_ids": [41, 99]})
 pruef("Playlist: 3 Käufe nötig, 2 fehlen, 1 Titel nicht in der Sammlung", (pl[0]["kaeufe"], pl[0]["fehlen"], pl[0]["fremd"]) == (3, 2, 1))
 pruef("Meldung nennt Käufe und Playlists", "5 Käufe und 1 Playlists" in bc.stand()["text"])
+# einzelne Titel einer Playlist durchsehen und nur diese holen
+pt = bc.playlist_titel(900)
+st_ = {t["titel"]: t["stand"] for t in pt["titel"]}
+pruef("Playlist-Titel: je Titel der Stand (fehlt / ohne Download)", [t["titel"] for t in pt["titel"]] == ["Eins", "Schnatter/Tanz?", "Zwei", "Fremd"]
+      and st_["Fremd"] == "ohne" and st_["Eins"] == "fehlt")
+eins = [t["id"] for t in pt["titel"] if t["titel"] == "Eins"]
+pruef("nur ein Titel gewählt: nur sein Album eingereiht, nur mit diesem Titel", bc.playlist_einreihen(900, "mp3-320", nur=eins) == 1
+      and bc._lesen(bc.AUFTRAEGE, []) == [{"id": 1, "format": "mp3-320", "nur": ["Eins"]}])
+pruef("… und im DJ-Pult wird die Playlist nur mit diesem Titel angelegt", [x["titel"] for x in bc._lesen(bc.PL_OFFEN, [])[0]["titel"]] == ["Eins"])
+zwei = [t["id"] for t in pt["titel"] if t["titel"] == "Zwei"]
+bc.playlist_einreihen(900, "mp3-320", nur=zwei)
+pruef("später weitere gewählt: sie kommen dazu, Reihenfolge wie in Bandcamp", [x["titel"] for x in bc._lesen(bc.PL_OFFEN, [])[0]["titel"]] == ["Eins", "Zwei"]
+      and all(t["gewaehlt"] == (t["titel"] in ("Eins", "Zwei")) for t in bc.playlist_titel(900)["titel"]))
+try:
+    bc.playlist_einreihen(900, "mp3-320", nur=[])
+    pruef("leere Auswahl → klare Meldung", False)
+except bc.Fehler:
+    pruef("leere Auswahl → klare Meldung", True)
+bc._schreiben(bc.AUFTRAEGE, [])                           # Ausgangslage für die Prüfungen der ganzen Playlist
+bc._schreiben(bc.PL_OFFEN, [])
 pruef("Playlist einreihen: nur Fehlendes, Album nur mit den Playlist-Titeln", bc.playlist_einreihen(900, "mp3-320") == 2
       and bc._lesen(bc.AUFTRAEGE, [])[0] == {"id": 1, "format": "mp3-320", "nur": ["Eins"]} and bc._lesen(bc.AUFTRAEGE, [])[1]["nur"] is None)
 pruef("Playlist ist fürs DJ-Pult vorgemerkt, in der Reihenfolge von Bandcamp", [x["titel"] for x in bc._lesen(bc.PL_OFFEN, [])[0]["titel"]] == ["Eins", "Schnatter/Tanz?", "Zwei", "Fremd"])

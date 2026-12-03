@@ -50,6 +50,7 @@ SPERRE = os.path.join(ORDNER, "lader.sperre")
 TEIL = os.path.join(ORDNER, "teil")
 PLAYLISTS = os.path.join(ORDNER, "playlists.json")            # Playlists aus der Bandcamp-App (Titel-Listen)
 PL_OFFEN = os.path.join(ORDNER, "playlists-offen.json")       # sollen im DJ-Pult angelegt werden (macht die Zentrale)
+PL_WAHL = os.path.join(ORDNER, "playlists-wahl.json")         # je Playlist: welche Titel gewählt wurden (sammelt sich an)
 
 # Format-Kennung bei Bandcamp → (Anzeige, Datei-Endung)
 FORMATE = {
@@ -243,14 +244,51 @@ def playlists(bibliothek=()):
     return {"playlists": erg, "geholt": _lesen(PLAYLISTS, {}).get("geholt", 0), "fehler": _lesen(PLAYLISTS, {}).get("fehler", "")}
 
 
-def playlist_einreihen(pid, fmt, ganze_alben=False):
-    """Eine ganze Playlist holen: alles, was dafür fehlt, in die Warteschlange – wahlweise nur die Titel der Playlist
-    (spart Platz) oder die ganzen Alben. Außerdem vormerken, dass sie im DJ-Pult als Playlist angelegt wird."""
+def playlist_titel(pid, bibliothek=()):
+    """Die Titel einer Bandcamp-Playlist, je mit Stand: „da“ (auf dem Zynthian), „fehlt“ (lässt sich laden) oder
+    „ohne“ (nicht in deiner Sammlung bzw. ohne Download) – für die Auswahl in der Zentrale."""
+    p = next((x for x in _lesen(PLAYLISTS, {}).get("playlists", []) if str(x["id"]) == str(pid)), None)
+    if not p:
+        raise Fehler("Diese Playlist gibt es nicht (mehr) – Sammlung neu holen")
+    s = sammlung(bibliothek)
+    kauf = {e["id"]: e for e in s["eintraege"]}
+    geladen = _lesen(GELADEN, {})
+    gewaehlt = set(str(x) for x in _lesen(PL_WAHL, {}).get(str(pid), []))
+    erg = []
+    for t in p.get("titel", []):
+        k = kauf.get(t.get("album_id")) or kauf.get(t["id"])
+        if not k or not k["ladbar"]:
+            st = "ohne"
+        else:
+            hat = set(geladen.get(str(k["id"]), {}).get("titel") or []) if k["teil"] else set()
+            st = "da" if (k["da"] or norm(t["titel"]) in hat) else ("wartet" if k["wartet"] else "fehlt")
+        erg.append({"id": t["id"], "titel": t["titel"], "kuenstler": t["kuenstler"], "album": t.get("album", ""), "stand": st,
+                    "gewaehlt": str(t["id"]) in gewaehlt})
+    return {"id": p["id"], "name": p["name"], "titel": erg}
+
+
+def playlist_einreihen(pid, fmt, ganze_alben=False, nur=None):
+    """Eine Playlist holen: alles, was dafür fehlt, in die Warteschlange – wahlweise nur die Titel der Playlist
+    (spart Platz) oder die ganzen Alben. Außerdem vormerken, dass sie im DJ-Pult als Playlist angelegt wird.
+    nur = Liste von Titel-Nummern: nur diese Titel (sie sammeln sich an – wer später weitere wählt, bekommt sie dazu;
+    die Playlist im DJ-Pult behält die Reihenfolge aus Bandcamp)."""
     if fmt not in FORMATE:
         raise Fehler("Dieses Format gibt es nicht")
     p = next((x for x in _lesen(PLAYLISTS, {}).get("playlists", []) if str(x["id"]) == str(pid)), None)
     if not p:
         raise Fehler("Diese Playlist gibt es nicht (mehr) – Sammlung neu holen")
+    if nur is not None:
+        wahl = _lesen(PL_WAHL, {})
+        alle = set(str(x) for x in wahl.get(str(p["id"]), [])) | {str(x) for x in nur}
+        if not nur:
+            raise Fehler("Keine Titel gewählt")
+        wahl[str(p["id"])] = sorted(alle)
+        _schreiben(PL_WAHL, wahl)
+        p = dict(p, titel=[t for t in p.get("titel", []) if str(t["id"]) in alle])
+    else:
+        wahl = _lesen(PL_WAHL, {})
+        if wahl.pop(str(p["id"]), None) is not None:
+            _schreiben(PL_WAHL, wahl)
     s = sammlung()
     kauf = {e["id"]: e for e in s["eintraege"]}
     geladen = _lesen(GELADEN, {})
