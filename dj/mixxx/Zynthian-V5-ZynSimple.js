@@ -817,8 +817,41 @@ ZynV5.taste = function(channel, control, value, status, group) {
     try { ZynV5._taste(control, (status & 0xF0) === 0x90 && value > 0); } catch (e) { try { print("ZynV5 Taste: " + e); } catch (e2) { } }
 };
 
+// ▲ ▼ gedrückt halten = durch die Titel rollen, in Stufen immer schneller (wie am Handy):
+//   bis 0,4 s ein Schritt · bis 1,5 s ~9 Titel/s · bis 3 s ~18/s · bis 5 s ~55/s · danach ~180/s. Loslassen hält sofort an.
+ZynV5.ROLL_STUFEN = [[400, 110, 1], [1500, 55, 1], [3000, 55, 3], [5000, 55, 10]];   // [ab ms, Takt ms, Titel je Takt]
+ZynV5.rollen = null;
+ZynV5.rollenStopp = function() {
+    var r = ZynV5.rollen;
+    ZynV5.rollen = null;
+    if (r && r.timer) { try { engine.stopTimer(r.timer); } catch (e) { } }
+};
+ZynV5.rollenStart = function(richtung) {
+    ZynV5.rollenStopp();
+    ZynV5.setze("[Library]", richtung < 0 ? "MoveUp" : "MoveDown", 1);       // der erste Schritt sofort
+    var r = { richtung: richtung, seit: Date.now(), stufe: -1, timer: 0, gezeigt: -1 };
+    ZynV5.rollen = r;
+    var takt = function() {
+        if (ZynV5.rollen !== r) { return; }
+        var t = Date.now() - r.seit, st = -1, i;
+        for (i = 0; i < ZynV5.ROLL_STUFEN.length; i++) { if (t >= ZynV5.ROLL_STUFEN[i][0]) { st = i; } }
+        if (st >= 0) {
+            ZynV5.setze("[Library]", "MoveVertical", r.richtung * ZynV5.ROLL_STUFEN[st][2]);
+            if (st >= 2 && st !== r.gezeigt) { r.gezeigt = st; ZynV5.zeige((r.richtung < 0 ? "▲" : "▼") + " schnell" + (st >= 3 ? "er" : "") + " – loslassen hält an"); }
+        }
+        if (st !== r.stufe) {                                 // nächste Stufe: Takt umstellen
+            r.stufe = st;
+            try { engine.stopTimer(r.timer); } catch (e) { }
+            r.timer = ZynV5.timer(st < 0 ? 50 : ZynV5.ROLL_STUFEN[st][1], takt, false);
+        }
+    };
+    r.timer = ZynV5.timer(50, takt, false);
+};
+
 ZynV5._taste = function(control, an) {
     var N = ZynV5.N, e, v, f, g;
+    if ((control === N.UP || control === N.DOWN) && !an) { ZynV5.rollenStopp(); }
+    if (ZynV5.rollen && an && control !== N.UP && control !== N.DOWN) { ZynV5.rollenStopp(); }
     if (control === N.ALT) {
         ZynV5.alt = an;
         ZynV5.led(N.ALT, an ? 2 : 1);
@@ -869,7 +902,7 @@ ZynV5._taste = function(control, an) {
                 " · ab ★★★★ in „★ Favoriten“");
             return;
         }
-        ZynV5.setze("[Library]", control === N.UP ? "MoveUp" : "MoveDown", 1);
+        ZynV5.rollenStart(control === N.UP ? -1 : 1);
         return;
     case N.SEL: ZynV5.laden(); return;
     case N.PLAY:

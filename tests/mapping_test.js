@@ -397,6 +397,42 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     soll(!w.fehler.length && !w.unbekannt.size, "Hotkeys: keine Skriptfehler, nur bekannte Regler" + (w.unbekannt.size ? ": " + [...w.unbekannt].join(", ") : ""));
 }
 
+// ---- ▲ ▼ halten: durch die Titel rollen, in Stufen immer schneller; Loslassen hält sofort an
+{
+    const w = neueWelt({});
+    const N = w.Z.N;
+    let schritte = 0;
+    const alt = w.Z.setze;
+    w.Z.setze = function(g, k, v) {
+        if (g === "[Library]" && k === "MoveDown") { schritte += v; }
+        if (g === "[Library]" && k === "MoveUp") { schritte -= v; }
+        if (g === "[Library]" && k === "MoveVertical") { schritte += v; }
+        return alt(g, k, v);
+    };
+    w.tippe(N.DOWN);
+    soll(schritte === 1, "▼ kurz getippt = genau ein Titel weiter (" + schritte + ")");
+    schritte = 0;
+    w.taste(N.DOWN, true); w.zeit(1000);
+    const nach1 = schritte;
+    w.zeit(2000);
+    const nach3 = schritte;
+    w.zeit(3000);
+    const nach6 = schritte;
+    w.taste(N.DOWN, false);
+    w.zeit(1000);
+    soll(nach1 >= 4 && nach1 <= 10, "▼ 1 s gehalten: gemächlich (" + nach1 + " Titel)");
+    soll(nach3 - nach1 > nach1 && nach6 - nach3 > (nach3 - nach1) * 2, "je länger gehalten, desto schneller (" + [nach1, nach3, nach6].join(" → ") + ")");
+    soll(schritte === nach6, "Loslassen hält sofort an");
+    schritte = 0;
+    w.taste(N.UP, true); w.zeit(2000); w.taste(N.UP, false); w.zeit(500);
+    soll(schritte < -10, "▲ gehalten rollt nach oben (" + schritte + ")");
+    const vorher = schritte;
+    w.taste(N.UP, true); w.zeit(800); w.tippe(N.SEL); w.zeit(800);
+    soll(schritte - vorher > -12, "eine andere Taste hält das Rollen an");
+    w.taste(N.UP, false);
+    soll(!w.fehler.length, "Rollen: keine Skriptfehler" + (w.fehler.length ? ": " + w.fehler.join("; ") : ""));
+}
+
 if (process.env.REGLER_LISTE) { fs.writeFileSync(process.env.REGLER_LISTE, [...BENUTZT].sort().join("\n")); }
 console.log(probleme ? `\n${probleme} Problem(e)` : "\nalles gut");
 process.exit(probleme ? 1 : 0);

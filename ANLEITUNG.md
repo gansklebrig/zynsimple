@@ -73,6 +73,12 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 7.0 – ▲ ▼ halten rollt immer schneller durch die Titel
+
+Im DJ-Pult: ▲ oder ▼ **gedrückt halten** rollt durch die Titelliste – in Stufen immer schneller:
+kurz getippt = ein Titel · nach 0,4 s ~9 Titel pro Sekunde · ab 1,5 s ~18 · ab 3 s ~55 · ab 5 s ~180.
+Loslassen hält sofort an (eine andere Taste auch). ALT + ▲ ▼ vergibt weiterhin Sterne.
+
 ## Neu in Version 6.99 – Bandcamp-Playlists immer sichtbar
 
 - Die Karte „Deine Bandcamp-Playlists“ steht jetzt immer da, sobald du angemeldet bist – mit Stand („3 Playlists ·
