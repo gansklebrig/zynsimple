@@ -6,7 +6,7 @@ name: Mixxx 2.6 bauen
 on:
   push:
     branches: [main]
-    paths: [".github/workflows/mixxx26.yml"]
+    paths: [".github/workflows/mixxx26.yml", "dj/mixxx/korrekturen/**"]
   workflow_dispatch:
 
 permissions:
@@ -31,10 +31,23 @@ jobs:
           apt-get update -q
           apt-get install -y -q --no-install-recommends git sudo ca-certificates lsb-release ninja-build xz-utils file
 
+      - uses: actions/checkout@v4
+        with:
+          path: zs
+
       - name: Quellcode (Zweig 2.6)
         run: |
           git clone --depth 1 --branch 2.6 https://github.com/mixxxdj/mixxx quelle
           git -C quelle log -1 --format='Mixxx-Stand: %H vom %ci'
+
+      # Eigene Korrekturen (dj/mixxx/korrekturen/*.patch) – z. B. 01: RubberBand-Fäden fest statt QThreadPool aus dem
+      # Ton-Faden (daran stürzte Mixxx beim Laden von Stem-Titeln ab). Passt eine nicht mehr, bricht der Bau ab,
+      # statt ein Paket ohne sie abzulegen.
+      - name: Korrekturen einspielen
+        run: |
+          for P in zs/dj/mixxx/korrekturen/*.patch; do
+            echo "== $P"; git -C quelle apply --verbose "$PWD/$P"
+          done
 
       - name: Bau-Pakete
         run: |
@@ -47,7 +60,8 @@ jobs:
       - name: Konfigurieren
         run: |
           cmake -S quelle -B bau -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/mixxx-2.6 \
-            -DOPTIMIZE=portable -DFFMPEG=ON -DSTEM=ON -DBATTERY=OFF -DQT6=ON -DENGINEPRIME=OFF
+            -DOPTIMIZE=portable -DFFMPEG=ON -DSTEM=ON -DBATTERY=OFF -DQT6=ON -DENGINEPRIME=OFF \
+            -DCMAKE_CXX_FLAGS="-g1"
 
       - name: Bauen
         run: |
@@ -63,6 +77,9 @@ jobs:
         shell: bash
         run: |
           set -e
+          # Fehlersuche: Symbole getrennt aufheben (eigene Datei im Release), das Programm selbst bleibt schlank
+          objcopy --only-keep-debug bau/mixxx mixxx.debug && xz -T0 -6 -c mixxx.debug > "${PAKET%.tar.xz}.debug.xz" || true
+          rm -f mixxx.debug
           cmake --install bau --strip > installieren.log
           tail -3 installieren.log
           export QT_QPA_PLATFORM=offscreen   # ohne Bildschirm
@@ -73,6 +90,8 @@ jobs:
           done | cut -d: -f1 | sort -u > pakete.txt
           # dazu, was Qt erst zur Laufzeit nachlädt (Datenbank, Bilder, Fenster)
           printf '%s\n' libqt6sql6-sqlite libqt6svg6 qt6-qpa-plugins qt6-image-formats-plugins libxcb-cursor0 >> pakete.txt
+          # gdb: nach einem Absturz kommt die Aufrufliste in den Fehlerbericht
+          echo gdb >> pakete.txt
           # SVG-Bilder als eigenes Paket, wo es das gibt
           if apt-cache show qt6-svg-plugins >/dev/null 2>&1; then echo qt6-svg-plugins >> pakete.txt; fi
           sort -u -o pakete.txt pakete.txt
@@ -80,6 +99,8 @@ jobs:
             echo "version=$(/opt/mixxx-2.6/bin/mixxx --version 2>/dev/null | grep -m1 -i mixxx)"
             echo "gebaut=$(date -u '+%F %T') UTC"
             echo "system=trixie arm64"
+            echo "korrektur=$(cat zs/dj/mixxx/korrekturen/STAND)"
+            echo "build-id=$(file -L /opt/mixxx-2.6/bin/mixxx | grep -o 'BuildID\[sha1\]=[0-9a-f]*' | cut -d= -f2)"
             echo "lauf=${GITHUB_RUN_NUMBER}"; } > stand.txt
           cp pakete.txt stand.txt /opt/mixxx-2.6/
           tar -C /opt -cf - mixxx-2.6 | xz -T0 -6 > "$PAKET"
@@ -94,6 +115,7 @@ jobs:
           path: |
             ${{ env.PAKET }}
             ${{ env.PAKET }}.sha256
+            mixxx-2.6-trixie-arm64.debug.xz
             pakete.txt
             stand.txt
             bau.log
@@ -159,5 +181,6 @@ jobs:
                  --title "Mixxx 2.6 fertig gebaut (Zynthian)" --notes "$TEXT"
           # Reihenfolge: erst das Paket, zuletzt Prüfsumme und Stand – der Zynthian lädt nur, wenn alles zusammenpasst
           gh release upload mixxx-2.6-fertig -R "$REPO" --clobber "$PAKET"
+          [ -f mixxx-2.6-trixie-arm64.debug.xz ] && gh release upload mixxx-2.6-fertig -R "$REPO" --clobber mixxx-2.6-trixie-arm64.debug.xz
           gh release upload mixxx-2.6-fertig -R "$REPO" --clobber pakete.txt "$PAKET.sha256" stand.txt
           gh release edit mixxx-2.6-fertig -R "$REPO" --prerelease --latest=false --notes "$TEXT"

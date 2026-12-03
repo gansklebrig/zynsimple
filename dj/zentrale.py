@@ -41,6 +41,7 @@ import stems_pc  # noqa: E402                Stems am PC rechnen lassen (dj/pc/z
 import stems_liste  # noqa: E402             eingereihte Titel für die Stems (Liste statt Verknüpfungen)
 import usbspeicher  # noqa: E402             USB-Stick/Festplatte als Speicher-Erweiterung
 import duplikate  # noqa: E402               Duplikate finden und aufräumen, Bibliothek pflegen
+import mixxx_korrektur  # noqa: E402         Mixxx 2.6 mit unseren Korrekturen aktuell halten
 
 WWW = os.path.join(HIER, "www")
 ZS_DIR = os.path.dirname(HIER)
@@ -1151,7 +1152,7 @@ def _dj_modul():
 def stems_stand():
     dj = _dj_modul()
     return {"bereit": dj.stems_bereit(), "einrichten": dj.stems_install_stand(),
-            "mixxx26": dj.mixxx26_da(), "mixxx26_bau": dj.mixxx26_stand(),
+            "mixxx26": dj.mixxx26_da(), "mixxx26_bau": dj.mixxx26_stand(), "korrektur": mixxx_korrektur.status(),
             "auto": bool(einstellungen().get("dj_stems", True))}
 
 
@@ -1165,6 +1166,10 @@ def stems_befehl(was):
     if was == "alle":
         return stems_alle()
     if was == "mixxx26":
+        if dj.mixxx26_da() and mixxx_korrektur.noetig():
+            _kein_auftritt()
+            threading.Thread(target=mixxx_korrektur.einmal, daemon=True).start()
+            return "Korrigiertes Mixxx 2.6 wird geholt (sobald das DJ-Pult zu ist und nichts spielt)"
         if dj.mixxx26_da():
             return "Mixxx 2.6 ist schon eingebaut"
         dj.mixxx26_starten()
@@ -2514,6 +2519,8 @@ def main():
     os.makedirs(MUSIK, exist_ok=True)
     usbspeicher.waechter_starten()
     extra.auto_sicherung_faden()
+    if not os.environ.get("ZS_OHNE_FAEDEN"):
+        mixxx_korrektur.faden_starten()                         # korrigiertes Mixxx 2.6 holen, sobald gebaut
     def pflegen():                                             # Stem-Titel markieren, Reste von „Stems erzeugen“ austragen
         try:
             with _lock:

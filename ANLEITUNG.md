@@ -73,6 +73,36 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 6.92 – DJ-Pult stürzt nicht mehr bei Stem-Titeln ab · Dauertest zählt Mixxx-Abstürze · Speicher-Reste finden
+
+- **Absturz beim Laden (Ursache gefunden):** Mixxx 2.6 stürzte ab, sobald ein Stem-Titel lief und das Tempo-Halten
+  (Keylock, RubberBand) ihn auf mehrere Rechenkerne verteilte. Der Ton-Faden legte dafür selbst Hilfs-Fäden an und
+  räumte sie wieder ab – das verträgt Qt nicht („Timers cannot be stopped from another thread“, dann Absturz).
+  Im Dauertest passierte das bei *jedem* Besuch im DJ-Pult, nach etwa 25 Sekunden.
+  Kein Zurück auf eine ältere Mixxx-Version: Unser Mixxx-2.6-Paket bekommt eine Korrektur (`dj/mixxx/korrekturen/`):
+  feste Hilfs-Fäden, die einmal beim Start entstehen; der Ton-Faden gibt ihnen nur noch Arbeit.
+- **Von selbst:** Sobald GitHub das korrigierte Paket gebaut hat (ca. 2 Stunden nach dem Update), holt die Zentrale es
+  von selbst – nur wenn das DJ-Pult zu ist, nichts spielt und der Auftritts-Modus aus ist. Stand: Zentrale → Stems →
+  „Mixxx 2.6“ (mit Knopf „Korrektur jetzt holen“).
+- **Bis dahin** hält SoundTouch statt RubberBand das Tempo. Das umgeht den Absturz, kann auch Stems und braucht weniger
+  Rechenzeit; bei großen Tempo-Sprüngen klingt es etwas rauer. Danach kommt die vorige Einstellung von selbst zurück.
+- **Die Titel-Analyse hast du nicht gestartet:** Mixxx analysiert jeden Titel beim ersten Laden ins Deck selbst
+  (Wellenform, Beatgrid) – das stand nur zufällig im Absturz-Protokoll und war nicht die Ursache.
+- **Absturz-Schleife verhindert:** Stürzt Mixxx gleich nach der Wiederaufnahme mit denselben Titeln wieder ab, startet
+  es diesmal mit leeren Decks.
+- **Bessere Absturz-Berichte:** mit Paket-Stand, Keylock, Titeln in den Decks, Strom – und, sobald das neue Paket da ist,
+  der Aufrufliste (gdb), damit die Stelle im Code sofort feststeht. Das Speicherabbild bleibt nur kurz im Arbeitsspeicher.
+- **Dauertest:** Mixxx startet nach einem Absturz von selbst neu, darum stand im Bericht bisher „Fehler 0“. Jetzt zählt
+  jeder Absturz. Im Mischpult sucht der Test einen freien virtuellen MIDI-Anschluss, statt ohne Töne zu proben.
+- **Speicher:** Zentrale → Speicher zeigt jetzt auch „Vergessene Reste unter dem USB-Speicher“ (Dateien, die beim Umzug
+  auf der SD-Karte liegen blieben und unter dem USB-Speicher unsichtbar sind – ein Tipp schiebt sie hinüber) und
+  „Mixxx-Bau-Reste“ (Quellcode, Download, alte Fassung – oft mehrere GB).
+- **Bibliothek:** Einträge ohne Datei, zu denen es denselben Titel mit Datei gibt (Reste der doppelten Titel vom 1.12.,
+  am 3.12. waren es 1138), räumt das DJ-Pult beim Start von selbst weg; Playlists zeigen dann auf die vorhandene Fassung.
+  Einzelne verschobene Titel bleiben – die findet Mixxx mit Cue-Punkten wieder.
+- **Wache:** schreibt jetzt auch den freien Platz auf der SD-Karte mit (`karte=`) und meldet Strom-Probleme in Worten,
+  sobald sie sich ändern (z. B. „seit dem Einschalten Unterspannung gewesen“).
+
 ## Neu in Version 6.91 – USB-Umzug geht nach einem Abbruch dort weiter, wo er stand
 
 - Bricht das Umziehen auf den USB-Speicher (oder zurück auf die SD-Karte) ab – Strom weg, Stick gezogen, Neustart –,

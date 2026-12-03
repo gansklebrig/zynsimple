@@ -441,6 +441,7 @@ class Noten:
         self.fd = None
         self.an = None
         self.zahl = 0
+        self.grund = ""
         try:
             karten = open("/proc/asound/cards").read()
             if "VirMIDI" not in karten:
@@ -448,10 +449,22 @@ class Noten:
                 time.sleep(1)
                 karten = open("/proc/asound/cards").read()
             m = re.search(r"^\s*(\d+)\s+\[[^\]]*\]:\s+VirMIDI", karten, re.M)
+            self.grund = "kein virtueller MIDI-Anschluss"
             if m:
-                self.fd = os.open(f"/dev/snd/midiC{m.group(1)}D0", os.O_WRONLY | os.O_NONBLOCK)
-        except Exception:
+                # Ein Anschluss kann schon belegt sein (DJ-Helfer, Mixxx-Controller „VirMIDI 4-0“ …) – dann den nächsten
+                for d in range(8):
+                    pf = f"/dev/snd/midiC{m.group(1)}D{d}"
+                    if not os.path.exists(pf):
+                        break
+                    try:
+                        self.fd = os.open(pf, os.O_WRONLY | os.O_NONBLOCK)
+                        self.grund = ""
+                        break
+                    except OSError as x:
+                        self.grund = f"virtueller MIDI-Anschluss belegt ({x.strerror})"
+        except Exception as x:
             self.fd = None
+            self.grund = f"virtueller MIDI-Anschluss: {x}"
 
     def _schreiben(self, b):
         if self.fd is None:
@@ -591,7 +604,7 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
     if noten:
         noten.aus()
         e["aktion"] = (f"{noten.zahl} Töne gespielt · Ton kam an: {'ja' if ton else 'nein (keine Spur hört auf MIDI?)'}"
-                       if noten.zahl else "kein virtueller MIDI-Anschluss – ohne Töne")
+                       if noten.zahl else f"{noten.grund or 'kein virtueller MIDI-Anschluss'} – ohne Töne")
     e["ende"] = uhr()
     if ziel == "imres":                       # Barden Beats zählt seine Ruckler selbst (Bild oder Ton stand kurz)
         j = http("http://127.0.0.1:8790/zyn/haenger", zeit=4) or {}
@@ -603,7 +616,34 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
     e["temp"] = round(max(temps), 1) if temps else 0
     e["frei"] = min(freie) if freie else 0
     e["aussetzer"], e["kernel"] = wache_auswerten(e["beginn"], e["ende"] + TAKT)
+    # Mixxx startet nach einem Absturz von selbst neu (dj-sitzung.sh) – der Dienst bleibt also „aktiv“. Damit der
+    # Absturz trotzdem zählt, schreibt die Sitzung jeden in MIXXX_ABSTUERZE (bis 6.91 blieb das unbemerkt: „Fehler 0“).
+    if ziel == "dj":
+        n = mixxx_abstuerze(e["beginn"], e["ende"] + 5)
+        if n:
+            e["fehler"] = True
+            e["meldung"] = (e["meldung"] + " · " if e["meldung"] else "") + \
+                f"Mixxx {n}× abgestürzt (von selbst neu gestartet, Bericht im Diagnose-Ordner)"
     return e
+
+
+MIXXX_ABSTUERZE = os.environ.get("ZS_DT_MIXXX_ABSTUERZE", "/run/zynsimple-mixxx-abstuerze")
+
+
+def mixxx_abstuerze(von, bis):
+    """Wie oft ist Mixxx zwischen von und bis abgestürzt? (Zeilen „zeit rückgabe“ von dj-sitzung.sh)"""
+    n = 0
+    try:
+        with open(MIXXX_ABSTUERZE, encoding="utf-8") as f:
+            for z in f:
+                try:
+                    t = float(z.split()[0])
+                except (ValueError, IndexError):
+                    continue
+                n += von <= t <= bis
+    except OSError:
+        pass
+    return n
 
 
 def kurzfassung(liste, beginn, ende):

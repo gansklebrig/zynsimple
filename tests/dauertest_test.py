@@ -104,6 +104,29 @@ pruef("Ton-Aussetzer und Kernel-Meldung aus der Wache", e["aussetzer"] == 2 and 
 pruef("Marke wird erneuert", os.path.exists(dt.MARKE))
 pruef("kein Fehler gemeldet", not e.get("fehler") and not e.get("abbruch"))
 
+# 1b) Mixxx stürzt ab, die DJ-Sitzung startet es selbst neu – der Dienst bleibt „aktiv“, der Absturz muss trotzdem zählen
+dt.MIXXX_ABSTUERZE = os.path.join(tmp, "mixxx-abstuerze")
+with open(dt.MIXXX_ABSTUERZE, "w") as f:
+    f.write(f"{w.t - 5000:.0f} 139\n")            # alter Absturz vor dem Abschnitt: zählt nicht
+alt_schlaf = w.schlaf
+
+
+def schlaf_mit_absturz(s):
+    alt_schlaf(s)
+    if not getattr(w, "_gestuerzt", False) and w.t > w.gestartet.get("zynsimple-dj", w.t) + 25:
+        w._gestuerzt = True
+        with open(dt.MIXXX_ABSTUERZE, "a") as f:
+            f.write(f"{w.t:.0f} 139\n")
+
+
+w.schlaf = schlaf_mit_absturz
+w.an.discard("zynsimple-dj")
+e = dt.abschnitt(dt.PROGRAMME[1], 120, schlaf=w.schlaf, uhr=w.uhr)
+w.schlaf = alt_schlaf
+pruef("Mixxx-Absturz mit Selbst-Neustart zählt als Fehler", e.get("fehler") and "Mixxx 1× abgestürzt" in e["meldung"])
+pruef("der alte Absturz von vorher zählt nicht mit", dt.mixxx_abstuerze(w.t - 6000, w.t - 4000) == 1
+      and dt.mixxx_abstuerze(e["beginn"], e["ende"] + 5) == 1)
+
 # 2) Bühne: PLAY, Zufallstasten ohne REC und ohne MENU/BACK lang, Ruckler gezählt
 w.http.clear()
 e = dt.abschnitt(dt.PROGRAMME[2], 120, schlaf=w.schlaf, uhr=w.uhr)

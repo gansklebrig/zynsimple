@@ -21,6 +21,7 @@ Deck liegt."""
 import hashlib
 import json
 import os
+import sys
 import re
 import sqlite3
 import subprocess
@@ -417,6 +418,52 @@ def stem_titel_offen(bib=None):
     return sum(1 for loc, e in bib.items() if _im(STEMS, loc) and not e["deleted"] and not e["title"].endswith(STEM_MARKE))
 
 
+def _musik_vollstaendig():
+    """Nur aufräumen, wenn die Musik wirklich da ist: ist ein USB-Speicher eingerichtet, muss er eingebunden sein
+    (sonst sähe jeder Titel „ohne Datei“ aus)."""
+    if not os.path.isdir(MUSIK):
+        return False
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import usbspeicher
+        k = usbspeicher.konf()
+        if k.get("umzug"):
+            return False
+        if k.get("uuid") and not os.path.ismount(MUSIK):
+            return False
+    except Exception:
+        return False
+    return True
+
+
+def _leichen_austragen(con):
+    """Einträge ohne Datei, zu denen es denselben Titel noch mit Datei gibt (gleicher Interpret, Titel, Länge) – die
+    Reste der doppelten Titel vom 1.12.2026 (am 3.12. zeigte Mixxx 1138 „Fehlende Titel“ und suchte bei jedem Start
+    nach Ersatz). Playlists und Kisten zeigen danach auf die vorhandene Fassung. Einzelne verschobene Titel ohne
+    Gegenstück bleiben stehen – die findet Mixxx beim Einlesen mit Cue-Punkten wieder. Nur, wenn der USB-Speicher
+    (falls eingerichtet) eingebunden ist."""
+    if not _musik_vollstaendig():
+        return 0
+    zeilen = con.execute("SELECT l.id, t.location, LOWER(IFNULL(l.artist, '')), LOWER(IFNULL(l.title, '')), "
+                         "CAST(ROUND(IFNULL(l.duration, 0)) AS INTEGER) FROM library l JOIN track_locations t "
+                         "ON l.location = t.id WHERE l.mixxx_deleted = 0").fetchall()
+    da, weg = {}, []
+    for i, loc, art, tit, dauer in zeilen:
+        if not loc or not tit:
+            continue
+        schluessel = (art, tit.replace(STEM_MARKE.lower(), "").strip(), dauer)
+        if os.path.exists(loc):
+            da.setdefault(schluessel, i)
+        else:
+            weg.append((loc, schluessel))
+    n = 0
+    for loc, schluessel in weg:
+        ziel = da.get(schluessel)
+        if ziel is not None:
+            n += _austragen(con, loc, ziel, endgueltig=True)
+    return n
+
+
 def bibliothek_pflegen(laeuft=mixxx_laeuft):
     """Vor dem Start des DJ-Pults (und in der Zentrale): Stem-Dateien bekommen „[Stems]“ hinter den Titel (sonst sehen
     sie aus wie ein Duplikat des Originals), und Einträge aus „Stems erzeugen“ ohne Datei verschwinden.
@@ -439,6 +486,7 @@ def bibliothek_pflegen(laeuft=mixxx_laeuft):
                 n_stem += 1
             elif os.path.realpath(loc).startswith(ein) and not os.path.exists(loc):
                 n_weg += _austragen(con, loc, None, endgueltig=True)
+        n_weg += _leichen_austragen(con)
         con.commit()
         return n_stem, n_weg
     finally:

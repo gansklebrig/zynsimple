@@ -793,14 +793,19 @@ $("#an-pause").onclick = async () => { await tu("/api/analyse", { was: ST.hand_p
 $("#an-nacht").onclick = async () => { await tu("/api/analyse", { was: ST.nacht_analyse || ST.nacht_countdown ? "nacht-aus" : "nacht" }); setTimeout(statusLaden, 800); };
 async function stemsLaden() {
   let s; try { s = await api("/api/stems"); } catch (e) { return; }
-  const e = s.einrichten || {}, m = s.mixxx26_bau || {};
+  const e = s.einrichten || {}, m = s.mixxx26_bau || {}, k = s.korrektur || {};
+  const korrFehlt = s.mixxx26 && k.installiert != null && k.installiert < k.soll;
+  const korrText = !korrFehlt ? "" : "<br><span class='klein'>Absturz-Korrektur fehlt noch – " +
+    (k.stand === "laedt" ? "wird gerade eingebaut …" : k.stand === "fehler" ? esc(k.grund || "Einbau gescheitert") :
+     "wird von selbst geholt" + (k.grund ? " (" + esc(k.grund) + ")" : "")) + ". Bis dahin hält SoundTouch das Tempo.</span>";
   $("#stems-werte").innerHTML =
     `<span>Stem-Werkzeug</span><b>${s.bereit ? "eingerichtet ✓" : (e.laeuft ? "wird eingerichtet …" : (e.fehler ? "Fehler: " + esc(e.fehler) + (e.grund ? "<br><span class='klein'>" + esc(e.grund) + "</span>" : "") +
       "<br><span class='klein'>Ein Bericht ging an die Diagnose – „Stem-Werkzeug einrichten“ versucht es neu.</span>" : "noch nicht eingerichtet"))}</b>` +
-    `<span>Mixxx 2.6</span><b>${s.mixxx26 ? "eingebaut ✓" : (m.laeuft ? "wird eingebaut …" : (m.fehler ? "Fehler: " + esc(m.fehler) + (m.grund ? "<br><span class='klein'>" + esc(m.grund) + "</span>" : "") +
+    `<span>Mixxx 2.6</span><b>${s.mixxx26 ? (korrFehlt ? "eingebaut" + korrText : "eingebaut ✓") : (m.laeuft ? "wird eingebaut …" : (m.fehler ? "Fehler: " + esc(m.fehler) + (m.grund ? "<br><span class='klein'>" + esc(m.grund) + "</span>" : "") +
       "<br><span class='klein'>Ein Bericht ging an die Diagnose – „Mixxx 2.6 einbauen“ versucht es neu.</span>" : "noch nicht – ohne spielt Mixxx Stem-Titel nur als normale Titel"))}</b>`;
   $("#st-alle").hidden = !s.bereit;
-  $("#st-einrichten").hidden = s.bereit || e.laeuft; $("#st-mixxx26").hidden = s.mixxx26 || m.laeuft;
+  $("#st-einrichten").hidden = s.bereit || e.laeuft; $("#st-mixxx26").hidden = (s.mixxx26 && !korrFehlt) || m.laeuft || k.stand === "laedt";
+  $("#st-mixxx26").textContent = korrFehlt ? "◆ Korrektur jetzt holen" : "◆ Mixxx 2.6 einbauen";
   const lauf = e.laeuft ? e : (m.laeuft ? m : null);
   $("#stems-lauf").hidden = !lauf;
   if (lauf) {

@@ -33,6 +33,18 @@ LETZT_PROG="$(cat "$DIR/letztes-programm" 2>/dev/null)"
 PROG_KANDIDAT=""; PROG_STABIL=0
 AUFTRITT="${ZS_AUFTRITT:-/zynthian/zynthian-my-data/auftritt-modus}"
 N=0
+THR_VORHER=""
+# vcgencmd get_throttled in Worte: Bit 0/2 = jetzt, Bit 16/18 = seit dem Einschalten schon einmal
+strom_text() {
+  local w=$(( ${1:-0} )) t=""
+  (( w & 0x1 )) && t="$t JETZT Unterspannung (Netzteil zu schwach – Ton-Aussetzer und Abstürze möglich);"
+  (( w & 0x4 )) && t="$t JETZT gedrosselt;"
+  (( w & 0x8 )) && t="$t JETZT Temperatur-Grenze;"
+  (( w & 0x10000 )) && t="$t seit dem Einschalten Unterspannung gewesen;"
+  (( w & 0x40000 )) && t="$t seit dem Einschalten gedrosselt gewesen;"
+  (( w & 0x80000 )) && t="$t seit dem Einschalten Temperatur-Grenze erreicht;"
+  echo "${t:- alles gut}"
+}
 # Unerwarteter Wechsel (DJ-Pult plötzlich weg, ohne dass jemand im Menü gewechselt hat): Bericht schreiben
 geplant() {
   [ -f /run/zynsimple-dj.ziel ] && return 0
@@ -57,6 +69,11 @@ while true; do
   temp=$(vcgencmd measure_temp 2>/dev/null | cut -d= -f2)
   last=$(cut -d' ' -f1-3 /proc/loadavg)
   frei=$(awk '/MemAvailable/{printf "%d", $2/1024}' /proc/meminfo)
+  # Platz auf der SD-Karte (frei= ist der Arbeitsspeicher) – volle Karte = langsames Speichern, Stems halten an
+  karte=$(df -Pm /zynthian/zynthian-my-data 2>/dev/null | awk 'NR==2{print $4}')
+  if [ -n "$thr" ] && [ "$thr" != "$THR_VORHER" ]; then
+    echo "$(date '+%F %T') STROM $thr:$(strom_text "$thr")" >> "$LOG"; THR_VORHER="$thr"
+  fi
   swap=$(awk '/SwapTotal/{t=$2} /SwapFree/{f=$2} END{printf "%d", (t-f)/1024}' /proc/meminfo)
   top=$(ps -eo pcpu,rss,comm --sort=-pcpu --no-headers 2>/dev/null | head -3 | awk '{printf "%s %s%% %dMB | ", $3, $1, $2/1024}')
   dienste=$(for d in zynthian zynsimple-dj imres-buehne tekk-maschine bard-hero zynsimple-stems; do
@@ -95,7 +112,7 @@ while true; do
   if [ $((N % 6)) -eq 1 ] && [ -s "$KONF" ] && [ -f "$HIER/diagnose-hochladen.py" ] && [ ! -e "$AUFTRITT" ]; then
     nice -n 15 timeout 300 /usr/bin/python3 "$HIER/diagnose-hochladen.py" >> /tmp/zynsimple-diagnose.log 2>&1 &
   fi
-  echo "$(date '+%F %T') strom=$thr temp=$temp last=$last frei=${frei}MB swap=${swap}MB aussetzer=$aus aktiv=[${dienste% }] top: ${top% | }" >> "$LOG"
+  echo "$(date '+%F %T') strom=$thr temp=$temp last=$last frei=${frei}MB karte=${karte:-?}MB swap=${swap}MB aussetzer=$aus aktiv=[${dienste% }] top: ${top% | }" >> "$LOG"
   if [ "$(wc -l < "$LOG")" -gt 6000 ]; then tail -n 4000 "$LOG" > "$LOG.k" && mv "$LOG.k" "$LOG"; fi
   sleep 10
 done

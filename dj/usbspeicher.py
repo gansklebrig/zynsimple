@@ -311,6 +311,104 @@ def _loesen(faul=False):
             _lauf(["umount", "-l", ZIEL], 30)
 
 
+# ------------------------------------------------------------------ verdeckte Reste auf der SD-Karte
+# Liegen unter einer Einbindung („mount --bind“) noch Dateien auf der SD-Karte, sieht sie kein Programm – sie belegen
+# aber Platz. Das passiert, wenn etwas genau zwischen Umzug und Einbinden geschrieben hat oder ein Umzug abbrach.
+# Um hinzuschauen, wird das Dateisystem der SD-Karte ohne die Einbindungen ein zweites Mal sichtbar gemacht.
+BLICK = os.environ.get("ZS_USB_BLICK", "/run/zynsimple-sd-blick")
+
+
+def _sd_wurzel():
+    rc, out = _lauf(["findmnt", "-n", "-o", "TARGET", "--target", MEIN], 10)
+    t = out.strip().splitlines()[0] if rc == 0 and out.strip() else "/"
+    # MEIN selbst kann eine Einbindung sein (dann ist die Wurzel das, worauf MEIN liegt) – nie den USB-Speicher nehmen
+    return "/" if t.startswith(ZIEL) else t
+
+
+def _blick_auf():
+    """Hängt die SD-Partition (ohne darunterliegende Einbindungen) unter BLICK ein. Rückgabe: Pfad von MEIN dort."""
+    wurzel = _sd_wurzel()
+    if not os.path.ismount(BLICK):
+        os.makedirs(BLICK, exist_ok=True)
+        rc, _ = _lauf(["mount", "--bind", "-o", "ro", wurzel, BLICK], 20) if wurzel else (1, "")
+        if rc != 0:
+            rc, _ = _lauf(["mount", "--bind", wurzel, BLICK], 20)
+            if rc != 0:
+                return None
+    return os.path.join(BLICK, os.path.relpath(MEIN, wurzel))
+
+
+def _blick_zu():
+    if os.path.ismount(BLICK):
+        _lauf(["umount", BLICK], 20)
+
+
+def verdeckt():
+    """Was liegt auf der SD-Karte unter den eingebundenen Ordnern? [{pfad, name, bytes, dateien}] – nur wenn verbunden."""
+    k = konf()
+    if not k.get("uuid") or k.get("umzug"):
+        return []
+    eingebunden = [(rel, name) for rel, name in ORDNER if _eingebunden(os.path.join(MEIN, rel))]
+    if not eingebunden:
+        return []
+    aus = []
+    with _lock:
+        basis = _blick_auf()
+        if basis is None:
+            return []
+        try:
+            for rel, name in eingebunden:
+                b, n = 0, 0
+                for w, _, files in os.walk(os.path.join(basis, rel)):
+                    for f in files:
+                        try:
+                            b += os.lstat(os.path.join(w, f)).st_size
+                            n += 1
+                        except OSError:
+                            pass
+                if n:
+                    aus.append({"pfad": rel, "name": name, "bytes": b, "dateien": n})
+        finally:
+            _blick_zu()
+    return aus
+
+
+def verdeckt_nachziehen():
+    """Verdeckte Reste auf den USB-Speicher schieben (gibt es die Datei dort schon gleich groß, wird nur gelöscht).
+    Rückgabe: freigewordene Bytes auf der SD-Karte."""
+    vorher = shutil.disk_usage(MEIN).free
+    with _lock:
+        if _arbeit["laeuft"]:
+            raise RuntimeError("Erst warten, bis der Umzug fertig ist")
+        basis = None
+        try:
+            _lauf(["umount", BLICK], 20)
+            wurzel = _sd_wurzel()
+            os.makedirs(BLICK, exist_ok=True)
+            rc, _ = _lauf(["mount", "--bind", wurzel, BLICK], 20)      # diesmal beschreibbar: es wird verschoben
+            if rc != 0:
+                raise RuntimeError("Die SD-Karte ließ sich nicht ein zweites Mal einhängen")
+            basis = os.path.join(BLICK, os.path.relpath(MEIN, wurzel))
+            for rel, _ in ORDNER:
+                q, z = os.path.join(basis, rel), os.path.join(_basis(), rel)
+                if not (os.path.isdir(q) and _eingebunden(os.path.join(MEIN, rel)) and os.path.isdir(z)):
+                    continue
+                for w, _, files in os.walk(q):
+                    for f in files:
+                        qf = os.path.join(w, f)
+                        zf = os.path.join(z, os.path.relpath(qf, q))
+                        try:
+                            if os.path.exists(zf) and os.path.getsize(zf) == os.path.getsize(qf):
+                                os.remove(qf)                      # liegt schon vollständig auf dem USB-Speicher
+                        except OSError:
+                            pass
+                _nachziehen(q, z)                                   # der Rest zieht um (Doppeltes mit „ (SD)“)
+        finally:
+            _blick_zu()
+    _lauf(["sync"], 60)
+    return max(0, shutil.disk_usage(MEIN).free - vorher)
+
+
 def trennen():
     with _lock:
         if _arbeit["laeuft"]:

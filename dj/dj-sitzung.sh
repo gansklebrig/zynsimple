@@ -77,17 +77,42 @@ trap 'kill $HELFER $WEB $KNOPF $LEISTE 2>/dev/null' EXIT
 DIAG="$DATEN/MUSIK gekauft/_Diagnose"
 ABSTURZ=0
 # Mixxx unerwartet zu (Absturz)? Log-Ende sichern, damit sich die Ursache finden lässt
+# Speicherabbild nach einem Absturz: nur im Arbeitsspeicher (/tmp), nur wenn genug frei ist und der Kernel es in den
+# Arbeitsordner schreibt („core“) – dann holt gdb die Aufrufliste heraus, danach wird das Abbild sofort gelöscht.
+KERN="/tmp/zynsimple-mixxx-kern"
+kern_erlaubt() {
+  local frei; frei=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo 2>/dev/null)
+  [ "${frei:-0}" -gt 2500 ] || return 1
+  case "$(cat /proc/sys/kernel/core_pattern 2>/dev/null)" in core|core.%p|core.*) return 0 ;; esac
+  return 1
+}
 absturz_sichern() {
   mkdir -p "$DIAG" 2>/dev/null || return
+  local BT=""
+  local K; K=$(ls -1t "$KERN"/core* 2>/dev/null | head -n1)
+  if [ -n "$K" ] && command -v gdb >/dev/null; then
+    BT=$(timeout 60 nice -n 10 gdb -q -batch -ex "info sharedlibrary" -ex "thread apply all bt 25" "$MIXXX" "$K" 2>/dev/null \
+         | grep -v -E "^\[New LWP|^warning: (Could not|Unable)" | head -n 600)
+  fi
+  rm -f "$KERN"/core* 2>/dev/null
   {
     echo "Mixxx unerwartet beendet: $(date '+%F %T') · Rückgabe $1 · $MIXXX"
-    echo "--- letzte Kernel-Meldungen ---"; dmesg 2>/dev/null | tail -n 25
+    [ -f /opt/mixxx-2.6/stand.txt ] && echo "Paket: $(tr '\n' ' ' < /opt/mixxx-2.6/stand.txt)"
+    echo "Keylock: $(grep -m1 '^keylock_engine' "$DATEN/.mixxx/mixxx.cfg" 2>/dev/null || echo Standard) · Wiederaufnahme: ${#TITEL_LETZT[@]} Titel"
+    for T in "${TITEL_LETZT[@]}"; do echo "  im Deck beim Start: $T"; done
+    echo "Strom: $(vcgencmd get_throttled 2>/dev/null) · $(vcgencmd measure_temp 2>/dev/null)"
+    if [ -n "$BT" ]; then echo "--- Aufrufliste (gdb) ---"; echo "$BT"
+    elif [ -n "$K" ]; then echo "--- Aufrufliste: gdb fehlt (kommt mit dem nächsten Mixxx-2.6-Paket) ---"; fi
+    echo "--- letzte Kernel-Meldungen ---"; dmesg 2>/dev/null | grep -v -E "rp1dsi|systemd-sysv-generator" | tail -n 25
     echo "--- mixxx.log (Ende) ---"; tail -n 300 "$DATEN/.mixxx/mixxx.log" 2>/dev/null
   } > "$DIAG/mixxx-absturz-$(date +%F_%H%M%S).txt" 2>/dev/null
   ls -1t "$DIAG"/mixxx-absturz-*.txt 2>/dev/null | tail -n +11 | while read -r ALT; do rm -f "$ALT"; done
+  # für den Dauertest und die Wache: Abstürze dieser Sitzung zählen
+  echo "$(date +%s) $1" >> /run/zynsimple-mixxx-abstuerze 2>/dev/null
 }
 VERSUCH=0
 SCHNELL=0
+TITEL_LETZT=()
 SKIN_ERSATZ=/run/zynsimple-dj-skin-ersatz
 TITEL=()
 while [ $VERSUCH -lt 8 ]; do
@@ -110,7 +135,13 @@ while [ $VERSUCH -lt 8 ]; do
   echo "DJ-Pult: starte Mixxx (Versuch $VERSUCH)"
   # LV2-Effekte des Zynthian aus: manche bringen Mixxx beim Durchschalten der Effekte zum Absturz
   # (Mixxx bekommt nur seine eigenen, erprobten Effekte – Filter, Echo, Hall …)
-  LV2_PATH=/nonexistent-zynsimple "$MIXXX" --fullScreen "${TITEL[@]}"
+  TITEL_LETZT=("${TITEL[@]}")
+  if kern_erlaubt; then
+    mkdir -p "$KERN"; rm -f "$KERN"/core* 2>/dev/null
+    ( cd "$KERN" && ulimit -c unlimited && LV2_PATH=/nonexistent-zynsimple exec "$MIXXX" --fullScreen "${TITEL[@]}" )
+  else
+    LV2_PATH=/nonexistent-zynsimple "$MIXXX" --fullScreen "${TITEL[@]}"
+  fi
   RC=$?
   TITEL=()
   echo "DJ-Pult: Mixxx beendet ($RC)"
@@ -148,6 +179,15 @@ while [ $VERSUCH -lt 8 ]; do
     absturz_sichern "$RC"
     # dort weitermachen, wo die Musik war (Titel in die Decks, Stelle und Play setzt das Mapping)
     mapfile -t TITEL < <(/usr/bin/python3 "$HIER/dj-wiederauf.py" 2>/dev/null)
+    # Absturz-Schleife verhindern: Ist Mixxx schon mit genau diesen Titeln gestartet und nach kurzer Zeit wieder
+    # abgestürzt, liegt es vermutlich an einem davon – dann diesmal mit leeren Decks starten (die Titel bleiben in
+    # der Bibliothek, man lädt sie bei Bedarf von Hand).
+    if [ ${#TITEL[@]} -gt 0 ] && [ "${TITEL[*]}" = "${TITEL_LETZT[*]}" ] && [ $(( $(date +%s) - START )) -lt 120 ]; then
+      echo "DJ-Pult: Mixxx stürzte gleich nach der Wiederaufnahme wieder ab – starte diesmal mit leeren Decks"
+      TITEL=()
+      /usr/bin/python3 -c "import sys; open(sys.argv[1], 'w').write('var ZynSimpleWiederauf = null;\\n')" \
+        "$DATEN/.mixxx/controllers/ZynSimple-Wiederauf.js" 2>/dev/null
+    fi
     [ ${#TITEL[@]} -gt 0 ] && echo "DJ-Pult: Wiederaufnahme mit ${#TITEL[@]} Titel(n)"
     # Mehrmals hintereinander mit Mixxx 2.6 (Stems)? Für diese Sitzung die normale Version nehmen
     if [ $ABSTURZ -ge 3 ] && [ "$MIXXX" != mixxx ] && command -v mixxx >/dev/null; then

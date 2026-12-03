@@ -110,6 +110,42 @@ def _system_reste():
     return apt + max(0, journal - (64 << 20))
 
 
+def _bau_reste():
+    """Reste vom Einbau/Selbstbau von Mixxx 2.6 und Zwischenspeicher, die nichts mehr tun (oft mehrere GB).
+    Nicht, solange gerade eingebaut wird (Sperrdatei belegt)."""
+    try:
+        if subprocess.run(["flock", "-n", "/run/zynsimple-mixxx26.lock", "true"], timeout=5).returncode != 0:
+            return []
+    except Exception:
+        pass
+    kandidaten = [os.path.join(DJ, ".mixxx-quelle"), os.path.join(DJ, ".mixxx26-paket"), "/opt/mixxx-2.6.alt",
+                  "/opt/mixxx-2.6.neu", "/root/.cache/pip"]
+    return [p for p in kandidaten if os.path.exists(p)]
+
+
+_verdeckt = {"t": -1e9, "liste": []}
+
+
+def _usb():
+    import sys
+    hier = os.path.dirname(os.path.abspath(__file__))
+    if hier not in sys.path:
+        sys.path.insert(0, hier)
+    import usbspeicher
+    return usbspeicher
+
+
+def _verdeckte():
+    """Dateien auf der SD-Karte, die unter dem USB-Speicher verdeckt liegen (alle 10 min neu geschaut)."""
+    if time.monotonic() - _verdeckt["t"] > 600:
+        try:
+            _verdeckt["liste"] = _usb().verdeckt()
+        except Exception:
+            _verdeckt["liste"] = []
+        _verdeckt["t"] = time.monotonic()
+    return _verdeckt["liste"]
+
+
 def bereiche(frisch=False):
     """[{id, name, bytes, text, art: "durchsehen"|"leeren", leer: bool}] – höchstens 20 s alt."""
     with _lock:
@@ -135,6 +171,18 @@ def bereiche(frisch=False):
         b = sum(_groesse_von(p, nur_eigene=True)[0] for p in alte[:-1])
         out.append({"id": "barden", "name": "♫ Alte Barden-Beats-Versionen", "bytes": b, "art": "leeren",
                     "text": f"{len(alte) - 1} {'ältere Sicherung' if len(alte) == 2 else 'ältere Sicherungen'} · die letzte bleibt zum Zurückgehen"})
+    vd = _verdeckte()
+    if vd:
+        b = sum(x["bytes"] for x in vd)
+        out.append({"id": "verdeckt", "name": "⚠ Vergessene Reste unter dem USB-Speicher", "bytes": b, "art": "leeren",
+                    "text": f"{sum(x['dateien'] for x in vd)} Dateien liegen noch auf der SD-Karte, unsichtbar unter "
+                            "dem USB-Speicher · ziehen auf den USB-Speicher um"})
+    reste = _bau_reste()
+    if reste:
+        b = sum(_groesse_von(p)[0] for p in reste)
+        if b > (16 << 20):
+            out.append({"id": "reste", "name": "⚙ Mixxx-Bau-Reste", "bytes": b, "art": "leeren",
+                        "text": "Quellcode, Download und alte Fassung vom Mixxx-Einbau · werden nicht mehr gebraucht"})
     r = _system_reste()
     if r > (16 << 20):
         out.append({"id": "system", "name": "⚙ System-Reste", "bytes": r, "art": "leeren",
@@ -332,6 +380,12 @@ def leeren(bereich):
         frei = sum(_groesse_von(p, nur_eigene=True)[0] for p in _alte_versionen()[:-1])
         for p in _alte_versionen()[:-1]:
             shutil.rmtree(p, ignore_errors=True)
+    elif bereich == "verdeckt":
+        frei = _usb().verdeckt_nachziehen()
+        _verdeckt["t"] = -1e9
+    elif bereich == "reste":
+        for p in _bau_reste():
+            shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) else os.remove(p)
     elif bereich == "system":
         for befehl in SYSTEM_BEFEHLE:
             try:

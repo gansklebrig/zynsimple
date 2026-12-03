@@ -704,6 +704,36 @@ def config_js(s):
         }) + ";\n")
 
 
+KEYLOCK_MERK = os.path.join(DATEN, ".keylock-vorher")
+
+
+def keylock_sicher(data):
+    """Mixxx 2.6 ohne unsere Korrektur 01 stürzt ab, sobald RubberBand einen Stem-Titel (8 Kanäle) über seinen
+    Faden-Pool rechnet (Absturz-Berichte 29.11.–03.12.2026). Bis das korrigierte Paket eingebaut ist, hält
+    SoundTouch das Tempo (Keylock) – kann Stems, braucht weniger Rechenzeit, klingt bei großen Tempo-Sprüngen etwas
+    rauer. Danach kommt die vorige Einstellung von selbst zurück."""
+    sys.path.insert(0, HIER)
+    import mixxx_korrektur
+    app = data.setdefault("[App]", {})
+    ist26 = "mixxx-2.6" in os.environ.get("ZS_MIXXX", "")
+    if ist26 and mixxx_korrektur.noetig():
+        if app.get("keylock_engine", "") != "0":
+            if not os.path.exists(KEYLOCK_MERK):
+                with open(KEYLOCK_MERK, "w", encoding="utf-8") as f:
+                    f.write(app.get("keylock_engine", ""))
+            app["keylock_engine"] = "0"
+            log("Keylock: SoundTouch, bis das korrigierte Mixxx 2.6 da ist")
+    elif os.path.exists(KEYLOCK_MERK):
+        with open(KEYLOCK_MERK, encoding="utf-8") as f:
+            vorher = f.read().strip()
+        if vorher:
+            app["keylock_engine"] = vorher
+        else:
+            app.pop("keylock_engine", None)
+        os.remove(KEYLOCK_MERK)
+        log("Keylock: wieder wie vorher (Korrektur ist eingebaut)")
+
+
 def kombi_ids():
     """Nummer → Aktion für eigene Tasten-Kombinationen (dj/kombis.py)"""
     try:
@@ -827,6 +857,10 @@ def main():
     data.setdefault("[Recording]", {})["Directory"] = rec
     data["[Recording]"].setdefault("Encoding", "FLAC")
     skin(data, s)
+    try:
+        keylock_sicher(data)
+    except Exception as e:
+        log("Keylock:", e)
     cfg_schreiben(pfad, data, order)
     try:                                   # „▶ Abspielen“ aus der Zentrale/dem Menü: Playlist → Auto-DJ
         sys.path.insert(0, HIER)
