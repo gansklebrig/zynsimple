@@ -250,6 +250,31 @@ pruef("Auftrag: Datei weg – läuft nie zweimal", not os.path.exists(m.DUP_AUFT
 sitzung = open(os.path.join(HIER, "dj", "dj-sitzung.sh"), encoding="utf-8").read()
 pruef("dj-sitzung.sh: Auftrag und „nur laden“ eingebaut", "duplikate.py\" auftrag" in sitzung and "zynsimple-dj-nur-laden" in sitzung)
 
+
+# --- Hotkey für einen Drehregler belegen (auch auf Seite 2 des Katalogs): danach Regler drücken macht nichts rückgängig
+menue.seite = "hotkeys"
+menue.zeichnen()
+dreh_aktionen = [a_ for a_ in kombis.katalog("dj") if a_["art"] == "drehen"]
+ziel = dreh_aktionen[-1]["id"]
+menue.fokus = 12                                    # Auswahl stand irgendwo weiter hinten (z. B. „Seite 2“)
+menue.hk_lernen_start(ziel)
+menue.lerner.druck("REC", True)
+menue.lerner.regler(2)
+menue.hk_pruefen()
+gesetzt = kombis.belegung("dj", ziel)
+pruef("Hotkey-Regler: gespeichert", bool(gesetzt))
+pruef("Hotkey-Regler: Auswahl steht auf „Fertig“", menue.hits[menue.fokus][4] == "hkok")
+menue.sock = type("S", (), {"recv": staticmethod(lambda n, q=[b"SEL"]: q.pop() if q else (_ for _ in ()).throw(BlockingIOError())),
+                            "close": lambda self_: None})()
+menue.tasten()
+pruef("Regler gleich danach gedrückt: nichts passiert, Belegung bleibt", kombis.belegung("dj", ziel) == gesetzt and menue.seite == "hklernen")
+menue.hk_fertig_t -= 5
+menue.sock = type("S", (), {"recv": staticmethod(lambda n, q=[b"SEL"]: q.pop() if q else (_ for _ in ()).throw(BlockingIOError())),
+                            "close": lambda self_: None})()
+menue.tasten()
+pruef("Regler später gedrückt = „Fertig“: Belegung bleibt", kombis.belegung("dj", ziel) == gesetzt and menue.seite == "hotkeys")
+menue.sock = None
+
 # --- Zufällige Bedienung: nichts darf abstürzen, Fokus und Treffer bleiben im Bild
 rnd = random.Random(7)
 menue.seite = "einstellungen"

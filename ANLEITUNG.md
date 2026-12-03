@@ -73,6 +73,14 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 7.7 – Hotkey für Drehregler bleibt gespeichert
+
+- **Fehler behoben:** Belegte man im DJ-Pult (☰ → Hotkeys) eine Regler-Funktion – besonders von der zweiten
+  Katalog-Seite –, stand die Auswahl danach noch an der alten Stelle, oft auf „↶ Rückgängig“. Ein Druck auf den
+  Drehregler (= auswählen) machte die neue Belegung sofort wieder rückgängig. Jetzt steht die Auswahl nach dem Belegen
+  auf „✓ Fertig“, und ein Druck in der ersten Sekunde danach löst gar nichts aus. Beim Start des Belegens steht sie auf
+  „← Abbrechen“, nie auf „Belegung löschen“.
+
 ## Neu in Version 7.6 – Pads einstellen mit PAD, Effekte auf einzelne Spuren, Flächen und harte Breaks
 
 - **Pad halten + Drehregler = der Regler tut ganz normal seine Arbeit.** Vorher schaltete jeder Regler, solange ein

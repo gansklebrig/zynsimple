@@ -307,6 +307,8 @@ class Menue:
                     pass
             elif ev in ("UP", "DOWN", "LEFT", "RIGHT"):
                 self.bewegen(ev)
+            elif ev == "SEL" and self.seite == "hklernen" and time.monotonic() - getattr(self, "hk_fertig_t", 0) < 1.0:
+                pass                                    # gleich nach dem Belegen: ein Nachzügler-Druck löst nichts aus
             elif ev == "SEL":
                 if self.hits:
                     x0, y0, x1, y1, key = self.hits[min(self.fokus, len(self.hits) - 1)]
@@ -831,6 +833,7 @@ class Menue:
         except OSError:
             pass
         self.seite = "hklernen"
+        self.fokus = 1                                  # „← Abbrechen“ – nie aus Versehen „Belegung löschen“
         self.zeichnen()
 
     def hk_lernen_ende(self):
@@ -845,6 +848,10 @@ class Menue:
             self.hk_gespeichert = L
             self.hk_vorher, self.hk_ersetzt = kombis.setzen("dj", self.hk_aktion, L.fertig)
             self.hk_lernen_ende()
+            # Auswahl auf „✓ Fertig“: Vorher stand sie noch dort, wo sie im Katalog war (z. B. Seite 2) – ein Druck auf
+            # den Regler danach traf dann „↶ Rückgängig“ und die neue Belegung war wieder weg
+            self.fokus = 0
+            self.hk_fertig_t = time.monotonic()
         self.zeichnen()
 
     def zeichnen_tasten(self):
