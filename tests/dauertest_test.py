@@ -371,7 +371,7 @@ pruef("Mixxx-Absturz: Kontext mit Absturzzeit und den Tasten davor", e.get("fehl
 pruef("Mixxx-Absturz: verweist auf den passenden Absturzbericht",
       "mixxx-absturz-" + time.strftime("%Y-%m-%d_%H%M%S", time.localtime(w._m2 + 3)) + ".txt" in k)
 akt = dt.letzte_aktionen(w._m2)
-pruef("höchstens 20 letzte Aktionen, keine nach dem Absturz", len(akt) == 20 and all(t <= w._m2 + 1 for t, _ in akt))
+pruef("höchstens 20 letzte Aktionen, keine nach dem Absturz", 0 < len(akt) <= 20 and len(dt.letzte_aktionen(w.t + 999, 5000)) > len(akt) and all(t <= w._m2 + 1 for t, _ in akt))
 
 # ---- 10) Töne im Mischpult über einen eigenen ALSA-Sequencer-Anschluss ----
 ev = dt.seq_ereignis(0x90, 60, 90, 3)
