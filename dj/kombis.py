@@ -16,6 +16,10 @@ Regeln (für alle Programme gleich):
   wirken sofort wie immer.
 - BACK und STOP sind fest (Rückweg, System-Menü, Panik) und kommen in keiner Kombination vor.
 - ALT und CTRL sind Ebenen-Tasten: sie wirken immer sofort und können nur als gehaltene Tasten vorkommen.
+- „Halten“ (seit 8.3): ein Eintrag kann zusätzlich {"halten": 1.5} haben – dann löst die Kombination erst aus, wenn die
+  letzte Taste so viele Sekunden (0,5–5) gehalten wird. Kürzer losgelassen tut sie, was sie ohne Halten tut (normale
+  Kombination derselben Tasten, eigene Belegung der Taste oder ihre übliche Funktion). Dieselben Tasten können so
+  zwei Aktionen tragen: antippen = A, halten = B. Bisher nur Mischpult und DJ-Pult (HALTEN_PROGRAMME).
 
 Dieselbe Datei nutzen Barden Beats und die Tekk-Maschine (Kopie dieses Moduls, Vertrag siehe ANLEITUNG):
 jedes Programm legt seine Aktionsliste als tasten-aktionen.json in den Programmordner, die Zentrale zeigt sie an.
@@ -33,6 +37,8 @@ import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit
 DATEI = os.environ.get("ZS_KOMBIS", "/zynthian/zynthian-my-data/tasten-kombis.json")
 WARTEN = 0.45
 MAX_TASTEN = 3
+HALTEN_MIN, HALTEN_MAX = 0.5, 5.0
+HALTEN_PROGRAMME = ("mischer", "dj")      # nur diese kennen „Taste x Sekunden halten“ (die Kopien in Tekk/Barden noch nicht)
 
 FEST = ("BACK", "STOP")
 EBENE = ("ALT", "CTRL")          # wirken immer sofort, nur als gehaltene Taste
@@ -209,7 +215,38 @@ def gueltig(eintrag, ids=None):
         return f"{letzte} ist eine Ebenen-Taste – nur zum Halten (an den Anfang)"
     if ids is not None and a not in ids:
         return "unbekannte Aktion"
+    if "halten" in eintrag and eintrag["halten"] not in (None, 0):
+        try:
+            h = float(eintrag["halten"])
+        except (TypeError, ValueError):
+            return "Haltezeit ist keine Zahl"
+        if not HALTEN_MIN <= h <= HALTEN_MAX:
+            return f"Haltezeit {HALTEN_MIN:g}–{HALTEN_MAX:g} s".replace(".", ",")
+        if letzte in DREH:
+            return "Halten geht nicht mit einem Drehregler"
     return None
+
+
+def haltezeit(eintrag):
+    """Sekunden, die die letzte Taste gehalten werden muss (0 = sofort / normal)."""
+    try:
+        h = float(eintrag.get("halten") or 0)
+    except (TypeError, ValueError, AttributeError):
+        return 0.0
+    return round(min(HALTEN_MAX, max(HALTEN_MIN, h)), 1) if h > 0 else 0.0
+
+
+def _eintrag(tasten, aktion, halten=0.0):
+    e = {"tasten": list(tasten), "aktion": str(aktion)}
+    if halten:
+        e["halten"] = halten
+    return e
+
+
+def _schluessel(e):
+    """Gleiche Tasten mit und ohne Halten sind zwei verschiedene Plätze."""
+    t = e["tasten"]
+    return (frozenset(t[:-1]), t[-1], haltezeit(e) > 0)
 
 
 def laden(programm):
@@ -217,7 +254,7 @@ def laden(programm):
     erg = []
     for e in (alle().get(programm) or []):
         if isinstance(e, dict) and gueltig(e) is None:
-            erg.append({"tasten": list(e["tasten"]), "aktion": str(e["aktion"])})
+            erg.append(_eintrag(e["tasten"], e["aktion"], haltezeit(e)))
     return erg
 
 
@@ -235,11 +272,15 @@ def speichern(programm, liste):
         if (art == "drehen") != (t[-1] in DREH):
             fehler.append({"eintrag": e, "fehler": "Regler-Aktionen gehören auf einen Drehregler (und umgekehrt)"})
             continue
-        k = (frozenset(t[:-1]), t[-1])
+        h = haltezeit(e)
+        if h and programm not in HALTEN_PROGRAMME:
+            fehler.append({"eintrag": e, "fehler": f"{PROGRAMME.get(programm, programm)} kennt „Halten“ noch nicht"})
+            continue
+        k = _schluessel(e)
         if k in schluessel:
             sauber[schluessel[k]] = None
         schluessel[k] = len(sauber)
-        sauber.append({"tasten": t, "aktion": str(e["aktion"])})
+        sauber.append(_eintrag(t, e["aktion"], h))
     sauber = [s for s in sauber if s]
 
     def aendern(d):                                   # unter Sperre: frisch gelesen, nur dieses Programm ersetzt
@@ -255,11 +296,12 @@ def speichern(programm, liste):
 # Erkennen
 # ---------------------------------------------------------------------------------------------------------
 class _Gehalten:
-    __slots__ = ("name", "zustand", "aktion", "seit", "benutzt", "einzel", "kandidat")
+    __slots__ = ("name", "zustand", "aktion", "seit", "benutzt", "einzel", "kandidat", "lang")
 
-    def __init__(self, name, zustand, seit, aktion=None, einzel=None, kandidat=None):
+    def __init__(self, name, zustand, seit, aktion=None, einzel=None, kandidat=None, lang=None):
         self.name, self.zustand, self.seit, self.aktion = name, zustand, seit, aktion
         self.einzel, self.kandidat, self.benutzt = einzel, kandidat, False
+        self.lang = lang                              # (aktion, sekunden): löst aus, wenn so lange gehalten
 
 
 class Erkenner:
@@ -288,9 +330,14 @@ class Erkenner:
         if liste is self._quelle and self._quelle is not None:
             return
         self._quelle = liste
-        self.einzeln, self.mehr, self.anfaenge = {}, {}, []
+        self.einzeln, self.mehr, self.anfaenge, self.lang = {}, {}, [], {}
         for e in liste:
             t = e["tasten"]
+            h = haltezeit(e)
+            if h:
+                if t[-1] not in self.sofort and t[-1] not in DREH:
+                    self.lang[(frozenset(t[:-1]), t[-1])] = (e["aktion"], h)
+                continue
             if len(t) == 1:
                 if t[0] not in self.sofort:
                     self.einzeln[t[0]] = e["aktion"]
@@ -300,7 +347,7 @@ class Erkenner:
 
     def aktiv(self):
         self._baue()
-        return bool(self.einzeln or self.mehr)
+        return bool(self.einzeln or self.mehr or self.lang)
 
     def _namen(self):
         return frozenset(g.name for g in self.gehalten)
@@ -346,7 +393,7 @@ class Erkenner:
     def druck(self, name, an, jetzt=None):
         jetzt = time.monotonic() if jetzt is None else jetzt
         self._baue()
-        if name in FEST or not (self.einzeln or self.mehr):
+        if name in FEST or not (self.einzeln or self.mehr or self.lang):
             if an:
                 ev = self._alle_freigeben()
                 return ev + [("taste", name, True)]
@@ -366,6 +413,12 @@ class Erkenner:
                 ev = self._alle_freigeben()
                 self.gehalten.append(_Gehalten(name, "durch", jetzt))
                 return ev + [("taste", name, True)]
+            lang = self.lang.get((vorher, name))
+            if lang:
+                # Erst beim Loslassen (zu kurz → das Übliche) oder nach der Haltezeit (→ lange Aktion) entscheiden
+                self.gehalten.append(_Gehalten(name, "wartet", jetzt, einzel=None if vorher else self.einzeln.get(name),
+                                               kandidat=treffer, lang=lang))
+                return []
             if treffer and not anfang:
                 ev = self._verbrauchen()
                 self.gehalten.append(_Gehalten(name, "aktion", jetzt, aktion=treffer))
@@ -420,8 +473,18 @@ class Erkenner:
     def tick(self, jetzt=None):
         jetzt = time.monotonic() if jetzt is None else jetzt
         ev = []
-        for g in list(self.gehalten):
-            if g.zustand != "wartet" or jetzt - g.seit < WARTEN:
+        for i, g in enumerate(list(self.gehalten)):
+            if g.zustand != "wartet":
+                continue
+            if any(h.zustand == "wartet" for h in self.gehalten[i + 1:]):
+                continue                              # eine spätere Taste wartet noch: sie entscheidet (auch für diese)
+            if g.lang:
+                if jetzt - g.seit >= g.lang[1]:       # lange genug gehalten → die Halte-Aktion
+                    ev += self._verbrauchen(ausser=g)
+                    g.zustand, g.aktion = "aktion", g.lang[0]
+                    ev.append(("aktion", g.lang[0], True))
+                continue
+            if jetzt - g.seit < WARTEN:
                 continue
             if g.kandidat:                            # Kombination steht, wird aber weiter gehalten → als „halten“
                 ev += self._verbrauchen(ausser=g)
@@ -469,21 +532,30 @@ def belegung(programm, aktion):
     return [e["tasten"] for e in laden(programm) if e["aktion"] == aktion]
 
 
-def setzen(programm, aktion, tasten):
+def belegung_text(programm, aktion):
+    """Die eigene Belegung als Text („ALT + PLAY 1,5 s halten“) oder "" wenn keine."""
+    for e in laden(programm):
+        if e["aktion"] == aktion:
+            return beschreiben(e["tasten"], haltezeit(e))
+    return ""
+
+
+def setzen(programm, aktion, tasten, halten=0.0):
     """Aktion auf diese Tasten legen (eine Aktion hat höchstens eine eigene Belegung).
     Gibt (vorher, ersetzt) zurück: vorher = alte Liste zum Rückgängigmachen, ersetzt = Aktion, die dort lag."""
     vorher = laden(programm)
-    key = (frozenset(tasten[:-1]), tasten[-1])
+    neu_e = _eintrag(tasten, aktion, haltezeit({"halten": halten}))
+    key = _schluessel(neu_e)
     ersetzt = None
     neu = []
     for e in vorher:
         if e["aktion"] == aktion:
             continue
-        if (frozenset(e["tasten"][:-1]), e["tasten"][-1]) == key:
+        if _schluessel(e) == key:
             ersetzt = e["aktion"]
             continue
         neu.append(e)
-    neu.append({"tasten": list(tasten), "aktion": aktion})
+    neu.append(neu_e)
     speichern(programm, neu)
     return vorher, ersetzt
 
@@ -551,7 +623,10 @@ class Lerner:
         self.fertig = t
 
 
-def beschreiben(tasten):
+def beschreiben(tasten, halten=0.0):
     anz = {"UP": "▲", "DOWN": "▼", "LEFT": "◀", "RIGHT": "▶", "TEMPO": "METRONOM",
            "DREH1": "Regler 1", "DREH2": "Regler 2", "DREH3": "Regler 3", "DREH4": "Regler 4"}
-    return " + ".join(anz.get(t, t) for t in tasten)
+    text = " + ".join(anz.get(t, t) for t in tasten)
+    if halten:
+        text += f" {halten:g} s halten".replace(".", ",")
+    return text

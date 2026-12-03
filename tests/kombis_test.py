@@ -143,6 +143,50 @@ pruef("Setzen ersetzt die alte Belegung", (k.belegung("dj", "playA"), k.belegung
 k.speichern("dj", vorher)
 pruef("Rückgängig", k.belegung("dj", "playA"), [["REC", "PLAY"]])
 
+# Halten: dieselben Tasten antippen = A, x Sekunden halten = B
+H = [{"tasten": ["ALT", "TEMPO"], "aktion": "syncA"},
+     {"tasten": ["ALT", "TEMPO"], "aktion": "syncB", "halten": 1.0},
+     {"tasten": ["PAD"], "aktion": "lang_pad", "halten": 1.5},
+     {"tasten": ["REC", "PLAY"], "aktion": "zwei"},
+     {"tasten": ["REC", "PLAY"], "aktion": "zwei_lang", "halten": 2}]
+h = k.Erkenner("halten", kombis=H)
+h.druck("ALT", True, 0)
+pruef("Halten: Taste wartet erst", h.druck("TEMPO", True, 0.1), [])
+pruef("Halten: nach 0,45 s noch nichts", h.tick(0.6), [])
+pruef("Halten: kurz losgelassen = Antipp-Aktion", h.druck("TEMPO", False, 0.7),
+      [("benutzt", "ALT"), ("aktion", "syncA", True), ("aktion", "syncA", False)])
+h.druck("TEMPO", True, 1.0)
+pruef("Halten: kurz vor der Zeit nichts", h.tick(1.95), [])
+pruef("Halten: nach 1 s die Halte-Aktion", h.tick(2.0), [("aktion", "syncB", True)])
+pruef("Halten: danach loslassen", h.druck("TEMPO", False, 2.5), [("aktion", "syncB", False)])
+h.druck("ALT", False, 2.6)
+h.druck("PAD", True, 3)
+pruef("Halten einzeln: kurz = normale Taste", h.druck("PAD", False, 3.2), [("taste", "PAD", True), ("taste", "PAD", False)])
+h.druck("PAD", True, 4)
+pruef("Halten einzeln: 1,5 s", (h.tick(4.6), h.tick(5.5)), ([], [("aktion", "lang_pad", True)]))
+h.druck("PAD", False, 5.6)
+h.druck("REC", True, 6)
+h.druck("PLAY", True, 6.1)
+pruef("Halten: REC wartet mit, solange PLAY entscheidet", h.tick(6.7), [])
+pruef("Halten: REC + PLAY 2 s", h.tick(8.1), [("aktion", "zwei_lang", True)])
+pruef("… beide los ohne Nachklang", (h.druck("PLAY", False, 8.2), h.druck("REC", False, 8.3)), ([("aktion", "zwei_lang", False)], []))
+h.druck("REC", True, 9)
+h.druck("PLAY", True, 9.1)
+pruef("Halten: REC + PLAY kurz = normale Kombination", (h.druck("PLAY", False, 9.3), h.druck("REC", False, 9.4)),
+      ([("aktion", "zwei", True), ("aktion", "zwei", False)], []))
+pruef("Haltezeit zu lang abgelehnt", k.gueltig({"tasten": ["PAD"], "aktion": "x", "halten": 9}) is not None, True)
+pruef("Halten mit Drehregler abgelehnt", k.gueltig({"tasten": ["REC", "DREH1"], "aktion": "x", "halten": 1}) is not None, True)
+gesp, f = k.speichern("dj", [{"tasten": ["ALT", "TEMPO"], "aktion": "syncA"},
+                             {"tasten": ["ALT", "TEMPO"], "aktion": "syncB", "halten": 1.5}])
+pruef("Speichern: antippen und halten auf denselben Tasten", (gesp, f),
+      ([{"tasten": ["ALT", "TEMPO"], "aktion": "syncA"}, {"tasten": ["ALT", "TEMPO"], "aktion": "syncB", "halten": 1.5}], []))
+pruef("Text mit Haltezeit", k.belegung_text("dj", "syncB"), "ALT + METRONOM 1,5 s halten")
+k.setzen("dj", "playA", ["ALT", "TEMPO"])
+pruef("Setzen am Gerät ersetzt nur die Antipp-Belegung", [e["aktion"] for e in k.laden("dj")], ["syncB", "playA"])
+_, f = k.speichern("tekk", [{"tasten": ["PAD"], "aktion": "x", "halten": 1}])
+pruef("Programme ohne Halten lehnen es ab", len(f), 1)
+k.speichern("dj", [])
+
 # Zufall: beliebige Kombinationen, wild gedrückt – jedes Drücken bekommt genau ein Loslassen, nichts bleibt hängen
 import random
 import collections
@@ -157,6 +201,8 @@ for seed in range(150):
             t = t[:2] + ["DREH%d" % R.randint(1, 4)]
             t = t[:max(1, len(t) - 1)] + [t[-1]] if t[-1].startswith("DREH") else t
         e = {"tasten": t, "aktion": "a%d" % len(kombis)}
+        if R.random() < 0.3 and not t[-1].startswith("DREH"):
+            e["halten"] = R.choice([0.5, 1.0, 2.0])
         if k.gueltig(e) is None:
             kombis.append(e)
     erk = k.Erkenner("x", kombis=kombis)

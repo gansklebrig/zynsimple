@@ -110,6 +110,9 @@
   .tastenfeld button { padding: 10px 2px; font-size: 12px; font-weight: 700; }
   .tastenfeld button.an { background: var(--gold); color: #000; border-color: var(--gold); }
   .tastenfeld button.fest { opacity: .35; cursor: default; }
+  .halten { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 2px; }
+  .halten button { padding: 7px 10px; font-size: 12px; font-weight: 700; }
+  .halten button.an { background: var(--gold); color: #000; border-color: var(--gold); }
   .regler { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
   .regler button.an { background: var(--gold); color: #000; }
   .folge { font-size: 18px; font-weight: 800; color: var(--gold2); min-height: 28px; }
@@ -360,6 +363,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
           <div class="tastenfeld" id="hk-feld"></div>
           <div class="klein" style="margin-bottom:4px">Drehregler (nur für ↻-Funktionen):</div>
           <div class="regler" id="hk-regler"></div>
+          <div id="hk-halten-box">
+            <div class="klein" style="margin:10px 0 2px">Auslösen – die letzte Taste …</div>
+            <div class="halten" id="hk-halten"></div>
+            <div class="klein" id="hk-halten-info"></div>
+          </div>
           <div class="reihe" style="margin-top:12px">
             <button class="haupt" id="hk-ok" disabled>Speichern</button>
             <button id="hk-neu">↺ Neu</button>
@@ -1317,15 +1325,18 @@ $("#upd-aufraeumen").onclick = async () => { await tu("/api/update/aufraeumen", 
 })();
 
 // ---- Tasten (Hotkeys)
-const HK = { d: null, prog: "mischer", gruppe: null, aktion: null, folge: [], vorher: null, suche: "" };
+const HK = { d: null, prog: "mischer", gruppe: null, aktion: null, folge: [], halten: 0, vorher: null, suche: "" };
 const HK_ART = { halten: "solange gedrückt", drehen: "↻ Tasten + Drehregler", tipp: "" };
 function hkName(t) { const a = HK.d.anzeige || {}; return t.startsWith("DREH") ? "Regler " + t.slice(4) : (a[t] || t); }
-function hkText(tasten) { return tasten.map(hkName).join(" + "); }
+function hkZeit(h) { return String(h).replace(".", ","); }
+function hkText(tasten, halten) { return tasten.map(hkName).join(" + ") + (halten ? " " + hkZeit(halten) + " s halten" : ""); }
+function hkKannHalten() { return (HK.d.halten_programme || []).includes(HK.prog); }
 function hkKat() { return (HK.d.programme[HK.prog] || {}).katalog || []; }
 function hkKombis() { return (HK.d.programme[HK.prog] || {}).kombis || []; }
 function hkAkt(id) { return hkKat().find(a => a.id === id); }
-function hkBelegung(id) { const k = hkKombis().find(k => k.aktion === id); return k ? k.tasten : null; }
-function hkSchluessel(t) { return t.slice(0, -1).slice().sort().join("+") + ">" + t[t.length - 1]; }
+function hkEintrag(id) { return hkKombis().find(k => k.aktion === id) || null; }
+function hkBelegung(id) { const k = hkEintrag(id); return k ? k.tasten : null; }
+function hkSchluessel(t, h) { return t.slice(0, -1).slice().sort().join("+") + ">" + t[t.length - 1] + (h ? "~lang" : ""); }
 async function tastenLaden() {
   try { HK.d = await api("/api/tasten"); } catch (e) { return toast(e.message, true); }
   HK.d.symbol["Drehregler"] = "↻";
@@ -1346,33 +1357,35 @@ function hkZeichnen() {
   const std = d.programme[HK.prog].standard || {};
   $("#hk-zahl").textContent = `${hkKombis().length} eigene Hotkeys · ${kat.length} Funktionen`;
   $("#hk-liste").innerHTML = liste.map(a => {
-    const b = hkBelegung(a.id);
-    const was = b ? `<span class="chip">⌨ ${esc(hkText(b))}</span>` : std[a.id] ? `<span class="chip std">Standard: ${esc(std[a.id])}</span>` : `<span class="chip std">frei</span>`;
+    const b = hkEintrag(a.id);
+    const was = b ? `<span class="chip">⌨ ${esc(hkText(b.tasten, b.halten))}</span>` : std[a.id] ? `<span class="chip std">Standard: ${esc(std[a.id])}</span>` : `<span class="chip std">frei</span>`;
     return `<button class="hk-akt${a.id === HK.aktion ? " gewaehlt" : ""}" data-hka="${esc(a.id)}"><span>${esc(a.name)}</span>${was}` +
       (HK_ART[a.art] ? `<span class="art">${HK_ART[a.art]}</span>` : "") + `</button>`;
   }).join("");
   $("#hk-alle").innerHTML = hkKombis().length ? hkKombis().map(k => {
     const a = hkAkt(k.aktion);
-    return `<span class="chip" style="padding:4px 8px">${esc(hkText(k.tasten))} → ${esc(a ? a.name : k.aktion)} <a href="#" data-hkx="${esc(k.aktion)}" title="löschen" style="margin-left:6px">✕</a></span>`;
+    return `<span class="chip" style="padding:4px 8px">${esc(hkText(k.tasten, k.halten))} → ${esc(a ? a.name : k.aktion)} <a href="#" data-hkx="${esc(k.aktion)}" title="löschen" style="margin-left:6px">✕</a></span>`;
   }).join("") : '<span class="klein">noch keine – links eine Funktion wählen</span>';
   hkBelegenZeichnen();
 }
 function hkBelegenZeichnen() {
   const a = HK.aktion && hkAkt(HK.aktion), d = HK.d;
   $("#hk-titel").textContent = a ? a.name : "Funktion wählen";
-  const b = a && hkBelegung(a.id), std = (d.programme[HK.prog].standard || {})[HK.aktion];
+  const be = a && hkEintrag(a.id), b = be && be.tasten, std = (d.programme[HK.prog].standard || {})[HK.aktion];
   $("#hk-jetzt").textContent = !a ? "Links eine Funktion antippen." :
-    (b ? "Jetzt: " + hkText(b) : std ? "Jetzt: Standard (" + std + ")" : "Noch nicht belegt.") +
+    (b ? "Jetzt: " + hkText(b, be.halten) : std ? "Jetzt: Standard (" + std + ")" : "Noch nicht belegt.") +
     (a.art === "drehen" ? " · Tasten wählen, dann einen Drehregler." : " · Tasten in der Reihenfolge antippen, wie du sie drückst.");
-  $("#hk-folge").textContent = HK.folge.length ? hkText(HK.folge) : (a ? "…" : "");
+  const drehen = a && a.art === "drehen";
+  if (drehen || !hkKannHalten()) HK.halten = 0;
+  $("#hk-folge").textContent = HK.folge.length ? hkText(HK.folge, HK.halten) : (a ? "…" : "");
   // Konflikt?
   let konflikt = "";
   if (a && HK.folge.length) {
-    const k = hkKombis().find(k => k.aktion !== a.id && hkSchluessel(k.tasten) === hkSchluessel(HK.folge));
+    const k = hkKombis().find(k => k.aktion !== a.id && hkSchluessel(k.tasten, k.halten) === hkSchluessel(HK.folge, HK.halten));
     if (k) { const x = hkAkt(k.aktion); konflikt = "liegt schon auf „" + (x ? x.name : k.aktion) + "“ – wird ersetzt (Rückgängig geht)"; }
   }
   $("#hk-konflikt").textContent = konflikt;
-  const fest = new Set(d.fest), drehen = a && a.art === "drehen", voll = HK.folge.length >= d.max || HK.folge.some(t => t.startsWith("DREH"));
+  const fest = new Set(d.fest), voll = HK.folge.length >= d.max || HK.folge.some(t => t.startsWith("DREH"));
   $("#hk-feld").innerHTML = d.layout.flat().map(t => {
     const an = HK.folge.includes(t);
     return `<button data-hkt="${t}" class="${fest.has(t) ? "fest" : an ? "an" : ""}" ${fest.has(t) || !a || (voll && !an) ? "disabled" : ""}>${esc(hkName(t))}${an ? " " + (HK.folge.indexOf(t) + 1) : ""}</button>`;
@@ -1385,6 +1398,15 @@ function hkBelegenZeichnen() {
     !d.ebene.includes(HK.folge[HK.folge.length - 1]);
   $("#hk-ok").disabled = !ok;
   $("#hk-weg").disabled = !(a && b);
+  // Halten: sofort oder erst nach x Sekunden
+  const kann = a && !drehen && hkKannHalten();
+  $("#hk-halten-box").hidden = !a || drehen;
+  $("#hk-halten").innerHTML = [0].concat(d.halten_zeiten || []).map(h =>
+    `<button data-hkh="${h}" class="${h === HK.halten ? "an" : ""}" ${kann ? "" : "disabled"}>${h ? hkZeit(h) + " s halten" : "antippen"}</button>`).join("");
+  const letzte = HK.folge.length ? hkName(HK.folge[HK.folge.length - 1]) : "die letzte Taste";
+  $("#hk-halten-info").textContent = !a || drehen ? "" : !hkKannHalten() ? d.programme[HK.prog].name + " kennt „Halten“ noch nicht – kommt mit seinem nächsten Update." :
+    HK.halten ? `Löst erst aus, wenn ${letzte} ${hkZeit(HK.halten)} s gehalten wird. Kürzer losgelassen tut ${letzte} das Übliche – ` +
+      "so passen auf dieselben Tasten zwei Funktionen (antippen und halten)." : "Löst sofort aus, wie bisher.";
 }
 async function hkSpeichern(liste, text) {
   HK.vorher = hkKombis().slice();
@@ -1400,7 +1422,8 @@ async function hkSpeichern(liste, text) {
 $("#hk-progs").onclick = e => { const b = e.target.closest("[data-hkp]"); if (!b) return; HK.prog = b.dataset.hkp; HK.aktion = null; HK.folge = []; HK.gruppe = null; $("#hk-undo").hidden = true; hkZeichnen(); };
 $("#hk-gruppen").onclick = e => { const b = e.target.closest("[data-hkg]"); if (!b) return; HK.gruppe = b.dataset.hkg; HK.suche = ""; $("#hk-suche").value = ""; hkZeichnen(); };
 $("#hk-suche").oninput = e => { HK.suche = e.target.value.trim(); hkZeichnen(); };
-$("#hk-liste").onclick = e => { const b = e.target.closest("[data-hka]"); if (!b) return; HK.aktion = b.dataset.hka; HK.folge = []; hkZeichnen();
+$("#hk-liste").onclick = e => { const b = e.target.closest("[data-hka]"); if (!b) return; HK.aktion = b.dataset.hka; HK.folge = [];
+  const be = hkEintrag(HK.aktion); HK.halten = be && be.halten ? be.halten : 0; hkZeichnen();
   if (matchMedia("(max-width: 1100px)").matches) $("#hk-belegen").scrollIntoView({ behavior: "smooth", block: "nearest" }); };
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-hkt]"); if (!b || b.disabled) return;
@@ -1409,11 +1432,14 @@ document.addEventListener("click", e => {
   else { HK.folge.push(t); const eb = HK.d.ebene; HK.folge = HK.folge.filter(x => eb.includes(x)).concat(HK.folge.filter(x => !eb.includes(x))); }
   hkBelegenZeichnen();
 });
-$("#hk-neu").onclick = () => { HK.folge = []; hkBelegenZeichnen(); };
+$("#hk-halten").onclick = e => { const b = e.target.closest("[data-hkh]"); if (!b || b.disabled) return; HK.halten = Number(b.dataset.hkh); hkBelegenZeichnen(); };
+$("#hk-neu").onclick = () => { HK.folge = []; HK.halten = 0; hkBelegenZeichnen(); };
 $("#hk-ok").onclick = () => {
-  const neu = hkKombis().filter(k => k.aktion !== HK.aktion && hkSchluessel(k.tasten) !== hkSchluessel(HK.folge));
-  neu.push({ tasten: HK.folge.slice(), aktion: HK.aktion });
-  hkSpeichern(neu, "✓ " + hkText(HK.folge) + " → " + hkAkt(HK.aktion).name);
+  const neu = hkKombis().filter(k => k.aktion !== HK.aktion && hkSchluessel(k.tasten, k.halten) !== hkSchluessel(HK.folge, HK.halten));
+  const e = { tasten: HK.folge.slice(), aktion: HK.aktion };
+  if (HK.halten) e.halten = HK.halten;
+  neu.push(e);
+  hkSpeichern(neu, "✓ " + hkText(HK.folge, HK.halten) + " → " + hkAkt(HK.aktion).name);
 };
 $("#hk-weg").onclick = () => hkSpeichern(hkKombis().filter(k => k.aktion !== HK.aktion), "Belegung gelöscht – es gilt wieder der Standard");
 $("#hk-undo").onclick = () => { const v = HK.vorher; if (v) { hkSpeichern(v, "↶ wie vorher"); $("#hk-undo").hidden = true; } };

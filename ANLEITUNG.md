@@ -73,6 +73,17 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 8.3 – Hotkeys: Taste halten statt antippen
+
+- In der Zentrale unter **Tasten** gibt es beim Belegen jetzt die Zeile **„Auslösen – die letzte Taste …“**: *antippen* (wie bisher) oder *0,5 / 1 / 1,5 / 2 / 3 / 5 s halten*.
+- Mit Halten löst der Hotkey erst aus, wenn die letzte Taste so lange gedrückt bleibt. Lässt du früher los, tut die Taste das Übliche (ihre normale Funktion oder die Antipp-Belegung derselben Tasten).
+- So passen auf dieselben Tasten zwei Funktionen, z. B. im DJ-Pult **ALT + METRONOM antippen = Sync Deck A**, **ALT + METRONOM 1 s halten = Sync Deck B**.
+- Gilt für Mischpult und DJ-Pult (DJ-Pult: ab dem nächsten Start). Tekk-Maschine und Barden Beats bekommen es mit ihrem nächsten Update; bis dahin ist die Auswahl dort ausgegraut.
+- Am Gerät (☰ → Hotkeys) steht die Haltezeit mit dabei („ALT + METRONOM 1 s halten“). Neu belegen am Gerät macht eine normale (Antipp-)Belegung; die Haltezeit stellst du in der Zentrale ein.
+- Drehregler-Funktionen haben kein Halten.
+
+---
+
 ## Neu in Version 8.2 – Mischpult hängt nicht mehr fest, Stresstest sagt warum
 
 - Das Mischpult wartet nie mehr auf langsame Dinge (USB-Stick, Speichern auf die Karte, Strom-Messung, Dienste): das läuft im Hintergrund, solange steht „…“.

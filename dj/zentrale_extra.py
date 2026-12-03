@@ -63,7 +63,9 @@ def tasten_stand():
     for p, name in k.PROGRAMME.items():
         progs[p] = {"name": name, "katalog": k.katalog(p), "kombis": k.laden(p), "standard": k.STANDARD.get(p, {})}
     return {"programme": progs, "layout": tb.LAYOUT, "anzeige": tb.ANZEIGE, "fest": list(k.FEST), "ebene": list(k.EBENE),
-            "symbol": k.SYMBOL, "max": k.MAX_TASTEN}
+            "symbol": k.SYMBOL, "max": k.MAX_TASTEN,
+            "halten_programme": list(getattr(k, "HALTEN_PROGRAMME", ())),
+            "halten_zeiten": [0.5, 1.0, 1.5, 2.0, 3.0, 5.0]}
 
 
 def tasten_speichern(programm, liste):

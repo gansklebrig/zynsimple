@@ -1720,8 +1720,8 @@ class zynsimple_screen(zynthian_gui_base):
         std = km.STANDARD.get(h["programm"], {})
         for j, a_ in enumerate(liste[h["seite"] * pro:(h["seite"] + 1) * pro]):
             xx, yy = x0 + (j % 2) * cw, 96 + (j // 2) * rh
-            bel = km.belegung(h["programm"], a_["id"])
-            sub = ("⌨ " + km.beschreiben(bel[0])) if bel else (("Standard: " + std[a_["id"]]) if a_["id"] in std
+            bel = km.belegung_text(h["programm"], a_["id"])
+            sub = ("⌨ " + bel) if bel else (("Standard: " + std[a_["id"]]) if a_["id"] in std
                                                              else "frei – antippen zum Belegen")
             sub += {"halten": " · solange gedrückt", "drehen": " · Tasten + Regler"}.get(a_["art"], "")
             self._tbtn(xx + 3, yy + 2, xx + cw - 3, yy + rh - 2, a_["name"], "h_aktion", a_["id"], sub=sub,

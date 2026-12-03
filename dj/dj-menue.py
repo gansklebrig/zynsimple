@@ -738,9 +738,9 @@ class Menue:
         std = kombis.STANDARD.get("dj", {})
         for j, a_ in enumerate(teil):
             xx, yy = x0 + (j % 2) * cw, 50 + (j // 2) * rh
-            bel = kombis.belegung("dj", a_["id"])
+            bel = kombis.belegung_text("dj", a_["id"])
             if bel:
-                sub = "⌨ " + kombis.beschreiben(bel[0])
+                sub = "⌨ " + bel
             elif a_["id"] in std:
                 sub = "Standard: " + std[a_["id"]]
             else:
