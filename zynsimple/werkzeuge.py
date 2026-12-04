@@ -2,7 +2,7 @@
 """
 ZynSimple – Werkzeuge: Auto-Gain, Stimmgerät, Looper
 
-Die Werkzeug-Seiten einer Spur (öffnen, zeichnen, antippen); die Messungen selbst laufen in perform/extras.
+Die Werkzeug-Seiten einer Spur (öffnen, zeichnen, antippen); die Messungen selbst stecken in helfer.py.
 
 Baustein der Mischpult-Oberfläche: zynsimple_screen (screen.py) erbt WerkzeugBaustein; die Methoden laufen im
 Tk-Hauptfaden mit self = der Oberfläche und dürfen nicht blockieren.
