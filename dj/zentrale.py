@@ -225,7 +225,7 @@ def status():
     m = modus()
     d = {"version": version(), "modus": m, "zeit": int(time.time()), "geraet": geraet(), "auftritt": os.path.exists(AUFTRITT)}
     # läuft der Dauertest? (für das Band oben auf jeder Seite – im Hintergrund gefragt, systemctl kann hängen)
-    d["dauertest"] = _frisch("dauertest", _dauertest_kurz, alter=5.0, warten=0.3, sonst=None)
+    d["dauertest"] = _frisch("dauertest", _dauertest_kurz, alter=5.0, warten=0, sonst=None)
     try:
         d["platte"] = speicher.platte()
     except Exception:
