@@ -151,6 +151,12 @@ import kombis  # noqa: E402
 import tastenbelegung  # noqa: E402
 kombis.LERNEN = os.path.join(T, "lernen")
 tastenbelegung.DATEI = os.path.join(T, "tasten.json")
+import bluetooth_verwalter as btv  # noqa: E402   🎧 Bluetooth: nie das echte bluetoothctl/apt – Attrappe statt bluetooth.py
+from bt_attrappe import BtAttrappe  # noqa: E402
+BT = BtAttrappe(eingerichtet=False)
+btv.befehl_ausfuehren = BT
+btv.DAUERTEST = os.path.join(T, "dauertest")
+btv.AUFTRITT = os.path.join(T, "auftritt")
 menue = m.Menue()
 bilder = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "bilder" else None
 
@@ -377,6 +383,75 @@ bild("wlan-verbunden")
 pruef("Liste zeigt „verbunden“", "verbunden" in menue.cv.svg())
 menue.ausloesen("wlan-zurueck")
 pruef("WLAN → Zurück → Startseite", menue.seite == "start")
+menue.t0 = time.monotonic()
+
+# --- ☰ → SYSTEM → 🎧 Bluetooth: Stand, Suchen, Verbinden, Vergessen (zweimal), Einrichten – alles im Hintergrund
+def bt_warten():
+    v_ = menue.bt_v()
+    for _ in range(300):
+        if not v_.beschaeftigt():
+            return
+        time.sleep(0.01)
+
+
+menue.seite = "start"
+menue.zeichnen()
+bild("start-mit-bluetooth")
+pruef("Startseite: Kachel „🎧 Bluetooth“ unter SYSTEM", any(k == "bluetooth" for *_, k in menue.hits) and im_bild())
+open(btv.DAUERTEST, "w").close()
+menue.ausloesen("bluetooth")
+pruef("Dauertest: Bluetooth-Seite öffnet nicht", menue.seite == "start")
+os.remove(btv.DAUERTEST)
+BT.langsam = 0.3
+t0 = time.monotonic()
+menue.ausloesen("bluetooth")
+pruef("Bluetooth: Seite offen, wartet nicht auf den Stand", menue.seite == "bluetooth" and time.monotonic() - t0 < 0.2)
+bt_warten()
+menue.bt_takt()
+bild("bluetooth-start")
+svg = menue.cv.svg()
+pruef("Bluetooth: Stand oben, „noch nicht eingerichtet“, Knöpfe da", "noch nicht eingerichtet" in svg and "Geräte suchen" in svg
+      and "Bluetooth-Ton einrichten" in svg and "Musik auch über Bluetooth" in svg and im_bild())
+pruef("Bluetooth: Geräteliste mit gekoppeltem Gerät + „✕ vergessen“", any(k.startswith("bt-g:") for *_, k in menue.hits)
+      and any(k.startswith("bt-v:") for *_, k in menue.hits))
+open(btv.AUFTRITT, "w").close()
+menue.ausloesen("bt-k:einrichten")
+pruef("Auftritts-Modus: einrichten startet nicht, Meldung", not menue.bt_v().arbeit and "Auftritts-Modus" in menue.cv.svg())
+os.remove(btv.AUFTRITT)
+menue.ausloesen("bt-k:einrichten")
+pruef("einrichten: läuft im Hintergrund, Seite zeigt es", menue.bt_v().arbeit == "richtet ein" and "richtet" in menue.cv.svg())
+bt_warten()
+menue.bt_takt()
+pruef("eingerichtet: ⚙-Knopf weg", "bt-k:einrichten" not in [k for *_, k in menue.hits])
+t0 = time.monotonic()
+menue.ausloesen("bt-k:suchen")
+pruef("suchen: kehrt sofort zurück, „sucht …“", time.monotonic() - t0 < 0.2 and "sucht" in menue.cv.svg())
+bt_warten()
+menue.bt_takt()
+bild("bluetooth-geraete")
+pruef("suchen: Geräte da, Seite blättert (▲ ▼)", len(menue.bt_v().geraete()) == 6 and any(k == "bt-seite:1" for *_, k in menue.hits) and im_bild())
+i = next(i for i, g in enumerate(menue.bt_v().geraete()) if g["name"] == "Anlage Wohnzimmer")
+menue.ausloesen(f"bt-g:{i}")
+pruef("Gerät antippen: „verbindet mit …“", "verbindet mit „Anlage Wohnzimmer“" in menue.cv.svg())
+bt_warten()
+menue.bt_takt()
+bild("bluetooth-verbunden")
+pruef("verbunden: Stand grün, Knopf ■ Trennen", "Gerät „Anlage Wohnzimmer“ · verbunden" in menue.cv.svg() and "■ Trennen" in menue.cv.svg())
+i = next(i for i, g in enumerate(menue.bt_v().geraete()) if g["name"] == "Anlage Wohnzimmer")
+menue.ausloesen(f"bt-v:{i}")
+pruef("✕ vergessen einmal: nur „Nochmal tippen = vergessen“", "Nochmal tippen = vergessen" in menue.cv.svg() and not menue.bt_v().arbeit)
+menue.ausloesen(f"bt-v:{i}")
+bt_warten()
+menue.bt_takt()
+pruef("✕ vergessen zweimal: Gerät weg, Musik aus", BT.ziel == "" and not BT.an and "AA:BB:CC:00:00:01" not in BT.geraete)
+pruef("Mixxx und Befehle unberührt", not gesendet and not befohlen)
+BT.langsam = 0.0
+# Tasten wie vom DJ-Helfer: Regler wählt, SEL tippt, BACK zurück
+menue.sock = type("S", (), {"recv": staticmethod(lambda n, q=[b"BACK", b"DREH:1"]: q.pop() if q else (_ for _ in ()).throw(BlockingIOError())),
+                            "close": lambda self_: None})()
+menue.tasten()
+menue.sock = None
+pruef("BACK: von Bluetooth zurück zur Startseite", menue.seite == "start")
 menue.t0 = time.monotonic()
 
 # --- Zufällige Bedienung: nichts darf abstürzen, Fokus und Treffer bleiben im Bild

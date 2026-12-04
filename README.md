@@ -13,6 +13,7 @@ Einfache Mischer-Ansicht für den **Zynthian** (V5, ZynthianOS Oram & Vangelis) 
 - DJ + Instrumente: Mixxx als Kanal im Mischer, Instrumente und Looper laufen daneben; gemeinsamer Takt (auch mit der TR-8S als Taktgeber)
 - Looper im Takt (1/2/4 Takte, mehrere Loops), Auftritts-Stand, Startmodus, Strom-Warnung, Musik am Handy suchen und laden
 - Bard Hero: Rhythmusspiel mit der Keytar – 13 eigene Lieder, zu zweit, Mikrofon, Beamer
+- Musik zusätzlich über Bluetooth (Lautsprecher, Anlage) – am Gerät unter 🎧 Bluetooth (Mischpult: Einstellungen → System, DJ-Pult: ☰ → SYSTEM) und in der Zentrale
 - Updates mit einem Tipp – direkt von hier
 
 ## Installieren (per SSH auf dem Zynthian, mit Internet)

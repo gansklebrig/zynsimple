@@ -8,7 +8,7 @@ Oben steht, was gerade los ist (USB-Stick, Anzahl Titel, Mixxx-Version), darunte
 Bedienung auch mit den Zynthian-Tasten: Drehregler/Pfeile wählen, SEL oder Regler drücken löst aus, BACK geht zurück.
   Musik:     Auflegen · USB-Stick neu einlesen · Musik übernehmen
   Wechseln:  Zum Mischpult · So geht's
-  System:    📶 WLAN · Updates · Neu starten · Ausschalten (WLAN: dj/wlan_dj.py – Mixxx spielt dabei weiter)
+  System:    📶 WLAN · 🎧 Bluetooth (dj/bluetooth_dj.py) · Updates · Neu starten · Ausschalten (WLAN: dj/wlan_dj.py – Mixxx spielt dabei weiter)
 Farben: Gold, Glut, Rot, Grün – kein Blau.
 """
 import json
@@ -26,6 +26,7 @@ import kombis  # noqa: E402
 import dj_einstellungen as dje  # noqa: E402
 import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 import wlan_dj  # noqa: E402   ☰ → SYSTEM → 📶 WLAN (Liste, Bildschirm-Tastatur)
+import bluetooth_dj  # noqa: E402   ☰ → SYSTEM → 🎧 Bluetooth (Musik zusätzlich an Lautsprecher/Anlage)
 
 BEFEHL = "/usr/local/bin/zynsimple-dj"
 IMRES = "/usr/local/bin/imres-modus"
@@ -248,7 +249,7 @@ def mixxx_version():
         os.path.join(DATEN, ".mixxx26-aus")) else "2.4"
 
 
-class Menue(wlan_dj.WlanSeite):
+class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
     def __init__(self, grund=""):
         self.root = tkinter.Tk()
         self.root.overrideredirect(True)
@@ -462,7 +463,8 @@ class Menue(wlan_dj.WlanSeite):
 
     def zeit(self):
         sucht = self.seite == "doppelte" and (dup_stand() or {}).get("laeuft")
-        if time.monotonic() - self.t0 > SCHLIESSEN_NACH and not self.import_laeuft and not sucht and not self.wlan_beschaeftigt():
+        if time.monotonic() - self.t0 > SCHLIESSEN_NACH and not self.import_laeuft and not sucht and not self.wlan_beschaeftigt() \
+                and not self.bt_beschaeftigt():
             self.schliessen()
             return
         if self.import_laeuft or sucht or getattr(self, "dup_lief", False):
@@ -541,6 +543,8 @@ class Menue(wlan_dj.WlanSeite):
             return self.zeichnen_wlan()
         if self.seite == "wlanpw":
             return self.zeichnen_wlanpw()
+        if self.seite == "bluetooth":
+            return self.zeichnen_bluetooth()
         # Kopf mit Status
         cv.create_text(18, 24, anchor="w", text="♪ DJ-Pult", font=(SCHRIFT, 18, "bold"), fill=GOLD)
         n = anzahl_titel()
@@ -600,6 +604,7 @@ class Menue(wlan_dj.WlanSeite):
                          "Eingang 1+2 im Mix" if handpan_an() else "einschalten, wenn sie dran ist",
                          GRUEN if handpan_an() else None, False),
                         ("wlan", "📶  WLAN", self.wlan_kurz(), GOLD, False),
+                        ("bluetooth", "🎧  Bluetooth", self.bt_kurz(), GOLD, False),
                         ("hotkeys", "⌨  Hotkeys", "eigene Tasten-Kombinationen", GOLD, False),
                         ("neustart", "↻  Neu starten", "speichert vorher", None, False),
                         ("aus", "⏻  Ausschalten", "speichert vorher", ROT, False)]),
@@ -1213,6 +1218,8 @@ class Menue(wlan_dj.WlanSeite):
 
     def ausloesen(self, key):
         if self.wlan_ausloesen(key):
+            return
+        if self.bt_ausloesen(key):
             return
         if key == "auflegen":
             self.schliessen()

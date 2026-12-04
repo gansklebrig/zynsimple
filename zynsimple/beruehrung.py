@@ -85,6 +85,8 @@ class BeruehrungBaustein:
             return self.wlan_press(ev)
         if self.mode == "wlanpw":
             return self.wlanpw_press(ev)
+        if self.mode == "bluetooth":
+            return self.bluetooth_press(ev)
         if self.mode == "tasten":
             return self.tasten_press(ev)
         if self.mode in ("hotkeys", "hklernen"):

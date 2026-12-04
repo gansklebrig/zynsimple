@@ -48,7 +48,7 @@ class EinstellungenBaustein:
     def tick_settings(self):
         try:
             from . import updater
-            sig = repr(updater.status) + f"|{hintergrund.stand_nr()}|{self._wlan_nr()}"     # neue Messwerte aus dem Hintergrund
+            sig = repr(updater.status) + f"|{hintergrund.stand_nr()}|{self._wlan_nr()}|{self._bt_nr()}"     # neue Messwerte aus dem Hintergrund
         except Exception:
             sig = None
         if sig != getattr(self, "set_sig", None):
@@ -66,7 +66,7 @@ class EinstellungenBaustein:
                            ("set", "dj_analyse", "♯"), ("set", "dj_auto_rec", "●"), ("act", "s_djhandy", "⌕")]),
         ("anzeige", "Anzeige", [("set", "idle_seconds", "◐"), ("act", "s_theme", "◑"), ("set", "splash", "✦"),
                                 ("set", "boot_gans", "🪿")]),
-        ("system", "System", [("act", "s_wlan", "📶"), ("act", "s_imres", "♫"), ("act", "s_bardhero", "🎸"), ("set", "update_kanal", "⟳"), ("act", "s_vorher", "↶"), ("act", "s_sichern", "⇩"),
+        ("system", "System", [("act", "s_wlan", "📶"), ("act", "s_bluetooth", "🎧"), ("act", "s_imres", "♫"), ("act", "s_bardhero", "🎸"), ("set", "update_kanal", "⟳"), ("act", "s_vorher", "↶"), ("act", "s_sichern", "⇩"),
                               ("act", "s_zurueck", "⇧"), ("act", "s_handy", "▤"), ("act", "s_strom", "⚡"), ("act", "s_dauertest", "∞")]),
         ("mehr", "Erweitert", [("set", "autosave", "↺"), ("act", "s_save", "✓"), ("set", "haenger_neustart", "⟲"), ("set", "haenger_auftritt_s", "🎤"), ("set", "master_limiter", "▣"),
                                ("set", "xy_spring", "✥"), ("set", "synth_midi_chan", "♪"), ("set", "strip_min_width", "▥"),
@@ -102,6 +102,9 @@ class EinstellungenBaustein:
                     getattr(self, "imres_installed", False), False)
         if art == "s_wlan":
             return ("WLAN", self._wlan_kurz() + " · Netz wechseln, Passwort – der Ton läuft weiter", "Öffnen", True, False)
+        if art == "s_bluetooth":
+            return ("Bluetooth", self._bt_kurz() + " · Musik zusätzlich an Lautsprecher/Anlage – der Ton läuft weiter",
+                    "Öffnen", True, False)
         if art == "s_handy":
             a = getattr(self, "set_addr", {}) or {}
             url = (a.get("url") or a.get("name") or "–") + ("  · mit PIN" if a.get("pin") else "")
@@ -290,7 +293,7 @@ class EinstellungenBaustein:
         try:
             from . import updater
             us = dict(updater.status)
-            self.set_sig = repr(updater.status) + f"|{hintergrund.stand_nr()}|{self._wlan_nr()}"
+            self.set_sig = repr(updater.status) + f"|{hintergrund.stand_nr()}|{self._wlan_nr()}|{self._bt_nr()}"
         except Exception:
             us = {}
         now = time.monotonic()
@@ -511,6 +514,8 @@ class EinstellungenBaustein:
                 pass
             elif art == "s_wlan":
                 return self.open_wlan()
+            elif art == "s_bluetooth":
+                return self.open_bluetooth()
             elif art == "s_keytar":
                 return self.open_lernen()
             elif art == "s_handpan":

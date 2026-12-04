@@ -354,7 +354,7 @@ def dienst():
         if soll and proz is None and start_fehler < 6:
             prog, art = bruecken_programm()
             if prog is None:
-                meldung = "Bluetooth-Ton ist noch nicht eingerichtet (Zentrale → Bluetooth → Einrichten)"
+                meldung = "Bluetooth-Ton ist noch nicht eingerichtet (Einstellungen → System → 🎧 Bluetooth oder Zentrale → Einrichten)"
             else:
                 geraet = f"bluealsa:DEV={ziel},PROFILE=a2dp"
                 if art == "zita":

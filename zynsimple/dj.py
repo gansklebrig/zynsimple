@@ -262,6 +262,12 @@ def wlan_modul():
     return _dj_modul("wlan")
 
 
+def bluetooth_verwalter_modul():
+    """dj/bluetooth_verwalter.py – 🎧 Bluetooth: Verwalter (Hintergrund-Faden, ruft bluetooth.py als eigenen Prozess),
+    gemeinsam mit dem DJ-Pult-Menü."""
+    return _dj_modul("bluetooth_verwalter")
+
+
 def bildtastatur_modul():
     """dj/bildtastatur.py – Bildschirm-Tastatur (QWERTZ) fürs WLAN-Passwort, gemeinsam mit dem DJ-Pult."""
     wlan_modul()

@@ -38,13 +38,14 @@ from .tastenseiten import TastenSeitenBaustein
 from .hilfe import HilfeBaustein
 from .ruhebild import RuhebildBaustein
 from .wlan_seite import WlanBaustein
+from .bluetooth_seite import BluetoothBaustein
 
 log = logging.getLogger("zynsimple")
 
 
 class zynsimple_screen(TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaustein, EinstellungenBaustein,
                        SpurenBaustein, EffekteBaustein, MehrBaustein, BeruehrungBaustein, MischerBaustein,
-                       WerkzeugBaustein, HilfeBaustein, TastenSeitenBaustein, StickBaustein, PlaylistBaustein, WlanBaustein,
+                       WerkzeugBaustein, HilfeBaustein, TastenSeitenBaustein, StickBaustein, PlaylistBaustein, WlanBaustein, BluetoothBaustein,
                        FokusBaustein, ZeichenBaustein, zynthian_gui_base):
     """Die Mischpult-Oberfläche. Hier: Aufbau, Lebenszyklus und der Takt (tick); alles Weitere erben die Bausteine."""
 
@@ -216,6 +217,8 @@ class zynsimple_screen(TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaust
             self.draw_wlan()
         elif self.mode == "wlanpw":
             self.draw_wlanpw()
+        elif self.mode == "bluetooth":
+            self.draw_bluetooth()
         elif self.mode == "tasten":
             self.draw_tasten()
         elif self.mode == "hotkeys":
@@ -371,6 +374,10 @@ class zynsimple_screen(TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaust
                 self.edit_tick += 1
                 if self.edit_tick % 4 == 1:
                     self.tick_wlan()
+            elif self.mode == "bluetooth":
+                self.edit_tick += 1
+                if self.edit_tick % 4 == 1:
+                    self.tick_bluetooth()
             elif self.mode == "playlists":
                 if getattr(self, "pl", {}).get("neu"):
                     self.pl["neu"] = False

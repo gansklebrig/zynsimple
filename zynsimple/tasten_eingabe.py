@@ -666,6 +666,8 @@ class TastenEingabeBaustein:
             self.wlanpw_taste("zurueck")
         elif self.mode == "wlan":
             self.wlan_zurueck()
+        elif self.mode == "bluetooth":
+            self.bluetooth_zurueck()
         elif self.mode == "hklernen":
             self._hk_ende()
             self.mode = "hotkeys"

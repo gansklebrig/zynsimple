@@ -305,13 +305,13 @@ class WlanBaustein:
     # Tastenlicht (aus paint_leds)
     # ------------------------------------------------------------------
     def _wlan_leds(self, ws, col):
-        """In beiden WLAN-Ansichten leuchten nur die Tasten, die dort etwas tun."""
+        """In den WLAN-Ansichten (und 🎧 Bluetooth) leuchten nur die Tasten, die dort etwas tun."""
         for i in range(min(20, ws.num_leds)):
             ws.wsleds[i] = col(0, 0, 0)
         gold, matt = col(150, 100, 20), col(40, 26, 4)
         for k in ("UP", "DOWN", "LEFT", "RIGHT"):
             ws.wsleds[self._led(k)] = gold
-        ws.wsleds[13] = col(0, 140, 40) if self.mode == "wlan" else col(120, 110, 90)   # SEL: antippen
+        ws.wsleds[13] = col(0, 140, 40) if self.mode != "wlanpw" else col(120, 110, 90)   # SEL: antippen
         ws.wsleds[15] = col(160, 10, 10)                                                 # BACK: zurück
         ws.wsleds[self._led("STOP")] = col(90, 0, 10)                                    # Panik wirkt überall
         for n in (0, 1, 2):                                                              # MENU, MIXER, CTRL

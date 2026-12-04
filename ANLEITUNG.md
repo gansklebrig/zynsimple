@@ -73,6 +73,24 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.1 – Bluetooth am Gerät
+
+- **Mischpult:** Einstellungen → System → **🎧 Bluetooth** (gleich unter 📶 WLAN). **DJ-Pult:** ☰ → SYSTEM → **🎧 Bluetooth**
+  (neben 📶 WLAN). Beide Seiten sehen gleich aus und laufen über dem Ton – Mischpult, Effekte und Mixxx spielen weiter.
+- **Oben der Stand:** welches Gerät, verbunden ja/nein, „Musik über Bluetooth“ an/aus – und rot „noch nicht eingerichtet“,
+  solange die Pakete fehlen.
+- **Knöpfe:** „🔍 Geräte suchen“ (etwa 10 s; das Gerät vorher in den Kopplungs-Modus bringen) · „▶ Musik auch über
+  Bluetooth“ bzw. „■ Trennen“ · „⚙ Bluetooth-Ton einrichten“ (nur solange nicht eingerichtet; einmalig, braucht Internet,
+  dauert einige Minuten).
+- **Geräteliste:** Gerät antippen = koppeln und verbinden (bis zu einer Minute, oben steht „verbindet mit …“). Rechts neben
+  gekoppelten Geräten „✕ vergessen“ – **nochmal tippen = vergessen** (springt nach 4 s zurück), keine Rückfrage.
+- **Bedienung:** Drehregler/Pfeile wählen, SEL oder Regler drücken tippt, BACK zurück; Touch geht überall. Tastenlicht wie in
+  jeder Liste: Pfeile gold, SEL grün, BACK rot, STOP bleibt Panik.
+- **Nie warten:** Suchen, Verbinden und Einrichten laufen im Hintergrund (eigener Prozess `dj/bluetooth.py` mit Zeitgrenze,
+  gemeinsamer Verwalter `dj/bluetooth_verwalter.py`); die Oberfläche bleibt bedienbar, auch wenn Bluetooth hängt.
+- **Sperren:** Während eines Dauertests öffnet die Seite nicht und ändert nichts. Im Auftritts-Modus wird nichts
+  installiert („einrichten“ sagt dann, warum nicht) – Verbinden und Trennen gehen weiter.
+
 ## Neu in Version 10.0 – Musik auch über Bluetooth
 
 - **Zentrale → 🎧 Bluetooth:** Lautsprecher oder Anlage in den Kopplungs-Modus bringen, „Geräte suchen“, Gerät antippen –
@@ -83,7 +101,7 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
   andere Pakete entfernt, bricht es lieber ab.
 - **Verzögerung:** Bluetooth hinkt etwa 0,2 s hinterher – zum Hören und für die Anlage gut, zum Live-Spielen über den
   Bluetooth-Lautsprecher besser den Kabelausgang nehmen.
-- Am Gerät kommt „Bluetooth“ ins Menü jedes Programms (folgt in den nächsten Updates der Programme).
+- Am Gerät: Mischpult und DJ-Pult ab 10.1 (siehe oben); die anderen Programme folgen in ihren Updates.
 - Per SSH: `python3 /zynthian/zynthian-my-data/zynsimple/dj/bluetooth.py stand | suchen | verbinden MAC | trennen`.
 
 ## Neu in Version 9.9 – Belegungen speichern, Änderungen im Dauertest bleiben

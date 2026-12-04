@@ -307,6 +307,12 @@ _wl.lan.SYS_NET = os.path.join(tempfile.mkdtemp(), "net")      # LAN nachgebaut:
 for _n, _w in (("type", "1"), ("carrier", "1"), ("speed", "100"), ("ip4", "10.0.0.9")):
     os.makedirs(os.path.join(_wl.lan.SYS_NET, "eth0"), exist_ok=True)
     open(os.path.join(_wl.lan.SYS_NET, "eth0", _n), "w").write(_w + "\n")
+# 🎧 Bluetooth: Attrappe statt bluetooth.py (nie das echte bluetoothctl oder apt), Befehle dauern kurz
+from bt_attrappe import BtAttrappe  # noqa: E402
+_btv = dj_.bluetooth_verwalter_modul()
+BT = BtAttrappe(eingerichtet=False, langsam=0.01)
+_btv.befehl_ausfuehren = BT
+_btv.DAUERTEST = os.path.join(tempfile.mkdtemp(), "dauertest.laeuft")
 _tb = dj_.tasten_modul()
 _tb.DATEI = os.path.join(tempfile.mkdtemp(), "tasten.json")   # nie die echte Datei anfassen
 o.data = Bridge().snapshot()
@@ -406,7 +412,7 @@ def schritt():
         # direkt in einen Modus springen (damit alle Seiten oft genug drankommen)
         ziel = random.choice(["track", "newtrack", "settings", "tool_autogain", "tool_tuner", "tool_looper", "xy", "fxview",
                               "help", "more", "tasten", "hotkeys", "hklernen", "editor", "lernen", "geraetneu", "speicher", "speicher_musik",
-                              "playlists", "wlan", "wlanpw"])
+                              "playlists", "wlan", "wlanpw", "bluetooth"])
         VERLAUF.append(("springe", ziel))
         if ziel == "track": o.open_track(1)
         elif ziel == "newtrack": o.open_newtrack()
@@ -427,6 +433,7 @@ def schritt():
         elif ziel == "speicher": speicher_fuellen(); o.open_speicher()
         elif ziel == "playlists": o.open_playlists()
         elif ziel == "wlan": o.open_wlan()
+        elif ziel == "bluetooth": o.open_bluetooth()
         elif ziel == "wlanpw": o.open_wlan(suchen=False); o.open_wlanpw({"ssid": "Proberaum", "sicherheit": "WPA2"})
         elif ziel == "speicher_musik": o.open_stick(None, bereich=random.choice(["musik", "aufnahmen"]))
 
@@ -812,6 +819,93 @@ try:
     o.mode, o.sig = "mix", None
 except Exception:
     FEHLER.setdefault("WLAN: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+
+# 🎧 Bluetooth: Einstellungen → System → Bluetooth → suchen → Gerät per Regler/SEL verbinden → ✕ zweimal = vergessen;
+# nichts wartet (Befehle im Hintergrund), Tastenlicht wie in Listen, Dauertest sperrt, BACK führt in die Einstellungen
+try:
+    def _bt_warten():
+        for _ in range(300):
+            if not o._bt_v().beschaeftigt():
+                break
+            time.sleep(0.01)
+        o.tick_bluetooth()
+        o.draw_bluetooth()
+
+    def _bt_tipp(art, extra=None):
+        _h = next(h for h in o.trk_hits if h[4] == art and (extra is None or h[5] == extra))
+        o.bluetooth_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
+
+    o.mode, o.sig = "mix", None
+    _bt_warten()
+    BT.langsam = 0.3
+    o.set_page = "system"
+    o.open_settings()
+    if not any(h[4] == "s_bluetooth" for h in o.trk_hits):
+        raise AssertionError("Einstellungen → System: keine Zeile „🎧 Bluetooth“")
+    import zynsimple.dauertest as _zdt
+    _dt_alt = _zdt.MARKE
+    _zdt.MARKE = _btv.DAUERTEST                        # Dauertest läuft (Marke frisch) – nie die echte unter /run
+    open(_btv.DAUERTEST, "w").close()
+    o.open_bluetooth()
+    if o.mode != "settings":
+        raise AssertionError(f"Dauertest: Bluetooth-Seite öffnet trotzdem ({o.mode})")
+    os.remove(_btv.DAUERTEST)
+    _zdt.MARKE = _dt_alt
+    _h = next(h for h in o.trk_hits if h[4] == "s_bluetooth")
+    _t0 = time.monotonic()
+    o.settings_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
+    if o.mode != "bluetooth" or time.monotonic() - _t0 > 0.2:
+        raise AssertionError(f"Bluetooth-Zeile öffnet die Seite nicht sofort ({o.mode}, {time.monotonic() - _t0:.2f} s)")
+    _bt_warten()
+    _svg = o.canvas.svg()
+    if "noch nicht eingerichtet" not in _svg or "Bluetooth-Ton einrichten" not in _svg or "Geräte suchen" not in _svg:
+        raise AssertionError("Bluetooth-Seite: Stand oder Knöpfe fehlen")
+    _t0 = time.monotonic()
+    _bt_tipp("b_knopf", "suchen")
+    if time.monotonic() - _t0 > 0.2 or "sucht" not in o.canvas.svg():
+        raise AssertionError("Geräte suchen: Oberfläche wartet oder zeigt nicht „sucht …“")
+    _bt_warten()
+    _i = next(i for i, g in enumerate(o._bt_v().geraete()) if g["name"] == "Boombox")
+    # per Regler zum Gerät, SEL tippt
+    o.fokus_aktiv, o.fokus_i = False, 0
+    o.zynpot_cb(0, 1)
+    _ziel = next(h for h in o.trk_hits if h[4] == "b_geraet" and h[5] == _i)
+    for _ in range(40):
+        _z = o._fokus_ziele()[o.fokus_i]
+        if tuple(_z) == tuple(_ziel[:4]):
+            break
+        o.zynpot_cb(0, 1)
+    else:
+        raise AssertionError("Regler erreicht das Gerät „Boombox“ nicht")
+    o.switch_select("S")
+    if o._bt_v().arbeit != "verbindet":
+        raise AssertionError(f"SEL auf dem Gerät verbindet nicht ({o._bt_v().arbeit!r})")
+    _bt_warten()
+    if not (BT.an and BT.ziel == "AA:BB:CC:00:00:02") or "■ Trennen" not in o.canvas.svg():
+        raise AssertionError("Verbinden per Regler/SEL klappt nicht")
+    if os.environ.get("ZS_FUZZ_BILDER"):
+        open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "mischpult-bluetooth.svg"), "w").write(o.canvas.svg())
+    _ws = type("WS", (), {"wsleds": [9] * 20, "num_leds": 20, "create_color": staticmethod(lambda r, g, b: (r, g, b))})()
+    o.paint_leds(_ws)
+    if _ws.wsleds[13] != (0, 140, 40) or _ws.wsleds[15] != (160, 10, 10) or _ws.wsleds[o._led("F1")] != (0, 0, 0) \
+            or any(c[2] > c[0] and c[2] > c[1] for c in _ws.wsleds):          # nie Blau
+        raise AssertionError(f"Tastenlicht auf der Bluetooth-Seite falsch: {_ws.wsleds}")
+    _i = next(i for i, g in enumerate(o._bt_v().geraete()) if g["name"] == "Boombox")
+    _bt_tipp("b_vergessen", _i)
+    if "Nochmal tippen = vergessen" not in o.canvas.svg() or o._bt_v().arbeit:
+        raise AssertionError("✕ vergessen einmal getippt: kein „Nochmal tippen“ oder schon gestartet")
+    _bt_tipp("b_vergessen", _i)
+    _bt_warten()
+    if BT.ziel or "AA:BB:CC:00:00:02" in BT.geraete:
+        raise AssertionError("✕ vergessen zweimal: Gerät noch da")
+    BT.langsam = 0.01
+    o.switch(16, "P"); o.switch(16, "S")              # BACK
+    if o.mode != "settings":
+        raise AssertionError(f"BACK aus Bluetooth führt nicht in die Einstellungen ({o.mode})")
+    print("Bluetooth: suchen → per Regler/SEL verbunden mit „Boombox“ → zweimal vergessen → BACK in die Einstellungen ✓")
+    o.mode, o.sig = "mix", None
+except Exception:
+    FEHLER.setdefault("Bluetooth: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
 
 print("Modi besucht:", dict(MODI))
 print("Hotkeys ausgelöst:", dict(HOTKEYS))
