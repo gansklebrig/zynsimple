@@ -73,6 +73,12 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 9.1 – Titel-Analyse am PC (viel schneller)
+
+- **Am PC analysieren:** Zentrale → Übersicht → Karte „Im Hintergrund“ → „🖥 Am PC analysieren lassen (schneller)“ lädt Zynthian-Stems (dasselbe Programm wie für die Stems); am Windows-PC starten, fertig. Im Fenster gibt es die Karte „Titel analysieren“.
+- Der PC rechnet Tempo, Beatgrid, Tonart und Lautheit auf genau demselben Weg wie der Zynthian, nur viele Titel zugleich. Liegt die Musik auch am PC (Ordner „Musik am PC“ im Fenster wählen), wird nichts übers WLAN geladen – dann etwa 20- bis 50-mal schneller, sonst etwa 2- bis 4-mal.
+- Titel, die der PC gerade rechnet, überspringt der Zynthian. Läuft das DJ-Pult oder ist Auftritts-Modus, werden die Werte vorgemerkt und danach eingetragen. Nur im Heimnetz.
+
 ## Neu in Version 9.0 – Mischpult aufgeräumt, „🔒 Sperre“
 
 - Der Knopf unten rechts im Mischpult heißt jetzt **„🔒 Sperre“** (vorher „Auftritt“): Er sperrt wie bisher alles außer Fader, Mute, Szenen und Panik; lang drücken hebt die Sperre auf. Der 🎤 Auftritts-Modus fürs ganze Gerät ist etwas anderes und bleibt unter ⇄ Apps.
