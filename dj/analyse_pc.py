@@ -359,9 +359,9 @@ def ergebnis(d):
     eintrag = {"tid": int(kennung), "pfad": v["pfad"], "sig": v["sig"], "erg": erg, "rg": rg, "gefragt_rg": bool(v.get("lautheit")),
                "verfahren": verfahren(), "t": int(time.time()), "wer": v.get("wer", "")}
     a = arbeiter()
-    if os.path.exists(a.AUFTRITT) or sicher.mixxx_laeuft():
+    if os.path.exists(a.AUFTRITT) or sicher.mixxx_laeuft() or _dauertest_laeuft():
         _vormerken(kennung, eintrag)
-        return {"vorgemerkt": True, "text": "vorgemerkt – wird eingetragen, sobald das DJ-Pult zu ist"}
+        return {"vorgemerkt": True, "text": "vorgemerkt – wird eingetragen, sobald das DJ-Pult zu ist und kein Dauertest läuft"}
     try:
         r = a.ergebnis_schreiben(eintrag["tid"], v["pfad"], v["sig"], erg, rg, eintrag["gefragt_rg"])
     except sicher.MixxxLaeuft:
@@ -369,6 +369,15 @@ def ergebnis(d):
         return {"vorgemerkt": True, "text": "vorgemerkt – wird eingetragen, sobald das DJ-Pult zu ist"}
     _loesen(kennung)
     return {"geschrieben": r["geschrieben"], "gemerkt": r["gemerkt"]}
+
+
+def _dauertest_laeuft():
+    """Läuft gerade ein Dauertest (Marke jünger als 90 s)? Dann nichts in die Bibliothek schreiben – der Test spielt am
+    Ende seinen Stand zurück; die Ergebnisse warten und kommen danach hinein."""
+    try:
+        return time.time() - os.path.getmtime(os.environ.get("ZS_DT_MARKE", "/run/zynsimple-dauertest.laeuft")) < 90
+    except OSError:
+        return False
 
 
 def _vormerken(kennung, eintrag):
@@ -382,7 +391,7 @@ def einspielen(zeitgrenze=20.0):
     geändert hat (Datei, Verfahren) oder was Mixxx inzwischen selbst analysiert hat, fällt weg. → Zahl der Titel"""
     a = arbeiter()
     datei_ = _ergebnis_datei()
-    if not os.path.exists(datei_) or os.path.exists(a.AUFTRITT) or sicher.mixxx_laeuft():
+    if not os.path.exists(datei_) or os.path.exists(a.AUFTRITT) or sicher.mixxx_laeuft() or _dauertest_laeuft():
         return 0
     ende = time.time() + zeitgrenze
     n = 0

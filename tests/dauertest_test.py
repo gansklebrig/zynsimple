@@ -520,5 +520,30 @@ pruef("Zentrale: Knopf „🌙 Abendprobe Mischpult (30 min)“ auf der Seite St
       "🌙 Abendprobe Mischpult (30 min)" in _html and 'was: "abendprobe"' in _html
       and _html.index("dt-abend") > _html.index('id="s-stabil"'))
 
+# ---- Analyse, die während des Tests dazukam, bleibt beim Zurückspielen ----
+import sqlite3 as _sq3  # noqa: E402
+_db = os.path.join(tempfile.mkdtemp(), "mixxxdb.sqlite")
+_c = _sq3.connect(_db)
+_c.execute("CREATE TABLE library (id INTEGER PRIMARY KEY, rating INTEGER, timesplayed INTEGER, bpm REAL, beats BLOB)")
+_c.execute("CREATE TABLE cues (id INTEGER PRIMARY KEY, track_id INTEGER, type INTEGER, position REAL, length REAL, hotcue INTEGER, label TEXT, color INTEGER)")
+_c.execute("INSERT INTO library VALUES (1, 3, 5, 0, NULL), (2, 1, 0, 128.0, x'0102')")
+_c.commit(); _c.close()
+_alt_db = dt.MIXXX_DB
+dt.MIXXX_DB = _db
+_merk = _db + ".json"
+dt.db_merken(_merk)
+_c = _sq3.connect(_db)
+_c.execute("UPDATE library SET rating = 5, bpm = 140.0, beats = x'0a0b' WHERE id = 1")   # Test ändert Sterne, PC analysiert
+_c.execute("UPDATE library SET bpm = 90.0 WHERE id = 2")                                   # Test verstellt Tempo
+_c.commit(); _c.close()
+dt.db_zurueck(_merk)
+_c = _sq3.connect(_db)
+_r1 = _c.execute("SELECT rating, bpm, beats FROM library WHERE id = 1").fetchone()
+_r2 = _c.execute("SELECT bpm FROM library WHERE id = 2").fetchone()
+_c.close()
+dt.MIXXX_DB = _alt_db
+pruef("neue Analyse während des Tests bleibt, Sterne kommen zurück", _r1 == (3, 140.0, b"\x0a\x0b"))
+pruef("vorher analysierter Titel: Tempo kommt zurück", _r2 == (128.0,))
+
 print("Dauertest-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

@@ -73,6 +73,11 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 9.3 – Analyse am PC und Dauertest vertragen sich
+
+- Läuft ein Dauertest, schreibt die Analyse am PC nichts in die DJ-Bibliothek, sondern merkt die Ergebnisse vor und trägt sie danach ein.
+- Beim Aufräumen nach dem Dauertest bleiben Tempo, Beatgrid und Tonart erhalten, die während des Tests neu dazugekommen sind; nur Sterne, gespielt-Zähler und Hotcues kommen auf den Stand von vorher.
+
 ## Neu in Version 9.2 – WLAN in jedem Programm, Mixxx-Absturz behoben, Updates kommen immer an
 
 - 📶 **WLAN am Gerät, auch mitten im Auftritt:** Mischpult → Einstellungen → System → „WLAN“, DJ-Pult → ☰ → SYSTEM → „📶 WLAN“. Netz antippen: gespeicherte und offene verbinden sofort, sonst öffnet sich eine Tastatur auf dem Bildschirm (Regler/Pfeile wählen die Taste, SEL tippt). Ton und Mixxx laufen weiter. Klappt es nicht, verbindet sich der Zynthian wieder mit dem vorigen Netz und sagt, warum.

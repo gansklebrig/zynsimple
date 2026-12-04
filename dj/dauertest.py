@@ -85,6 +85,7 @@ SICHERN = ["/zynthian/zynthian-my-data/snapshots/last_state.zss",
 # (TEMPO tippen schreibt das Tempo in den Titel), Hotcues (Pads). Diese Spalten werden vorher gemerkt und danach
 # zurückgeschrieben – nur, wenn Mixxx nicht läuft.
 MIXXX_DB = os.environ.get("ZS_DT_MIXXX_DB", "/zynthian/zynthian-my-data/dj/.mixxx/mixxxdb.sqlite")
+ANALYSE_SPALTEN = ("bpm", "beats", "beats_version", "beats_sub_version", "bpm_lock")
 DB_SPALTEN = ("rating", "timesplayed", "last_played_at", "played", "bpm", "beats", "beats_version", "beats_sub_version", "bpm_lock")
 # Damit die Hotkey-Erkennung (dj/kombis.py) mitgeprüft wird, auch wenn noch keine Hotkeys belegt sind: solange der Test
 # läuft, gelten diese harmlosen Test-Hotkeys (die echten werden vorher gesichert und danach zurückgespielt)
@@ -629,6 +630,12 @@ def db_zurueck(quelle):
         jetzt = {r[0]: list(r[1:]) for r in con.execute("SELECT id, " + ", ".join(sp) + " FROM library")}
         for tid, werte in d["titel"].items():
             alt = [base64.b64decode(v) if sp[i] == "beats" and isinstance(v, str) else v for i, v in enumerate(werte)]
+            if int(tid) in jetzt and not any(alt[i] for i, c in enumerate(sp) if c in ANALYSE_SPALTEN):
+                # vor dem Test noch nicht analysiert: eine Analyse, die während des Tests dazukam (Zynthian oder PC),
+                # bleibt – nur Sterne/gespielt-Zähler kommen zurück
+                for i, c in enumerate(sp):
+                    if c in ANALYSE_SPALTEN:
+                        alt[i] = jetzt[int(tid)][i]
             if int(tid) in jetzt and jetzt[int(tid)] != alt:
                 con.execute("UPDATE library SET " + ", ".join(f"{c} = ?" for c in sp) + " WHERE id = ?", alt + [int(tid)])
                 n += 1
