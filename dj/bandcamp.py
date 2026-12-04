@@ -263,7 +263,8 @@ def playlist_titel(pid, bibliothek=()):
             hat = set(geladen.get(str(k["id"]), {}).get("titel") or []) if k["teil"] else set()
             st = "da" if (k["da"] or norm(t["titel"]) in hat) else ("wartet" if k["wartet"] else "fehlt")
         erg.append({"id": t["id"], "titel": t["titel"], "kuenstler": t["kuenstler"], "album": t.get("album", ""), "stand": st,
-                    "gewaehlt": str(t["id"]) in gewaehlt})
+                    "gewaehlt": str(t["id"]) in gewaehlt, "kauf": k["id"] if k else None, "bild": (k or {}).get("bild", ""),
+                    "format": (k or {}).get("format", "") if st == "da" else "", "wartet": (k or {}).get("wartet", "")})
     return {"id": p["id"], "name": p["name"], "titel": erg}
 
 
@@ -607,11 +608,19 @@ def playlists_holen():
         if not marke or not d.get("items"):
             break
         time.sleep(PAUSE_ZWISCHEN)
+    vorher = {str(p.get("id")): p for p in _lesen(PLAYLISTS, {}).get("playlists", [])}
     erg = []
     for n, it in enumerate(liste, 1):
         melden(text=f"Playlists werden geholt … {n} von {len(liste)}")
         seite = it.get("itemUrl") or ""
-        b = _blob(netz.hol(seite), "PlaylistPage") if seite else None
+        try:
+            b = _blob(netz.hol(seite), "PlaylistPage") if seite else None
+        except Abgewiesen:
+            raise
+        except Fehler:
+            if str(it.get("itemId")) not in vorher:
+                raise
+            b = None                                     # eine Seite klemmt: die zuletzt geholte Fassung behalten (unten)
         app = (b or {}).get("appData") or {}
         titel = list(app.get("tracks") or [])
         mehr = [i for i in (app.get("additionalTrackIds") or []) if i not in {t.get("id") for t in titel}]
@@ -625,7 +634,16 @@ def playlists_holen():
                     "titel": [{"id": t.get("id"), "titel": t.get("title") or "", "kuenstler": t.get("artistName") or "",
                                "album_id": (t.get("album") or {}).get("id"), "album": (t.get("album") or {}).get("title") or ""}
                               for t in titel if t.get("id") and t.get("title")]})
+        alt = vorher.get(str(it.get("itemId")))
+        if not erg[-1]["titel"] and alt and alt.get("titel"):
+            erg[-1] = dict(alt, name=erg[-1]["name"])   # Seite kam leer/kaputt: lieber die alte Titelliste als keine
         time.sleep(PAUSE_ZWISCHEN)
+    if not erg and gesamt and vorher:                    # Bandcamp nennt Playlists, gibt aber keine heraus → nichts verlieren
+        alt = _lesen(PLAYLISTS, {})
+        alt.update(hinweis=f"Bandcamp nennt {gesamt} Playlists, gab aber gerade keine heraus – die zuletzt geholten bleiben. "
+                           "„↻ Playlists holen“ später nochmal tippen.", fehler="")
+        _schreiben(PLAYLISTS, alt)
+        return len(alt.get("playlists", []))
     hinweis = "" if erg else ("Bandcamp meldet für dieses Konto keine Playlists. Sie entstehen in der Bandcamp-App und brauchen "
                               "eigene Käufe; sind sie privat, sieht sie nur dein angemeldetes Konto." if not gesamt else
                               f"Bandcamp nennt {gesamt} Playlists, gab aber keine heraus – bitte „Playlists holen“ nochmal tippen.")

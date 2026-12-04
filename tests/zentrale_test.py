@@ -133,7 +133,7 @@ soll("■ Nacht-Analyse beenden" in seite, "Nacht-Analyse: Knopf heißt beim Lau
 
 # ---- Bandcamp und WLAN: Seiten da, ohne Anmeldung bzw. ohne NetworkManager klare Auskunft statt Fehler ----
 z.bc.ORDNER = os.path.join(T, "bc")
-for n_ in ("KONTO", "SAMMLUNG", "AUFTRAEGE", "GELADEN", "STAND", "SPERRE", "TEIL", "PLAYLISTS", "PL_OFFEN"):
+for n_ in ("KONTO", "SAMMLUNG", "AUFTRAEGE", "GELADEN", "STAND", "SPERRE", "TEIL", "PLAYLISTS", "PL_OFFEN", "PL_WAHL"):
     setattr(z.bc, n_, os.path.join(z.bc.ORDNER, os.path.basename(getattr(z.bc, n_))))
 z.bc.MUSIK = M
 b = get("/api/bandcamp?sammlung=1")
@@ -170,7 +170,33 @@ c.execute("DELETE FROM track_locations WHERE id = 9")
 c.commit()
 c.close()
 soll("anmelden" in post("/api/bandcamp", {"was": "playlist", "playlist": 900}).get("fehler", ""), "Bandcamp-Playlist: ohne Anmeldung → Hinweis")
-soll('id="bc-pl-liste"' in seite, "Bandcamp-Playlists: Karte in der Seite")
+# Filter „♫ Playlists“: nur die Titel der gewählten Playlist; die Playlists bleiben über Abrufe, Befehle und Neustarts erhalten
+z.bc._schreiben(z.bc.SAMMLUNG, {"geholt": 1, "eintraege": [
+    {"id": 1, "kuenstler": "Band", "titel": "Album", "art": "album", "laden": "x"},
+    {"id": 2, "kuenstler": "Andere", "titel": "Fehlt Noch", "art": "album", "laden": "x"}]})
+z.bc._schreiben(z.bc.PLAYLISTS, {"geholt": 1700000000, "fehler": "", "hinweis": "", "playlists": [
+    {"id": 900, "name": "Abend", "titel": [{"id": 11, "titel": "Lied 1", "kuenstler": "Band", "album_id": 1, "album": "Album"},
+                                           {"id": 12, "titel": "Neu", "kuenstler": "Andere", "album_id": 2, "album": "Fehlt Noch"}]},
+    {"id": 901, "name": "Morgen", "titel": [{"id": 13, "titel": "Ohne", "kuenstler": "X", "album_id": 77, "album": "Y"}]}]})
+b = get("/api/bandcamp?sammlung=1")
+soll([p_["name"] for p_ in b["playlists"]["playlists"]] == ["Abend", "Morgen"], "Bandcamp-Playlists: mit der Sammlung geliefert")
+pt = get("/api/bandcamp/playlist?id=900")
+soll([(t["titel"], t["stand"]) for t in pt["titel"]] == [("Lied 1", "da"), ("Neu", "fehlt")], "Playlist-Filter: nur deren Titel, mit Stand da/fehlt")
+soll([t["titel"] for t in get("/api/bandcamp/playlist?id=901")["titel"]] == ["Ohne"], "Playlist-Filter: andere Playlist → andere Titel")
+leicht = get("/api/bandcamp")
+soll("playlists" not in leicht and leicht["playlists_geholt"] == 1700000000, "Bandcamp: kurzer Abruf meldet, wann die Playlists geholt wurden")
+post("/api/bandcamp", {"was": "playlist", "playlist": 900})
+post("/api/bandcamp", {"was": "neu"})
+soll(len(get("/api/bandcamp?sammlung=1")["playlists"]["playlists"]) == 2, "Bandcamp-Playlists: bleiben nach weiteren Abrufen und Befehlen")
+z._bc_pl.clear()
+z._bc_pl["t"] = 0                                       # wie nach einem Neustart der Zentrale: alles kommt aus der Datei
+soll(len(get("/api/bandcamp?sammlung=1")["playlists"]["playlists"]) == 2, "Bandcamp-Playlists: überstehen einen Neustart der Zentrale")
+for p_ in (z.bc.SAMMLUNG, z.bc.PLAYLISTS):
+    os.remove(p_)
+soll('<option value="pl">♫ Playlists</option>' in seite and 'id="bc-pl-wahl"' in seite and 'id="bc-pl-ganz-holen"' in seite
+     and 'id="bc-pl-karte"' not in seite, "Bandcamp: Filter „♫ Playlists“ mit Playlist-Wahl statt eigener Karte")
+soll("if (!d.playlists && BC) d.playlists = BC.playlists;" in seite, "Bandcamp: kurzer Abruf löscht die Playlists in der Seite nicht")
+soll('bcMerk("bc-filter"' in seite and 'bcMerk("bc-playlist"' in seite, "Bandcamp: Filter und Playlist werden gemerkt")
 
 z.wlan.da = lambda: False
 soll(get("/api/wlan")["da"] is False, "WLAN: ohne NetworkManager klare Auskunft")

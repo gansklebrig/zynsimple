@@ -72,6 +72,8 @@ class Bandcamp(BaseHTTPRequestHandler):
         if u.path == "/":
             return self.aus(200, b"<html><div id=\"HomepageApp\" data-blob=\"" + html.escape(json.dumps({"pageContext": {"identity": None}})).encode() + b"\"></div></html>")
         if u.path == "/gans/playlist/abend":
+            if gesehen.get("pl_seite_kaputt"):
+                return self.aus(500, b"kaputt")
             blob = {"appData": {"playlistId": 900, "title": "Abend", "tracks": [
                 {"id": 11, "title": "Eins", "artistName": "Die Gänse", "album": {"id": 1, "title": "Federlesen", "url": "x"}},
                 {"id": 2, "title": "Schnatter/Tanz?", "artistName": "Die Gänse", "album": None}],
@@ -100,7 +102,7 @@ class Bandcamp(BaseHTTPRequestHandler):
         d = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
         if urlparse(self.path).path == "/api/fan_collection/1/playlists":
             basis = f"http://127.0.0.1:{self.server.server_port}"
-            return self.aus(200, json.dumps({"items": [] if d.get("next_cursor") else [
+            return self.aus(200, json.dumps({"items": [] if d.get("next_cursor") or gesehen.get("pl_leer") else [
                 {"itemId": 900, "itemUrl": basis + "/gans/playlist/abend", "title": "Abend", "isPrivate": True,
                  "tracksSummary": {"totalCount": 4, "totalDuration": 1}}], "nextCursor": None, "totalCount": 1}).encode(), "application/json")
         if urlparse(self.path).path == "/api/playlist/1/load_web_tracks_async":
@@ -181,6 +183,33 @@ pruef("Playlist: 3 Käufe nötig, 2 fehlen, 1 Titel nicht in der Sammlung", (pl[
 pruef("Meldung nennt Käufe und Playlists", "5 Käufe und 1 Playlists" in bc.stand()["text"])
 pruef("Playlists: geholt-Zeit und kein Hinweis, wenn welche da sind", bc.playlists()["geholt"] > 0 and bc.playlists()["hinweis"] == "")
 pruef("Playlists einzeln neu holen (Knopf „Playlists holen“)", bc.playlists_holen() == 1)
+# Filter „♫ Playlists“ in der Zentrale: nur die Titel dieser Playlist, je mit Kauf, Bild und Stand
+pf = bc.playlist_titel(900)
+pruef("Playlist-Filter: genau die Titel der Playlist, mit Kauf und Bild", [t["titel"] for t in pf["titel"]] == ["Eins", "Schnatter/Tanz?", "Zwei", "Fremd"]
+      and [t["kauf"] for t in pf["titel"]] == [1, 2, 4, None] and pf["titel"][0]["bild"].endswith("_3.jpg")
+      and {t["titel"]: t["stand"] for t in pf["titel"]} == {"Eins": "fehlt", "Schnatter/Tanz?": "fehlt", "Zwei": "da", "Fremd": "ohne"})
+# Geholte Playlists bleiben – auch wenn Bandcamp gerade nichts oder Unsinn liefert, nach anderen Befehlen und nach einem Neustart
+gesehen["pl_leer"] = True
+bc.playlists_holen()
+pruef("Bandcamp gibt gerade keine Playlists heraus → die alten bleiben, mit Hinweis",
+      [p["name"] for p in bc.playlists()["playlists"]] == ["Abend"] and "bleiben" in bc.playlists()["hinweis"])
+gesehen["pl_leer"] = False
+gesehen["pl_seite_kaputt"] = True
+bc.playlists_holen()
+pruef("Playlist-Seite klemmt → ihre zuletzt geholte Titelliste bleibt", bc.playlists()["playlists"][0]["anzahl"] == 4)
+gesehen["pl_seite_kaputt"] = False
+bc.playlists_holen()
+bc.format_merken("flac")
+bc.melden(text="irgendwas")
+bc.einreihen([5], "flac")
+bc.warteschlange_leeren()
+bc.format_merken("mp3-320")
+pruef("Playlists bleiben nach weiteren Befehlen (Format, Laden, Warteschlange) erhalten",
+      [p["name"] for p in bc.playlists()["playlists"]] == ["Abend"] and len(bc.playlist_titel(900)["titel"]) == 4)
+r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import bandcamp as b; "
+                    "print(len(b.playlists()['playlists']), len(b.playlist_titel(900)['titel']))", os.path.join(HIER, "..", "dj")],
+                   capture_output=True, text=True, env=os.environ)
+pruef("Playlists überstehen einen Neustart (liegen in playlists.json)", r.stdout.split() == ["1", "4"])
 # einzelne Titel einer Playlist durchsehen und nur diese holen
 pt = bc.playlist_titel(900)
 st_ = {t["titel"]: t["stand"] for t in pt["titel"]}

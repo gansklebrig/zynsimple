@@ -1082,6 +1082,9 @@ def bandcamp_stand(mit_sammlung=False):
         d["frei"] = shutil.disk_usage(MUSIK if os.path.isdir(MUSIK) else DATEN).free
     except OSError:
         d["frei"] = 0
+    # Wann die Playlists zuletzt geholt wurden – auch ohne Sammlung (billig), damit die Seite merkt, wann sie neu fragen muss.
+    # Die Playlists selbst liegen dauerhaft in bandcamp/playlists.json und gehen bei keinem Befehl verloren.
+    d["playlists_geholt"] = bc._lesen(bc.PLAYLISTS, {}).get("geholt", 0)
     if mit_sammlung:
         alben = _bibliothek_alben()
         d["sammlung"] = bc.sammlung(alben)

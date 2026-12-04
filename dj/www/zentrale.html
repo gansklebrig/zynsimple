@@ -467,21 +467,28 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
         </div>
         <div class="klein" id="bc-gescheitert" style="margin-top:8px"></div>
       </div>
-      <div class="karte" id="bc-pl-karte" style="margin-top:14px" hidden>
-        <h2>Deine Bandcamp-Playlists</h2>
-        <p class="klein">Eine Playlist im Ganzen holen – oder mit „Titel wählen“ durchscrollen und nur einzelne Titel nehmen: Der Zynthian lädt, was dafür fehlt (im Format unten), und legt sie im DJ-Pult als Playlist an.
-          Dort erscheint sie, sobald das DJ-Pult die neuen Titel einmal eingelesen hat.</p>
-        <div class="reihe"><button id="bc-pl-holen">↻ Playlists holen</button><span class="klein" id="bc-pl-stand" style="flex:1"></span></div>
-        <div class="reihe"><label class="klein"><input type="checkbox" id="bc-pl-ganz"> ganze Alben laden (sonst nur die Titel der Playlist – spart Platz)</label></div>
-        <div id="bc-pl-liste" style="margin-top:6px"></div>
-        <p class="klein" id="bc-pl-fehler" style="color:#ffb3bf"></p>
-      </div>
       <div class="karte" id="bc-liste-karte" style="margin-top:14px" hidden>
         <div class="reihe">
           <input id="bc-suche" type="search" placeholder="Künstler oder Album suchen …" style="flex:1;min-width:200px">
           <select id="bc-filter"><option value="fehlt">fehlt auf dem Zynthian</option><option value="alle">alle Käufe</option>
-            <option value="da">schon auf dem Zynthian</option><option value="wahl">meine Auswahl</option></select>
+            <option value="da">schon auf dem Zynthian</option><option value="wahl">meine Auswahl</option>
+            <option value="pl">♫ Playlists</option></select>
           <select id="bc-sort"><option value="neu">neueste Käufe zuerst</option><option value="az">Künstler A–Z</option></select>
+        </div>
+        <!-- ♫ Playlists: nur die Titel einer deiner Bandcamp-Playlists zeigen – wählen und laden wie sonst -->
+        <div id="bc-pl-box" hidden style="margin-top:8px">
+          <div class="reihe">
+            <label class="klein">Playlist</label><select id="bc-pl-wahl" style="flex:1;min-width:200px"></select>
+            <button id="bc-pl-holen">↻ Playlists holen</button>
+          </div>
+          <div class="klein" id="bc-pl-stand" style="margin-top:4px"></div>
+          <div class="reihe" style="margin-top:6px">
+            <button id="bc-pl-ganz-holen">⬇ Ganze Playlist holen + als Playlist anlegen</button>
+            <label class="klein"><input type="checkbox" id="bc-pl-ganz"> ganze Alben laden (sonst nur die Titel der Playlist – spart Platz)</label>
+          </div>
+          <p class="klein" style="margin:4px 0 0">Gewählte Titel werden geladen und kommen im DJ-Pult in die gleichnamige Playlist
+            (Reihenfolge wie bei Bandcamp) – sie erscheint, sobald das DJ-Pult die neuen Titel eingelesen hat.</p>
+          <p class="klein" id="bc-pl-fehler" style="color:#ffb3bf;margin:4px 0 0"></p>
         </div>
         <div class="reihe" style="margin-top:8px">
           <label class="klein">Format</label><select id="bc-format"></select>
@@ -1494,33 +1501,110 @@ $("#hk-standard").onclick = function () {
 };
 
 // ---- Bandcamp
+// Filter „♫ Playlists“: zeigt nur die Titel einer deiner Bandcamp-Playlists – wählen und laden wie sonst.
+// Die Playlists liegen dauerhaft auf dem Zynthian (bandcamp/playlists.json); die Seite merkt sich Filter und gewählte Playlist.
+function bcMerk(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ""; localStorage.setItem(k, v); } catch (x) {} return ""; }
 let BC = null, BC_WAHL = new Set(), BC_ZEIGEN = 150, bcTakt = null, bcWarLaeuft = false;
+let BC_PL_ID = bcMerk("bc-playlist"), BC_PL_T = null, BC_PL_NR = 0;
+const BC_PL_WAHL = new Set();
+const BC_STAND = { da: ["✓ auf dem Zynthian", "var(--gruen)"], fehlt: ["fehlt", "var(--tx2)"], wartet: ["wird geladen", "var(--gold)"],
+  ohne: ["kein Download (nicht in deiner Sammlung)", "var(--tx2)"] };
+(() => { const f = bcMerk("bc-filter"); if (f && [...$("#bc-filter").options].some(o => o.value === f)) $("#bc-filter").value = f; })();
+const bcIstPl = () => $("#bc-filter").value === "pl";
+function bcPlListe() { return ((BC && BC.playlists) || { playlists: [] }).playlists || []; }
+function bcPlId() {                                  // gewählte Playlist – gibt es sie nicht (mehr), die erste
+  const l = bcPlListe();
+  if (l.some(p => String(p.id) === BC_PL_ID)) return BC_PL_ID;
+  return l.length ? String(l[0].id) : "";
+}
+async function bcPlHolen() {
+  const id = bcPlId(), nr = ++BC_PL_NR;
+  if (!id) { BC_PL_T = null; return bcZeichnen(); }
+  if (BC_PL_T && String(BC_PL_T.id) !== id) { BC_PL_T = null; BC_PL_WAHL.clear(); bcZeichnen(); }
+  let t = null;
+  try { t = await api("/api/bandcamp/playlist?id=" + encodeURIComponent(id)); } catch (e) { toast(e.message, true); }
+  if (nr !== BC_PL_NR) return;                       // inzwischen eine andere Playlist gewählt
+  if (t) BC_PL_T = t;                                 // bei einem Fehler bleibt die zuletzt gezeigte Liste stehen
+  bcZeichnen();
+}
 function bcSichtbar() {
+  const q = $("#bc-suche").value.trim().toLowerCase(), az = $("#bc-sort").value === "az";
+  if (bcIstPl()) {
+    if (!BC_PL_T || String(BC_PL_T.id) !== bcPlId()) return [];
+    let l = BC_PL_T.titel.map((t, i) => Object.assign({ nr: i + 1 }, t))
+      .filter(t => !q || (t.kuenstler + " " + t.titel + " " + t.album).toLowerCase().includes(q));
+    if (az) l = l.slice().sort((a, b) => (a.kuenstler + a.titel).localeCompare(b.kuenstler + b.titel, "de"));
+    return l;
+  }
   if (!BC || !BC.sammlung) return [];
-  const q = $("#bc-suche").value.trim().toLowerCase(), f = $("#bc-filter").value;
+  const f = $("#bc-filter").value;
   let l = BC.sammlung.eintraege.filter(e =>
     (f === "alle" || (f === "fehlt" && !e.da) || (f === "da" && e.da) || (f === "wahl" && BC_WAHL.has(e.id))) &&
     (!q || (e.kuenstler + " " + e.titel).toLowerCase().includes(q)));
-  if ($("#bc-sort").value === "az") l = l.slice().sort((a, b) => (a.kuenstler + a.titel).localeCompare(b.kuenstler + b.titel, "de"));
+  if (az) l = l.slice().sort((a, b) => (a.kuenstler + a.titel).localeCompare(b.kuenstler + b.titel, "de"));
   return l;
 }
+function bcZahl() {
+  const pl = bcIstPl(), n = pl ? BC_PL_WAHL.size : BC_WAHL.size;
+  $("#bc-zahl").textContent = `${bcSichtbar().length} gezeigt · ${n} gewählt`;
+  $("#bc-laden").disabled = !n || !BC || BC.auftritt;
+  $("#bc-laden").textContent = !n ? "⬇ Auswahl laden" : pl && BC_PL_T ? `⬇ ${n} laden + in Playlist „${BC_PL_T.name}“` : `⬇ ${n} laden`;
+}
+function bcPlKopf() {
+  const l = bcPlListe(), id = bcPlId(), pl = (BC && BC.playlists) || {}, p = l.find(x => String(x.id) === id);
+  const w = $("#bc-pl-wahl");
+  if (document.activeElement !== w) {
+    w.innerHTML = l.length ? l.map(x => `<option value="${x.id}">♫ ${esc(x.name)} (${x.anzahl} Titel${x.fehlen ? " · " + x.fehlen + " Käufe fehlen" : ""})</option>`).join("")
+      : `<option value="">– noch keine Playlists –</option>`;
+    w.value = id;
+  }
+  w.disabled = !l.length;
+  $("#bc-pl-fehler").textContent = pl.fehler || "";
+  $("#bc-pl-stand").innerHTML = !pl.geholt ? "Noch nicht geholt – „↻ Playlists holen“ tippen." :
+    (p ? `${p.anzahl} Titel aus ${p.kaeufe} Käufen · ` + (p.fehlen ? `<span style="color:var(--gold)">${p.fehlen} davon fehlen auf dem Zynthian</span>` : `<span style="color:var(--gruen)">alles da</span>`) +
+      (p.fremd ? ` · ${p.fremd} Titel ohne Download in deiner Sammlung` : "") + (p.voll ? "" : " · Titelliste unvollständig") +
+      (p.im_pult ? ` · im DJ-Pult vorgemerkt: ${esc(p.im_pult)}` : "") + " · " : "") +
+    `${l.length} Playlists, geholt ${new Date(pl.geholt * 1000).toLocaleString("de-DE")}` + (pl.hinweis ? " · " + esc(pl.hinweis) : "");
+  const g = $("#bc-pl-ganz-holen");
+  g.disabled = !p || (BC.auftritt && p.fehlen);
+  g.textContent = p && !p.fehlen ? "♪ Ganze Playlist ins DJ-Pult übernehmen" : "⬇ Ganze Playlist holen + als Playlist anlegen";
+}
 function bcZeichnen() {
+  if (!BC) return;
+  const pl = bcIstPl();
+  $("#bc-pl-box").hidden = !pl;
+  if (pl) bcPlKopf();
   const l = bcSichtbar();
-  $("#bc-liste").innerHTML = l.slice(0, BC_ZEIGEN).map(e => `<label class="reihe" style="padding:5px 0;border-top:1px solid var(--line);flex-wrap:nowrap">
+  if (pl) {
+    $("#bc-liste").innerHTML = !bcPlId() ? `<p class="klein">Noch keine Playlists da – oben „↻ Playlists holen“ tippen.</p>` :
+      !BC_PL_T || String(BC_PL_T.id) !== bcPlId() ? `<p class="klein">Titel werden geholt …</p>` :
+      l.slice(0, BC_ZEIGEN).map(t => { const st = BC_STAND[t.stand] || BC_STAND.ohne;
+        return `<label class="reihe" style="padding:5px 0;border-top:1px solid var(--line);flex-wrap:nowrap;${t.stand === "ohne" ? "opacity:.55" : ""}">
+      <input type="checkbox" data-bcplt="${t.id}" ${BC_PL_WAHL.has(String(t.id)) ? "checked" : ""} ${t.stand === "ohne" ? "disabled" : ""}>
+      <span class="klein" style="width:24px;text-align:right">${t.nr}</span>
+      ${t.bild ? `<img src="${esc(t.bild)}" loading="lazy" width="44" height="44" style="border-radius:6px;object-fit:cover" alt="">` : `<span style="width:44px"></span>`}
+      <span style="flex:1;min-width:0"><b>${esc(t.titel)}</b><br><span class="klein">${esc(t.kuenstler)}${t.album ? " · " + esc(t.album) : ""}</span></span>
+      <span class="klein" style="text-align:right;color:${st[1]}">${st[0]}${t.stand === "da" && t.format ? " (" + esc(t.format) + ")" : ""}${t.stand === "wartet" && t.wartet ? " (" + esc(t.wartet) + ")" : ""}${t.gewaehlt ? "<br>♪ in der DJ-Playlist" : ""}</span>
+    </label>`; }).join("") || `<p class="klein">Nichts gefunden.</p>`;
+  } else {
+    $("#bc-liste").innerHTML = l.slice(0, BC_ZEIGEN).map(e => `<label class="reihe" style="padding:5px 0;border-top:1px solid var(--line);flex-wrap:nowrap">
       <input type="checkbox" data-bc="${e.id}" ${BC_WAHL.has(e.id) ? "checked" : ""} ${e.ladbar && !e.wartet ? "" : "disabled"}>
       ${e.bild ? `<img src="${esc(e.bild)}" loading="lazy" width="44" height="44" style="border-radius:6px;object-fit:cover" alt="">` : `<span style="width:44px"></span>`}
       <span style="flex:1;min-width:0"><b>${esc(e.titel)}</b>${e.art === "titel" ? ` <span class="klein">(Einzeltitel)</span>` : ""}<br><span class="klein">${esc(e.kuenstler)}${e.gekauft ? " · gekauft " + esc(e.gekauft.slice(0, 11)) : ""}</span></span>
       <span class="klein" style="text-align:right;color:${e.wartet ? "var(--gold)" : e.da ? "var(--gruen)" : "var(--tx2)"}">${e.wartet ? "wird geladen (" + esc(e.wartet) + ")" : e.da ? "✓ auf dem Zynthian" + (e.format ? " (" + esc(e.format) + ")" : "") : e.teil ? e.teil + " Titel da (Playlist)" : e.ladbar ? "fehlt" : "kein Download"}</span>
     </label>`).join("") || `<p class="klein">Nichts gefunden.</p>`;
+  }
   $("#bc-mehr").hidden = l.length <= BC_ZEIGEN;
   $("#bc-mehr").textContent = `Mehr zeigen (${l.length - BC_ZEIGEN} weitere)`;
-  $("#bc-zahl").textContent = `${l.length} gezeigt · ${BC_WAHL.size} gewählt`;
-  $("#bc-laden").disabled = !BC_WAHL.size || BC.auftritt;
-  $("#bc-laden").textContent = BC_WAHL.size ? `⬇ ${BC_WAHL.size} laden` : "⬇ Auswahl laden";
+  bcZahl();
 }
 async function bcLaden(mitSammlung) {
-  let d; try { d = await api("/api/bandcamp" + (mitSammlung || !BC || !BC.sammlung ? "?sammlung=1" : "")); } catch (e) { return; }
+  const voll = mitSammlung || !BC || !BC.sammlung || !BC.playlists;
+  let d; try { d = await api("/api/bandcamp" + (voll ? "?sammlung=1" : "")); } catch (e) { return; }
+  // Ohne ?sammlung=1 schickt der Zynthian weder Sammlung noch Playlists mit – beides von vorher behalten.
+  // (Früher fehlte das für die Playlists: nach dem nächsten Klick waren sie aus der Seite verschwunden.)
   if (!d.sammlung && BC) d.sammlung = BC.sammlung;
+  if (!d.playlists && BC) d.playlists = BC.playlists;
   BC = d;
   const k = d.konto, s = d.stand || {}, sa = d.sammlung || { eintraege: [], gesamt: 0, fehlen: 0 };
   $("#bc-anmelden").hidden = k.angemeldet; $("#bc-kopf").hidden = !k.angemeldet; $("#bc-liste-karte").hidden = !k.angemeldet || !sa.gesamt;
@@ -1539,85 +1623,55 @@ async function bcLaden(mitSammlung) {
   $("#bc-balken").hidden = !(s.laeuft && s.aktuell); $("#bc-balken i").style.width = (s.prozent || 0) + "%";
   $("#bc-weiter").hidden = !(s.wartend && !s.laeuft) || d.auftritt; $("#bc-leeren").hidden = !s.wartend;
   $("#bc-gescheitert").innerHTML = (s.gescheitert || []).map(g => `✗ ${esc(g.name)}: ${esc(g.grund)}`).join("<br>");
-  const pl = d.playlists || { playlists: [] };
-  $("#bc-pl-karte").hidden = !k.angemeldet;
-  $("#bc-pl-fehler").textContent = pl.fehler || "";
-  $("#bc-pl-stand").textContent = !pl.geholt ? "Noch nicht geholt." :
-    `${pl.playlists.length} Playlists · geholt ${new Date(pl.geholt * 1000).toLocaleString("de-DE")}` + (pl.hinweis ? " · " + pl.hinweis : "");
-  $("#bc-pl-liste").innerHTML = pl.playlists.map(p => `<div class="reihe" style="padding:6px 0;border-top:1px solid var(--line)">
-      <span style="flex:1;min-width:150px"><b>${esc(p.name)}</b><br><span class="klein">${p.anzahl} Titel aus ${p.kaeufe} Käufen · ` +
-      (p.fehlen ? `<span style="color:var(--gold)">${p.fehlen} davon fehlen auf dem Zynthian</span>` : `<span style="color:var(--gruen)">alles da</span>`) +
-      (p.fremd ? ` · ${p.fremd} Titel ohne Download in deiner Sammlung` : "") + (p.voll ? "" : " · Titelliste unvollständig") +
-      (p.im_pult ? ` · vorgemerkt: ${esc(p.im_pult)}` : "") + `</span></span>
-      <button data-bcpltitel="${p.id}">${BC_PL_AUF === String(p.id) ? "Titel ▴" : "Titel wählen ▸"}</button>
-      <button data-bcpl="${p.id}" ${d.auftritt && p.fehlen ? "disabled" : ""}>${p.fehlen ? "⬇ ganze Playlist" : "♪ Ins DJ-Pult übernehmen"}</button></div>
-      ${BC_PL_AUF === String(p.id) ? `<div id="bc-pl-titel" class="bc-pl-titel"></div>` : ""}`).join("");
-  if (BC_PL_AUF) bcPlTitelZeichnen();
   if (k.angemeldet) bcZeichnen();
+  if (k.angemeldet && bcIstPl() && (voll || !BC_PL_T)) bcPlHolen();
   clearTimeout(bcTakt);
   if (bcWarLaeuft && !laeuft) { bcWarLaeuft = false; return bcLaden(true); }      // fertig → Abgleich frisch holen
   bcWarLaeuft = laeuft;
+  if (!voll && !laeuft && d.playlists && d.playlists_geholt && d.playlists_geholt !== d.playlists.geholt) return bcLaden(true);   // anderswo neu geholt
   if ($("#s-bandcamp").classList.contains("an") && (laeuft || s.wartend)) bcTakt = setTimeout(() => bcLaden(false), 2000);
 }
 $("#bc-an").onclick = async () => { if (await tu("/api/bandcamp", { was: "anmelden", keks: $("#bc-keks").value })) { $("#bc-keks").value = ""; bcWarLaeuft = true; setTimeout(() => bcLaden(true), 800); } };
-$("#bc-pl-holen").onclick = async () => { await tu("/api/bandcamp", { was: "playlists" }); bcWarLaeuft = true; setTimeout(() => bcLaden(false), 800); };
+$("#bc-pl-holen").onclick = async () => { if (await tu("/api/bandcamp", { was: "playlists" })) { bcWarLaeuft = true; setTimeout(() => bcLaden(false), 800); } };
 $("#bc-neu").onclick = async () => { await tu("/api/bandcamp", { was: "neu" }); bcWarLaeuft = true; setTimeout(() => bcLaden(false), 800); };
 $("#bc-weiter").onclick = async () => { await tu("/api/bandcamp", { was: "weiter" }); setTimeout(() => bcLaden(false), 800); };
 $("#bc-leeren").onclick = function () { doppelt(this, "Nochmal tippen = leeren", async () => { await tu("/api/bandcamp", { was: "leeren" }); bcLaden(true); }); };
-$("#bc-ab").onclick = function () { doppelt(this, "Nochmal tippen = abmelden", async () => { await tu("/api/bandcamp", { was: "abmelden" }); BC = null; BC_WAHL.clear(); bcLaden(true); }); };
-$("#bc-laden").onclick = async () => { if (await tu("/api/bandcamp", { was: "laden", ids: [...BC_WAHL], format: $("#bc-format").value })) { BC_WAHL.clear(); bcWarLaeuft = true; bcLaden(true); } };
-// Eine Bandcamp-Playlist aufklappen: ihre Titel durchscrollen, einzelne wählen, nur die laden – im DJ-Pult als Playlist
-let BC_PL_AUF = "", BC_PL_T = null, BC_PL_SCROLL = 0;
-const BC_PL_WAHL = new Set();
-const BC_STAND = { da: ["✓ da", "var(--gruen)"], fehlt: ["fehlt", "var(--gold)"], wartet: ["wartet", "var(--gold)"], ohne: ["ohne Download", "var(--tx2)"] };
-async function bcPlTitelLaden(id) {
-  BC_PL_T = null; BC_PL_WAHL.clear(); BC_PL_SCROLL = 0;
-  try { BC_PL_T = await api("/api/bandcamp/playlist?id=" + encodeURIComponent(id)); } catch (e) { toast(e.message, true); BC_PL_AUF = ""; }
-  if (BC_PL_T) BC_PL_T.titel.forEach(t => { if (t.gewaehlt || (t.stand !== "ohne" && !BC_PL_T.titel.some(x => x.gewaehlt))) BC_PL_WAHL.add(String(t.id)); });
-  bcLaden(false);
-}
-function bcPlTitelZeichnen() {
-  const el = $("#bc-pl-titel"); if (!el) return;
-  if (!BC_PL_T) { el.innerHTML = `<p class="klein">Titel werden geholt …</p>`; return; }
-  const n = BC_PL_WAHL.size, fehlt = BC_PL_T.titel.filter(t => BC_PL_WAHL.has(String(t.id)) && t.stand === "fehlt").length;
-  el.innerHTML = `<div class="reihe" style="margin:6px 0"><button data-bcpla="alle">alle</button><button data-bcpla="keine">keine</button>
-      <button data-bcpla="fehlt">nur die fehlenden</button><span class="klein" style="flex:1">${n} von ${BC_PL_T.titel.length} gewählt${fehlt ? ` · ${fehlt} werden geladen` : ""}</span>
-      <button class="haupt" data-bcpla="laden" ${n ? "" : "disabled"}>⬇ Auswahl laden + als Playlist „${esc(BC_PL_T.name)}“</button></div>
-    <div style="max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:8px">` +
-    BC_PL_T.titel.map((t, i) => `<label class="reihe" style="padding:5px 8px;border-top:${i ? "1px solid var(--line)" : "0"};gap:8px;${t.stand === "ohne" ? "opacity:.55" : ""}">
-      <input type="checkbox" data-bcplt="${t.id}" ${BC_PL_WAHL.has(String(t.id)) ? "checked" : ""} ${t.stand === "ohne" ? "disabled" : ""}>
-      <span class="klein" style="width:24px;text-align:right">${i + 1}</span>
-      <span style="flex:1;min-width:0"><b>${esc(t.titel)}</b><br><span class="klein">${esc(t.kuenstler)}${t.album ? " · " + esc(t.album) : ""}</span></span>
-      <span class="klein" style="color:${BC_STAND[t.stand][1]}">${BC_STAND[t.stand][0]}</span></label>`).join("") + `</div>
-    <p class="klein">Schon gewählte Titel bleiben in der Playlist – wählst du später weitere, kommen sie dazu (in der Reihenfolge aus Bandcamp).</p>`;
-  const box = el.querySelector("div[style*='max-height']");      // beim Neuzeichnen (alle 2 s, solange geladen wird) nicht nach oben springen
-  if (box) { box.scrollTop = BC_PL_SCROLL; box.onscroll = () => { BC_PL_SCROLL = box.scrollTop; }; }
-}
-$("#bc-pl-liste").onchange = e => { const i = e.target.dataset.bcplt; if (!i) return; e.target.checked ? BC_PL_WAHL.add(i) : BC_PL_WAHL.delete(i); bcPlTitelZeichnen(); };
-$("#bc-pl-liste").addEventListener("click", async e => {
-  const auf = e.target.closest("[data-bcpltitel]");
-  if (auf) { const id = auf.dataset.bcpltitel; if (BC_PL_AUF === id) { BC_PL_AUF = ""; bcLaden(false); } else { BC_PL_AUF = id; bcPlTitelLaden(id); } return; }
-  const a = e.target.closest("[data-bcpla]"); if (!a || !BC_PL_T) return;
-  const w = a.dataset.bcpla;
-  if (w === "alle") BC_PL_T.titel.forEach(t => { if (t.stand !== "ohne") BC_PL_WAHL.add(String(t.id)); });
-  if (w === "keine") BC_PL_WAHL.clear();
-  if (w === "fehlt") { BC_PL_WAHL.clear(); BC_PL_T.titel.forEach(t => { if (t.stand === "fehlt") BC_PL_WAHL.add(String(t.id)); }); }
-  if (w === "laden") {
-    a.disabled = true;
+$("#bc-ab").onclick = function () { doppelt(this, "Nochmal tippen = abmelden", async () => { await tu("/api/bandcamp", { was: "abmelden" }); BC = null; BC_WAHL.clear(); BC_PL_WAHL.clear(); BC_PL_T = null; bcLaden(true); }); };
+$("#bc-laden").onclick = async () => {
+  if (bcIstPl()) {                                   // gewählte Playlist-Titel: ihre Käufe laden (nur diese Titel oder ganze Alben) + DJ-Playlist
+    if (!BC_PL_T || !BC_PL_WAHL.size) return;
+    $("#bc-laden").disabled = true;
     if (await tu("/api/bandcamp", { was: "playlist", playlist: +BC_PL_T.id, titel: [...BC_PL_WAHL], format: $("#bc-format").value, ganz: $("#bc-pl-ganz").checked })) {
-      bcWarLaeuft = true; await bcPlTitelLaden(BC_PL_AUF); return;
+      BC_PL_WAHL.clear(); bcWarLaeuft = true;
     }
+    return bcLaden(true);
   }
-  bcPlTitelZeichnen();
-});
-$("#bc-pl-liste").onclick = async e => { const b = e.target.closest("[data-bcpl]"); if (!b) return; b.disabled = true;
-  await tu("/api/bandcamp", { was: "playlist", playlist: +b.dataset.bcpl, format: $("#bc-format").value, ganz: $("#bc-pl-ganz").checked }); bcWarLaeuft = true; bcLaden(true); };
+  if (await tu("/api/bandcamp", { was: "laden", ids: [...BC_WAHL], format: $("#bc-format").value })) { BC_WAHL.clear(); bcWarLaeuft = true; bcLaden(true); }
+};
+$("#bc-pl-ganz-holen").onclick = async () => {
+  const id = bcPlId(); if (!id) return;
+  $("#bc-pl-ganz-holen").disabled = true;
+  if (await tu("/api/bandcamp", { was: "playlist", playlist: +id, format: $("#bc-format").value, ganz: $("#bc-pl-ganz").checked })) bcWarLaeuft = true;
+  bcLaden(true);
+};
+$("#bc-pl-wahl").onchange = e => { BC_PL_ID = e.target.value; bcMerk("bc-playlist", BC_PL_ID); BC_PL_WAHL.clear(); BC_ZEIGEN = 150; e.target.blur(); bcPlHolen(); };
 $("#bc-format").onchange = e => tu("/api/bandcamp", { was: "format", format: e.target.value });
-$("#bc-suche").oninput = $("#bc-filter").onchange = $("#bc-sort").onchange = () => { BC_ZEIGEN = 150; bcZeichnen(); };
+$("#bc-filter").onchange = () => { bcMerk("bc-filter", $("#bc-filter").value); BC_ZEIGEN = 150; bcZeichnen(); if (bcIstPl()) bcPlHolen(); };
+$("#bc-suche").oninput = $("#bc-sort").onchange = () => { BC_ZEIGEN = 150; bcZeichnen(); };
 $("#bc-mehr").onclick = () => { BC_ZEIGEN += 300; bcZeichnen(); };
-$("#bc-alle").onclick = () => { bcSichtbar().forEach(e => { if (e.ladbar && !e.wartet) BC_WAHL.add(e.id); }); bcZeichnen(); };
-$("#bc-keine").onclick = () => { BC_WAHL.clear(); bcZeichnen(); };
-$("#bc-liste").onchange = e => { const i = e.target.dataset.bc; if (!i) return; e.target.checked ? BC_WAHL.add(+i) : BC_WAHL.delete(+i); $("#bc-zahl").textContent = `${bcSichtbar().length} gezeigt · ${BC_WAHL.size} gewählt`; $("#bc-laden").disabled = !BC_WAHL.size || BC.auftritt; $("#bc-laden").textContent = BC_WAHL.size ? `⬇ ${BC_WAHL.size} laden` : "⬇ Auswahl laden"; };
+$("#bc-alle").onclick = () => {
+  if (bcIstPl()) bcSichtbar().forEach(t => { if (t.stand !== "ohne") BC_PL_WAHL.add(String(t.id)); });
+  else bcSichtbar().forEach(e => { if (e.ladbar && !e.wartet) BC_WAHL.add(e.id); });
+  bcZeichnen();
+};
+$("#bc-keine").onclick = () => { (bcIstPl() ? BC_PL_WAHL : BC_WAHL).clear(); bcZeichnen(); };
+$("#bc-liste").onchange = e => {
+  const p = e.target.dataset.bcplt, i = e.target.dataset.bc;
+  if (p) e.target.checked ? BC_PL_WAHL.add(p) : BC_PL_WAHL.delete(p);
+  else if (i) e.target.checked ? BC_WAHL.add(+i) : BC_WAHL.delete(+i);
+  else return;
+  bcZahl();
+};
 
 // ---- WLAN
 async function wlanLaden(suchen) {
