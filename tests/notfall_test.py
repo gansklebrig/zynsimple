@@ -282,6 +282,14 @@ pruef("Zynthian neu starten: systemctl reboot, Ergebnis grün", "systemctl reboo
 # Merker aufräumen
 for n in ("zynsimple-dauertest.laeuft", "zynsimple-dauertest.stopp", "zynsimple-start-aktion"):
     open(os.path.join(RUN, n), "w").close()
+_sa = os.path.join(RUN, "zynsimple-start-aktion")
+os.utime(_sa, (time.time() - 30, time.time() - 30))         # frisch (30 s): gehört zu einem laufenden Programmstart
+anfrage("POST", "/api/notfall/los", {"knopf": "aufraeumen"})
+lauf, text, _ = bis_fertig()
+pruef("Aufräumen: frischer Start-Auftrag (< 2 min) bleibt", os.path.exists(_sa) and "frisch" in text, (os.listdir(RUN), text))
+for n in ("zynsimple-dauertest.laeuft", "zynsimple-dauertest.stopp"):
+    open(os.path.join(RUN, n), "w").close()
+os.utime(_sa, (time.time() - 300, time.time() - 300))       # vergessen (5 min alt)
 with open(os.path.join(RUN, "zynsimple-installation"), "w") as f:
     f.write(f"{int(time.time()) + 600} 999999 zynsimple\n")
 with open(os.path.join(RUN, "zynsimple-wechsel"), "w") as f:

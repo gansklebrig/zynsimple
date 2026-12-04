@@ -49,6 +49,7 @@ LAUF = os.path.join(ORDNER, "lauf.json")
 RUN = os.environ.get("ZS_RUN", "/run")
 REPO = "gansklebrig/zynsimple"
 BEHALTEN = 20                        # so viele Protokolle alter Abläufe bleiben liegen
+START_AKTION_FRISCH_S = 120                                            # jüngerer Start-Auftrag = gerade gewollt, bleibt
 PLATZ_ZS_MB = int(os.environ.get("ZS_NOTFALL_PLATZ_ZS_MB", "100"))     # „ZynSimple neu installieren“ braucht so viel frei
 PLATZ_APP_MB = int(os.environ.get("ZS_NOTFALL_PLATZ_APP_MB", "300"))   # Tekk-Maschine, Bard Hero, Barden Beats (mit Klängen)
 TERMINAL_UNTAETIG_S = 15 * 60        # Terminal-Sitzung endet nach 15 min ohne Eingabe
@@ -392,7 +393,8 @@ def _dienst_aktiv(name):
 
 def aufraeumen():
     """Verwaiste Merker weg (dj/merker.py), dazu: Dauertest-Marken, wenn kein Dauertest-Prozess mehr lebt; der Merker
-    „Installation läuft“, wenn kein install.sh mehr lebt; ein vergessener Start-Auftrag. Nichts, was jemand hält."""
+    „Installation läuft“, wenn kein install.sh mehr lebt; ein vergessener Start-Auftrag (älter als 2 min – ein frischer
+    gehört zu einem Programmstart, der gerade läuft). Nichts, was jemand hält."""
     m = _merker_modul()
     weg = list(m.aufraeumen(dienst_aktiv=_dienst_aktiv))
     if not _prozess_da("dauertest.py"):
@@ -405,7 +407,13 @@ def aufraeumen():
     if os.path.exists(m.INSTALLATION) and not _prozess_da("install.sh"):
         if m.loeschen(m.INSTALLATION):
             weg.append((os.path.basename(m.INSTALLATION), "Installation läuft nicht mehr"))
-    if m.loeschen(m.START_AKTION):
+    try:
+        alter = time.time() - os.path.getmtime(m.START_AKTION)
+    except OSError:
+        alter = None                                  # gibt es nicht
+    if alter is not None and alter < START_AKTION_FRISCH_S:
+        print(f"Start-Auftrag ist frisch ({int(alter)} s) – bleibt (gerade wird ein Programm gestartet)")
+    elif alter is not None and m.loeschen(m.START_AKTION):
         weg.append((os.path.basename(m.START_AKTION), "vergessener Start-Auftrag"))
     if os.path.exists(m.KEINE_RETTUNG):
         print(f"Hinweis: {m.KEINE_RETTUNG} liegt da – die Rettung ist von Hand abgeschaltet (bleibt so)")
