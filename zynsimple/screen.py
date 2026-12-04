@@ -24,6 +24,7 @@ from zyngui.zynthian_gui_base import zynthian_gui_base
 from . import hintergrund
 from .zeichen import P, KIND_COL, FLOOR, _mix  # noqa: F401  (früher hier; bleiben unter screen.* erreichbar)
 # Bausteine der Oberfläche (je Zuständigkeit ein Modul, siehe AUFBAU.md):
+from .tastenlicht import TastenlichtBaustein
 from .ruhebild import RuhebildBaustein
 from .einstellungen import EinstellungenBaustein
 from .spuren import SpurenBaustein
@@ -42,7 +43,7 @@ from .zeichen import ZeichenBaustein
 log = logging.getLogger("zynsimple")
 
 
-class zynsimple_screen(RuhebildBaustein, EinstellungenBaustein, SpurenBaustein, EffekteBaustein, MehrBaustein, BeruehrungBaustein, MischerBaustein, WerkzeugBaustein, HilfeBaustein, TastenSeitenBaustein, StickBaustein, PlaylistBaustein, FokusBaustein, ZeichenBaustein, zynthian_gui_base):
+class zynsimple_screen(TastenlichtBaustein, RuhebildBaustein, EinstellungenBaustein, SpurenBaustein, EffekteBaustein, MehrBaustein, BeruehrungBaustein, MischerBaustein, WerkzeugBaustein, HilfeBaustein, TastenSeitenBaustein, StickBaustein, PlaylistBaustein, FokusBaustein, ZeichenBaustein, zynthian_gui_base):
 
     buttonbar_config = []  # Oram erwartet dieses Attribut
 
@@ -460,54 +461,6 @@ class zynsimple_screen(RuhebildBaustein, EinstellungenBaustein, SpurenBaustein, 
 
     def zynpot_abs(self, i, val):
         return True
-
-    # ------------------------------------------------------------------
-    # Tasten: die 20 Pads des V5 (und die klassischen 4 Tasten)
-    # ------------------------------------------------------------------
-
-    def _pad_role_roh(self, i):
-        try:
-            acts = cfg.custom_switch_ui_actions[i - 4]
-        except Exception:
-            return None
-        if not acts:
-            return None
-        txt = " ".join(str(v) for v in acts.values() if v).upper()
-        m = re.search(r"PROGRAM_CHANGE\s+(\d)", txt)
-        if m:
-            return f"F{m.group(1)}"
-        if re.search(r"(^|\s)TEMPO(\s|$)", txt):
-            return "TAP"
-        for key, role in (("TOGGLE_RECORD", "REC"), ("TOGGLE_PLAY", "PLAY"), ("ARROW_UP", "UP"),
-                          ("ARROW_DOWN", "DOWN"), ("ARROW_LEFT", "LEFT"), ("ARROW_RIGHT", "RIGHT")):
-            if key in txt:
-                return role
-        if re.search(r"(^|\s)STOP(\s|$)", txt):
-            return "STOP"
-        if str(acts.get("S") or "").strip().upper().split(" ")[0] == "BACK":
-            return "BACK"
-        return None
-
-    def _pad_role(self, i):
-        """Rolle der Taste – mit eigener Tastenbelegung (Einstellungen → Bedienung → Tasten belegen)."""
-        r = self._pad_role_roh(i)
-        if r is None or r == "BACK":
-            return r
-        try:
-            from . import dj
-            f = dj.tasten_modul().funktion("mischer", "TEMPO" if r == "TAP" else r)
-            return "TAP" if f == "TEMPO" else f
-        except Exception:
-            return r
-
-    def _led(self, rolle):
-        """LED der Taste, auf der die Funktion gerade liegt."""
-        try:
-            from . import dj
-            tb = dj.tasten_modul()
-            return tb.LED_NR[tb.taste("mischer", rolle)]
-        except Exception:
-            return self.LED_INDEX[rolle]
 
     # ------------------------------------------------------------------
     # Eigene Hotkeys (dj/kombis.py): 1–3 Tasten zusammen, Tasten + Drehregler – Einstellungen → Hotkeys
@@ -1089,101 +1042,6 @@ class zynsimple_screen(RuhebildBaustein, EinstellungenBaustein, SpurenBaustein, 
 
     def midi_unlearn_action(self, *a, **k):
         pass
-
-    # ------------------------------------------------------------------
-    # LEDs der Pads (solange dieser Bildschirm offen ist)
-    # ------------------------------------------------------------------
-
-    LED_INDEX = {"F1": 4, "F2": 11, "F3": 12, "F4": 19, "REC": 8, "STOP": 9, "PLAY": 10,
-                 "UP": 14, "LEFT": 16, "DOWN": 17, "RIGHT": 18}
-
-    # Tasten im Ruhebild: ein weiches Licht wandert wie die Ente über die 20 Tasten, die Nachbarn glimmen mit
-    GITTER = ((0, 1, 2, 3), (7, 6, 5, 4), (8, 9, 10, 11), (15, 14, 13, 12), (16, 17, 18, 19))   # Lage auf dem V5 → LED-Nummer
-
-    def _ruhe_leds(self, ws, col, t, g):
-        sx = 1.5 + 1.5 * math.sin(t * 0.23)                       # wandernder Lichtpunkt (Spalte 0–3, Reihe 0–4)
-        sy = 2.0 + 2.0 * math.sin(t * 0.17 + 1.1)
-        farben = ((210, 140, 30), (200, 90, 20), (190, 60, 70))   # Gold, Glut, Rosa – je nach Zeit sanft gemischt
-        m = (math.sin(t * 0.05) + 1) / 2
-        c0, c1 = farben[int(t / 40) % 3], farben[(int(t / 40) + 1) % 3]
-        basis = tuple(c0[i] + (c1[i] - c0[i]) * ((t / 40) % 1) for i in range(3))
-        for zi, reihe in enumerate(self.GITTER):
-            for si, led in enumerate(reihe):
-                if led >= ws.num_leds:
-                    continue
-                d2 = (si - sx) ** 2 + (zi - sy) ** 2
-                f = 0.05 + 0.85 * math.exp(-d2 / 0.9) + 0.25 * g * math.exp(-d2 / 3.0) + 0.03 * m
-                f = max(0.03, min(1.0, f))
-                ws.wsleds[led] = col(int(basis[0] * f), int(basis[1] * f), int(basis[2] * f))
-
-    def _hook_leds(self):
-        ws = getattr(self.zyngui, "wsleds", None)
-        if ws is None or getattr(ws, "_zs_leds", False) or not hasattr(ws, "update_wsleds"):
-            return
-        orig = ws.update_wsleds
-        screen = self
-
-        def update_wsleds(*a, **k):
-            orig(*a, **k)
-            try:
-                if screen.shown and screen.zyngui.current_screen == "zynsimple":
-                    screen.paint_leds(ws)
-            except Exception as e:
-                log.debug(f"LEDs: {e}")
-
-        ws.update_wsleds = update_wsleds
-        ws._zs_leds = True
-
-    def paint_leds(self, ws):
-        if not getattr(ws, "wsleds", None) or getattr(ws, "num_leds", 0) < 20:
-            return
-        col = lambda r, g, b: ws.create_color(r, g, b)
-        if self.mode == "idle" and self._nacht_stand() is not None:
-            # Nacht-Bild: ganz ruhiges, leicht waberndes Muster in den Farben des Bildes (Gold, Glut, Rubin, Samt);
-            # ab und zu glimmt eine Taste etwas heller auf
-            t = time.monotonic()
-            farben = ((150, 100, 20), (160, 60, 0), (150, 25, 35), (100, 25, 120), (150, 100, 20), (120, 80, 30))
-            funke = int(t / 2.7) % 20
-            for i in range(min(20, ws.num_leds)):
-                c = farben[(i * 7) % len(farben)]
-                f = 0.14 + 0.09 * math.sin(t * 0.5 + i * 0.83) + 0.05 * math.sin(t * 0.21 + i * 2.1)
-                if i == funke:
-                    f += 0.30 * math.sin(((t % 2.7) / 2.7) * math.pi)
-                f = max(0.03, min(0.6, f))
-                ws.wsleds[i] = col(int(c[0] * f), int(c[1] * f), int(c[2] * f))
-            return
-        dim = col(28, 12, 2)
-        try:
-            alt = bool(self.zyngui.get_alt_mode())
-        except Exception:
-            alt = False
-        s = self._sel_strip()
-        kinds_rgb = {"reverb": (200, 120, 10), "delay": (220, 170, 10), "comp": (150, 90, 40), "eq": (170, 70, 20),
-                     "other": (120, 0, 120)}
-        for n in range(1, 5):
-            led = self._led(f"F{n}")
-            if alt:
-                sc = (self.data.get("scenes") or {}).get(str(n + 0))
-                if self.data.get("last_scene") == str(n):
-                    ws.wsleds[led] = col(230, 150, 20)
-                elif sc:
-                    ws.wsleds[led] = col(110, 0, 110)
-                else:
-                    ws.wsleds[led] = dim
-            elif s and n - 1 < len(s["fx"]):
-                f = s["fx"][n - 1]
-                rgb = kinds_rgb.get(f.get("kind"), (0, 160, 60))
-                ws.wsleds[led] = col(*rgb) if f.get("on") else col(rgb[0] // 8, rgb[1] // 8, rgb[2] // 8)
-            else:
-                ws.wsleds[led] = dim
-        ws.wsleds[self._led("REC")] = col(170, 150, 120) if s and s.get("freeze") else col(40, 30, 20)
-        ws.wsleds[self._led("PLAY")] = col(230, 170, 20) if s and s.get("throw") else col(40, 26, 4)
-        ws.wsleds[self._led("STOP")] = col(90, 0, 10)
-        for k in ("UP", "DOWN", "LEFT", "RIGHT"):
-            ws.wsleds[self._led(k)] = col(60, 35, 5)
-        if self.mode == "idle" and self.anim:
-            # Im Ruhebild wandert ein weiches Licht über die Tasten (die Nachbarn glimmen mit), heller, wenn es laut ist
-            self._ruhe_leds(ws, col, time.monotonic() - self.anim.get("t0", 0), self.anim.get("glow", 0))
 
 
 # Fokus-Rahmen nach jedem Zeichnen der Seiten, die sich mit den Zynthian-Tasten bedienen lassen
