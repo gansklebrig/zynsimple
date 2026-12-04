@@ -38,6 +38,8 @@ jobs:
           bash tests/dienst_test.sh
           bash tests/altlasten_test.sh
           bash tests/mixxx26_test.sh
+          bash tests/mixxx_fehlersuche_test.sh
+          bash tests/mixxx_nachstellen.sh
           node tests/mapping_test.js
           python3 tests/wlan_test.py
           python3 tests/usbspeicher_test.py

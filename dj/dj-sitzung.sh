@@ -64,6 +64,11 @@ MIXXX=mixxx
 [ -x /opt/mixxx-2.6/bin/mixxx ] && [ ! -f "$DATEN/.mixxx26-aus" ] && MIXXX=/opt/mixxx-2.6/bin/mixxx
 export ZS_MIXXX="$MIXXX"
 
+# Fehlersuche (dj/mixxx-fehlersuche.sh): Symbole fürs Mixxx-2.6-Paket einmal im Hintergrund holen (12 MB, nie im
+# Auftritt) – damit die Aufrufliste nach einem Absturz Funktionsnamen statt „??“ zeigt
+. "$HIER/mixxx-fehlersuche.sh"
+[ "$MIXXX" = /opt/mixxx-2.6/bin/mixxx ] && fs_symbole_holen >/dev/null 2>&1 &
+
 # ☰-Knopf (oben rechts, über Mixxx): öffnet das DJ-Menü
 TKPY_KNOPF="${TKPY:-}"
 [ -n "$TKPY_KNOPF" ] && [ "${DJ_KNOPF:-an}" != "aus" ] && "$TKPY_KNOPF" "$HIER/dj-knopf.py" &
@@ -85,6 +90,8 @@ ABSTURZ=0
 KERN="/tmp/zynsimple-mixxx-kern"
 platz_mb() { df -Pm "$1" 2>/dev/null | awk 'NR==2{print $4}'; }
 kern_erlaubt() {
+  # Im Auftritt kein Abbild: 700 MB auf die Karte zu schreiben hält den Neustart von Mixxx über eine Minute auf
+  fs_auftritt && return 1
   case "$(cat /proc/sys/kernel/core_pattern 2>/dev/null)" in core|core.%p|core.*) ;; *) return 1 ;; esac
   local frei; frei=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo 2>/dev/null)
   if [ "${frei:-0}" -gt 5000 ] && [ "$(platz_mb /tmp)" -gt 5000 ] 2>/dev/null; then
@@ -102,9 +109,17 @@ absturz_sichern() {
   local K; K=$(ls -1t "$KERN"/core* 2>/dev/null | head -n1)
   local KGROESSE=""
   [ -n "$K" ] && KGROESSE="$(du -m --apparent-size "$K" 2>/dev/null | cut -f1) MB in $KERN (frei danach $(platz_mb "$KERN") MB)"
-  if [ -n "$K" ] && command -v gdb >/dev/null; then
-    BT=$(timeout 60 nice -n 10 gdb -q -batch -ex "info sharedlibrary" -ex "thread apply all bt 25" "$MIXXX" "$K" 2>/dev/null \
-         | grep -v -E "^\[New LWP|^warning: (Could not|Unable)" | head -n 600)
+  local WIE=""
+  if [ "$UNTER_GDB" = 1 ] && [ -s "$GDBLOG" ]; then
+    # Mixxx lief unter gdb (Dauertest): Aufrufliste kommt direkt aus dem gdb-Protokoll, ohne Abbild
+    BT=$(fs_gdb_bericht "$GDBLOG" 700)
+    WIE="unter gdb gestartet"
+  elif [ -n "$K" ] && command -v gdb >/dev/null; then
+    # zuerst der abgestürzte Faden (bis 8.3 stand er ganz unten und wurde abgeschnitten), mit Symbolen, wenn da
+    local SYM; SYM=$(fs_symbol_ordner "$KERN")
+    BT=$(fs_kern_auswerten "$MIXXX" "$K" "$SYM")
+    WIE="aus dem Speicherabbild$([ -n "$SYM" ] && echo ", mit Symbolen" || echo ", ohne Symbole")"
+    rm -rf "$KERN/symbole" 2>/dev/null
   fi
   rm -f "$KERN"/core* 2>/dev/null
   {
@@ -114,7 +129,7 @@ absturz_sichern() {
     for T in "${TITEL_LETZT[@]}"; do echo "  im Deck beim Start: $T"; done
     echo "Strom: $(vcgencmd get_throttled 2>/dev/null) · $(vcgencmd measure_temp 2>/dev/null)"
     [ -n "$KGROESSE" ] && echo "Speicherabbild: $KGROESSE"
-    if [ -n "$BT" ]; then echo "--- Aufrufliste (gdb) ---"; echo "$BT"
+    if [ -n "$BT" ]; then echo "--- Aufrufliste (gdb, $WIE) ---"; echo "$BT"
     elif [ -n "$K" ]; then echo "--- Aufrufliste: gdb fehlt (kommt mit dem nächsten Mixxx-2.6-Paket) ---"; fi
     echo "--- letzte Kernel-Meldungen ---"; dmesg 2>/dev/null | grep -v -E "rp1dsi|systemd-sysv-generator" | tail -n 25
     echo "--- mixxx.log (Ende) ---"; tail -n 300 "$DATEN/.mixxx/mixxx.log" 2>/dev/null
@@ -156,7 +171,16 @@ while [ $VERSUCH -lt 8 ]; do
   /usr/bin/python3 "$HIER/absturz_titel.py" pflegen 2>/dev/null
   # Log sofort schreiben (sonst fehlen bei einem Absturz die letzten Sekunden – genau die wichtigen)
   LOGFLUSS=(--log-flush-level debug)
-  if kern_erlaubt; then
+  UNTER_GDB=0
+  GDBLOG="$DATEN/.mixxx-gdb.log"
+  if fs_gdb_gewuenscht "$DATEN"; then
+    # Dauertest (oder Datei $DATEN/.mixxx-gdb): Mixxx unter gdb – der Absturz-Faden wird sofort aufgeschrieben, und
+    # jede Meldung „Timers cannot be stopped from another thread“ bekommt die Aufrufliste ihres Fadens
+    UNTER_GDB=1
+    echo "DJ-Pult: Mixxx läuft zur Fehlersuche unter gdb"
+    SYM=$(fs_symbol_ordner /tmp/zynsimple-mixxx-gdb)
+    LV2_PATH=/nonexistent-zynsimple fs_unter_gdb "$GDBLOG" "$SYM" "$MIXXX" --fullScreen "${LOGFLUSS[@]}" "${TITEL[@]}"
+  elif kern_erlaubt; then
     mkdir -p "$KERN"; rm -f "$KERN"/core* 2>/dev/null
     ( cd "$KERN" && ulimit -c unlimited && LV2_PATH=/nonexistent-zynsimple exec "$MIXXX" --fullScreen "${LOGFLUSS[@]}" "${TITEL[@]}" )
   else
@@ -165,6 +189,14 @@ while [ $VERSUCH -lt 8 ]; do
   RC=$?
   TITEL=()
   echo "DJ-Pult: Mixxx beendet ($RC)"
+  # Unter gdb ohne Absturz, aber mit Timer-Warnung aus einem fremden Faden? Trotzdem festhalten – das ist die Spur
+  if [ "$UNTER_GDB" = 1 ] && [ "$RC" -lt 128 ] && grep -q "^ZS-WARNUNG " "$GDBLOG" 2>/dev/null; then
+    mkdir -p "$DIAG" 2>/dev/null
+    { echo "Mixxx: Timer aus fremdem Faden beendet (ohne Absturz): $(date '+%F %T') · $MIXXX"
+      [ -f /opt/mixxx-2.6/stand.txt ] && echo "Paket: $(tr '\n' ' ' < /opt/mixxx-2.6/stand.txt)"
+      fs_gdb_bericht "$GDBLOG" 300; } > "$DIAG/mixxx-warnung-$(date +%F_%H%M%S).txt" 2>/dev/null
+    ls -1t "$DIAG"/mixxx-warnung-*.txt 2>/dev/null | tail -n +6 | while read -r ALT; do rm -f "$ALT"; done
+  fi
   # Sofort wieder zu (unter 20 s, ohne dass jemand beendet hat)? Das kann an der eigenen Ansicht liegen – oder ein
   # ganz gewöhnlicher Absturz sein (beim Hochfahren, beim ersten Tastendruck). Darum: das erste Mal wie einen Absturz
   # behandeln (unten: mit derselben Ansicht neu starten). Erst wenn es GLEICH NOCHMAL passiert, für diese Sitzung die
