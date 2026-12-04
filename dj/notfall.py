@@ -423,8 +423,11 @@ def einstellen(terminal_unterwegs):
 # =============================================================================================================
 SCHWARZ = [
     (re.compile(r"(?i)\b(https?|ftp|ssh|git)://([^/\s:@]+):[^@\s/]+@"), r"\1://\2:***@"),
-    (re.compile(r"\b(ghp_|gho_|ghs_|ghu_|github_pat_|glpat-|xox[bp]-|sk-)[A-Za-z0-9_\-]{6,}"), r"\1***"),
-    (re.compile(r"(?i)(--?(?:password|passwort|passwd|pass|pw|token|secret|pin|psk|key|auth)(?:\s+|=))(\"[^\"]*\"|'[^']*'|\S+)"), r"\1***"),
+    (re.compile(r"\b(ghp_|gho_|ghs_|ghu_|github_pat_|glpat-|xox[bp]-|sk-|tskey-)[A-Za-z0-9_\-]{6,}"), r"\1***"),
+    (re.compile(r"(?i)(--?[\w-]*(?:password|passwort|passwd|pass|pw|token|secret|pin|psk|key|auth)[\w-]*(?:\s+|=))(\"[^\"]*\"|'[^']*'|\S+)"), r"\1***"),
+    (re.compile(r"(?i)\b(wpa_passphrase\s+(?:\"[^\"]*\"|'[^']*'|\S+)\s+)(\"[^\"]*\"|'[^']*'|\S+)"), r"\1***"),
+    (re.compile(r"(?i)(authorization:\s*(?:bearer\s+|basic\s+|token\s+)?)([^\s\"']+)"), r"\1***"),
+    (re.compile(r"(\s(?:-u\s*|--user[\s=]+)[^\s:]+:)(\S+)"), r"\1***"),
     (re.compile(r"(?i)\b(password|passwort|psk|wpa-psk|token|pin)(\s+)(\"[^\"]*\"|'[^']*'|\S+)"), r"\1\2***"),
     (re.compile(r"(?i)\b([\w.-]*(?:pass|passwd|passwort|password|pwd|token|secret|geheim|pin|key|schluessel|schlüssel)[\w.-]*)(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)"), r"\1\2***"),
     (re.compile(r"(?i)\b(sshpass\s+-p)\s*\S+"), r"\1 ***"),
@@ -669,7 +672,9 @@ def heimnetz(ip):
         return False
 
 
-HEIM_ENDUNGEN = (".local", ".lan", ".home", ".home.arpa", ".internal", ".fritz.box", ".box", ".localdomain")
+# Nur Endungen, die es im Internet nicht gibt (sonst könnte eine fremde Seite per DNS-Rebinding hinein) – „.box“ ist eine
+# echte Internet-Endung, darum nur „.fritz.box“ (der Name, den die FRITZ!Box im Heimnetz vergibt).
+HEIM_ENDUNGEN = (".local", ".lan", ".home", ".home.arpa", ".internal", ".fritz.box", ".localdomain")
 
 
 def host_heimisch(host):

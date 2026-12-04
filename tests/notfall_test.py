@@ -430,8 +430,18 @@ pruef("Ablauf-Protokolle ohne Passwort und PIN", "Feuerinsel" not in alle_logs a
 # Protokoll der Schwärzung im Einzelnen
 for roh, weg in (("curl https://gans:Pw-123@github.com/x", "Pw-123"), ("mysql -uroot -pGeheim1 db", "Geheim1"),
                  ("export TOKEN=abc999", "abc999"), ("sshpass -p Hallo123 ssh pi@x", "Hallo123"),
-                 ("wpa_passphrase Netz", ""), ("nmcli con modify x wifi-sec.psk Sehr-Geheim", "Sehr-Geheim")):
+                 ("wpa_passphrase Netz", ""), ("nmcli con modify x wifi-sec.psk Sehr-Geheim", "Sehr-Geheim"),
+                 ("wpa_passphrase MeinNetz Wlan-Geheim9", "Wlan-Geheim9"),
+                 ("curl -H 'Authorization: Bearer abcTOKEN987' x", "abcTOKEN987"),
+                 ("curl -u gans:Pw-777 https://x", "Pw-777"),
+                 ("tailscale up --authkey tskey-auth-k123456", "k123456"),
+                 ("tailscale up --auth-key=Schluessel55", "Schluessel55")):
     pruef(f"Schwärzen: {roh.split()[0]} …", not weg or weg not in notfall.schwaerzen(roh), notfall.schwaerzen(roh))
+for roh in ("ls -la /root", "systemctl restart zynthian", "git log --oneline -5", "journalctl -u jack2 -n 50"):
+    pruef(f"Schwärzen lässt Harmloses stehen: {roh}", notfall.schwaerzen(roh) == roh, notfall.schwaerzen(roh))
+# DNS-Rebinding: „.box“ ist eine echte Internet-Endung – nur „.fritz.box“ zählt als Heimnetz
+pruef("Host „boese.box“ zählt nicht als Heimnetz", not notfall.host_heimisch("boese.box:8091")
+      and notfall.host_heimisch("zynthian.fritz.box:8091"))
 
 lan.shutdown()
 draussen.shutdown()
