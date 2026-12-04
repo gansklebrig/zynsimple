@@ -3,6 +3,9 @@
 Prüft: keine Abstürze (auch nicht im Log), und aus jeder Ansicht führt BACK zurück ins Mischpult.
 Aufruf (im Repo):  python3 tests/fuzz.py [schritte] [seed]      → Rückgabe 1, wenn etwas schiefging
 Läuft automatisch bei jedem Hochladen (GitHub Actions, .github/workflows/test.yml)."""
+import os as _os_ul
+import tempfile as _tf_ul
+_os_ul.environ.setdefault("ZS_UPDATE_PROTOKOLL", _os_ul.path.join(_tf_ul.mkdtemp(), "update.log"))   # nie ins Repo schreiben
 import collections
 import html
 import logging

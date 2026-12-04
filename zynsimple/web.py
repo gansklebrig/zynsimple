@@ -392,6 +392,17 @@ def make_handler(bridge, pin):
                 except Exception as e:
                     self._send(400, {"error": str(e)})
                 return
+            if self.path.split("?", 1)[0] == "/api/update_anzeigen":
+                # Die Zentrale installiert ZynSimple selbst – das Mischpult zeigt nur den Fortschritt aus deren Protokoll
+                if self.client_address[0] not in ("127.0.0.1", "::1"):
+                    return self._send(403, {"error": "nur vom Gerät selbst"})
+                try:
+                    n = min(int(self.headers.get("Content-Length", 0)), 4096)
+                    req = json.loads(self.rfile.read(n) or b"{}")
+                    self._send(200, {"ok": True, "message": update_anzeigen(bridge, str(req.get("log", "")))})
+                except Exception as e:
+                    self._send(400, {"error": str(e)})
+                return
             if self.path.split("?", 1)[0] == "/api/update_local":
                 if not self._authorized():
                     return self._send(401, {"error": "pin"})
@@ -507,6 +518,25 @@ def install_aus_ordner(src, tmp, neu):
     log.info("ZynSimple: Update wird installiert")
     threading.Thread(target=_installation_verfolgen, args=(logf, neu, einheit, prozess), daemon=True).start()
     return "Update wird installiert. Der Zynthian startet gleich neu."
+
+
+def update_anzeigen(bridge, logf):
+    """Fortschritt eines Updates, das die Zentrale selbst installiert, am Gerät zeigen (dasselbe Update-Bild)."""
+    from . import fortschritt as fs
+    from .updater import UPDATE_SCHRITTE
+    if not logf.endswith(".log") or not os.path.isabs(logf):
+        raise ValueError("ungültiges Protokoll")
+    fs.start("ZynSimple-Update (aus der Zentrale)", UPDATE_SCHRITTE)
+    fs.schritt(2, "Zentrale hat geladen und geprüft")
+    try:
+        zyngui = getattr(bridge, "zyngui", None)
+        scr = zyngui.screens.get("zynsimple") if zyngui is not None else None
+        if scr is not None and hasattr(scr, "show_update"):
+            scr.show_update("Update wird installiert …", "aus der Zentrale · die Oberfläche startet gleich neu")
+    except Exception as e:
+        log.debug(f"ZynSimple: Update-Anzeige: {e}")
+    threading.Thread(target=_installation_verfolgen, args=(logf, "neu"), daemon=True).start()
+    return "wird angezeigt"
 
 
 HAENGT_S = float(os.environ.get("ZS_UPDATE_HAENGT_S", "600"))     # so lange ohne neue SCHRITT-Zeile = Update hängt

@@ -8,6 +8,8 @@ import sys
 import tempfile
 os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(tempfile.mkdtemp(), "stems-liste.json"))   # nie die echte Liste
 os.environ.setdefault("ZS_AUFTRITT", os.path.join(tempfile.mkdtemp(), "auftritt-modus"))       # nie die echte 🎤-Datei
+os.environ.setdefault("ZS_UPDATE_PROTOKOLL", os.path.join(tempfile.mkdtemp(), "update.log"))    # nie ins Repo schreiben
+os.environ.setdefault("ZS_UPDATE_INSTALL_LOG", os.path.join(tempfile.mkdtemp(), "update-install.log"))
 import threading
 import time
 import urllib.parse
@@ -378,6 +380,7 @@ soll(r.get("ok") and u["apps"]["tekk"]["installiert"] == "1.0" and u["apps"]["te
 soll(not [n for n in os.listdir(P) if n.startswith(".tekk-zurueck-")], "Vorige Version: Arbeitsordner wieder weg")
 soll("fehler" in post("/api/update/zurueck", {"was": "bardhero"}) and "fehler" in post("/api/update/zurueck", {"was": "x"}), "Vorige Version: ohne Sicherung abgelehnt")
 gerufen = []
+z._zynsimple_update_los = lambda: gerufen.append("zynsimple") or "los"      # nie wirklich von GitHub laden
 z.app_update = lambda wer: (gerufen.append(wer), z._app_lauf.pop(wer, None))
 z.barden_lauf = lambda was: (gerufen.append("barden"), z._app_lauf.pop("barden", None))
 online(tekk="3.0")

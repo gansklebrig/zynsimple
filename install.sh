@@ -16,7 +16,11 @@ echo "== ZynSimple wird installiert =="
 # ist der Merker weg: ein liegengebliebener Merker kann so nie ein späteres Update sperren.
 INST_MERKER="${ZS_INST_MERKER:-/run/zynsimple-installation}"
 { [ -n "$ZS_OHNE_SYSTEM" ] && [ -z "$ZS_INST_MERKER" ]; } && INST_MERKER=""
-merker() { [ -n "$INST_MERKER" ] && echo "$(( $(date +%s) + ${ZS_INST_FRIST:-600} )) $$ zynsimple" > "$INST_MERKER" 2>/dev/null; return 0; }
+merker() {  # darf nie scheitern (set -e): /run nicht beschreibbar = eben kein Merker
+    [ -n "$INST_MERKER" ] || return 0
+    { echo "$(( $(date +%s) + ${ZS_INST_FRIST:-600} )) $$ zynsimple" > "$INST_MERKER"; } 2>/dev/null || true
+    return 0
+}
 schritt() { echo "SCHRITT $*"; merker; }
 trap '[ -n "$INST_MERKER" ] && rm -f "$INST_MERKER"' EXIT
 

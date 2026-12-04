@@ -730,20 +730,26 @@ def _add_menu_entry(zyngui):
 def start_update(zyngui, *a, **k):
     """Update suchen und installieren – GitHub zuerst, sonst USB-Stick, mit Animation."""
     from . import auftritt as _au
+    from . import updater as _up
+    scr = zyngui.screens.get(SCREEN_NAME)
     if _au.an():
-        _scr = zyngui.screens.get(SCREEN_NAME)
-        if _scr is not None:
-            _scr._flash("Auftritts-Modus ist an – keine Updates. Ausschalten: ⇄ Apps → 🎤")
+        # nie still: groß zeigen und ins Update-Protokoll (geht mit den Diagnose-Meldungen mit)
+        _up.protokoll("Update nicht gestartet: Auftritts-Modus ist an")
+        if scr is not None:
+            zyngui.show_screen_reset(SCREEN_NAME)
+            scr.show_update("Kein Update: Auftritts-Modus ist an", "Ausschalten: ⇄ Apps → 🎤 · Antippen zum Schließen",
+                            error=True, abbrechbar=True)
         return
     from . import dauertest as _dt
     dt_zustand = _dt.zustand()
-    scr = zyngui.screens.get(SCREEN_NAME)
     if dt_zustand == "laeuft":
-        # Während des Tests drückt er selbst wahllos Tasten – nie ein Update; aber nie still: kurz sagen, warum
+        # Während des Tests drückt er selbst wahllos Tasten – nie ein Update; aber nie still: sagen und protokollieren
         _dt.gesperrt("Update")
+        _up.protokoll("Update nicht gestartet: Dauertest läuft (erst beenden)")
         if scr is not None and hasattr(scr, "_flash"):
             scr._flash("Dauertest läuft – erst beenden (BACK lange halten), dann updaten")
         return
+    _up.protokoll("Update gewünscht")
     if dt_zustand == "raeumt_auf":
         # Der Test räumt gerade auf und beendet dabei womöglich auch das Mischpult: den Auftrag merken, damit das Update
         # nach dem Neustart des Mischpults von selbst weiterläuft (die Wache räumt den Auftrag nach 10 min weg)
@@ -769,6 +775,7 @@ def start_update(zyngui, *a, **k):
             updater.dauertest_abwarten()
         except Exception as e:
             fs.fehler(f"{e}")
+            updater.protokoll(f"Update abgebrochen: {e}")
             show("Update ging nicht", f"{e} · Antippen zum Schließen", error=True)
             return
         finally:
@@ -779,6 +786,9 @@ def start_update(zyngui, *a, **k):
         fs.schritt(0, "GitHub wird gefragt")
         show("Suche nach Updates …", "GitHub wird gefragt")
         st = updater.check(zyngui._zs_settings)
+        updater.protokoll(f"gefragt: {st.get('kanal')} → online {st.get('latest') or '?'}, installiert {st.get('current')}"
+                          + (f", Fehler: {st['error']}" if st.get("error") else "")
+                          + (f", {st['gesperrt']} war zurückgenommen – neuer Versuch" if st.get("gesperrt") else ""))
         grund = ""
         # Von Hand gewählt: auch eine Version, die beim letzten Mal zurückgenommen wurde (der Rückfall schützt weiter)
         neu = st.get("latest") if (st.get("available") or st.get("gesperrt")) else None
@@ -804,15 +814,19 @@ def start_update(zyngui, *a, **k):
             raise FileNotFoundError
         except Exception:
             if grund:
+                updater.protokoll(f"Update abgebrochen: {grund}")
                 fs.fehler(f"Update abgebrochen – nochmal versuchen ({grund})")
                 show("Update abgebrochen – nochmal versuchen", f"{grund} · Antippen zum Schließen", error=True)
                 return
             fs.ende()
             if st.get("error"):
-                show("Kein Update gefunden", f"{st['error']} – und kein USB-Stick mit Update. Antippen zum Schließen.",
+                updater.protokoll(f"kein Update: {st['error']}")
+                show("Kein Update gefunden", f"{st['error']} – und kein USB-Stick mit neuerer Version. Antippen zum Schließen.",
                      error=True)
             else:
-                show(f"ZynSimple {st.get('current')} ist aktuell", "Antippen zum Schließen", done=True)
+                updater.protokoll(f"kein Update: {st.get('current')} ist aktuell ({st.get('kanal')})")
+                show(f"ZynSimple {st.get('current')} ist aktuell", f"gefragt: {st.get('kanal') or '?'} · Antippen zum Schließen",
+                     done=True)
 
     if scr is not None:
         zyngui.show_screen_reset(SCREEN_NAME)

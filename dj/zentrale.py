@@ -48,6 +48,7 @@ import fern  # noqa: E402                    Fernzugriff von unterwegs (Tailscal
 import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre; Mixxx-DB mit Zeitgrenze
 import auftritt_dienst  # noqa: E402         🎤 Auftritts-Modus (Schalter, Stand, Update-Rückfall-Meldung)
 import merker  # noqa: E402                  Merker mit Ablaufzeit: Dauertest räumt auf, Installation läuft, Wechsel
+import update_kanal  # noqa: E402            Repo/Zweig für ZynSimple-Updates – dieselbe Stelle wie im Mischpult
 
 WWW = os.path.join(HIER, "www")
 ZS_DIR = os.path.dirname(HIER)
@@ -1761,9 +1762,12 @@ def updates(frisch=False):
         return _apps_stand({"zynsimple": {"installiert": version(), "online": None, "neu": False}, "barden": {"online": None},
                             "apps": {w: {"name": a["name"], "online": None} for w, a in APPS.items()}, "auftritt": True})
     s = einstellungen()
-    repo, zweig = s.get("update_repo", "gansklebrig/zynsimple"), s.get("update_branch", "main")
-    d = {"zynsimple": {"installiert": version(), "online": None}, "barden": {"online": None}}
-    for z in (zweig, "main"):
+    repo, zweig, hinweise = update_kanal.repo_zweig(s)
+    for h in hinweise:
+        zs_protokoll(h)
+    d = {"zynsimple": {"installiert": version(), "online": None, "kanal": f"github.com/{repo} · Zweig {zweig}"},
+         "barden": {"online": None}}
+    for z in dict.fromkeys((zweig, "main")):
         try:
             url = f"https://raw.githubusercontent.com/{repo}/{z}/VERSION?t={int(time.time())}"
             with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ZynSimple-Zentrale"}), timeout=8) as r:
@@ -1826,46 +1830,198 @@ def app_entfernen(wer, systemctl=None):
     return f"✓ {a['name']} entfernt – deine Daten bleiben; „installieren“ holt es zurück"
 
 
-def _zynsimple_update_los():
-    """ZynSimple-Update anstoßen: im Mischpult direkt (es zeigt den Fortschritt), sonst ins Mischpult wechseln – dort startet
-    es von selbst (/run/zynsimple-start-aktion)."""
-    if modus() == "mischpult":
-        # die Mischpult-Oberfläche lädt und installiert selbst (mit Fortschrittsanzeige am Gerät)
-        req = urllib.request.Request(f"http://127.0.0.1:{einstellungen().get('web_port', 8090)}/api/update_github",
-                                     data=b"{}", method="POST", headers={"Content-Type": "application/json"})
+ZS_PROTOKOLL = os.environ.get("ZS_UPDATE_PROTOKOLL", os.path.join(ZS_DIR, "update.log"))             # dieselbe Datei wie zynsimple/updater.py (geht mit der Diagnose mit)
+ZS_INSTALL_LOG = os.environ.get("ZS_UPDATE_INSTALL_LOG", os.path.join(ZS_DIR, "update-install.log"))     # Ausgabe von install.sh (auf der Karte, nicht in /tmp)
+ZS_ZIP_MAX = 40 * 1024 * 1024
+ZS_HAENGT_S = 600
+
+
+def zs_protokoll(text):
+    try:
+        with open(ZS_PROTOKOLL, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + f"Zentrale: {text}\n")
+    except OSError:
+        pass
+
+
+def _zs_fehler(text):
+    _app_lauf["zynsimple/fehler"] = text
+    zs_protokoll("Update abgebrochen: " + text)
+
+
+def zynsimple_selbst_update(laden=None, starten=None):
+    """ZynSimple-Update ganz aus der Zentrale – ohne aufs Mischpult angewiesen zu sein: Kanal bestimmen (update_kanal),
+    ZIP laden und prüfen (unversehrt, keine „..“-Pfade, enthält install.sh, nie älter als die installierte Version), auf
+    der Karte auspacken, install.sh losgelöst per systemd-run starten, SCHRITT-Zeilen als Fortschritt zeigen (hier und, wenn
+    das Mischpult läuft, auch am Gerät). Jeder Abbruch steht mit Grund in der Zentrale und in update.log.
+    laden/starten: in Tests ersetzbar."""
+    import tempfile
+    import zipfile
+    _app_lauf.pop("zynsimple/fehler", None)
+    ort = os.path.dirname(ZS_DIR.rstrip("/")) or "/"
+    tmp = None
+    try:
+        repo, zweig, hinweise = update_kanal.repo_zweig(einstellungen())
+        for h in hinweise:
+            zs_protokoll(h)
+        zs_protokoll(f"Update gestartet: github.com/{repo}, Zweig {zweig}, installiert {version()}")
+        if os.path.exists(AUFTRITT):
+            return _zs_fehler("Auftritts-Modus ist an – keine Updates")
+        if merker.installation_laeuft():
+            return _zs_fehler("Es läuft schon eine Installation")
         try:
-            with urllib.request.urlopen(req, timeout=5):
-                pass
-        except Exception:
-            pass                     # läuft weiter, auch wenn die Antwort erst nach dem Neustart käme
-        return "Update läuft – der Zynthian zeigt den Fortschritt und startet danach neu"
-    _befehl("update-zynsimple")
-    return "Der Zynthian wechselt ins Mischpult und installiert dort das Update"
+            frei = shutil.disk_usage(ort).free
+        except OSError:
+            frei = 1 << 40
+        if frei < 200_000_000:
+            return _zs_fehler(f"Zu wenig Platz auf der Karte: {frei / 1e6:.0f} MB frei, 200 MB nötig")
+        tmp = tempfile.mkdtemp(prefix=".zynsimple-update-", dir=ort)
+        zp = os.path.join(tmp, "update.zip")
+        _app_lauf["zynsimple"] = "wird geladen …"
+
+        def _laden(url, ziel):
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ZynSimple-Zentrale"}), timeout=60) as r, \
+                    open(ziel, "wb") as f:
+                n = 0
+                while True:
+                    b = r.read(256 * 1024)
+                    if not b:
+                        break
+                    n += len(b)
+                    if n > ZS_ZIP_MAX:
+                        raise RuntimeError("Download ist unerwartet groß")
+                    f.write(b)
+                    _app_lauf["zynsimple"] = f"wird geladen … {n / 1e6:.1f} MB"
+        laden = laden or _laden
+        ok, grund = False, ""
+        for z in dict.fromkeys((zweig, "main")):
+            try:
+                laden(f"https://codeload.github.com/{repo}/zip/refs/heads/{z}", zp)
+                ok = True
+                if z != zweig:
+                    zs_protokoll(f"Zweig {zweig} gibt es nicht – nehme {z}")
+                break
+            except Exception as e:
+                grund = str(e)
+        if not ok:
+            return _zs_fehler(f"Download ging nicht ({grund or 'kein Internet?'}) – github.com/{repo}, Zweig {zweig}")
+        _app_lauf["zynsimple"] = "wird geprüft und ausgepackt …"
+        try:
+            with zipfile.ZipFile(zp) as zf:
+                if zf.testzip() is not None:
+                    return _zs_fehler("Die geladene ZIP ist beschädigt – nochmal versuchen")
+                for name in zf.namelist():
+                    if name.startswith("/") or ".." in name.split("/"):
+                        return _zs_fehler("Ungültige ZIP-Datei")
+                zf.extractall(tmp)
+        except zipfile.BadZipFile:
+            return _zs_fehler("Das Geladene ist keine ZIP-Datei – nochmal versuchen")
+        os.remove(zp)
+        src = next((w for w, _, fs_ in os.walk(tmp) if "install.sh" in fs_ and os.path.isfile(os.path.join(w, "zynsimple", "__init__.py"))), None)
+        if not src:
+            return _zs_fehler("In der ZIP fehlt install.sh – ist das wirklich ZynSimple?")
+        try:
+            with open(os.path.join(src, "VERSION"), encoding="utf-8") as f:
+                neu = f.read().strip()
+        except OSError:
+            return _zs_fehler("In der ZIP fehlt die Datei VERSION")
+        if _ver(neu) < _ver(version()):
+            return _zs_fehler(f"Die geladene Version {neu} ist älter als die installierte {version()} – wird nie von selbst eingespielt")
+        zs_protokoll(f"Version {neu} geladen und geprüft – install.sh startet")
+        _app_lauf["zynsimple"] = f"Version {neu} wird installiert …"
+        (starten or _install_starten)(src, tmp)
+        tmp = None                                       # räumt jetzt der losgelöste Auftrag weg
+        _install_verfolgen(neu)
+    except Exception as e:
+        _zs_fehler(f"{type(e).__name__}: {e}")
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+        _app_lauf.pop("zynsimple", None)
+
+
+def _install_starten(src, tmp):
+    """install.sh losgelöst (überlebt den Neustart der Zentrale, den es selbst auslöst)."""
+    cmd = f"bash '{os.path.join(src, 'install.sh')}' > '{ZS_INSTALL_LOG}' 2>&1; rm -rf '{tmp}'"
+    try:
+        os.remove(ZS_INSTALL_LOG)
+    except OSError:
+        pass
+    if shutil.which("systemd-run"):
+        subprocess.Popen(["systemd-run", "--no-block", "--collect", "--quiet", "--unit", f"zynsimple-update-zentrale-{int(time.time())}",
+                          "/bin/bash", "-c", cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        subprocess.Popen(["/bin/bash", "-c", cmd], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # am Gerät zeigen (läuft das Mischpult, zeigt es den Fortschritt aus demselben Protokoll); geht das nicht: egal
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{einstellungen().get('web_port', 8090)}/api/update_anzeigen",
+                                     data=json.dumps({"log": ZS_INSTALL_LOG}).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=3).close()
+    except Exception:
+        pass
+
+
+def _install_verfolgen(neu, schlaf=time.sleep, uhr=time.time):
+    """SCHRITT-Zeilen als Fortschritt; „Fertig!“ = gut (danach startet install.sh auch die Zentrale neu)."""
+    t0 = letzt = uhr()
+    schritte = 0
+    while True:
+        schlaf(1)
+        try:
+            with open(ZS_INSTALL_LOG, encoding="utf-8", errors="replace") as f:
+                zeilen = [z.strip() for z in f if z.strip()]
+        except OSError:
+            zeilen = []
+        sch = [z for z in zeilen if z.startswith("SCHRITT ")]
+        if len(sch) != schritte:
+            schritte, letzt = len(sch), uhr()
+            _app_lauf["zynsimple"] = f"Version {neu}: " + sch[-1][len("SCHRITT "):]
+        if any(z.startswith("Fertig!") for z in zeilen):
+            zs_protokoll(f"Version {neu} installiert")
+            _app_lauf["zynsimple"] = f"Version {neu} ist installiert – startet neu …"
+            return True
+        if uhr() - letzt > ZS_HAENGT_S:
+            _zs_fehler(f"Installation hing {ZS_HAENGT_S // 60} min ohne Fortschritt – nochmal versuchen")
+            return False
+        if uhr() - t0 > 5 and not merker.installation_laeuft() and zeilen and not any("Fertig!" in z for z in zeilen):
+            schlaf(1)
+            try:
+                with open(ZS_INSTALL_LOG, encoding="utf-8", errors="replace") as f:
+                    rest = f.read()
+            except OSError:
+                rest = ""
+            if "Fertig!" in rest:
+                continue
+            ende = " · ".join(z for z in rest.strip().splitlines()[-2:])[-200:]
+            _zs_fehler(f"install.sh endete ohne „Fertig!“: {ende or 'kein Protokoll'}")
+            return False
+
+
+def _zynsimple_update_los():
+    """ZynSimple-Update anstoßen – die Zentrale macht es selbst (Hauptweg, braucht das Mischpult nicht)."""
+    if _app_lauf.get("zynsimple"):
+        return "Das ZynSimple-Update läuft schon"
+    _app_lauf["zynsimple"] = "startet …"
+    threading.Thread(target=zynsimple_selbst_update, name="zs-update", daemon=True).start()
+    return "ZynSimple wird geladen und installiert – der Fortschritt steht hier (und am Zynthian)"
 
 
 DT_WARTEN_S = 300
 
 
 def _nach_dauertest_updaten(warten=DT_WARTEN_S, schlaf=time.sleep, uhr=time.time):
-    """Erst warten, bis der Dauertest aufgeräumt hat und eine Oberfläche läuft – dann das Update anstoßen.
+    """Erst warten, bis der Dauertest aufgeräumt hat – dann das Update anstoßen.
     (Mittendrin ging es früher schief: der Test beendete das Mischpult, das gerade das Update holte.)"""
     t0 = uhr()
-    try:
-        while uhr() - t0 < warten and merker.dauertest_zustand() != "aus":
-            _app_lauf["zynsimple"] = "wartet, bis der Dauertest aufgeräumt hat …"
-            schlaf(2)
-        if merker.dauertest_zustand() != "aus":
-            _app_lauf["zynsimple/fehler"] = "Der Dauertest ist noch nicht fertig – Update bitte gleich nochmal starten"
-            return
-        _app_lauf["zynsimple"] = "Dauertest fertig – das Mischpult startet …"
-        t1 = uhr()                                       # bis zu 60 s, bis das Mischpult (oder ein anderes Programm) läuft
-        while uhr() - t1 < 60 and modus() == "wechselt":
-            schlaf(2)
-        if modus() == "mischpult":
-            schlaf(8)                                    # die Handy-Seite des Mischpults kommt ein paar Sekunden später
-        _zynsimple_update_los()
-    finally:
-        _app_lauf.pop("zynsimple", None)
+    while uhr() - t0 < warten and merker.dauertest_zustand() != "aus":
+        _app_lauf["zynsimple"] = "wartet, bis der Dauertest aufgeräumt hat …"
+        schlaf(2)
+    _app_lauf.pop("zynsimple", None)
+    if merker.dauertest_zustand() != "aus":
+        _zs_fehler("Der Dauertest ist noch nicht fertig – Update bitte gleich nochmal starten")
+        return
+    _zynsimple_update_los()
 
 
 def update_starten(was):

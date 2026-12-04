@@ -35,6 +35,7 @@ jobs:
           python3 tests/rueckfall_test.py
           python3 tests/rettung_test.py
           python3 tests/kein_zurueck_test.py
+          python3 tests/update_weg_test.py
           python3 tests/pads_test.py
           python3 tests/kombis_test.py
           python3 tests/start_test.py

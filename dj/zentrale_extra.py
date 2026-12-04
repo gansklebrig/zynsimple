@@ -12,6 +12,7 @@ Keine Musik in der Sicherung (die liegt ohnehin auf der Karte bzw. dem Stick).
 import glob
 import importlib.util
 import io
+import json
 import os
 import re
 import shutil
@@ -90,8 +91,8 @@ def tasten_speichern(programm, liste):
 def _sicherungs_liste():
     """Was in eine Sicherung gehört (Pfade unter /zynthian/zynthian-my-data). Dateien oder Ordner."""
     liste = []
-    try:
-        liste += list(dauertest().SICHERN)
+    try:                                  # Auftritts-Modus gehört nicht in eine Sicherung (sonst sperrte eine alte die Updates)
+        liste += [p for p in dauertest().SICHERN if os.path.basename(p) != "auftritt-modus"]
     except Exception:
         pass
     liste += [os.path.join(MEIN, x) for x in (
@@ -267,16 +268,31 @@ def zurueckspielen(zip_bytes=None, name=None):
             if mischpult:
                 subprocess.run(["systemctl", "stop", "zynthian"], timeout=90)
             _zurueck["text"] = f"Spiele {len(eintraege)} Dateien zurück …"
+            behalten = []
             for i in eintraege:
                 ziel = os.path.normpath(os.path.join(MEIN, i.filename))
                 os.makedirs(os.path.dirname(ziel), exist_ok=True)
-                with z.open(i) as q, open(ziel + ".neu", "wb") as f:
-                    shutil.copyfileobj(q, f)
+                with z.open(i) as q:
+                    daten = q.read()
+                if ziel.endswith(".json"):
+                    daten, k = nur_nutzer_einstellungen(daten, ziel)
+                    behalten += k
+                with open(ziel + ".neu", "wb") as f:
+                    f.write(daten)
                 os.replace(ziel + ".neu", ziel)
+            try:                                       # veraltete Update-Einträge sicher richtigstellen
+                _modul("zs_update_kanal", "update_kanal.py").aufraeumen(os.path.join(ZS, "zynsimple.json"),
+                                                                        os.path.join(ZS, "update.log"))
+            except Exception:
+                pass
+            if behalten:
+                _zurueck["behalten"] = sorted(set(behalten))
             if mischpult:
                 _zurueck["text"] = "Mischpult startet wieder …"
                 subprocess.run(["systemctl", "start", "--no-block", "zynthian"], timeout=30)
-            _zurueck["text"] = f"✓ {len(eintraege)} Dateien zurückgespielt · vorheriger Stand: {os.path.basename(vorher)}"
+            _zurueck["text"] = (f"✓ {len(eintraege)} Dateien zurückgespielt · vorheriger Stand: {os.path.basename(vorher)}"
+                                + (f" · Update-/interne Einstellungen blieben wie sie waren ({', '.join(sorted(set(behalten)))})"
+                                   if behalten else ""))
         except Exception as e:
             _zurueck["fehler"] = str(e)
             try:
@@ -287,6 +303,36 @@ def zurueckspielen(zip_bytes=None, name=None):
             _zurueck["laeuft"] = False
     threading.Thread(target=lauf, name="zentrale-zurueck", daemon=True).start()
     return f"Wird zurückgespielt ({len(eintraege)} Dateien) – der jetzige Stand liegt als „{os.path.basename(vorher)}“ bereit"
+
+
+def nur_nutzer_einstellungen(daten, ziel):
+    """Aus einer Sicherung nur Nutzer-Einstellungen übernehmen: Update-, Kanal-, Versions- und interne Merker
+    (update_kanal.INTERNE_SCHLUESSEL) bleiben so, wie sie JETZT sind – eine alte Sicherung darf nie das Update auf einen
+    alten Zweig lenken oder Updates abschalten. → (Bytes, [behaltene Schlüssel])"""
+    try:
+        alt = json.loads(daten.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return daten, []
+    if not isinstance(alt, dict):
+        return daten, []
+    try:
+        with open(ziel, encoding="utf-8") as f:
+            jetzt = json.load(f)
+        if not isinstance(jetzt, dict):
+            jetzt = {}
+    except (OSError, ValueError):
+        jetzt = {}
+    intern = _modul("zs_update_kanal", "update_kanal.py").INTERNE_SCHLUESSEL
+    neu, behalten = dict(alt), []
+    for k in intern:
+        if k in alt or k in jetzt:
+            if alt.get(k) != jetzt.get(k):
+                behalten.append(k)
+            if k in jetzt:
+                neu[k] = jetzt[k]
+            else:
+                neu.pop(k, None)
+    return json.dumps(neu, ensure_ascii=False, indent=2).encode("utf-8"), behalten
 
 
 def sicherung_datei(name):

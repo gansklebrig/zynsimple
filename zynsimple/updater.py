@@ -23,16 +23,51 @@ def _ver(s):
         return (0,)
 
 
+def kanal_modul():
+    """dj/update_kanal.py – dieselbe Stelle für Repo/Zweig wie in der Zentrale."""
+    import importlib.util
+    import sys
+    m = sys.modules.get("zs_update_kanal")
+    if m is None:
+        pfad = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dj", "update_kanal.py")
+        spec = importlib.util.spec_from_file_location("zs_update_kanal", pfad)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        sys.modules["zs_update_kanal"] = m
+    return m
+
+
+PROTOKOLL = os.environ.get("ZS_UPDATE_PROTOKOLL",
+                           os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "update.log"))
+
+
+def protokoll(text):
+    """update.log im ZynSimple-Ordner (geht mit „Alle Meldungen senden“ mit) – jeder Update-Versuch und jeder Grund."""
+    try:
+        with open(PROTOKOLL, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + f"Mischpult: {text}\n")
+        if os.path.getsize(PROTOKOLL) > 200 * 1024:
+            with open(PROTOKOLL, encoding="utf-8", errors="replace") as f:
+                rest = f.readlines()[-400:]
+            with open(PROTOKOLL, "w", encoding="utf-8") as f:
+                f.writelines(rest)
+    except OSError:
+        pass
+    log.info(f"ZynSimple-Update: {text}")
+
+
 def _repo(settings):
-    """Kanal „stabil“ (Standard) = nur geprüfte Versionen (Zweig „stabil“, wird erst nach grünem Test nachgezogen).
-    Kanal „test“ = immer das Neueste (Zweig „main“). Ein ausdrücklich anderer update_branch gewinnt."""
-    s = settings or {}
-    ub = s.get("update_branch")
-    if ub and ub != "main":
-        zweig = ub
-    else:
-        zweig = "main" if s.get("update_kanal", "stabil") == "test" else "stabil"
-    return s.get("update_repo") or DEFAULT_REPO, zweig
+    """Kanal „stabil“ (Standard) = Zweig „stabil“, Kanal „test“ = Zweig „main“. Veraltete/unbekannte update_branch- oder
+    update_repo-Werte (z. B. aus einer alten Sicherung) werden ignoriert und protokolliert (dj/update_kanal.py)."""
+    try:
+        repo, zweig, hinweise = kanal_modul().repo_zweig(settings or {})
+    except Exception as e:
+        log.warning(f"ZynSimple: update_kanal: {e}")
+        s = settings or {}
+        repo, zweig, hinweise = DEFAULT_REPO, ("main" if s.get("update_kanal") == "test" else "stabil"), []
+    for h in hinweise:
+        protokoll(h)
+    return repo, zweig
 
 
 VORHER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".vorher")
@@ -89,6 +124,7 @@ def check(settings=None, timeout=8):
     from . import VERSION
     repo, branch = _repo(settings)
     status["current"] = VERSION
+    status["kanal"] = f"github.com/{repo} · Zweig {branch}"
     try:
         url = f"https://raw.githubusercontent.com/{repo}/{branch}/VERSION?t={int(time.time())}"
         try:
@@ -106,7 +142,7 @@ def check(settings=None, timeout=8):
         status.update(latest=latest, available=neuer and not schief, checked=time.time(), error=None,
                       gesperrt=latest if schief else None)
     except urllib.error.HTTPError as e:
-        status.update(checked=time.time(), error=f"GitHub antwortet mit Fehler {e.code}")
+        status.update(checked=time.time(), error=f"GitHub antwortet mit Fehler {e.code} ({status['kanal']})")
     except Exception:
         status.update(checked=time.time(), error="Kein Internet oder GitHub nicht erreichbar")
     return dict(status)

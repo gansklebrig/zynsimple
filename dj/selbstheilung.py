@@ -522,7 +522,23 @@ def pruefe_mixxx_db():
 # =============================================================================================================
 # Ablauf
 # =============================================================================================================
+def pruefe_update_eintraege():
+    """Veraltete Update-Einträge in zynsimple.json (alter Zweig, ungültiges Repo – z. B. aus einer alten Sicherung)
+    richtigstellen, damit Mischpult und Zentrale denselben Kanal fragen (dj/update_kanal.py). Protokolliert in update.log."""
+    _knapp()
+    if NUR_PRUEFEN:
+        return
+    try:
+        import update_kanal
+        geaendert = update_kanal.aufraeumen(os.path.join(DATEN, "zynsimple.json"), os.path.join(DATEN, "update.log"))
+    except Exception as e:
+        return hinweis(f"Update-Einträge nicht geprüft ({e})")
+    if geaendert:
+        repariert("Update-Einstellungen richtiggestellt: " + "; ".join(geaendert)[:200])
+
+
 SCHRITTE = [("Einstellungen", lambda: [pruefe_json(p) for p in json_dateien()]),
+            ("Update-Einträge", pruefe_update_eintraege),
             ("Reste", reste_aufraeumen),
             ("mixxx.cfg", pruefe_mixxx_cfg),
             ("Mixxx-Bibliothek", pruefe_mixxx_db)]
