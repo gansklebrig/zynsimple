@@ -77,6 +77,8 @@ class WlanSeite:
                 self.zeichnen()
         elif self.seite == "wlan":
             v.auffrischen()
+            if v.lan_schluessel() != getattr(self, "wl_lan", None):      # Kabel gesteckt/gezogen (nur /sys, wartet nie)
+                self.zeichnen()
         if v.nr != getattr(self, "wl_nr", -1):
             self.zeichnen()
         self.root.after(TAKT_MS, self.wlan_takt)
@@ -89,7 +91,11 @@ class WlanSeite:
         st = v.stand
         f = FARBEN
         cv.create_text(18, 26, anchor="w", text="📶 WLAN", font=("DejaVu Sans", 18, "bold"), fill=f["gold"])
-        cv.create_text(150, 26, anchor="w", text="Mixxx spielt weiter", font=("DejaVu Sans", 9), fill=f["tx2"])
+        cv.create_text(150, 17, anchor="w", text="Mixxx spielt weiter", font=("DejaVu Sans", 9), fill=f["tx2"])
+        self.wl_lan = v.lan_schluessel()
+        ls = v.lan()
+        cv.create_text(150, 36, anchor="w", text=v.lan_zeile(), font=("DejaVu Sans", 9, "bold"), width=W - 340,
+                       fill=f["gruen"] if ls.get("verbunden") else (f["gold"] if ls.get("kabel") else f["tx2"]))
         self.kachel(W - 170, 8, W - 12, 46, "wlan-zurueck", "← Zurück", None, f["gold"])
         w, k = st.get("wlan"), st.get("kabel")
         if st.get("da") is None:
@@ -108,7 +114,8 @@ class WlanSeite:
         self.rrect(12, y0, W - 182, y1, 12, fill=f["karte"], outline=f["linie"], width=1)
         cv.create_text(26, y0 + 18, anchor="w", text=zeile, font=("DejaVu Sans", 11, "bold"), fill=farbe, width=W - 220)
         ip = st.get("ip") or ""
-        cv.create_text(26, y0 + 50, anchor="w", text=f"IP  {ip}" if ip else "IP: noch keine",
+        lan_ip = ip and ip == (st.get("lan") or {}).get("ip")
+        cv.create_text(26, y0 + 50, anchor="w", text=(f"IP  {ip}" + ("  (LAN)" if lan_ip else "")) if ip else "IP: noch keine",
                        font=("DejaVu Sans", 18 if ip else 11, "bold"), fill=f["gold2"] if ip else f["tx2"])
         if ip:
             cv.create_text(W - 196, y0 + 52, anchor="e", text="Zentrale am PC :8091", font=("DejaVu Sans", 8), fill=f["tx2"])

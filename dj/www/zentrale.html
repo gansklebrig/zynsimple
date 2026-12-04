@@ -568,6 +568,12 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
           <div class="reihe" style="margin-top:8px"><button id="wl-neu" class="haupt">Speichern</button><button id="wl-suchen">Netze in der Nähe suchen</button></div>
           <div id="wl-naehe" style="margin-top:10px"></div>
         </div>
+        <div class="karte">
+          <h2>🔌 LAN</h2>
+          <div id="wl-lan"><p class="klein">schaut …</p></div>
+          <p class="klein">Steckt ein Netzwerkkabel, verbindet sich der Zynthian von selbst. LAN hat dann Vorrang, das WLAN bleibt
+            trotzdem verbunden. Die Adresse fürs Handy und den PC ist dann die LAN-Adresse.</p>
+        </div>
       </div>
     </section>
 
@@ -1787,6 +1793,7 @@ $("#bc-liste").onchange = e => {
 async function wlanLaden(suchen) {
   if (suchen) $("#wl-naehe").innerHTML = `<p class="klein">Suche … (ein paar Sekunden)</p>`;
   let d; try { d = await api("/api/wlan" + (suchen ? "?suchen=1" : "")); } catch (e) { return; }
+  lanZeigen(d.lan || {}, d.lan_einrichtung || {});
   if (!d.da) { $("#wl-netze").innerHTML = `<p class="klein" style="color:#ffb3bf">WLAN-Verwaltung nicht möglich: ${esc(d.grund || "")}</p>`; return; }
   $("#wl-netze").innerHTML = d.netze.map(n => `<div class="reihe" style="padding:6px 0;border-top:1px solid var(--line)">
       <span style="flex:1;min-width:120px"><b>${esc(n.name)}</b>${n.art !== "netz" ? ` <span class="klein">(eigenes Netz des Zynthian)</span>` : ""}<br>
@@ -1799,6 +1806,16 @@ async function wlanLaden(suchen) {
   if (suchen) $("#wl-naehe").innerHTML = d.suche_fehler ? `<p class="klein" style="color:#ffb3bf">${esc(d.suche_fehler)}</p>` :
     (d.naehe.map(e => `<div class="reihe" style="padding:4px 0"><span style="flex:1"><b>${esc(e.ssid)}</b> <span class="klein">${e.staerke} %${e.offen ? " · offen" : ""}${e.verbunden ? " · verbunden" : e.bekannt ? " · gespeichert" : ""}</span></span>
       ${e.bekannt ? "" : `<button data-wlname="${esc(e.ssid)}">Übernehmen</button>`}</div>`).join("") || `<p class="klein">Kein Netz gefunden.</p>`);
+}
+function lanZeigen(l, ein) {
+  const farbe = l.verbunden ? "var(--gruen)" : l.kabel ? "var(--gold)" : "var(--tx2)";
+  let h = `<p><b style="color:${farbe}">${l.verbunden ? "● verbunden" : l.kabel ? "Kabel steckt" : esc(l.text || "kein Kabel")}</b></p>`;
+  if (l.da) h += `<p class="klein">Anschluss ${esc(l.geraet || "")}${l.ip ? ` · IP <b>${esc(l.ip)}</b>` : l.kabel ? " · wartet auf eine Adresse" : ""}${l.mbit ? ` · ${l.mbit} Mbit/s` : ""}</p>`;
+  if (l.ip) h += `<p class="klein">Zentrale: <a href="http://${esc(l.ip)}:8091/">http://${esc(l.ip)}:8091</a> · Handy: http://${esc(l.ip)}:8090</p>`;
+  const z = { ok: "eingerichtet", angelegt: "eingerichtet (Profil „LAN“)", verwaltet: "eingeschaltet", "anderer-dienst": "bedient ein anderer Dienst",
+              "kein-nm": "NetworkManager antwortete nicht", "kein-anschluss": "kein Anschluss", fehler: "Problem" }[ein.zustand];
+  if (z) h += `<p class="klein">Einrichtung: ${esc(z)}${(ein.hinweise || []).length ? " – " + esc(ein.hinweise.join("; ")) : ""}</p>`;
+  $("#wl-lan").innerHTML = h;
 }
 $("#wl-netze").onclick = e => {
   const b = e.target.closest("[data-wl]"); if (!b) return;

@@ -84,6 +84,8 @@ class WlanBaustein:
                 return self.draw_wlan()
             if erg == "fehler":
                 return self.draw_wlanpw()
+        if self.mode == "wlan" and v.lan_schluessel() != wl.get("lan"):     # Kabel gesteckt/gezogen (nur /sys, wartet nie)
+            return self.draw_wlan()
         if v.nr != wl.get("nr"):
             self.draw_wlan() if self.mode == "wlan" else self.draw_wlanpw()
 
@@ -99,6 +101,11 @@ class WlanBaustein:
         cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
         cv.create_text(16, 24, anchor="w", text="📶 WLAN", font=self.f_big, fill=P["gold"])
         self._tbtn(W - 150, 6, W - 8, 44, "← Zurück", "w_zurueck", font=self.f_small)
+        # LAN (Kabel) oben daneben: verbunden · IP … oder kein Kabel – liest nur /sys
+        wl["lan"] = v.lan_schluessel()
+        ls = v.lan()
+        cv.create_text(150, 24, anchor="w", text=self._clip_text(v.lan_zeile(), W - 320, self.f_small), font=self.f_small,
+                       fill=P["emerald"] if ls.get("verbunden") else (P["gold"] if ls.get("kabel") else P["tx2"]))
         # Stand: Netz + Signal, IP groß
         w, k = st.get("wlan"), st.get("kabel")
         if st.get("da") is None:
@@ -117,7 +124,8 @@ class WlanBaustein:
         self.rrect(10, y0, W - 170, y1, 12, fill=P["card"], outline=P["line"])
         cv.create_text(24, y0 + 18, anchor="w", text=self._clip_text(zeile, W - 210, self.f_small), font=self.f_small, fill=farbe)
         ip = st.get("ip") or ""
-        cv.create_text(24, y0 + 50, anchor="w", text=f"IP  {ip}" if ip else "IP: noch keine", font=self.f_big if ip else self.f_small,
+        lan_ip = ip and ip == (st.get("lan") or {}).get("ip")
+        cv.create_text(24, y0 + 50, anchor="w", text=(f"IP  {ip}" + ("  (LAN)" if lan_ip else "")) if ip else "IP: noch keine", font=self.f_big if ip else self.f_small,
                        fill=P["gold2"] if ip else P["tx2"])
         if ip:
             cv.create_text(W - 184, y0 + 52, anchor="e", text="Handy :8090 · PC :8091", font=self.f_tiny, fill=P["tx2"])

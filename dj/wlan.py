@@ -26,6 +26,7 @@ import subprocess
 import threading
 import time
 
+import lan
 import wlan_speicher
 
 NMCLI = os.environ.get("ZS_NMCLI", "nmcli")
@@ -139,14 +140,26 @@ def in_der_naehe(rescan="auto"):
     return sorted(beste.values(), key=lambda e: -e["staerke"])
 
 
+def _lan_dazu(d):
+    """LAN-Stand (Kabel, IP, Geschwindigkeit) und das Ergebnis der letzten LAN-Einrichtung (dj/lan.py) anhängen."""
+    try:
+        d["lan"] = lan.stand()
+        d["lan"]["text"] = lan.text(d["lan"])
+        d["lan_einrichtung"] = lan.letzte_einrichtung()
+    except Exception as e:
+        d["lan"] = {"da": False, "text": f"unbekannt ({e})"}
+    return d
+
+
 def stand(suchen=False):
     if not da():
-        return {"da": False, "netze": [], "naehe": [], "grund": "Der NetworkManager (nmcli) fehlt auf diesem Gerät"}
+        return _lan_dazu({"da": False, "netze": [], "naehe": [], "grund": "Der NetworkManager (nmcli) fehlt auf diesem Gerät"})
     d = {"da": True, "naehe": []}
+    _lan_dazu(d)
     try:
         d["netze"] = gespeichert()
     except Fehler as e:
-        return {"da": False, "netze": [], "naehe": [], "grund": str(e)}
+        return _lan_dazu({"da": False, "netze": [], "naehe": [], "grund": str(e)})
     rc, aus = _nm("-t", "radio", "wifi")
     d["funk"] = aus.strip() != "disabled"
     if suchen:
@@ -301,16 +314,24 @@ def wlan_geraet():
         return ""
 
 
+def _lan_stand():
+    try:
+        return lan.stand()
+    except Exception:
+        return {"da": False, "kabel": False, "ip": "", "mbit": 0, "verbunden": False}
+
+
 def verbindung():
-    """Wie ist der Zynthian gerade verbunden? → {da, wlan: {ssid, signal, ip, hotspot} | None, kabel, ip}
-    Mehrere nmcli-Aufrufe – nur aus einem Hintergrund-Faden."""
+    """Wie ist der Zynthian gerade verbunden? → {da, wlan: {ssid, signal, ip, hotspot} | None, kabel, lan, ip}
+    ip = die Adresse fürs Handy/den PC: LAN zuerst, sonst WLAN. Mehrere nmcli-Aufrufe – nur aus einem Hintergrund-Faden."""
+    ls = _lan_stand()
     if not da():
-        return {"da": False, "wlan": None, "kabel": None, "ip": ip_schnell(), "grund": GRUENDE["fehlt"]}
+        return {"da": False, "wlan": None, "kabel": None, "lan": ls, "ip": ls.get("ip") or ip_schnell(), "grund": GRUENDE["fehlt"]}
     try:
         gs = geraete()
     except Fehler as e:
-        return {"da": False, "wlan": None, "kabel": None, "ip": ip_schnell(), "grund": str(e)}
-    d = {"da": True, "wlan": None, "kabel": None, "ip": ""}
+        return {"da": False, "wlan": None, "kabel": None, "lan": ls, "ip": ls.get("ip") or ip_schnell(), "grund": str(e)}
+    d = {"da": True, "wlan": None, "kabel": None, "lan": ls, "ip": ""}
     for g in gs:
         if not g["verbunden"]:
             continue
@@ -334,8 +355,13 @@ def verbindung():
                 d["wlan"]["signal"] = jetzt["staerke"]
         except Fehler:
             pass
-    d["ip"] = (d["wlan"] or {}).get("ip") or (d["kabel"] or {}).get("ip") or ip_schnell()
+    d["ip"] = (d["kabel"] or {}).get("ip") or ls.get("ip") or (d["wlan"] or {}).get("ip") or ip_schnell()
     return d
+
+
+def _wlan_ip(v):
+    """Für Meldungen nach dem WLAN-Verbinden: die WLAN-Adresse (nicht die bevorzugte LAN-Adresse)."""
+    return (v.get("wlan") or {}).get("ip") or v.get("ip", "")
 
 
 def kurz_text(st, arbeit="", ziel=""):
@@ -344,15 +370,22 @@ def kurz_text(st, arbeit="", ziel=""):
         return f"verbindet mit „{ziel}“ …"
     if not st or st.get("da") is None:
         return "schaut …"
+    ls = st.get("lan") or {}
+    lan_ip = (st.get("kabel") or {}).get("ip") or ls.get("ip") or ""
+    lan_teil = f"🔌 LAN {lan_ip}" if lan_ip else ("🔌 LAN wartet auf Adresse" if ls.get("kabel") else "")
     if st.get("da") is False:
-        return "nicht verfügbar"
+        return lan_teil or "nicht verfügbar"
     w = st.get("wlan")
     if w:
         if w.get("hotspot"):
-            return f"eigener Hotspot „{w['ssid']}“ · {w.get('ip') or '–'}"
-        return f"{w['ssid']} · {w.get('signal', 0)} % · {w.get('ip') or 'noch ohne IP'}"
+            t = f"eigener Hotspot „{w['ssid']}“ · {w.get('ip') or '–'}"
+        else:
+            t = f"{w['ssid']} · {w.get('signal', 0)} % · {w.get('ip') or 'noch ohne IP'}"
+        return f"{lan_teil} · 📶 {t}" if lan_teil else t
+    if lan_teil:
+        return lan_teil
     if st.get("kabel"):
-        return f"Kabel · {st['kabel'].get('ip') or 'noch ohne IP'}"
+        return "Kabel · noch ohne IP"
     return "nicht verbunden"
 
 
@@ -409,7 +442,7 @@ def neu_verbinden(ssid, passwort=None, sicherheit="", zeit=None):
         return {"ok": False, "grund": "sonst", "text": f"WLAN-Verwaltung antwortet nicht: {e}", "ssid": ssid}
     vorher = next((n for n in netze if n["aktiv"]), None)
     if vorher and vorher["ssid"] == ssid and passwort is None:
-        return {"ok": True, "grund": "", "text": f"schon verbunden mit „{ssid}“", "ip": verbindung().get("ip", ""), "ssid": ssid}
+        return {"ok": True, "grund": "", "text": f"schon verbunden mit „{ssid}“", "ip": _wlan_ip(verbindung()), "ssid": ssid}
     bekannt = [n for n in netze if n["ssid"] == ssid and n["art"] == "netz"]
     neu = None
     if passwort is None and bekannt:
@@ -436,7 +469,7 @@ def neu_verbinden(ssid, passwort=None, sicherheit="", zeit=None):
                         _nm("con", "delete", n["uuid"])
         except Fehler:
             pass
-        ip = verbindung().get("ip", "")
+        ip = _wlan_ip(verbindung())
         return {"ok": True, "grund": "", "text": f"verbunden ✓ IP {ip}" if ip else "verbunden ✓", "ip": ip, "ssid": ssid}
     grund = _grund(rc, aus)
     if neu and (not vorher or neu != vorher["uuid"]):
@@ -575,6 +608,22 @@ class Verwalter:
 
     def ip(self):
         return self.stand.get("ip") or ""
+
+    def lan(self):
+        """LAN-Stand frisch aus /sys (kein nmcli, wartet nie) – höchstens 1 s alt."""
+        jetzt = time.monotonic()
+        if jetzt - getattr(self, "_lan_zeit", -9.0) >= 1.0:
+            self._lan_zeit = jetzt
+            self._lan = _lan_stand()
+        return self._lan
+
+    def lan_zeile(self):
+        return lan.zeile(self.lan())
+
+    def lan_schluessel(self):
+        """Ändert sich, sobald ein Kabel gesteckt/gezogen wird oder die Adresse kommt – dann neu zeichnen."""
+        st = self.lan()
+        return (st.get("kabel"), st.get("ip"))
 
     def kurz(self):
         return kurz_text(self.stand, self.arbeit, self.ziel)

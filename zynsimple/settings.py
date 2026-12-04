@@ -222,6 +222,11 @@ def address(settings):
         sk.close()
     except Exception:
         pass
+    try:                                    # steckt ein Netzwerkkabel: die LAN-Adresse zeigen (dj/lan.py, liest nur /sys)
+        from . import dj
+        ip = dj._dj_modul("lan").bevorzugte_ip(ip)
+    except Exception:
+        pass
     port = settings.get("web_port", 8090)
     return {"ip": ip, "url": f"http://{ip}:{port}" if ip else None, "name": f"http://{socket.gethostname()}.local:{port}",
             "pin": bool(settings.get("pin"))}

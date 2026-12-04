@@ -2,7 +2,9 @@
 """Prüft die WLAN-Verwaltung der Zentrale gegen einen nachgestellten NetworkManager (kein echtes nmcli nötig)."""
 import os
 import sys
+import tempfile
 
+os.environ["ZS_SYS_NET"] = tempfile.mkdtemp(prefix="wlan-test-sys-")    # kein LAN-Kabel (nicht das des Testrechners)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dj"))
 import wlan  # noqa: E402
 

@@ -218,6 +218,13 @@ if [ -d /etc/NetworkManager/conf.d ] && [ -z "$ZS_OHNE_SYSTEM" ] && [ ! -f /etc/
     printf '[connection]\nwifi.powersave = 2\n' > /etc/NetworkManager/conf.d/zynsimple-wlan.conf 2>/dev/null
 fi
 
+# LAN (Netzwerkkabel) für alle Programme: der NetworkManager bedient den Anschluss und hat ein Kabel-Profil „LAN“
+# (DHCP, verbindet von selbst, LAN vor WLAN, WLAN bleibt verbunden). Stimmt schon alles oder bedient ein anderer Dienst
+# (dhcpcd/ifupdown) den Anschluss, ändert sich nichts. Nach jedem Start prüft die Wache das noch einmal (dj/lan.py).
+if [ -d "$SYSD" ] && [ -z "$ZS_OHNE_SYSTEM" ] && [ -f "$DEST/dj/lan.py" ]; then
+    timeout 60 python3 "$DEST/dj/lan.py" einrichten 2>/dev/null || true
+fi
+
 # 2e) Wachhund des Raspberry Pi: friert das ganze Gerät ein, startet es nach 15 s von selbst neu.
 #     Kostet keine Rechenzeit – systemd tippt nur alle paar Sekunden einen Zähler im Chip an. Gilt ab dem nächsten Einschalten.
 if [ -d "$SYSD" ] && [ ! -f /etc/systemd/system.conf.d/zynsimple-wachhund.conf ]; then

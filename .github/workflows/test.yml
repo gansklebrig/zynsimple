@@ -46,6 +46,7 @@ jobs:
           bash tests/mixxx_nachstellen.sh
           node tests/mapping_test.js
           python3 tests/wlan_test.py
+          python3 tests/lan_test.py
           python3 tests/wlan_speicher_test.py
           python3 tests/usbspeicher_test.py
           python3 tests/stems_pc_test.py

@@ -86,6 +86,11 @@ def zentrale_adresse():
         sk.close()
     except Exception:
         ip = "zynthian.local"
+    try:                                    # steckt ein Netzwerkkabel: die LAN-Adresse zeigen (liest nur /sys)
+        import lan
+        ip = lan.bevorzugte_ip(ip)
+    except Exception:
+        pass
     return f"{ip}:8091"
 
 

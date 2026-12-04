@@ -27,7 +27,8 @@ for d in (MEIN, BIN, LEER, PROC, os.path.join(MEIN, "zynsimple"), os.path.join(M
     os.makedirs(d, exist_ok=True)
 os.environ.update(ZS_MEIN=MEIN, ZS_GH_PROC=PROC, ZS_GH_SYS=os.path.join(T, "sys"), ZS_DIAG_ORDNER=os.path.join(T, "diag"),
                   ZS_DT_MIXXX_ABSTUERZE=os.path.join(T, "mixxx-abstuerze"), ZS_M26_PREFIX=os.path.join(T, "mixxx26"),
-                  ZS_GH_ZEITGRENZE="3", ZS_STEMS_LISTE=os.path.join(T, "stems-liste.json"))
+                  ZS_GH_ZEITGRENZE="3", ZS_STEMS_LISTE=os.path.join(T, "stems-liste.json"),
+                  ZS_LAN_STAND=os.path.join(T, "lan.json"))
 PATH_ECHT = os.environ.get("PATH", "")
 os.environ["PATH"] = BIN                         # nur die Attrappen – was fehlt, fehlt wirklich
 sys.path.insert(0, os.path.join(HIER, "dj"))
@@ -80,6 +81,8 @@ def alles_gut():
             'Client  20 : "TR-8S" [Kernel]\n  Port   0 : "TR-8S MIDI 1" (RWe-)\nClient 128 : "ZynMidiRouter" [User]\n')
     schreib(os.path.join(PROC, "net", "wireless"), "Inter-| sta-|   Quality        |\n face | tus | link level noise |\n"
                                                   " wlan0: 0000   54.  -55.  -256        0      0      0      0     12        0\n")
+    for n, w in (("carrier", "1"), ("speed", "1000"), ("type", "1"), ("ip4", "192.168.178.20")):   # LAN: Kabel steckt
+        schreib(os.path.join(T, "sys", "class", "net", "eth0", n), w + "\n")
     schreib(os.path.join(g.ZS, "zynsimple.json"), json.dumps({"update_kanal": "stabil"}))
     schreib(os.path.join(MEIN, "dj", "pads.json"), "[]")
     schreib(g.SELBSTHEILUNG, json.dumps({"zeit": int(time.time()), "repariert": [], "probleme": [], "hinweise": [],
@@ -133,6 +136,17 @@ pruef("Mixxx-DB: unversehrt", "unversehrt" in e["mixxxdb"]["wert"], e["mixxxdb"]
 pruef("Text zum Kopieren: Kopfzeile und je Prüfung eine Zeile",
       d["text"].startswith("Zynthian – Alles prüfen") and d["text"].count("\n✓ ") == len(g.PRUEFUNGEN), d["text"])
 json.dumps(d)                                                       # muss als JSON gehen
+pruef("LAN: verbunden mit IP und Geschwindigkeit", "192.168.178.20" in e["lan"]["wert"] and "1000 Mbit/s" in e["lan"]["wert"], e["lan"])
+os.remove(os.path.join(T, "sys", "class", "net", "eth0", "ip4"))
+schreib(os.path.join(T, "sys", "class", "net", "eth0", "ip4"), "")
+e = frisch()
+pruef("LAN: Kabel ohne Adresse = gelb", e["lan"]["stufe"] == "gelb" and "keine Adresse" in e["lan"]["wert"], e["lan"])
+schreib(os.path.join(T, "sys", "class", "net", "eth0", "carrier"), "0\n")
+schreib(os.path.join(T, "lan.json"), json.dumps({"zustand": "anderer-dienst", "hinweise": ["eth0 wird von dhcpcd bedient"]}))
+e = frisch()
+pruef("LAN: kein Kabel = grau (kein Fehler), Hinweis auf anderen Dienst", e["lan"]["stufe"] == "grau" and "kein Kabel" in e["lan"]["wert"]
+      and "dhcpcd" in e["lan"]["tun"], e["lan"])
+os.remove(os.path.join(T, "lan.json"))
 
 # --- 2) Unterspannung
 werkzeug("vcgencmd", 'case "$1" in get_throttled) echo "throttled=0x50005";; measure_temp) echo "temp=61.0\'C";; esac')

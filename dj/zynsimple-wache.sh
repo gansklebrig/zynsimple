@@ -38,6 +38,9 @@ AUFTRITT_VORHER=""
 PROBE="$DIR/update-probe.json"
 N=0
 TOP=""
+# LAN-Anschluss (eth0, neuere Systeme end0) – Stand merken, Wechsel protokollieren (siehe Schleife)
+LAN_SYS=/sys/class/net/eth0; [ -d "$LAN_SYS" ] || LAN_SYS=/sys/class/net/end0
+LAN_K=""; LAN_IP=""; LAN_SEIT=0; LAN_EINRICHTEN=""
 THR_VORHER=""
 # vcgencmd get_throttled in Worte: Bit 0/2 = jetzt, Bit 16/18 = seit dem Einschalten schon einmal
 strom_text() {
@@ -154,6 +157,26 @@ while true; do
   # Neue Diagnose-Dateien hochladen (falls eingerichtet) – jede Minute, im Hintergrund
   if [ $((N % 6)) -eq 1 ] && [ -s "$KONF" ] && [ -f "$HIER/diagnose-hochladen.py" ] && [ ! -e "$AUFTRITT" ]; then
     nice -n 15 timeout 300 /usr/bin/python3 "$HIER/diagnose-hochladen.py" >> /tmp/zynsimple-diagnose.log 2>&1 &
+  fi
+  # LAN (Kabel): gesteckt/gezogen ins Protokoll – liest nur /sys, „ip“ nur beim Wechsel bzw. bis die Adresse da ist.
+  # Einmal je Start (nach ~30 s, NetworkManager läuft dann) und wenn ein Kabel 30 s ohne Adresse steckt: dj/lan.py
+  # einrichten (Kabel-Profil anlegen, falls keines da ist – ändert sonst nichts). Rückgabe egal, hält nichts auf.
+  lk=$(cat "$LAN_SYS/carrier" 2>/dev/null); [ "$lk" = 1 ] || lk=0
+  if [ "$lk" != "$LAN_K" ] || { [ "$lk" = 1 ] && [ -z "$LAN_IP" ]; }; then
+    lip=""; [ "$lk" = 1 ] && lip=$(ip -4 -o addr show dev "${LAN_SYS##*/}" 2>/dev/null | awk '{sub("/.*", "", $4); print $4; exit}')
+    if [ "$lk" != "$LAN_K" ]; then
+      { [ -n "$LAN_K" ] || [ "$lk" = 1 ]; } && echo "$(date '+%F %T') LAN: Kabel $([ "$lk" = 1 ] && echo eingesteckt || echo abgezogen)${lip:+, IP $lip}" >> "$LOG"
+      LAN_SEIT=$N
+    elif [ -n "$lip" ]; then
+      echo "$(date '+%F %T') LAN: IP $lip" >> "$LOG"
+    elif [ $((N - LAN_SEIT)) -eq 3 ] && [ "$N" -gt 4 ]; then LAN_EINRICHTEN=1
+    fi
+    LAN_K=$lk; LAN_IP=$lip
+  fi
+  if { [ "$N" -eq 3 ] || [ -n "$LAN_EINRICHTEN" ]; } && [ -f "$HIER/lan.py" ]; then
+    LAN_EINRICHTEN=""
+    (timeout 60 nice -n 10 /usr/bin/python3 "$HIER/lan.py" einrichten 2>&1 | while IFS= read -r z; do
+      [ -n "$z" ] && echo "$(date '+%F %T') $z" >> "$LOG"; done) &
   fi
   echo "$(date '+%F %T') strom=$thr temp=$temp last=$last frei=${frei}MB karte=${karte:-?}MB swap=${swap}MB aussetzer=$aus aktiv=[${dienste% }] top: ${top% | }" >> "$LOG"
   if [ "$(wc -l < "$LOG")" -gt 6000 ]; then tail -n 4000 "$LOG" > "$LOG.k" && mv "$LOG.k" "$LOG"; fi

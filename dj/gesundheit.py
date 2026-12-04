@@ -376,6 +376,35 @@ def pruef_wlan():
     return _erg("grau", "nicht mit einem WLAN verbunden", "Nur nötig für Updates und Fernzugriff: unter 📶 WLAN verbinden.")
 
 
+def pruef_lan():
+    """LAN-Anschluss (dj/lan.py): Kabel, Adresse, Geschwindigkeit – und was die LAN-Einrichtung zuletzt fand."""
+    import importlib.util
+    import sys
+    lan = sys.modules.get("lan")
+    if lan is None:
+        spec = importlib.util.spec_from_file_location("lan", os.path.join(os.path.dirname(os.path.abspath(__file__)), "lan.py"))
+        lan = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lan)
+        sys.modules["lan"] = lan
+    st = lan.stand(os.path.join(SYS, "class", "net"))
+    if not st["da"]:
+        raise Unbekannt("kein LAN-Anschluss gefunden")
+    ein = lan.letzte_einrichtung()
+    if ein.get("zustand") == "anderer-dienst":
+        tipp = "Den Anschluss bedient ein anderer Dienst (dhcpcd/ifupdown) – ZynSimple lässt ihn so."
+    elif ein.get("zustand") in ("fehler", "kein-nm"):
+        tipp = "LAN-Einrichtung: " + "; ".join(ein.get("hinweise", []))[:200]
+    else:
+        tipp = ""
+    if not st["kabel"]:
+        return _erg("grau", "kein Kabel eingesteckt", tipp or "Steckt ein Netzwerkkabel, verbindet sich der Zynthian von selbst "
+                                                         "(LAN hat Vorrang, WLAN bleibt verbunden).")
+    if not st["ip"]:
+        return _erg("gelb", "Kabel steckt, aber noch keine Adresse",
+                    tipp or "Router/Switch an? Kabel prüfen. Der Zynthian fragt immer wieder nach (DHCP).")
+    return _erg("gruen", lan.text(st), tipp)
+
+
 def pruef_internet():
     host, _, port = GITHUB.rpartition(":")
     t0 = time.time()
@@ -656,6 +685,7 @@ PRUEFUNGEN = [
     ("midi", "Ton", "MIDI-Geräte", pruef_midi),
     ("audio", "Ton", "Audio-Geräte", pruef_audio),
     ("wlan", "Netz", "WLAN-Signal", pruef_wlan),
+    ("lan", "Netz", "LAN (Kabel)", pruef_lan),
     ("internet", "Netz", "Internet / GitHub", pruef_internet),
     ("tailscale", "Netz", "Fernzugriff (Tailscale)", pruef_tailscale),
     ("versionen", "Versionen", "Versionen", pruef_versionen),

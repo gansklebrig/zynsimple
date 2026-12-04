@@ -296,6 +296,10 @@ from nmcli_attrappe import NmAttrappe  # noqa: E402
 NM = NmAttrappe()
 wlan._nm = NM
 wlan.da = lambda: True
+wlan.lan.SYS_NET = os.path.join(T, "sys-net")                  # LAN-Kabel nachgebaut (nicht das des Testrechners)
+for _n, _w in (("type", "1"), ("carrier", "1"), ("speed", "1000"), ("ip4", "192.168.178.77")):
+    os.makedirs(os.path.join(wlan.lan.SYS_NET, "eth0"), exist_ok=True)
+    open(os.path.join(wlan.lan.SYS_NET, "eth0", _n), "w").write(_w + "\n")
 m.wlan_dj.DAUERTEST = os.path.join(T, "dauertest")
 
 
@@ -314,7 +318,12 @@ warten(menue.wlan_v())
 menue.wlan_takt()
 bild("wlan-liste")
 pruef("WLAN: Liste offen, Netze da, alles im Bild", menue.seite == "wlan" and any(k.startswith("wn:") for *_, k in menue.hits) and im_bild())
-pruef("WLAN: IP groß, Netz und Signal oben", menue.wlan_v().stand["wlan"]["ssid"] == "Heim" and "192.168.178.42" in menue.cv.svg())
+pruef("WLAN: IP groß, Netz und Signal oben", menue.wlan_v().stand["wlan"]["ssid"] == "Heim" and "192.168.178.77" in menue.cv.svg())
+pruef("WLAN: oben die LAN-Zeile (Kabel steckt, IP)", "🔌 LAN: verbunden · IP 192.168.178.77" in menue.cv.svg())
+open(os.path.join(wlan.lan.SYS_NET, "eth0", "carrier"), "w").write("0\n")
+menue.wlan_v()._lan_zeit = -9.0
+menue.wlan_takt()
+pruef("WLAN: Kabel gezogen → Zeile „kein Kabel“ ohne nmcli", "🔌 LAN: kein Kabel" in menue.cv.svg())
 i = next(i for i, n in enumerate(menue.wlan_v().naehe) if n["ssid"] == "Proberaum")
 menue.ausloesen(f"wn:{i}")
 pruef("WLAN: Netz mit Passwort → Bildschirm-Tastatur", menue.seite == "wlanpw" and any(k == "wt:q" for *_, k in menue.hits) and im_bild())

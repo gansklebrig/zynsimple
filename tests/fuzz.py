@@ -303,6 +303,10 @@ _wl = dj_.wlan_modul()
 NM = NmAttrappe()
 _wl._nm = NM
 _wl.da = lambda: True
+_wl.lan.SYS_NET = os.path.join(tempfile.mkdtemp(), "net")      # LAN nachgebaut: Kabel steckt (nie das des Testrechners)
+for _n, _w in (("type", "1"), ("carrier", "1"), ("speed", "100"), ("ip4", "10.0.0.9")):
+    os.makedirs(os.path.join(_wl.lan.SYS_NET, "eth0"), exist_ok=True)
+    open(os.path.join(_wl.lan.SYS_NET, "eth0", _n), "w").write(_w + "\n")
 _tb = dj_.tasten_modul()
 _tb.DATEI = os.path.join(tempfile.mkdtemp(), "tasten.json")   # nie die echte Datei anfassen
 o.data = Bridge().snapshot()
@@ -743,6 +747,9 @@ try:
             break
         time.sleep(0.02)
     o.tick_wlan()
+    o.draw_wlan()
+    if "🔌 LAN: verbunden · IP 10.0.0.9" not in o.canvas.svg():
+        raise AssertionError("WLAN-Seite: oben fehlt die LAN-Zeile")
     _netz = [h for h in o.trk_hits if h[4] == "w_netz"]
     _i = next(i for i, n in enumerate(v_.naehe) if n["ssid"] == "Proberaum")
     _h = next(h for h in _netz if h[5] == _i)
