@@ -73,6 +73,16 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 9.9 – Belegungen speichern, Änderungen im Dauertest bleiben
+
+- **📚 Belegungen** (Zentrale → Hotkeys, ganz unten): die komplette Steuerung unter einem Namen speichern – Hotkeys aller
+  Programme, Tastenbelegung, Pads, Regler und Übergänge des DJ-Pults – und mit einem Tipp wieder laden. So lassen sich
+  Varianten ausprobieren. Vor jedem Laden wird der jetzige Stand gemerkt: „↶ Zurück zur Belegung vor dem Laden“ holt ihn.
+  Überschreiben und Löschen: nochmal tippen. Bis zu 40 Belegungen, abgelegt in `steuerungen/`.
+- **Während eines Dauertests von Hand Geändertes bleibt:** Hotkeys, die PIN und geladene Belegungen aus der Zentrale gelten als
+  dein neuer Stand und werden am Ende des Tests nicht mehr zurückgesetzt. Zurückgesetzt wird nur, was die Zufalls-Eingaben
+  verstellt haben. Speicherst du im Test eine Belegung, wird dein echter Stand gespeichert (ohne die Test-Hotkeys).
+
 ## Neu in Version 9.8 – Ursache der Ton-Aussetzer gefunden
 
 - **Die Zynthian-Webconf (die Einstellungsseite auf Port 80) startete seit dem Einschalten am 4.12. alle 10–20 s neu.** Jeder Start rechnet etwa eine Sekunde mit voller Kraft und braucht bis zu 220 MB – genau in diesem Takt kamen die Aussetzer der Tekk-Maschine und die Ton-Ruckler in Barden Beats. Die Tekk-Maschine selbst war dabei kaum gefordert (Block ≤ 15 %, Einstieg immer pünktlich).

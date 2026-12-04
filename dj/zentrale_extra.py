@@ -69,6 +69,22 @@ def _aktiv(dienst):
         return False
 
 
+def _setze(d, schluessel, wert):
+    d = d if isinstance(d, dict) else {}
+    d[schluessel] = wert
+    return d
+
+
+def waehrend_test(pfad, aendern=None):
+    """Läuft ein Dauertest, gilt eine Änderung aus der Zentrale als dein neuer Stand: sie wandert auch in die Sicherung,
+    die der Test am Ende zurückspielt (dauertest.uebernehmen). Nie ein Fehler nach außen. → True, wenn übernommen."""
+    try:
+        return bool(dauertest().uebernehmen(pfad, aendern))
+    except Exception as e:
+        print("Dauertest-Sicherung anpassen:", e, flush=True)
+        return False
+
+
 # =============================================================================================================
 # Tasten (Hotkeys)
 # =============================================================================================================
@@ -90,6 +106,8 @@ def tasten_speichern(programm, liste):
         raise ValueError("Unbekanntes Programm")
     gespeichert, fehler = k.speichern(programm, liste)
     hinweis = "Gilt im DJ-Pult beim nächsten Start" if programm == "dj" else "Gilt sofort"
+    if waehrend_test(k.DATEI, lambda d: _setze(d, programm, gespeichert)):
+        hinweis += " · bleibt auch nach dem Dauertest"
     return {"kombis": gespeichert, "fehler": fehler, "text": f"✓ gespeichert · {hinweis}" if not fehler else
             f"{len(fehler)} Eintrag/Einträge nicht übernommen: " + "; ".join(f["fehler"] for f in fehler[:3])}
 

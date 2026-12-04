@@ -675,6 +675,80 @@ def db_zurueck(quelle):
     return n
 
 
+def _sicherungs_nr(pfad):
+    """Nummer von pfad in SICHERN (oder None)."""
+    echt = os.path.realpath(pfad)
+    for nr, p in enumerate(SICHERN):
+        if os.path.realpath(p) == echt:
+            return nr
+    return None
+
+
+def test_laeuft_mit_sicherung():
+    return os.path.isdir(SICHERUNG)
+
+
+def echter_stand(pfad):
+    """Woher liest man den Stand, den du selbst eingestellt hast? Läuft ein Dauertest, ist das die Sicherung von vor dem
+    Test (das Live-Exemplar kann Test-Hotkeys und Zufallsänderungen enthalten). → Pfad oder None (gab es nicht)."""
+    nr = _sicherungs_nr(pfad) if os.path.isdir(SICHERUNG) else None
+    if nr is None:
+        return pfad if os.path.exists(pfad) else None
+    q = os.path.join(SICHERUNG, str(nr))
+    return q if os.path.exists(q) else None
+
+
+def uebernehmen(pfad, aendern=None):
+    """Von Hand (Zentrale) während eines Dauertests Geändertes auch in die Sicherung schreiben – sonst spielte das Ende
+    des Tests den alten Stand darüber. aendern=None: die ganze Datei, so wie sie jetzt ist; aendern=f: f(daten) auf das
+    gesicherte JSON anwenden (nur der geänderte Teil – der Rest bleibt der Stand von vor dem Test).
+    → True, wenn eine Sicherung angepasst wurde."""
+    if not os.path.isdir(SICHERUNG):
+        return False
+    nr = _sicherungs_nr(pfad)
+    if nr is None:
+        return False
+    q = os.path.join(SICHERUNG, str(nr))
+    fl = os.path.join(SICHERUNG, "fehlten.json")
+    try:
+        with open(fl, encoding="utf-8") as f:
+            fehlten = list(json.load(f))
+    except (OSError, ValueError):
+        fehlten = []
+    if aendern is None:
+        if os.path.isfile(pfad):
+            shutil.copy2(pfad, q + ".neu")
+            os.replace(q + ".neu", q)
+            neu_da = True
+        else:                                  # von Hand gelöscht → nach dem Test ebenfalls weg
+            try:
+                os.remove(q)
+            except OSError:
+                pass
+            neu_da = False
+    else:
+        try:
+            with open(q, encoding="utf-8") as f:
+                daten = json.load(f)
+        except (OSError, ValueError):
+            daten = {}
+        r = aendern(daten)
+        daten = daten if r is None else r
+        with open(q + ".neu", "w", encoding="utf-8") as f:
+            json.dump(daten, f, ensure_ascii=False, indent=1)
+        os.replace(q + ".neu", q)
+        neu_da = True
+    p_ = SICHERN[nr]
+    if neu_da and p_ in fehlten:
+        fehlten.remove(p_)
+    elif not neu_da and p_ not in fehlten:
+        fehlten.append(p_)
+    with open(fl + ".neu", "w", encoding="utf-8") as f:
+        json.dump(fehlten, f)
+    os.replace(fl + ".neu", fl)
+    return True
+
+
 def zurueckspielen(behalten=False):
     """Stand von vor dem Test zurückspielen. Endgültig (behalten=False) nur, wenn weder das Mischpult noch die
     Bühne läuft – sonst überschreiben sie ihn beim Beenden wieder."""

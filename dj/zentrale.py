@@ -36,6 +36,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 import speicher  # noqa: E402
 import zentrale_extra as extra  # noqa: E402   Tasten, Sichern, Protokoll, Dauertest
+import steuerung_bib  # noqa: E402   Belegungen (Hotkeys, Pads, Regler …) unter Namen speichern und laden
 import bandcamp as bc  # noqa: E402          Bandcamp-Abgleich (Netz-Befehle laufen als eigener Prozess)
 import wlan  # noqa: E402                    WLAN-Netze verwalten (nmcli)
 import stems_pc  # noqa: E402                Stems am PC rechnen lassen (dj/pc/zynstems.py)
@@ -99,6 +100,7 @@ def pin_setzen(neu):
         d["pin"] = neu
         return d
     sicher.json_aendern(ZS_JSON, setzen, vorgabe=dict, zeitgrenze=3.0, einrueckung=2)
+    extra.waehrend_test(ZS_JSON, setzen)             # läuft ein Dauertest: die PIN bleibt auch danach
     return ("✓ PIN gesetzt – die Handy-Seite übernimmt sie nach dem nächsten Neustart des Mischpults" if neu
             else "✓ PIN entfernt – das Terminal ist jetzt gesperrt")
 
@@ -2645,6 +2647,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, diagnose())
             if p == "/api/tasten":
                 return self.antwort(200, extra.tasten_stand())
+            if p == "/api/steuerung":
+                return self.antwort(200, steuerung_bib.liste())
             if p == "/api/protokoll":
                 return self.antwort(200, extra.protokoll(int(q.get("tage", ["14"])[0])))
             if p == "/api/dauertest":
@@ -2695,6 +2699,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": pin_setzen(d.get("pin", ""))})
             if p == "/api/fern":
                 return self.antwort(200, {"ok": True, "text": fern_befehl(d, self.AUSSEN, getattr(self, "_token", ""))})
+            if p == "/api/steuerung":
+                return self.antwort(200, {"ok": True, "text": steuerung_bib.befehl(
+                    d, lambda: extra.kombis()._cache.update(mt=None, t=0.0))})
             if p == "/api/tasten":
                 return self.antwort(200, dict(extra.tasten_speichern(str(d.get("programm", "")), d.get("liste") or []), ok=True))
             if p == "/api/auftritt":

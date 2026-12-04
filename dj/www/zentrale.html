@@ -458,6 +458,18 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
         <div id="hk-alle" class="reihe"></div>
         <div class="reihe" style="margin-top:10px"><button class="gefahr" id="hk-standard">↺ Alle Hotkeys dieses Programms löschen</button></div>
       </div>
+      <div class="karte" style="margin-top:14px">
+        <h2>📚 Belegungen – speichern und ausprobieren</h2>
+        <p class="klein">Speichert die komplette Steuerung auf einmal: Hotkeys aller Programme, Tastenbelegung, Pads, Regler und Übergänge
+          des DJ-Pults. So kannst du Varianten ausprobieren und zwischen ihnen wechseln. Vor jedem Laden wird der jetzige Stand gemerkt –
+          „↶ Zurück“ holt ihn wieder. Läuft gerade ein Dauertest, bleibt alles, was du hier lädst oder speicherst, auch nach dem Test.</p>
+        <div class="reihe">
+          <input id="sb-name" placeholder="Name, z. B. „Auftritt Pads rechts“" maxlength="60" style="flex:1; min-width:200px">
+          <button class="haupt" id="sb-speichern">💾 Jetzige Belegung speichern</button>
+          <button id="sb-vorher" hidden>↶ Zurück zur Belegung vor dem Laden</button>
+        </div>
+        <div id="sb-liste" style="margin-top:10px"></div>
+      </div>
     </section>
 
     <!-- SICHERN -->
@@ -1544,7 +1556,31 @@ async function tastenLaden() {
   try { HK.d = await api("/api/tasten"); } catch (e) { return toast(e.message, true); }
   HK.d.symbol["Drehregler"] = "↻";
   hkZeichnen();
+  sbLaden();
 }
+// ---- Belegungen (dj/steuerung_bib.py)
+async function sbLaden() {
+  let d; try { d = await api("/api/steuerung"); } catch (e) { return; }
+  $("#sb-vorher").hidden = !d.vorher;
+  if (d.vorher) $("#sb-vorher").title = d.vorher.name;
+  $("#sb-liste").innerHTML = d.belegungen.length ? d.belegungen.map(b =>
+    `<div class="reihe" style="align-items:center; border-top:1px solid var(--line); padding:6px 0">
+       <b style="flex:1; min-width:160px">${esc(b.name)}</b>
+       <span class="klein" style="flex:2; min-width:160px">${esc(wann(b.zeit))} · ${esc(b.teile.join(", "))}</span>
+       <button data-sbladen="${esc(b.kennung)}">⤓ Laden</button>
+       <button data-sbname="${esc(b.name)}">✎ Überschreiben</button>
+       <button class="gefahr" data-sbweg="${esc(b.kennung)}">✕</button>
+     </div>`).join("") : '<p class="klein">Noch keine gespeicherte Belegung – oben einen Namen eingeben und speichern.</p>';
+}
+async function sbNach() { await sbLaden(); if (HK.d) { try { HK.d = await api("/api/tasten"); HK.d.symbol["Drehregler"] = "↻"; hkZeichnen(); } catch (e) { /* bleibt */ } } }
+$("#sb-speichern").onclick = async () => { const j = await tu("/api/steuerung", { was: "speichern", name: $("#sb-name").value }); if (j) { $("#sb-name").value = ""; sbLaden(); } };
+$("#sb-vorher").onclick = async () => { if (await tu("/api/steuerung", { was: "vorher" })) sbNach(); };
+$("#sb-liste").onclick = e => {
+  const l = e.target.closest("[data-sbladen]"), n = e.target.closest("[data-sbname]"), w = e.target.closest("[data-sbweg]");
+  if (l) (async () => { if (await tu("/api/steuerung", { was: "laden", kennung: l.dataset.sbladen })) sbNach(); })();   // ↶ Zurück macht es rückgängig
+  if (n) doppelt(n, "Nochmal tippen = mit jetziger Belegung überschreiben", async () => { if (await tu("/api/steuerung", { was: "speichern", name: n.dataset.sbname })) sbLaden(); });
+  if (w) doppelt(w, "Nochmal tippen = löschen", async () => { if (await tu("/api/steuerung", { was: "loeschen", kennung: w.dataset.sbweg })) sbLaden(); });
+};
 function hkZeichnen() {
   const d = HK.d;
   $("#hk-progs").innerHTML = Object.entries(d.programme).map(([k, p]) =>
