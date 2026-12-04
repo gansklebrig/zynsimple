@@ -1170,9 +1170,20 @@ $("#a-hoch").onclick = () => verschiebenPl(-1);
 $("#a-runter").onclick = () => verschiebenPl(1);
 $("#pl-spielen").onclick = () => tu("/api/playlist/abspielen", { playlist: +$("#playlist").value });
 $("#pl-zufall").onclick = () => tu("/api/playlist/abspielen", { playlist: +$("#playlist").value, zufall: true });
-$("#pl-umbenennen").onclick = async () => {
-  const pl = PLAYLISTS.find(x => String(x.id) === $("#playlist").value); const name = prompt("Neuer Name", pl ? pl.name : "");
-  if (name && name.trim()) { await tu("/api/playlist", { was: "umbenennen", playlist: +$("#playlist").value, name: name.trim() }); musikLaden(); }
+// Umbenennen direkt in der Zeile: der Name wird zum Eingabefeld mit ✓ (Enter = speichern, Esc = lassen) – kein Dialog
+$("#pl-umbenennen").onclick = () => {
+  const pl = PLAYLISTS.find(x => String(x.id) === $("#playlist").value); if (!pl) return;
+  const feld = $("#pl-name"); if (feld.querySelector("input")) { feld.querySelector("input").focus(); return; }
+  feld.innerHTML = `<input id="pl-name-neu" maxlength="48" autocomplete="off" style="width:16em"> <button class="haupt" id="pl-name-ok" title="Speichern">✓</button>`;
+  const ein = $("#pl-name-neu"); ein.value = pl.name; ein.focus(); ein.select();
+  const fertig = async speichern => {
+    const name = ein.value.trim();
+    if (speichern && name && name !== pl.name) await tu("/api/playlist", { was: "umbenennen", playlist: pl.id, name });
+    feld.textContent = "📃 " + (speichern && name ? name : pl.name);
+    musikLaden();
+  };
+  $("#pl-name-ok").onclick = () => fertig(true);
+  ein.onkeydown = e => { if (e.key === "Enter") fertig(true); else if (e.key === "Escape") fertig(false); };
 };
 $("#pl-weg").onclick = async e => {
   const b = e.target;

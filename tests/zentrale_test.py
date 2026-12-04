@@ -117,7 +117,19 @@ soll(post("/api/analyse", {"was": "weiter"}).get("ok"), "Pause: Weitermachen ohn
 with open(os.path.join(HIER, "..", "dj", "www", "zentrale.html"), encoding="utf-8") as f:
     seite = f.read()
 soll('id="an-pause"' in seite and "pause-60" in seite, "Pause: Knopf in der Seite")
-soll("confirm(" not in seite and "alert(" not in seite, "Zentrale-Seite: keine Rückfrage-Dialoge (zweimal tippen statt confirm)")
+import glob as _glob  # noqa: E402
+import re as _re  # noqa: E402
+_REPO = os.path.dirname(HIER)
+_dialoge = {}
+for _p in sorted(_glob.glob(os.path.join(_REPO, "*", "www", "*.html")) + _glob.glob(os.path.join(_REPO, "*", "*", "www", "*.html"))):
+    _t = open(_p, encoding="utf-8").read()
+    _treffer = [n for n, z in enumerate(_t.splitlines(), 1) if _re.search(r"(?<![\w$])(confirm|alert|prompt)\s*\(", z)]
+    if _treffer:
+        _dialoge[os.path.relpath(_p, _REPO)] = _treffer
+soll(not _dialoge and len(_glob.glob(os.path.join(_REPO, "*", "www", "*.html"))) >= 2,
+     f"alle www-Seiten: keine Rückfrage-Dialoge confirm()/alert()/prompt() – zweimal tippen bzw. Feld in der Zeile {_dialoge}")
+soll("confirm(" not in seite and "alert(" not in seite and "prompt(" not in seite, "Zentrale-Seite: keine Rückfrage-Dialoge (zweimal tippen statt confirm)")
+soll('id="pl-name-neu"' in seite and "pl-name-ok" in seite, "Playlist umbenennen: Name direkt in der Zeile mit ✓")
 
 # ---- Nacht-Analyse abbrechen: Nacht-Modus aus, „danach ausschalten“ und ein laufender Countdown abgesagt ----
 z.NACHT, z.NACHT_WAHL, z.NACHT_AUS_GLEICH = os.path.join(DJ, ".nacht-analyse"), os.path.join(DJ, ".nacht-ausschalten"), os.path.join(T, "nacht-aus")

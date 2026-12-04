@@ -240,6 +240,7 @@
   .card p { margin: 4px 0 10px; color: var(--tx2); font-size: 13px; }
   .card .line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
   .card select, .card input[type=text] { background: var(--bg); color: var(--tx); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 14px; }
+  .nochmal { outline: 2px solid var(--mute); outline-offset: 1px; }
   .btn { height: 42px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: #111; font-weight: 700; font-size: 14px; }
   .btn.sec { background: var(--bg); color: var(--tx); border-color: var(--line); }
   a.btn { display: inline-flex; align-items: center; text-decoration: none; }
@@ -727,20 +728,31 @@
 
   const $toast = document.getElementById('toast');
   let toastTimer = null, updating = false;
+  // Keine Rückfrage-Dialoge: Wichtiges will zweimal getippt werden. 1. Tipp → „Nochmal tippen = …“ (4 s), 2. Tipp → los.
+  function nochmal(b, text) {
+    if (!b) return true;
+    if (b.dataset.nochmal === '1') {
+      clearTimeout(b._nmTakt); b.dataset.nochmal = ''; b.innerHTML = b._nmAlt; b.classList.remove('nochmal'); return true;
+    }
+    b._nmAlt = b.innerHTML; b.dataset.nochmal = '1'; b.classList.add('nochmal');
+    b.textContent = 'Nochmal tippen = ' + (text || b.textContent.trim());
+    b._nmTakt = setTimeout(() => { b.dataset.nochmal = ''; b.innerHTML = b._nmAlt; b.classList.remove('nochmal'); }, 4000);
+    return false;
+  }
   function toast(msg, ms) {
     $toast.textContent = msg; $toast.style.display = 'block';
     clearTimeout(toastTimer);
     if (ms) toastTimer = setTimeout(() => { $toast.style.display = 'none'; }, ms);
   }
   const $updfile = document.getElementById('updfile');
-  document.getElementById('upd').onclick = () => {
-    if (updState && updState.available) return updGithub();
+  document.getElementById('upd').onclick = (e) => {
+    if (updState && updState.available) return updGithub(e);
     showTab('extras'); updCheck(true);
   };
   $updfile.onchange = async () => {
     const f = $updfile.files[0]; $updfile.value = '';
     if (!f) return;
-    if (!confirm('Update „' + f.name + '“ einspielen? Der Zynthian startet danach kurz neu.')) return;
+    toast('Update „' + f.name + '“ wird eingespielt – der Zynthian startet danach kurz neu', 5000);   // Datei gewählt = gewollt
     uoStart('Datei ' + f.name + ' wird hochgeladen');
     try {
       const r = await fetch('/api/update', { method: 'POST', body: f,
@@ -786,12 +798,12 @@
     const m = b.dataset.mode;
     if (m === 'zynthian') { toast('Du bist schon im Mischpult', 3000); return; }
     if (m === 'dj') {
-      if (!confirm('Zum DJ-Pult wechseln?')) return;
+      if (!nochmal(b, 'zum DJ-Pult')) return;
       try { await api('/api/dj', { aktion: 'dj' }); toast('DJ-Pult startet … diese Seite zeigt gleich die Musik-Suche', 6000); }
       catch (e) { toast('Ging nicht: ' + e.message, 6000); }
       return;
     }
-    if (m === 'imres' && !confirm('Barden Beats im Vollbild starten? Das Mischpult pausiert so lange.')) return;
+    if (m === 'imres' && !nochmal(b, 'Barden Beats starten (Mischpult pausiert)')) return;
     try {
       let r;
       try { r = await api('/api/imres', { aktion: m }); }
@@ -842,8 +854,8 @@
         + 'Takt: ' + (d.takt || '–') + '<br>Auftritts-Stand: ' + (d.auftritt ? 'gemerkt ' + d.auftritt : 'noch keiner – vor dem Auftritt „merken“');
     } catch (e) {}
   }
-  async function djStart() {
-    if (!confirm('DJ-Pult starten? Die Zynthian-Oberfläche pausiert so lange.')) return;
+  async function djStart(e) {
+    if (!nochmal(e && e.currentTarget, 'DJ-Pult starten (Mischpult pausiert)')) return;
     try {
       const r = await api('/api/dj', { aktion: 'dj' });
       if (r.error) throw new Error(r.error);
@@ -859,20 +871,20 @@
   document.getElementById('dg-save').onclick = () => dgAkt({ aktion: 'diagnose-einrichten',
     repo: document.getElementById('dg-repo').value, token: document.getElementById('dg-token').value });
   document.getElementById('dg-jetzt').onclick = () => dgAkt({ aktion: 'diagnose-jetzt' });
-  document.getElementById('dg-aus').onclick = () => { if (confirm('Diagnose-Upload ausschalten?')) dgAkt({ aktion: 'diagnose-aus' }); };
+  document.getElementById('dg-aus').onclick = (e) => { if (nochmal(e.currentTarget, 'Upload ausschalten')) dgAkt({ aktion: 'diagnose-aus' }); };
   document.getElementById('bu-merk').onclick = async () => {
     const r = await api('/api/dj', { aktion: 'auftritt-merken' }).catch(e => ({ error: e.message }));
     toast(r.error || r.message, 5000); djCheck();
   };
-  document.getElementById('bu-lade').onclick = async () => {
-    if (!confirm('Auftritts-Stand zurückholen? Spuren, Effekte und Szenen werden wie beim Merken.')) return;
+  document.getElementById('bu-lade').onclick = async (e) => {
+    if (!nochmal(e.currentTarget, 'Auftritts-Stand zurückholen')) return;
     toast('Wird geladen …', 3000);
     const r = await api('/api/dj', { aktion: 'auftritt-laden' }).catch(e => ({ error: e.message }));
     toast(r.error || r.message, 5000);
   };
-  const djAkt = async (a, frage, msg) => { if (frage && !confirm(frage)) return; await api('/api/dj', { aktion: a }).catch(() => {}); toast(msg, 5000); setTimeout(djCheck, 1500); };
-  document.getElementById('st-m26').onclick = () => djAkt('mixxx26', 'Mixxx 2.6 einbauen? Lädt das fertige Paket – wenige Minuten, braucht Internet und 1 GB Platz.', 'Mixxx 2.6 wird eingebaut – Fortschritt hier und am Zynthian (Einstellungen → DJ-Pult)');
-  document.getElementById('st-ein').onclick = () => djAkt('stems-einrichten', 'Stem-Werkzeug einrichten? Lädt ca. 1 GB aus dem Internet.', 'Stem-Werkzeug wird eingerichtet');
+  const djAkt = async (a, frage, msg, b) => { if (frage && !nochmal(b, frage)) return; await api('/api/dj', { aktion: a }).catch(() => {}); toast(msg, 5000); setTimeout(djCheck, 1500); };
+  document.getElementById('st-m26').onclick = (e) => djAkt('mixxx26', 'einbauen (Internet, 1 GB Platz)', 'Mixxx 2.6 wird eingebaut – Fortschritt hier und am Zynthian (Einstellungen → DJ-Pult)', e.currentTarget);
+  document.getElementById('st-ein').onclick = (e) => djAkt('stems-einrichten', 'einrichten (lädt ≈ 1 GB)', 'Stem-Werkzeug wird eingerichtet', e.currentTarget);
   document.getElementById('st-toggle').onclick = () => djAkt('stems-umschalten', null, 'Umgeschaltet');
   setInterval(() => { if (tab === 'extras') djCheck(); }, 5000);
   document.getElementById('dj-smb-go').onclick = async () => {
@@ -896,7 +908,7 @@
   document.getElementById('bk-up').onclick = () => document.getElementById('bk-file').click();
   document.getElementById('bk-file').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
-    if (!confirm('Sicherung „' + f.name + '“ einspielen? Die jetzigen Einstellungen werden ersetzt, die Oberfläche startet neu.')) return;
+    toast('Sicherung „' + f.name + '“ wird eingespielt – die Oberfläche startet danach neu', 5000);   // Datei gewählt = gewollt
     try {
       const r = await fetch('/api/restore', { method: 'POST', body: f, headers: { 'X-Zynsimple-Pin': pin, 'Content-Type': 'application/zip' } });
       const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Fehler');
@@ -949,7 +961,7 @@
     }
     const rm = el('button', 'btn sec', tb, '🗑 Entfernen');
     rm.onclick = async () => {
-      if (!confirm('„' + d.name + '“ aus dem Kanal entfernen?')) return;
+      if (!nochmal(rm, 'entfernen')) return;
       await act(sheetFor.chain, 'fx_remove', sheetFor.fx); closeFx();
     };
     if (d.trial) el('p', '', $shBody, 'Zum Ausprobieren eingesetzt: Wählst du einen anderen Effekt, ersetzt er diesen.').style.cssText = 'margin:0 0 6px;color:var(--tx2);font-size:13px';
@@ -1123,13 +1135,13 @@
     document.getElementById('th-revert').style.display = t.backup ? '' : 'none';
     document.getElementById('th-status').textContent = t.active ? '✓ Das warme Design ist aktiv.' : '';
   }
-  document.getElementById('th-apply').onclick = async () => {
-    if (!confirm('Design übernehmen? Die Zynthian-Oberfläche startet dafür kurz neu.')) return;
+  document.getElementById('th-apply').onclick = async (e) => {
+    if (!nochmal(e.currentTarget, 'übernehmen (Neustart)')) return;
     const r = await api('/api/theme', { action: 'apply', font: document.getElementById('th-font').value }).catch(e => ({ error: e.message }));
     toast(r.error ? 'Ging nicht: ' + r.error : r.message, 6000);
   };
-  document.getElementById('th-revert').onclick = async () => {
-    if (!confirm('Altes Design wiederherstellen? Die Zynthian-Oberfläche startet dafür kurz neu.')) return;
+  document.getElementById('th-revert').onclick = async (e) => {
+    if (!nochmal(e.currentTarget, 'altes Design (Neustart)')) return;
     const r = await api('/api/theme', { action: 'revert' }).catch(e => ({ error: e.message }));
     toast(r.error ? 'Ging nicht: ' + r.error : r.message, 6000);
   };
@@ -1191,8 +1203,8 @@
     const st = await api('/api/update_check' + (force ? '?force=1' : '')).catch(() => null);
     showUpd(st); return st;
   }
-  async function updGithub() {
-    if (!confirm('Version ' + (updState && updState.latest || '') + ' von GitHub installieren? Der Zynthian startet danach kurz neu.')) return;
+  async function updGithub(e) {
+    if (!nochmal(e && e.currentTarget, (updState && updState.latest || '') + ' installieren')) return;
     uoStart('Version ' + (updState && updState.latest || '') + ' kommt von GitHub');
     const r = await api('/api/update_github', {}).catch(e => ({ error: e.message }));
     if (r.error) return uoFail(r.error);
@@ -1224,7 +1236,7 @@
       b.onclick = async () => {
         b.disabled = true;
         const r = await api('/api/apps', { wer: wer }).catch(e => ({ error: e.message }));
-        if (r.error && r.error !== 'pin') alert(r.error);
+        if (r.error && r.error !== 'pin') toast(r.error, 6000);
         appsZeigen(false);
       };
       z.appendChild(t);
@@ -1243,8 +1255,8 @@
   document.getElementById('up-gh').onclick = updGithub;
   setTimeout(() => updCheck(false), 2000);
   setInterval(() => updCheck(false), 10 * 60 * 1000);
-  document.getElementById('up-usb').onclick = async () => {
-    if (!confirm('Update vom USB-Stick einspielen? Der Zynthian startet danach kurz neu.')) return;
+  document.getElementById('up-usb').onclick = async (e) => {
+    if (!nochmal(e.currentTarget, 'vom Stick einspielen')) return;
     uoStart('vom USB-Stick');
     const r = await api('/api/update_local', {}).catch(e => ({ error: e.message }));
     if (r.error) return uoFail(r.error);

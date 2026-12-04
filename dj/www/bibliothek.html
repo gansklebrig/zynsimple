@@ -129,7 +129,13 @@ liste.addEventListener("click", async ev => {
   b.disabled = false;
 });
 document.querySelectorAll("footer button").forEach(b => b.onclick = async () => {
-  if (b.dataset.aktion === "zynthian" && !confirm("DJ-Pult beenden und zum Mischpult wechseln?")) return;
+  if (b.dataset.aktion === "zynthian") {                 // keine Rückfrage: zweimal tippen (4 s)
+    if (b.dataset.nochmal !== "1") {
+      b._alt = b.innerHTML; b.dataset.nochmal = "1"; b.textContent = "Nochmal tippen = DJ-Pult beenden";
+      b._takt = setTimeout(() => { b.dataset.nochmal = ""; b.innerHTML = b._alt; }, 4000); return;
+    }
+    clearTimeout(b._takt); b.dataset.nochmal = ""; b.innerHTML = b._alt;
+  }
   const r = await fetch("/api/system", {method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({aktion: b.dataset.aktion})});
   const d = await r.json();
