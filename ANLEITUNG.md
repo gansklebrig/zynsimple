@@ -73,6 +73,20 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 8.4 – WLAN bleibt gespeichert, Auftritts-Modus, Update mit Rückfall, „Alles prüfen“
+
+**WLAN-Speicher – Passwörter überstehen jedes Update.** Alle gespeicherten WLAN-Netze werden im ZynSimple-Datenordner gesichert – aber nur, wenn sich daran etwas ändert (ein systemd-Wächter merkt das, es wird nichts ständig abgefragt). Fehlt beim Hochfahren oder nach einem Update ein gesichertes Netz, trägt der Zynthian es von selbst wieder ein. Nur ein Netz, das du in der Zentrale bewusst löschst, verschwindet auch aus dem Speicher. Zentrale → WLAN zeigt, wie viele Netze gesichert sind.
+
+**🎤 Auftritts-Modus:** Einstellungen → Spielen (erste Zeile), im DJ-Pult ☰ → „🎤 Auftritt“ oder in der Zentrale der Knopf „🎤 Auftritt“. Er gilt für alle Programme und bleibt an, bis man ihn ausschaltet – auch nach einem Neustart. Solange er an ist: keine Update-Suche und keine Updates, Analyse, Stems und Bandcamp ruhen (angefangene Arbeit geht danach weiter), Diagnose-Berichte werden später hochgeladen, kein Dauertest. Zu sehen am 🎤 in der Statusleiste von Mischpult und DJ-Pult.
+
+**Update mit Rückfall:** Nach einem ZynSimple-Update prüft das Gerät einige Minuten lang selbst, ob die neue Version läuft (Oberfläche meldet sich, kein Absturz-Kreislauf, Zentrale antwortet). Geht das schief, holt es von selbst die vorige Version zurück und zeigt „Update auf X ging schief – zurück auf Y, Bericht gespeichert“. Diese Version wird danach nicht mehr angeboten.
+
+**🩺 Alles prüfen** (Zentrale, auch in der Übersicht unter „Gerät“): prüft in wenigen Sekunden Speicher, Strom, Wärme, Ton (JACK, Aussetzer, Dienste), MIDI- und Audio-Geräte, WLAN, Internet, Fernzugriff, Versionen und Updates, die letzten Hänger und Abstürze, den letzten Dauertest, die Einstellungsdateien und die Mixxx-Bibliothek – ohne etwas zu ändern. Grün = gut, Gelb = ansehen, Rot = vor dem Auftritt beheben, Grau = ließ sich nicht feststellen. „📋 Kopieren“ legt alles als Text für einen Fehlerbericht in die Zwischenablage.
+
+**Zentrale hängt nicht mehr:** Klemmen systemctl, WLAN- oder Tailscale-Werkzeuge oder ist die DJ-Bibliothek belegt, antwortet die Zentrale trotzdem nach wenigen Sekunden (mit dem letzten bekannten Stand). Das Mischpult speichert seine Einstellungen jetzt ebenfalls atomar mit `.bak`.
+
+**Mixxx-Abstürze:** Der Absturzbericht zeigt den abgestürzten Faden zuerst und mit Funktionsnamen – damit lässt sich die Ursache im DJ-Pult gezielt finden.
+
 ## Neu in Version 8.3 – Hotkeys: Taste halten statt antippen
 
 - In der Zentrale unter **Tasten** gibt es beim Belegen jetzt die Zeile **„Auslösen – die letzte Taste …“**: *antippen* (wie bisher) oder *0,5 / 1 / 1,5 / 2 / 3 / 5 s halten*.
