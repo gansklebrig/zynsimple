@@ -14,9 +14,13 @@ Prüft und repariert:
      mehr hält, Lock-Dateien von Mixxx, wenn Mixxx nicht läuft. (*.sperre bleiben: flock-Sperren sind ohne Halter harmlos.)
   3. Mixxx-Konfiguration mixxx.cfg: leer/kaputt → .bak, sonst beiseitelegen (das DJ-Pult baut sie beim Start neu
      aus seinen Vorgaben, dj-einrichten.py). Ist sie gut, wird sie als .bak aufgehoben.
-  4. Mixxx-Bibliothek: PRAGMA quick_check (mit Zeitgrenze). Kaputt → Kopie beiseitelegen, dann .recover (sqlite3-Werkzeug)
-     oder VACUUM INTO versuchen, sonst die Bibliothek aus der neuesten Sicherung der Zentrale (sicherungen/*.zip).
-     Liegen gebliebene WAL/SHM-Dateien werden sauber eingearbeitet (Checkpoint) statt gelöscht.
+  4. Mixxx-Bibliothek: PRAGMA quick_check (mit Zeitgrenze). Kaputt → Kopie beiseitelegen, dann der Reihe nach:
+     REINDEX (oft ist nur ein Index kaputt) · .recover (sqlite3-Werkzeug, fehlt auf dem Zynthian) · VACUUM INTO ·
+     Python-Rettung ohne Zusatzwerkzeug (neue leere Bibliothek mit demselben Schema, Tabelle für Tabelle alle lesbaren
+     Zeilen, um kaputte Seiten herum über rowid-Bereiche) – eingesetzt wird nur, was quick_check = ok hat und die
+     meisten Titel enthält. Daneben die neueste heile Sicherung: die tägliche Bibliotheks-Sicherung der Zentrale
+     (dj/.bibliothek-sicherungen/*.sqlite, auf der Karte) und die ZIP-Sicherungen (sicherungen/*.zip); hat sie mehr
+     Titel, kommt sie zurück. Liegen gebliebene WAL/SHM-Dateien werden sauber eingearbeitet (Checkpoint) statt gelöscht.
 
 Ergebnis: selbstheilung.log (Datenordner), selbstheilung.json (für „🩺 Alles prüfen“ in der Zentrale), bei Reparaturen
 eine Zeile im Wache-Protokoll und ein kurzer Bericht im Diagnose-Ordner (geht mit dem Diagnose-Upload hoch) und der
@@ -24,9 +28,12 @@ Merker .selbstheilung-meldung, den das Mischpult einmal kurz anzeigt.
 
 Aufruf:  selbstheilung.py            prüfen und reparieren
          selbstheilung.py --nur-pruefen   nichts ändern, nur berichten
+         selbstheilung.py --bibliothek    nur die Mixxx-Bibliothek, mit viel Zeit und Fortschritt (Zentrale: „Bibliothek
+                                          reparieren“ in 🩺 Alles prüfen und 🛟 Notfall); Rückgabe 1 = nicht repariert
 Alle Pfade über Umgebungsvariablen umstellbar (tests/selbstheilung_test.py).
 """
 import glob
+import json
 import os
 import shutil
 import signal
@@ -46,11 +53,16 @@ DATEN = os.environ.get("ZS_SH_DATEN", os.path.join(MEIN, "zynsimple"))
 DJ = os.environ.get("ZS_SH_DJ", os.path.join(MEIN, "dj"))
 MIXXX = os.environ.get("ZS_SH_MIXXX", os.path.join(DJ, ".mixxx"))
 SICHERUNGEN = os.environ.get("ZS_SICHERUNGEN", os.path.join(MEIN, "sicherungen"))
+# tägliche Sicherung nur der Bibliothek (zentrale_extra.bibliothek_sichern) – bewusst auf der Karte, nicht in sicherungen/:
+# die können auf dem USB-Speicher liegen und sind beim Start (vor zynsimple-usbspeicher) noch nicht eingehängt
+BIB_SICHERUNGEN = os.environ.get("ZS_BIB_SICHERUNGEN", os.path.join(DJ, ".bibliothek-sicherungen"))
 RUN = os.environ.get("ZS_SH_RUN", "/run")
 TMP = os.environ.get("ZS_SH_TMP", "/tmp")
 DIAG = os.environ.get("ZS_DIAG_ORDNER", os.path.join(DJ, "MUSIK gekauft", "_Diagnose"))
 WACHE = os.environ.get("ZS_GH_WACHE", os.path.join(DATEN, "wache.log"))
-ZEITGRENZE = float(os.environ.get("ZS_SH_ZEITGRENZE", "12"))
+BIBLIOTHEK = "--bibliothek" in sys.argv          # nur die Bibliothek, mit viel Zeit (aus der Zentrale)
+ZEITGRENZE = float(os.environ.get("ZS_SH_ZEITGRENZE_BIBLIOTHEK" if BIBLIOTHEK else "ZS_SH_ZEITGRENZE",
+                                  "900" if BIBLIOTHEK else "12"))
 PROTOKOLL = os.path.join(DATEN, "selbstheilung.log")
 STAND = os.path.join(DATEN, "selbstheilung.json")
 MELDUNG = os.path.join(DATEN, ".selbstheilung-meldung")       # liest das Mischpult einmal und löscht ihn
@@ -88,6 +100,14 @@ def problem(text):
 
 def hinweis(text):
     _ergebnis["hinweise"].append(text)
+
+
+def fortschritt(text):
+    """Fortschritt für die Zentrale (Ausgabe des Notfall-Ablaufs „Bibliothek reparieren“). Beim Start geht sie ins Leere."""
+    try:
+        print(text, flush=True)
+    except (OSError, ValueError):
+        pass
 
 
 def _zeitstempel():
@@ -373,6 +393,7 @@ def _wal_aufraeumen(pfad):
 
 def _einsetzen(pfad, neu):
     """Geprüfte neue Bibliothek an die Stelle der kaputten (deren Begleitdateien gehören zur kaputten Fassung)."""
+    _fsync(neu)
     for p in _db_dateien(pfad):
         try:
             os.remove(p)
@@ -381,14 +402,50 @@ def _einsetzen(pfad, neu):
     os.replace(neu, pfad)
 
 
-def _versuch_recover(kopie, neu):
-    werkzeug = shutil.which("sqlite3")
-    if not werkzeug or rest() < 1:
+def _neu_weg(neu):
+    for p in [neu] + _db_dateien(neu):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def _kopieren_mit_wal(quelle, ziel):
+    """Datei samt WAL/Journal kopieren (die Kopie der kaputten Fassung bleibt dabei unangetastet)."""
+    _neu_weg(ziel)
+    shutil.copyfile(quelle, ziel)
+    for p in _db_dateien(quelle):
+        if os.path.exists(p):
+            shutil.copyfile(p, ziel + p[len(quelle):])
+
+
+def _versuch_reindex(kopie, neu):
+    """„Rowid out of order“, „wrong # of entries in index“ – oft ist nur ein Index kaputt: REINDEX auf einer Arbeitskopie."""
+    if rest() < 1:
         return False
     try:
-        os.remove(neu)
-    except OSError:
-        pass
+        _kopieren_mit_wal(kopie, neu)
+        con = _verbinden(neu)
+        try:
+            con.execute("REINDEX")
+            con.commit()
+            con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            con.close()
+    except sqlite3.OperationalError as e:
+        _zeit_vorbei(e)
+        return False
+    except (sqlite3.Error, OSError):
+        return False
+    return db_pruefen(neu) == "ok"
+
+
+def _versuch_recover(kopie, neu):
+    werkzeug = os.environ.get("ZS_SH_SQLITE3", shutil.which("sqlite3") or "")    # "" = so tun, als fehlte es (Tests)
+    if not werkzeug or not os.path.isfile(werkzeug) or rest() < 1:
+        return False
+    _neu_weg(neu)
+    a = None
     try:
         a = subprocess.Popen([werkzeug, kopie, ".recover"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              stdin=subprocess.DEVNULL)
@@ -411,39 +468,331 @@ def _versuch_recover(kopie, neu):
 def _versuch_vacuum(kopie, neu):
     if rest() < 0.5:
         return False
-    try:
-        os.remove(neu)
-    except OSError:
-        pass
+    _neu_weg(neu)
     try:
         con = _verbinden(kopie)
         try:
             con.execute("VACUUM INTO ?", (neu,))
         finally:
             con.close()
+    except sqlite3.OperationalError as e:
+        _zeit_vorbei(e)
+        return False
     except sqlite3.Error:
         return False
     return os.path.isfile(neu) and db_pruefen(neu) == "ok"
 
 
-def _versuch_sicherung(neu):
-    """Bibliothek aus der neuesten Sicherung der Zentrale (sicherungen/*.zip, Eintrag dj/.mixxx/mixxxdb.sqlite)."""
+# ---------------------------------------------------------------------------------------------------- Python-Rettung
+def _zeit_vorbei(e):
+    """Hat der Fortschritts-Wächter (_verbinden) die Abfrage abgebrochen? Dann ist die Zeit um – nicht „kaputt“."""
+    if "interrupt" in str(e).lower() and rest() < 0.5:
+        raise Zeitgrenze()
+
+
+def _n(name):
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _quelle_oeffnen(pfad):
+    """Kaputte Bibliothek nur lesend öffnen; writable_schema nur, wenn das Schema sonst nicht lesbar ist."""
+    con = _verbinden(pfad, nur_lesen=True)
+    try:
+        con.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        return con
+    except sqlite3.OperationalError as e:
+        _zeit_vorbei(e)
+    except sqlite3.DatabaseError:
+        pass
+    try:
+        con.execute("PRAGMA writable_schema = ON")          # „malformed database schema“: Einträge roh lesen
+    except sqlite3.Error:
+        pass
+    return con
+
+
+def _schema(con):
+    """Einträge aus sqlite_master (type, name, tbl_name, sql) – so viele wie lesbar, auch um kaputte Seiten herum."""
+    stat = {"fehler": 0}
+    erg = [w for _, w in _zeilen(con, "sqlite_master", ("type", "name", "tbl_name", "sql"), False, stat)]
+    return [r for r in erg if isinstance(r[3], str) and r[3].strip() and not str(r[1]).startswith("sqlite_")]
+
+
+def _schema_vorlage():
+    """Schema aus einer Bibliotheks-Sicherung – ergänzt Tabellen und Indizes, deren Eintrag in der kaputten Bibliothek
+    nicht mehr lesbar ist (sie bleiben leer, aber Mixxx findet alle Tabellen, die es erwartet). Eine eigene Vorlage gibt
+    es nicht: Mixxx legt sein Schema selbst an, wenn die Bibliothek fehlt (res/schema.xml), dj-einrichten hat keins."""
+    for pfad in _bib_sicherungen():
+        try:
+            con = _verbinden(pfad, nur_lesen=True)
+            try:
+                sch = _schema(con)
+            finally:
+                con.close()
+            if any(r[0] == "table" and r[1] == "library" for r in sch):
+                return sch, os.path.basename(pfad)
+        except sqlite3.Error:
+            pass
+    return [], ""
+
+
+def _rowid_alias(spalten_info):
+    """Ist eine Spalte INTEGER PRIMARY KEY (= rowid)? Dann wird die rowid über sie mitgenommen."""
+    pk = [r for r in spalten_info if r[5]]
+    return len(pk) == 1 and str(pk[0][2]).strip().upper() == "INTEGER"
+
+
+def _zeilen(src, tabelle, spalten, ohne_rowid, stat):
+    """Alle lesbaren Zeilen: (rowid, werte). Bei „database disk image is malformed“ hinter der letzten guten rowid in
+    wachsenden Sprüngen weiterlesen, danach von oben rückwärts bis zur kaputten Stelle (fängt, was ein Sprung übersprang)."""
+    q, cols = _n(tabelle), ", ".join(_n(c) for c in spalten)
+    if ohne_rowid:
+        try:
+            for r in src.execute(f"SELECT {cols} FROM {q}"):
+                yield None, r
+        except sqlite3.OperationalError as e:
+            _zeit_vorbei(e)
+            stat["fehler"] += 1
+        except sqlite3.DatabaseError:
+            stat["fehler"] += 1
+        return
+    unten, sprung, versuche, grenze = None, 0, 0, 2 ** 63 - 1
+    while versuche < 4000:
+        versuche += 1
+        if unten is not None and unten + sprung >= grenze:
+            break
+        try:
+            if unten is None:
+                cur = src.execute(f"SELECT rowid, {cols} FROM {q} ORDER BY rowid")
+            else:
+                cur = src.execute(f"SELECT rowid, {cols} FROM {q} WHERE rowid > ? ORDER BY rowid", (unten + sprung,))
+            for r in cur:
+                if unten is None or r[0] > unten:
+                    unten = r[0]
+                sprung = 0
+                yield r[0], r[1:]
+            break                                                  # bis zum Ende gelesen
+        except sqlite3.OperationalError as e:
+            _zeit_vorbei(e)
+        except sqlite3.DatabaseError:
+            pass
+        stat["fehler"] += 1                                        # nur nach einem Lesefehler kommt man hierher
+        if unten is None:
+            unten = -(2 ** 63)
+        sprung = 1 if sprung == 0 else sprung * 2
+    if not stat["fehler"]:
+        return
+    try:                                                           # rückwärts von oben bis zur kaputten Stelle
+        for r in src.execute(f"SELECT rowid, {cols} FROM {q} ORDER BY rowid DESC"):
+            if unten is not None and r[0] <= unten:
+                break
+            yield r[0], r[1:]
+    except sqlite3.OperationalError as e:
+        _zeit_vorbei(e)
+    except sqlite3.DatabaseError:
+        pass
+
+
+def _versuch_python(kopie, neu, vorlage_erlaubt=True):
+    """Rettung ohne Zusatzwerkzeug: neue Bibliothek mit demselben Schema, Tabelle für Tabelle alle lesbaren Zeilen.
+    → (ok, text). ok nur, wenn die neue Bibliothek quick_check = ok hat."""
+    if rest() < 1:
+        return False, ""
+    _neu_weg(neu)
+    try:
+        src = _quelle_oeffnen(kopie)
+    except sqlite3.Error as e:
+        return False, f"nicht zu öffnen ({e})"
+    try:
+        schema, woher = _schema(src), ""
+        if vorlage_erlaubt:
+            vorlage, quelle = _schema_vorlage()
+            da = {r[1] for r in schema}
+            fehlt = [r for r in vorlage if r[1] not in da]
+            if fehlt:
+                schema += fehlt
+                woher = f"{len(fehlt)} fehlende Einträge aus {quelle}, bleiben leer"
+        tabellen = [r for r in schema if r[0] == "table"]
+        if not tabellen:
+            return False, "kein lesbares Schema (sqlite_master zerstört, keine Sicherung als Vorlage)"
+        fortschritt(f"  Schema: {len(tabellen)} Tabellen" + (f" ({woher})" if woher else ""))
+        dst = sqlite3.connect(neu, timeout=1.0, isolation_level=None)
+        grenze = time.monotonic() + max(0.1, rest() - 0.3)
+        dst.set_progress_handler(lambda: 1 if time.monotonic() > grenze else 0, 20000)
+        stat_alle, check_aus = {}, False
+        try:
+            dst.execute("PRAGMA journal_mode = MEMORY")
+            dst.execute("PRAGMA synchronous = OFF")
+            for pragma in ("user_version", "application_id"):      # Mixxx führt seine Schema-Version selbst, sicher ist sicher
+                try:
+                    v = int(src.execute(f"PRAGMA {pragma}").fetchone()[0])
+                    if v:
+                        dst.execute(f"PRAGMA {pragma} = {v}")
+                except (sqlite3.Error, TypeError, ValueError):
+                    pass
+            dst.execute("BEGIN")
+            for r in tabellen:                                    # 1. Tabellen
+                try:
+                    dst.execute(r[3])
+                except sqlite3.Error as e:
+                    fortschritt(f"  Tabelle {r[1]} lässt sich nicht anlegen: {e}")
+            for r in schema:                                      # 2. Indizes gleich mit (UNIQUE hält Doppeltes draußen)
+                if r[0] == "index":
+                    try:
+                        dst.execute(r[3])
+                    except sqlite3.Error as e:
+                        fortschritt(f"  Index {r[1]} lässt sich nicht anlegen: {e}")
+            for r in tabellen:                                    # 3. Zeilen
+                name = r[1]
+                info = dst.execute(f"PRAGMA table_info({_n(name)})").fetchall()
+                if not info:
+                    continue
+                spalten = [i[1] for i in info]
+                ohne_rowid = "WITHOUT ROWID" in r[3].upper()
+                mit_rowid = not ohne_rowid and not _rowid_alias(info)
+                ziel = ([] if not mit_rowid else ["rowid"]) + spalten
+                sql = f"INSERT INTO {_n(name)} ({', '.join(_n(c) for c in ziel)}) VALUES ({', '.join('?' * len(ziel))})"
+                stat = {"gelesen": 0, "kopiert": 0, "fehler": 0, "doppelt": 0}
+                for rowid, werte in _zeilen(src, name, spalten, ohne_rowid, stat):
+                    stat["gelesen"] += 1
+                    werte = ([rowid] if mit_rowid else []) + list(werte)
+                    for _ in range(2):
+                        try:
+                            dst.execute(sql, werte)
+                            stat["kopiert"] += 1
+                        except sqlite3.IntegrityError as e:
+                            if "CHECK" in str(e).upper() and not check_aus:
+                                dst.execute("PRAGMA ignore_check_constraints = ON")   # nur wenn nötig
+                                check_aus = True
+                                continue
+                            stat["doppelt"] += 1
+                        except sqlite3.InterfaceError:
+                            stat["doppelt"] += 1
+                        break
+                    if stat["gelesen"] % 5000 == 0:
+                        fortschritt(f"  {name}: {stat['gelesen']} Zeilen …")
+                stat_alle[name] = stat
+                fortschritt(f"  {name}: {stat['kopiert']} Zeilen übernommen"
+                            + (f", {stat['fehler']} Lesefehler" if stat["fehler"] else "")
+                            + (f", {stat['doppelt']} doppelt/ungültig" if stat["doppelt"] else ""))
+            try:                                                  # 4. AUTOINCREMENT-Zähler: nie unter die höchste id
+                seq = src.execute("SELECT name, seq FROM sqlite_sequence").fetchall()
+            except sqlite3.Error:
+                seq = []
+            try:
+                for name, wert in seq:
+                    if name in stat_alle:
+                        dst.execute("UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = ?", (wert, name))
+                        dst.execute("INSERT INTO sqlite_sequence (name, seq) SELECT ?, ? WHERE NOT EXISTS "
+                                    "(SELECT 1 FROM sqlite_sequence WHERE name = ?)", (name, wert, name))
+            except sqlite3.Error:
+                pass
+            for r in schema:                                      # 5. Trigger und Ansichten erst jetzt (feuern nicht)
+                if r[0] in ("trigger", "view"):
+                    try:
+                        dst.execute(r[3])
+                    except sqlite3.Error:
+                        pass
+            dst.execute("COMMIT")
+            if check_aus:
+                dst.execute("PRAGMA ignore_check_constraints = OFF")
+            dst.execute("PRAGMA journal_mode = DELETE")
+        finally:
+            dst.close()
+    except sqlite3.OperationalError as e:
+        _zeit_vorbei(e)
+        return False, f"Fehler beim Schreiben ({e})"
+    except sqlite3.Error as e:
+        return False, f"Fehler ({e})"
+    finally:
+        src.close()
+    _fsync(neu)
+    befund = db_pruefen(neu)
+    if befund != "ok":
+        return False, f"neue Bibliothek nicht heil ({befund})"
+    fehler = sum(x["fehler"] for x in stat_alle.values())
+    return True, (f"{sum(x['kopiert'] for x in stat_alle.values())} Zeilen in {len(stat_alle)} Tabellen"
+                  + (f", {fehler} Lesefehler umgangen" if fehler else ""))
+
+
+def _fsync(pfad):
+    try:
+        fd = os.open(pfad, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------------------------------------------- Sicherungen
+def _bib_sicherungen():
+    """Bibliotheks-Sicherungen (tägliche Kopie der Zentrale, auf der Karte), neueste zuerst."""
+    try:
+        return sorted(glob.glob(os.path.join(BIB_SICHERUNGEN, "mixxxdb-*.sqlite")), key=os.path.getmtime, reverse=True)
+    except OSError:
+        return []
+
+
+def _versuch_sicherung(neu, stat=None):
+    """Neueste heile Bibliothek aus einer Sicherung: erst die täglichen Bibliotheks-Sicherungen, dann die ZIPs der
+    Zentrale (sicherungen/*.zip, Eintrag dj/.mixxx/mixxxdb.sqlite). stat zählt, was es gab (für eine klare Meldung)."""
+    stat = stat if stat is not None else {}
+    stat.update(bib=0, zips=0, mit=0, kaputt=0)
+    for p in _bib_sicherungen():
+        stat["bib"] += 1
+        if rest() < 1:
+            return None
+        try:
+            _neu_weg(neu)
+            shutil.copyfile(p, neu)
+            if db_pruefen(neu) == "ok" and _titel_zahl(neu) > 0:
+                return os.path.basename(p)
+            stat["kaputt"] += 1
+        except OSError:
+            pass
     name = os.path.relpath(os.path.join(MIXXX, "mixxxdb.sqlite"), MEIN).replace(os.sep, "/")
-    zips = sorted(glob.glob(os.path.join(SICHERUNGEN, "*.zip")), key=lambda p: os.path.getmtime(p), reverse=True)
+    try:
+        zips = sorted(glob.glob(os.path.join(SICHERUNGEN, "*.zip")), key=lambda p: os.path.getmtime(p), reverse=True)
+    except OSError:
+        zips = []
     for z in zips:
+        stat["zips"] += 1
         if rest() < 1:
             return None
         try:
             with zipfile.ZipFile(z) as zf:
                 if name not in zf.namelist():
                     continue
+                stat["mit"] += 1
+                _neu_weg(neu)
                 with zf.open(name) as q, open(neu, "wb") as f:
                     shutil.copyfileobj(q, f, 1 << 20)
             if db_pruefen(neu) == "ok":
                 return os.path.basename(z)
+            stat["kaputt"] += 1
         except (OSError, zipfile.BadZipFile, RuntimeError, ValueError):
             pass
     return None
+
+
+def _sicherungs_text(stat):
+    """Klartext, warum keine Sicherung half."""
+    if not stat:
+        return "keine Sicherung geprüft"
+    teile = []
+    if not stat.get("bib") and not stat.get("zips"):
+        return (f"keine Sicherung da (weder {_rel(BIB_SICHERUNGEN)} noch {_rel(SICHERUNGEN)}/*.zip"
+                + (" – liegen die Sicherungen auf dem USB-Speicher, ist er beim Start noch nicht eingehängt" if
+                   os.path.isfile(os.path.join(DATEN, "usbspeicher.json")) else "") + ")")
+    if stat.get("bib"):
+        teile.append(f"{stat['bib']} Bibliotheks-Sicherung(en)")
+    if stat.get("zips"):
+        teile.append(f"{stat['zips']} ZIP-Sicherung(en), {stat.get('mit', 0)} mit Bibliothek")
+    if stat.get("kaputt"):
+        teile.append(f"{stat['kaputt']} davon ebenfalls beschädigt")
+    return "keine heile Sicherung: " + ", ".join(teile)
 
 
 def _titel_zahl(pfad):
@@ -458,20 +807,64 @@ def _titel_zahl(pfad):
         return -1
 
 
+def _titel_erwartet(pfad):
+    """Wie viele Titel hatte die kaputte Bibliothek ungefähr? Zählen über die Tabelle und über jeden ihrer Indizes
+    (ein Index kann heil sein, wenn Tabellenseiten kaputt sind). -1 = unbekannt."""
+    zahlen = []
+    try:
+        con = _quelle_oeffnen(pfad)
+    except sqlite3.Error:
+        return -1
+    try:
+        try:
+            zahlen.append(con.execute("SELECT COUNT(*) FROM library").fetchone()[0])
+        except sqlite3.OperationalError as e:
+            _zeit_vorbei(e)
+        except sqlite3.DatabaseError:
+            pass
+        try:
+            indizes = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='library'")]
+        except sqlite3.DatabaseError:
+            indizes = []
+        for i in indizes:
+            try:
+                zahlen.append(con.execute(f"SELECT COUNT(*) FROM library INDEXED BY {_n(i)}").fetchone()[0])
+            except sqlite3.OperationalError as e:
+                _zeit_vorbei(e)
+            except sqlite3.DatabaseError:
+                pass
+    finally:
+        con.close()
+    return max(zahlen) if zahlen else -1
+
+
+def _genug(gerettet, erwartet):
+    """„Die meisten Titel“: mindestens die Hälfte dessen, was die kaputte Bibliothek noch erkennen lässt."""
+    return gerettet > 0 and (erwartet <= 0 or gerettet * 2 >= erwartet)
+
+
 def pruefe_mixxx_db():
     _knapp(0.5)
     pfad = os.path.join(MIXXX, "mixxxdb.sqlite")
     if not os.path.isfile(pfad):
+        if BIBLIOTHEK:
+            hinweis("Mixxx-Bibliothek: gibt es noch nicht – entsteht beim ersten Start des DJ-Pults")
         return
     if mixxx_laeuft():
+        if BIBLIOTHEK:
+            return problem("Mixxx-Bibliothek nicht repariert – Mixxx läuft. Erst ins Mischpult wechseln, dann nochmal")
         return hinweis("Bibliothek nicht geprüft – Mixxx läuft")
+    fortschritt("SCHRITT 1/6 Prüfe die Bibliothek (quick_check) …")
     befund = db_pruefen(pfad, nur_lesen=NUR_PRUEFEN)
     if befund == "zeit":
         return hinweis("Bibliothek: keine sichere Aussage (gesperrt, Zeitgrenze oder nicht lesbar) – nichts geändert, beim nächsten Start wieder")
     if befund == "ok":
+        if BIBLIOTHEK:
+            hinweis(f"Mixxx-Bibliothek ist unversehrt ({max(_titel_zahl(pfad), 0)} Titel) – nichts zu tun")
         return _wal_aufraeumen(pfad)
     if NUR_PRUEFEN:
         return problem(f"Mixxx-Bibliothek {befund}")
+    fortschritt(f"  Befund: {befund[8:300]}")
     # kaputt: erst eine Kopie (samt WAL) beiseite, dann reparieren
     try:
         frei = shutil.disk_usage(MIXXX).free
@@ -493,24 +886,65 @@ def pruefe_mixxx_db():
                 pass
     neu = pfad + ".heil.neu"
     aus_sich = pfad + ".sicherung.neu"
+    kurz = " ".join(befund[8:].replace("*** in database main ***", "").split())[:80]
     try:
-        # Rettung zählt nur, wenn danach wirklich Titel drinstehen – und nicht weniger als in der Sicherung
-        gerettet, wie = -1, ""
-        if _versuch_recover(kopie, neu):
-            gerettet, wie = _titel_zahl(neu), "gerettet (.recover)"
-        if gerettet <= 0 and _versuch_vacuum(kopie, neu):
-            gerettet, wie = _titel_zahl(neu), "neu geschrieben (VACUUM)"
-        quelle = _versuch_sicherung(aus_sich)
-        if quelle and _titel_zahl(aus_sich) > max(gerettet, 0):
+        erwartet = _titel_erwartet(kopie)
+        fortschritt(f"  Kopie der kaputten Fassung: {os.path.basename(kopie)} · erkennbar: "
+                    + (f"{erwartet} Titel" if erwartet >= 0 else "Titelzahl unbekannt"))
+        # Rettung zählt nur, wenn danach wirklich (die meisten) Titel drinstehen – und nicht weniger als in der Sicherung
+        gerettet, wie, versucht = -1, "", []
+        for nr, (name, versuch) in enumerate((("REINDEX (Indizes neu aufbauen)", _versuch_reindex),
+                                              (".recover (sqlite3-Werkzeug)", _versuch_recover),
+                                              ("VACUUM INTO", _versuch_vacuum),
+                                              ("Python-Rettung (Zeile für Zeile)", None)), 2):
+            fortschritt(f"SCHRITT {nr}/6 {name} …")
+            if versuch is None:
+                ok, text = _versuch_python(kopie, neu)
+                fortschritt(f"  {text}" if text else "  –")
+            else:
+                ok, text = versuch(kopie, neu), ""
+            if not ok:
+                if name.startswith(".recover") and not os.environ.get("ZS_SH_SQLITE3", shutil.which("sqlite3") or ""):
+                    fortschritt("  sqlite3-Werkzeug fehlt – übersprungen")
+                    continue
+                fortschritt("  hat nicht gereicht")
+                versucht.append(name.split(" ")[0])
+                continue
+            n = _titel_zahl(neu)
+            if not _genug(n, erwartet):
+                fortschritt(f"  neue Bibliothek heil, aber nur {n} von {erwartet} Titeln – nicht genug")
+                versucht.append(name.split(" ")[0])
+                continue
+            gerettet = n
+            wie = {"REINDEX": "Indizes neu aufgebaut (REINDEX)", ".recover": "gerettet (.recover)",
+                   "VACUUM": "neu geschrieben (VACUUM)"}.get(name.split(" ")[0], f"Zeile für Zeile gerettet ({text})")
+            fortschritt(f"  ✓ heil, {n} Titel" + (f" von {erwartet}" if erwartet > 0 else ""))
+            break
+        fortschritt("SCHRITT 6/6 Sicherungen vergleichen …")
+        sstat = {}
+        quelle = _versuch_sicherung(aus_sich, sstat)
+        n_sich = _titel_zahl(aus_sich) if quelle else -1
+        if mixxx_laeuft():                                        # inzwischen gestartet? Dann nichts unter ihm austauschen
+            return problem(f"Mixxx-Bibliothek {befund[:80]} – Mixxx wurde während der Reparatur gestartet, nichts "
+                           f"ausgetauscht. Kopie: {os.path.basename(kopie)}")
+        if quelle and n_sich > max(gerettet, 0):
             _einsetzen(pfad, aus_sich)
-            return repariert(f"Mixxx-Bibliothek war beschädigt ({befund[8:80]}) → aus der Sicherung {quelle} zurück · "
+            fortschritt(f"  ✓ Sicherung {quelle} hat mehr Titel ({n_sich}) – sie kommt zurück")
+            return repariert(f"Mixxx-Bibliothek war beschädigt ({kurz}) → aus der Sicherung {quelle} zurück, {n_sich} Titel · "
                              f"Kopie: {os.path.basename(kopie)}")
         if gerettet > 0:
             _einsetzen(pfad, neu)
-            return repariert(f"Mixxx-Bibliothek war beschädigt ({befund[8:80]}) → {wie}, {gerettet} Titel · "
+            von = f" von {erwartet}" if erwartet > gerettet else ""
+            return repariert(f"Mixxx-Bibliothek war beschädigt ({kurz}) → {wie}, {gerettet}{von} Titel · "
                              f"Kopie: {os.path.basename(kopie)}")
-        problem(f"Mixxx-Bibliothek {befund} – nicht zu retten, keine Sicherung mit Bibliothek. Kopie: "
-                f"{os.path.basename(kopie)}. Zentrale → 🛟 Sichern, oder Bibliothek neu einlesen lassen")
+        problem(f"Mixxx-Bibliothek {befund} – nicht zu retten ({', '.join(versucht)} reichten nicht; "
+                f"{_sicherungs_text(sstat)}). Bibliothek unverändert, Kopie: {os.path.basename(kopie)}. "
+                "Zentrale → 🛟 Sichern, oder die Bibliothek wegräumen und neu einlesen lassen")
+    except Zeitgrenze:
+        if not BIBLIOTHEK:
+            problem(f"Mixxx-Bibliothek {befund[:80]} – Reparatur braucht länger als beim Start erlaubt, nichts geändert. "
+                    "Zentrale → 🩺 Alles prüfen → „Bibliothek reparieren“")
+        raise
     finally:
         for p in [neu, aus_sich] + _db_dateien(neu) + _db_dateien(aus_sich):
             try:
@@ -563,7 +997,7 @@ def _anhaengen(pfad, text):
 
 def melden(erg):
     jetzt = time.strftime("%Y-%m-%d %H:%M:%S")
-    zeilen = [f"{jetzt} Selbstheilung ({erg['dauer']:.1f} s): " +
+    zeilen = [f"{jetzt} Selbstheilung{' (Bibliothek reparieren)' if BIBLIOTHEK else ''} ({erg['dauer']:.1f} s): " +
               ("alles heil" if not (erg["repariert"] or erg["probleme"] or erg["zeitgrenze"]) else
                f"{len(erg['repariert'])} repariert, {len(erg['probleme'])} Probleme" +
                (" · ZEITGRENZE erreicht" if erg["zeitgrenze"] else ""))]
@@ -580,8 +1014,21 @@ def melden(erg):
     if NUR_PRUEFEN:
         print(text, end="")
         return
+    stand = erg
+    if BIBLIOTHEK:                                         # nur den Bibliotheks-Teil des letzten Ergebnisses ersetzen
+        print(text, end="", flush=True)
+        try:
+            with open(STAND, encoding="utf-8") as f:
+                alt = json.load(f)
+            if not isinstance(alt, dict):
+                alt = {}
+        except (OSError, ValueError):
+            alt = {}
+        stand = dict(alt, zeit=erg["zeit"], art="bibliothek", zeitgrenze=bool(alt.get("zeitgrenze")) and not erg["repariert"])
+        for k in ("repariert", "probleme", "hinweise"):
+            stand[k] = [t for t in alt.get(k, []) if not str(t).startswith(("Mixxx-Bibliothek", "Bibliothek"))] + erg[k]
     try:
-        sicher.json_schreiben(STAND, erg, einrueckung=1, sichern=False)
+        sicher.json_schreiben(STAND, stand, einrueckung=1, sichern=False)
     except OSError:
         pass
     if not (erg["repariert"] or erg["probleme"] or erg["zeitgrenze"]):
@@ -599,7 +1046,7 @@ def melden(erg):
                 f.write(text)
     except OSError:
         pass
-    if erg["repariert"]:
+    if erg["repariert"] and not BIBLIOTHEK:
         n = len(erg["repariert"])
         try:
             sicher.json_schreiben(MELDUNG, {"t": int(time.time()), "text": f"🩺 Beim Start repariert: {erg['repariert'][0][:90]}"
@@ -620,6 +1067,8 @@ def main():
     try:
         warten = float(os.environ.get("ZS_SH_TEST_HAENGEN", "0") or 0)   # nur für den Test: eine hängende Prüfung
         for name, schritt in SCHRITTE:
+            if BIBLIOTHEK and name != "Mixxx-Bibliothek":
+                continue
             if warten and name == "Mixxx-Bibliothek":
                 time.sleep(warten)
             try:
@@ -647,7 +1096,9 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        erg = main()
     except BaseException:
-        pass
+        erg = None
+    if BIBLIOTHEK:                                                   # Zentrale: ✓ nur, wenn die Bibliothek jetzt heil ist
+        sys.exit(0 if erg and not erg["probleme"] and not erg["zeitgrenze"] and not erg.get("fehler") else 1)
     sys.exit(0)                                                      # nie den Start verhindern

@@ -38,6 +38,9 @@ MIXXX_26 = os.environ.get("ZS_M26_PREFIX", "/opt/mixxx-2.6")
 MIXXX_ABSTUERZE = os.environ.get("ZS_DT_MIXXX_ABSTUERZE", "/run/zynsimple-mixxx-abstuerze")
 DAUERTEST_STAND = os.path.join(os.environ.get("ZS_DT_DATEN", ZS), "dauertest.json")
 SELBSTHEILUNG = os.environ.get("ZS_GH_SELBSTHEILUNG", os.path.join(ZS, "selbstheilung.json"))   # dj/selbstheilung.py
+BIB_SICHERUNGEN = os.environ.get("ZS_BIB_SICHERUNGEN", os.path.join(MEIN, "dj", ".bibliothek-sicherungen"))  # zentrale_extra
+REPARIEREN = ("Knopf „Bibliothek reparieren“ (DJ-Pult vorher beenden): rettet alles Lesbare ohne Zusatzwerkzeug, "
+              "die kaputte Fassung bleibt als Kopie – sonst unter 🛟 Sichern eine Sicherung zurückspielen.")
 NEUSTARTS = os.environ.get("ZS_GH_NEUSTARTS", os.path.join(ZS, "haenger-neustart.json"))
 GITHUB = os.environ.get("ZS_GH_GITHUB", "github.com:443")
 ZEITGRENZE = float(os.environ.get("ZS_GH_ZEITGRENZE", "6"))      # je Prüfung und für alle zusammen (sie laufen parallel)
@@ -619,6 +622,12 @@ def _mixxx_laeuft():
     return rc == 0
 
 
+def _rep(e):
+    """Ergebnis mit Knopf „Bibliothek reparieren“ (die Seite startet damit den Notfall-Ablauf „bibliothek“)."""
+    e["knopf"] = "bibliothek"
+    return e
+
+
 def pruef_mixxx_db():
     if not os.path.isfile(MIXXX_DB):
         return _erg("grau", "keine Mixxx-Bibliothek", "Entsteht beim ersten Start des DJ-Pults.")
@@ -628,7 +637,7 @@ def pruef_mixxx_db():
     try:
         con = sqlite3.connect(f"file:{MIXXX_DB}?mode=ro", uri=True, timeout=1)
     except sqlite3.Error as e:
-        return _erg("rot", f"lässt sich nicht öffnen: {e}", "Unter 🛟 Sichern die letzte Sicherung zurückspielen.")
+        return _rep(_erg("rot", f"lässt sich nicht öffnen: {e}", REPARIEREN))
     try:
         con.set_progress_handler(lambda: 1 if time.time() > ende else 0, 2000)    # bricht ab, statt zu hängen
         zeilen = [r[0] for r in con.execute("PRAGMA quick_check").fetchmany(5)]
@@ -637,15 +646,35 @@ def pruef_mixxx_db():
             raise Unbekannt("Prüfung dauerte zu lange")
         if "locked" in str(e).lower() or "busy" in str(e).lower():
             return _erg("grau", "übersprungen – gerade gesperrt", "Später nochmal prüfen.")
-        return _erg("rot", f"Fehler beim Lesen: {e}", "Unter 🛟 Sichern die letzte Sicherung zurückspielen.")
+        return _rep(_erg("rot", f"Fehler beim Lesen: {e}", REPARIEREN))
     except sqlite3.DatabaseError as e:
-        return _erg("rot", f"beschädigt: {e}", "Unter 🛟 Sichern die letzte Sicherung zurückspielen – Sterne, BPM und Playlists kommen von dort.")
+        return _rep(_erg("rot", f"beschädigt: {e}", REPARIEREN))
     finally:
         con.close()
     if zeilen == ["ok"]:
         return _erg("gruen", f"unversehrt ({_gb(os.path.getsize(MIXXX_DB))})")
-    return _erg("rot", "beschädigt: " + "; ".join(zeilen)[:200],
-                "Unter 🛟 Sichern die letzte Sicherung zurückspielen – Sterne, BPM und Playlists kommen von dort.")
+    return _rep(_erg("rot", "beschädigt: " + " ".join("; ".join(zeilen).replace("*** in database main ***", "").split())[:200],
+                     REPARIEREN))
+
+
+def pruef_bib_sicherung():
+    """Tägliche Sicherung der Mixxx-Bibliothek (zentrale_extra.bibliothek_sichern, nur heile, die letzten 3)."""
+    if not os.path.isfile(MIXXX_DB):
+        return _erg("grau", "keine Mixxx-Bibliothek")
+    try:
+        liste = sorted(glob.glob(os.path.join(BIB_SICHERUNGEN, "mixxxdb-*.sqlite")), key=os.path.getmtime, reverse=True)
+    except OSError:
+        liste = []
+    if not liste:
+        return _erg("grau", "noch keine Sicherung der Bibliothek",
+                    "Die Zentrale sichert sie täglich, sobald sie heil ist und nichts spielt – bleibt das so, die Zeile "
+                    "„Mixxx-Bibliothek“ ansehen.")
+    alter = time.time() - os.path.getmtime(liste[0])
+    wert = f"{len(liste)} Sicherung{'en' if len(liste) != 1 else ''}, neueste {_zeit(os.path.getmtime(liste[0]))}"
+    if alter > 3 * 86400:
+        return _erg("gelb", wert + " – älter als 3 Tage",
+                    "Gesichert wird nur eine heile Bibliothek: unter „Mixxx-Bibliothek“ nachsehen, ggf. reparieren.")
+    return _erg("gruen", wert)
 
 
 # =============================================================================================================
@@ -662,14 +691,19 @@ def pruef_selbstheilung():
     except (OSError, ValueError):
         return _erg("grau", "Ergebnis nicht lesbar")
     wann = _zeit(d.get("zeit", 0))
+    wo = "beim Reparieren" if d.get("art") == "bibliothek" else "beim Start"
     if d.get("probleme"):
-        return _erg("rot", f"beim Start ({wann}): " + "; ".join(d["probleme"][:2])[:300],
-                    "Nicht von selbst zu reparieren – Protokoll selbstheilung.log ansehen; unter 🛟 Sichern eine Sicherung zurückspielen.")
+        e = _erg("rot", f"{wo} ({wann}): " + "; ".join(d["probleme"][:2])[:300],
+                 "Nicht von selbst zu reparieren – Protokoll selbstheilung.log ansehen; unter 🛟 Sichern eine Sicherung zurückspielen.")
+        if any("Bibliothek" in str(t) for t in d["probleme"]):
+            e["tun"] = REPARIEREN
+            _rep(e)
+        return e
     if d.get("zeitgrenze"):
         return _erg("gelb", f"beim Start ({wann}) nicht fertig geworden (Zeitgrenze)",
                     "Läuft beim nächsten Start wieder – bleibt das so, ist die Karte langsam oder sehr voll.")
     if d.get("repariert") and time.time() - d.get("zeit", 0) < 7 * 86400:
-        return _erg("gelb", f"beim Start ({wann}) repariert: " + "; ".join(d["repariert"][:2])[:300],
+        return _erg("gelb", f"{wo} ({wann}) repariert: " + "; ".join(d["repariert"][:2])[:300],
                     "Nichts zu tun – wiederholt sich das, Strom beim Ausschalten prüfen (erst herunterfahren, dann Stecker).")
     return _erg("gruen", f"beim letzten Start ({wann}) alles heil")
 
@@ -695,6 +729,7 @@ PRUEFUNGEN = [
     ("einstellungen", "Dateien", "Einstellungsdateien", pruef_einstellungen),
     ("mixxxdb", "Dateien", "Mixxx-Bibliothek", pruef_mixxx_db),
     ("selbstheilung", "Dateien", "Selbstheilung beim Start", pruef_selbstheilung),
+    ("bibsicherung", "Dateien", "Sicherung der Bibliothek", pruef_bib_sicherung),
 ]
 
 _haengt = {}                    # Kennung → Faden, der beim letzten Mal nicht fertig wurde

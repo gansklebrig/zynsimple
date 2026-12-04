@@ -156,7 +156,7 @@ def bis_fertig(port=LAN, cookie="", grenze=20):
 st, j = anfrage("GET", "/api/notfall")
 ids = {k["id"] for k in j.get("knoepfe", [])}
 pruef("Übersicht: alle Knöpfe da", st == 200 and {"zs_stabil", "zs_main", "zs_vorher", "mischpult", "zurueck", "dj", "jack",
-                                                   "aufraeumen", "selbstheilung", "senden", "tekk", "bardhero", "barden",
+                                                   "aufraeumen", "selbstheilung", "bibliothek", "senden", "tekk", "bardhero", "barden",
                                                    "neustart"} <= ids, j)
 pruef("Übersicht: jeder Knopf hat Titel und Erklärung", all(k["titel"] and len(k["text"]) > 20 for k in j["knoepfe"]))
 pruef("Übersicht: Terminal im Heimnetz erlaubt, von unterwegs aus", j["terminal"]["darf"] and not j["terminal"]["unterwegs"])

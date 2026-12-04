@@ -195,6 +195,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
   .gh-zeile.rot .tun { color: #ffb0a8; } .gh-zeile.gelb .tun { color: #f5e27a; }
   .gh-zeile.rot { background: linear-gradient(90deg, rgba(229, 72, 77, .10), transparent 60%); }
   #gh-roh { white-space: pre-wrap; }
+  #gh-rep { margin-top: 14px; } #gh-rep-status { font-weight: 700; }
+  #gh-rep-status.ok { color: rgb(61, 214, 140); } #gh-rep-status.fehler { color: rgb(229, 72, 77); } #gh-rep-status.laeuft { color: rgb(242, 163, 58); }
+  .gh-zeile .tun button { margin-top: 4px; }
   @media (max-width: 760px) {
     .gh-zeile { grid-template-columns: 18px minmax(0, 1fr); }
     .gh-zeile .wert, .gh-zeile .tun { grid-column: 2; }
@@ -669,6 +672,10 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
         <span class="ampel gross" id="gh-ampel"></span>
         <div class="was"><div id="gh-gesamt-t">noch nicht geprüft</div><div class="klein" id="gh-wann"></div></div>
         <div class="reihe"><button class="haupt" id="gh-los">🩺 Alles prüfen</button><button id="gh-kopieren" disabled>📋 Kopieren</button></div>
+      </div>
+      <div class="karte" id="gh-rep" hidden>
+        <div class="reihe"><span id="gh-rep-status"></span></div>
+        <pre id="gh-rep-aus" class="nf-pre"></pre>
       </div>
       <div id="gh-liste"></div>
       <details style="margin-top:14px"><summary class="klein">Text für einen Fehlerbericht</summary><pre id="gh-roh"></pre></details>
@@ -2022,7 +2029,8 @@ function ghZeigen() {
     if (e.gruppe !== gruppe) { html += (gruppe === null ? "" : "</div>") + `<div class="karte gh-gruppe"><h2>${esc(e.gruppe)}</h2>`; gruppe = e.gruppe; }
     html += `<div class="gh-zeile ${e.stufe}" title="${esc(GH_NAME[e.stufe])} · ${e.dauer ?? "?"} s"><span class="ampel ${e.stufe}"></span>
       <span class="name">${esc(e.name)}</span><span class="wert">${esc(e.wert)}</span>
-      ${e.tun && e.stufe !== "gruen" ? `<span class="tun">→ ${esc(e.tun)}</span>` : ""}</div>`;
+      ${e.tun && e.stufe !== "gruen" ? `<span class="tun">→ ${esc(e.tun)}</span>` : ""}
+      ${e.knopf === "bibliothek" ? `<span class="tun"><button class="haupt" data-gh-rep="bibliothek">🔧 Bibliothek reparieren</button></span>` : ""}</div>`;
   }
   $("#gh-liste").innerHTML = html + (gruppe === null ? "" : "</div>");
   $("#gh-roh").textContent = d.text || "";
@@ -2039,6 +2047,41 @@ async function inAblage(text) {
   return ok;
 }
 $("#gh-los").onclick = gesundheitLaden;
+// „🔧 Bibliothek reparieren“: startet den festen Notfall-Ablauf „bibliothek“ (selbstheilung.py --bibliothek) und zeigt
+// seine Ausgabe live hier; danach wird neu geprüft. Läuft nur, wenn Mixxx aus ist – das prüft der Ablauf selbst.
+const GR = { ab: 0, kennung: "", takt: null, start: 0 };
+async function grAbfragen() {
+  clearTimeout(GR.takt);
+  let j;
+  try { j = await api("/api/notfall/lauf?ab=" + GR.ab); }
+  catch (e) { GR.takt = setTimeout(grAbfragen, 1500); return; }
+  const l = j.lauf;
+  if (!l || l.knopf !== "bibliothek" || (l.start || 0) < GR.start - 5) { GR.takt = setTimeout(grAbfragen, 700); return; }
+  if (l.kennung !== GR.kennung) { GR.kennung = l.kennung; GR.ab = 0; $("#gh-rep-aus").textContent = ""; return grAbfragen(); }
+  const pre = $("#gh-rep-aus");
+  if (l.text) { pre.textContent += l.text; pre.scrollTop = pre.scrollHeight; }
+  GR.ab = l.ab;
+  const st = $("#gh-rep-status");
+  st.textContent = l.laeuft ? "⏳ Bibliothek wird repariert … (die kaputte Fassung bleibt als Kopie liegen)"
+    : l.ergebnis === "ok" ? "✓ Fertig – Ergebnis unten, die Ampel wird neu geprüft"
+    : "✗ Nicht repariert – Grund steht unten (läuft Mixxx? Erst ins Mischpult wechseln)";
+  st.className = l.laeuft ? "laeuft" : l.ergebnis === "ok" ? "ok" : "fehler";
+  $$("[data-gh-rep]").forEach(b => { b.disabled = !!l.laeuft; });
+  if (l.laeuft) GR.takt = setTimeout(grAbfragen, 700);
+  else { GH = null; setTimeout(gesundheitLaden, 800); }
+}
+$("#gh-liste").addEventListener("click", async e => {
+  const b = e.target.closest("[data-gh-rep]"); if (!b) return;
+  b.disabled = true;
+  try {
+    GR.start = Date.now() / 1000; GR.kennung = ""; GR.ab = 0;
+    const j = await api("/api/notfall/los", { knopf: b.dataset.ghRep });
+    toast(j.text || "✓ läuft");
+    $("#gh-rep").hidden = false; $("#gh-rep-aus").textContent = ""; $("#gh-rep-status").textContent = "⏳ startet …";
+    $("#gh-rep").scrollIntoView({ behavior: "smooth", block: "start" });
+    grAbfragen();
+  } catch (x) { toast(x.message, true); b.disabled = false; }
+});
 $("#gh-kopieren").onclick = async () => {
   if (!GH?.text) return;
   if (await inAblage(GH.text)) toast("📋 Kopiert – in den Fehlerbericht einfügen");

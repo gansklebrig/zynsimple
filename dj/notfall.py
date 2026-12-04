@@ -175,6 +175,11 @@ def _ablaeufe():
         "selbstheilung": dict(gruppe="Aufräumen & prüfen", titel="Selbstheilung jetzt laufen lassen", zeit=90,
                               text="Prüft und repariert Einstellungen, Reste und die DJ-Bibliothek – wie beim Einschalten.",
                               skript=_py("selbstheilung.py") + f'tail -n 25 {_q(os.path.join(ZS, "selbstheilung.log"))} 2>/dev/null\n'),
+        "bibliothek": dict(gruppe="Aufräumen & prüfen", titel="Mixxx-Bibliothek reparieren", zeit=1200,
+                           text="Prüft die DJ-Bibliothek und repariert sie ohne Zusatzwerkzeug: erst Indizes neu aufbauen, "
+                                "sonst Zeile für Zeile alles Lesbare in eine neue Bibliothek retten, sonst die heile Sicherung. "
+                                "Nur wenn das DJ-Pult aus ist; die kaputte Fassung bleibt als Kopie liegen.",
+                           skript=_py("selbstheilung.py", "--bibliothek")),
         "senden": dict(gruppe="Aufräumen & prüfen", titel="Fehlermeldungen jetzt senden", zeit=300,
                        text="Schickt die gesammelten Fehlerberichte sofort ins Diagnose-Repository.",
                        skript=_py("diagnose-hochladen.py", "--jetzt")),

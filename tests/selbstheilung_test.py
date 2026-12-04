@@ -2,6 +2,8 @@
 """Test für dj/selbstheilung.py (läuft beim Start vor der Oberfläche) – ohne Zynthian, in Testordnern:
 alles gut → nichts geändert · kaputte/leere Einstellungen → .bak oder beiseitegelegt (Rechte bleiben) · Reste ·
 mixxx.cfg · kaputte Mixxx-Bibliothek → aus der Sicherung, ohne Sicherung: gemeldet, nicht verschlimmert ·
+Rettung ohne sqlite3-Werkzeug: kaputter Index → REINDEX, „Rowid out of order“/zerstörte Datenseite → Python-Rettung,
+ganz zerstört → unverändert mit klarem Hinweis · „--bibliothek“ (Zentrale: Bibliothek reparieren) ·
 hängende Prüfung → Zeitgrenze, trotzdem Rückgabe 0 · Meldung fürs Mischpult, Wache-Zeile, Diagnose-Bericht ·
 Prüfung „Selbstheilung“ in „🩺 Alles prüfen“.
 Aufruf: python3 tests/selbstheilung_test.py"""
@@ -10,6 +12,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -245,6 +248,185 @@ pruef("leere WAL/SHM-Reste aufgeräumt, Bibliothek heil", not os.path.exists(db 
       and titel_zahl(db) == 10, stand)
 
 # ---------------------------------------------------------------------------------------------------------------
+# 3b. Rettung ohne Zusatzwerkzeug (auf dem Zynthian gibt es kein sqlite3-Werkzeug, also kein .recover)
+# ---------------------------------------------------------------------------------------------------------------
+OHNE = {"ZS_SH_SQLITE3": ""}                                   # so tun, als fehlte das sqlite3-Werkzeug
+
+
+def mixxx_bib(pfad, titel=400):
+    """Bibliothek wie bei Mixxx: AUTOINCREMENT, UNIQUE, CHECK, Index, zweite Tabelle"""
+    for p in [pfad] + glob.glob(pfad + "-*"):
+        if os.path.exists(p):
+            os.remove(p)
+    con = sqlite3.connect(pfad)
+    con.execute("CREATE TABLE library (id INTEGER PRIMARY KEY AUTOINCREMENT, artist TEXT, title TEXT, location INTEGER UNIQUE, "
+                "rating INTEGER DEFAULT 0 CHECK (rating >= 0))")
+    con.execute("CREATE INDEX ix ON library(title)")
+    con.execute("CREATE TABLE cues (id INTEGER PRIMARY KEY, track_id INTEGER NOT NULL, position INTEGER)")
+    con.executemany("INSERT INTO library (artist, title, location, rating) VALUES (?, ?, ?, ?)",
+                    [(f"Künstler {i}", f"Titel {i} " + "x" * 300, i, i % 5) for i in range(titel)])
+    con.executemany("INSERT INTO cues (track_id, position) VALUES (?, ?)", [(i, i * 10) for i in range(titel)])
+    con.execute("PRAGMA user_version = 39")
+    con.commit()
+    con.close()
+
+
+def seiten_von(pfad, name):
+    """Blattseiten des B-Baums <name> (ohne dbstat – das fehlt manchem SQLite): vom Wurzelblatt aus ablaufen"""
+    con = sqlite3.connect(pfad)
+    wurzel = con.execute("SELECT rootpage FROM sqlite_master WHERE name = ?", (name,)).fetchone()[0]
+    gr = con.execute("PRAGMA page_size").fetchone()[0]
+    con.close()
+    roh = lies(pfad)
+    blaetter, offen = [], [wurzel]
+    while offen:
+        nr = offen.pop(0)
+        o = (nr - 1) * gr + (100 if nr == 1 else 0)
+        typ, zellen = roh[o], int.from_bytes(roh[o + 3:o + 5], "big")
+        if typ in (10, 13):
+            blaetter.append(nr)
+            continue
+        zeiger = o + 12
+        for i in range(zellen):
+            z = (nr - 1) * gr + int.from_bytes(roh[zeiger + 2 * i:zeiger + 2 * i + 2], "big")
+            offen.append(int.from_bytes(roh[z:z + 4], "big"))
+        offen.append(int.from_bytes(roh[o + 8:o + 12], "big"))
+    return blaetter, gr
+
+
+def quick(pfad):
+    try:
+        con = sqlite3.connect(f"file:{pfad}?mode=ro", uri=True)
+        try:
+            return con.execute("PRAGMA quick_check").fetchone()[0]
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        return str(e)
+
+
+u = neue_umgebung()
+gesund(u)
+db = os.path.join(u["MIXXX"], "mixxxdb.sqlite")
+
+# a) kaputter Index: mit writable_schema passt der Index nicht mehr zur Tabelle („wrong # of entries in index“) → REINDEX
+mixxx_bib(db)
+con = sqlite3.connect(db)
+con.execute("DROP INDEX ix")
+con.execute("CREATE INDEX ix ON library(title) WHERE rating > 2")
+con.execute("PRAGMA writable_schema = ON")
+con.execute("UPDATE sqlite_master SET sql = 'CREATE INDEX ix ON library(title)' WHERE name = 'ix'")
+con.commit()
+con.close()
+pruef("Index kaputt: quick_check meldet es", "wrong # of entries" in quick(db), quick(db))
+rc, dauer, stand = lauf(u, **OHNE)
+pruef("Index kaputt → REINDEX repariert, alle Titel, quick_check ok",
+      quick(db) == "ok" and titel_zahl(db) == 400 and any("REINDEX" in t for t in stand["repariert"]), stand)
+pruef("Index kaputt: Kopie der kaputten Fassung bleibt", len(glob.glob(db + ".kaputt-*[0-9]")) >= 1)
+
+# b) „Rowid out of order“ wie am Gerät (Zellen eines Tabellenblatts vertauscht): REINDEX hilft nicht, VACUUM INTO schreibt
+#    den Fehler mit – die Python-Rettung übernimmt alle Zeilen
+mixxx_bib(db)
+blaetter, gr = seiten_von(db, "library")
+with open(db, "r+b") as f:
+    o = (blaetter[3] - 1) * gr + 8
+    f.seek(o)
+    a, b = f.read(2), f.read(2)
+    f.seek(o)
+    f.write(b + a)
+pruef("Rowid out of order: quick_check meldet es", "out of order" in quick(db), quick(db))
+rc, dauer, stand = lauf(u, **OHNE)
+con = sqlite3.connect(db)
+pruef("Rowid out of order → Python-Rettung, alle 400 Titel, alle Cues, quick_check ok",
+      quick(db) == "ok" and titel_zahl(db) == 400 and con.execute("SELECT count(*) FROM cues").fetchone()[0] == 400
+      and any("Zeile für Zeile" in t for t in stand["repariert"]), stand)
+pruef("Python-Rettung: Schema, AUTOINCREMENT-Zähler und user_version übernommen",
+      con.execute("SELECT seq FROM sqlite_sequence WHERE name = 'library'").fetchone()[0] >= 400
+      and con.execute("SELECT count(*) FROM sqlite_master WHERE name = 'ix'").fetchone()[0] == 1
+      and con.execute("PRAGMA user_version").fetchone()[0] == 39)
+con.close()
+
+# c) Datenseite zerstört („database disk image is malformed“): lesbare Zeilen um die Seite herum retten
+mixxx_bib(db)
+blaetter, gr = seiten_von(db, "library")
+with open(db, "r+b") as f:
+    f.seek((blaetter[5] - 1) * gr)
+    f.write(b"\x5a" * gr)
+rc, dauer, stand = lauf(u, **OHNE)
+n = titel_zahl(db) if quick(db) == "ok" else -1
+pruef(f"Datenseite zerstört → Python-Rettung übernimmt die lesbaren Zeilen ({n} von 400), quick_check ok",
+      quick(db) == "ok" and 300 <= n < 400 and any("Lesefehler" in t for t in stand["repariert"]), stand)
+pruef("Datenseite zerstört: Meldung nennt „von 400“", any("von 400" in t for t in stand["repariert"]), stand)
+pruef("Datenseite zerstört: auch die Titel hinter der kaputten Seite sind da", sqlite3.connect(db).execute(
+    "SELECT count(*) FROM library WHERE id > 390").fetchone()[0] == 10)
+
+# d) gibt es eine heile Bibliotheks-Sicherung mit mehr Titeln, kommt sie zurück
+bib_sich = os.path.join(u["DJ"], ".bibliothek-sicherungen")
+os.makedirs(bib_sich, exist_ok=True)
+mixxx_bib(os.path.join(bib_sich, "mixxxdb-2026-12-03.sqlite"), 450)
+mixxx_bib(db)
+with open(db, "r+b") as f:
+    f.seek((blaetter[5] - 1) * gr)
+    f.write(b"\x5a" * gr)
+rc, dauer, stand = lauf(u, **OHNE)
+pruef("Bibliotheks-Sicherung mit mehr Titeln → sie kommt zurück", titel_zahl(db) == 450
+      and any("mixxxdb-2026-12-03.sqlite" in t for t in stand["repariert"]), stand)
+shutil.rmtree(bib_sich)
+
+# e) ganz zerstört (Schema-Seite kaputt, keine Sicherung): Bibliothek bleibt unverändert, klarer Hinweis
+mixxx_bib(db)
+with open(db, "r+b") as f:
+    f.seek(100)
+    f.write(b"\x5a" * 3996)
+vorher_db = lies(db)
+rc, dauer, stand = lauf(u, **OHNE)
+pruef("ganz zerstört: Rückgabe 0, Bibliothek unverändert", rc == 0 and lies(db) == vorher_db)
+pruef("ganz zerstört: klarer Hinweis (nicht zu retten, unverändert, keine Sicherung, Kopie)",
+      any("nicht zu retten" in t and "unverändert" in t and "keine Sicherung da" in t and ".kaputt-" in t
+          for t in stand["probleme"]), stand)
+pruef("ganz zerstört: keine Zwischendateien übrig", not glob.glob(db + ".heil*") and not glob.glob(db + ".sicherung*"))
+
+# f) „--bibliothek“ (Zentrale → Bibliothek reparieren): Fortschritt, Rückgabe, nur Bibliotheks-Teil im Ergebnis ersetzt
+SH_ENV = dict(os.environ, ZS_MEIN=u["MEIN"], ZS_SH_RUN=os.path.join(u["T"], "run"), ZS_SH_TMP=os.path.join(u["T"], "tmp"),
+              ZS_DIAG_ORDNER=u["DIAG"], ZS_GH_WACHE=os.path.join(u["DATEN"], "wache.log"), ZS_SICHERUNGEN=u["SICH"],
+              ZS_SH_MIXXX_LAEUFT="0", ZS_SH_SQLITE3="")
+
+
+def reparieren(**mehr):
+    r = subprocess.run([sys.executable, SKRIPT, "--bibliothek"], env=dict(SH_ENV, **mehr), capture_output=True, text=True,
+                       timeout=120)
+    with open(os.path.join(u["DATEN"], "selbstheilung.json")) as f:
+        return r, json.load(f)
+
+
+for p in glob.glob(db + ".kaputt-*") + [os.path.join(u["DATEN"], ".selbstheilung-meldung")]:
+    os.remove(p)
+schreib(os.path.join(u["DATEN"], "selbstheilung.json"), json.dumps(
+    {"zeit": 1, "repariert": ["pads.json war leer"], "probleme": ["Mixxx-Bibliothek kaputt – alt"], "hinweise": [],
+     "zeitgrenze": False}))
+mixxx_bib(db)
+blaetter, gr = seiten_von(db, "library")
+with open(db, "r+b") as f:
+    f.seek((blaetter[2] - 1) * gr)
+    f.write(b"\x5a" * gr)
+r, st_ = reparieren(ZS_SH_MIXXX_LAEUFT="1")
+pruef("--bibliothek, Mixxx läuft: Rückgabe 1, nichts angefasst, Grund genannt", r.returncode == 1
+      and quick(db) != "ok" and "Mixxx läuft" in r.stdout and not glob.glob(db + ".kaputt-2*"), r.stdout[-400:])
+r, st_ = reparieren()
+pruef("--bibliothek: repariert, Rückgabe 0, Fortschritt als SCHRITT-Zeilen", r.returncode == 0 and quick(db) == "ok"
+      and "SCHRITT 5/6" in r.stdout and "library:" in r.stdout, r.stdout[-600:])
+pruef("--bibliothek: altes Bibliotheks-Problem ersetzt, anderes bleibt, als Reparatur vermerkt",
+      st_.get("art") == "bibliothek" and "pads.json war leer" in st_["repariert"] and not st_["probleme"]
+      and any("Zeile für Zeile" in t for t in st_["repariert"]), st_)
+pruef("--bibliothek: keine Meldung fürs Mischpult", not os.path.exists(os.path.join(u["DATEN"], ".selbstheilung-meldung")))
+r, st_ = reparieren()
+pruef("--bibliothek: heile Bibliothek → „unversehrt“, Rückgabe 0", r.returncode == 0 and "unversehrt" in r.stdout, r.stdout[-300:])
+schreib(db, b"x" * 5000)
+r, st_ = reparieren()
+pruef("--bibliothek: nicht zu retten → Rückgabe 1, Datei bleibt", r.returncode == 1 and lies(db) == b"x" * 5000
+      and st_["probleme"], r.stdout[-300:])
+
+# ---------------------------------------------------------------------------------------------------------------
 # 4. hängende Prüfung → Zeitgrenze
 # ---------------------------------------------------------------------------------------------------------------
 u = neue_umgebung()
@@ -281,6 +463,40 @@ pruef("Alles prüfen: Problem → rot", g.pruef_selbstheilung()["stufe"] == "rot
 os.remove(g.SELBSTHEILUNG)
 pruef("Alles prüfen: noch nie gelaufen → grau", g.pruef_selbstheilung()["stufe"] == "grau", g.pruef_selbstheilung())
 pruef("Alles prüfen: Prüfung eingetragen", any(k == "selbstheilung" for k, _, _, _ in g.PRUEFUNGEN))
+schreib(g.SELBSTHEILUNG, json.dumps({"zeit": int(time.time()), "repariert": [], "probleme": ["Mixxx-Bibliothek kaputt: …"],
+                                     "hinweise": [], "zeitgrenze": False}))
+pruef("Alles prüfen: Bibliotheks-Problem beim Start → Knopf „Bibliothek reparieren“",
+      g.pruef_selbstheilung().get("knopf") == "bibliothek", g.pruef_selbstheilung())
+g.MIXXX_DB = os.path.join(u["T"], "bib.sqlite")
+g._mixxx_laeuft = lambda: False
+mixxx_bib(g.MIXXX_DB, 100)
+pruef("Alles prüfen: heile Bibliothek grün, ohne Knopf", g.pruef_mixxx_db()["stufe"] == "gruen" and "knopf" not in g.pruef_mixxx_db())
+blaetter, gr = seiten_von(g.MIXXX_DB, "library")
+with open(g.MIXXX_DB, "r+b") as f:
+    o = (blaetter[1] - 1) * gr + 8
+    f.seek(o)
+    a, b = f.read(2), f.read(2)
+    f.seek(o)
+    f.write(b + a)
+e = g.pruef_mixxx_db()
+pruef("Alles prüfen: beschädigte Bibliothek rot, mit Knopf „Bibliothek reparieren“",
+      e["stufe"] == "rot" and e.get("knopf") == "bibliothek" and "Bibliothek reparieren" in e["tun"], e)
+g.BIB_SICHERUNGEN = os.path.join(u["T"], "bib-sich")
+pruef("Alles prüfen: noch keine Bibliotheks-Sicherung → grau (färbt die Ampel nicht)", g.pruef_bib_sicherung()["stufe"] == "grau",
+      g.pruef_bib_sicherung())
+os.makedirs(g.BIB_SICHERUNGEN)
+schreib(os.path.join(g.BIB_SICHERUNGEN, "mixxxdb-2026-12-04.sqlite"), b"x")
+pruef("Alles prüfen: frische Bibliotheks-Sicherung → grün", g.pruef_bib_sicherung()["stufe"] == "gruen", g.pruef_bib_sicherung())
+schreib(os.path.join(g.BIB_SICHERUNGEN, "mixxxdb-2026-12-04.sqlite"), b"x", alter=5 * 86400)
+pruef("Alles prüfen: Bibliotheks-Sicherung älter als 3 Tage → gelb", g.pruef_bib_sicherung()["stufe"] == "gelb")
+pruef("Alles prüfen: Sicherungs-Prüfung eingetragen", any(k == "bibsicherung" for k, _, _, _ in g.PRUEFUNGEN))
+html = open(os.path.join(HIER, "dj", "www", "zentrale.html"), encoding="utf-8").read()
+pruef("Zentrale: Knopf „Bibliothek reparieren“ in Alles prüfen, startet den Notfall-Ablauf „bibliothek“",
+      "data-gh-rep" in html and "Bibliothek reparieren" in html and "/api/notfall/los" in html)
+import notfall  # noqa: E402
+pruef("🛟 Notfall: Knopf „Mixxx-Bibliothek reparieren“ ruft selbstheilung.py --bibliothek",
+      "bibliothek" in notfall.ABLAEUFE and "selbstheilung.py" in notfall.ABLAEUFE["bibliothek"]["skript"]
+      and "--bibliothek" in notfall.ABLAEUFE["bibliothek"]["skript"])
 
 # Einrichtung: Dienst vor der Oberfläche, mit Zeitgrenze, Fehler halten den Start nicht auf
 with open(os.path.join(HIER, "dj", "zynsimple-selbstheilung.service"), encoding="utf-8") as f:

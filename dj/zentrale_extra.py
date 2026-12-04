@@ -4,6 +4,8 @@ Zynthian-Zentrale – Erweiterungen:
   • Tasten: Hotkeys aller Programme ansehen und belegen (dj/kombis.py)
   • Sichern: alle Einstellungen, Belegungen, Szenen und die DJ-Bibliothek (Sterne, BPM, Tonart, Playlists) als eine
     ZIP-Datei – herunterladen, zurückspielen (mit Rückgängig), dazu täglich eine automatische Sicherung auf dem Gerät
+    und täglich eine Kopie nur der Mixxx-Bibliothek (nur wenn heil, die letzten 3; dj/.bibliothek-sicherungen auf der
+    Karte – von dort holt die Selbstheilung beim Start eine kaputte Bibliothek zurück)
   • Protokoll: Abstürze, Hänger, Aussetzer, Wechsel, Unterspannung als Zeitleiste – und eine Übersicht je Tag
   • Dauertest: starten, beenden, Stand und Berichte
   • Alles prüfen: Gesundheits-Check des ganzen Geräts als Ampel (dj/gesundheit.py, GET /api/gesundheit)
@@ -27,6 +29,13 @@ MEIN = os.environ.get("ZS_MEIN", "/zynthian/zynthian-my-data")
 ZS = os.path.join(MEIN, "zynsimple")
 SICHERUNGEN = os.environ.get("ZS_SICHERUNGEN", os.path.join(MEIN, "sicherungen"))
 AUTO_BEHALTEN = 5
+MIXXX_DB = os.environ.get("ZS_MIXXX_DB", os.path.join(MEIN, "dj", ".mixxx", "mixxxdb.sqlite"))
+# Bibliotheks-Sicherungen bewusst auf der Karte (nicht in sicherungen/, die auf dem USB-Speicher liegen können und beim
+# Start noch nicht eingehängt sind) – derselbe Pfad wie in selbstheilung.py
+BIB_SICHERUNGEN = os.environ.get("ZS_BIB_SICHERUNGEN", os.path.join(MEIN, "dj", ".bibliothek-sicherungen"))
+BIB_BEHALTEN = 3
+SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")
+AUFTRITT = os.environ.get("ZS_AUFTRITT", os.path.join(MEIN, "auftritt-modus"))
 VORHER_BEHALTEN = 3
 
 
@@ -126,7 +135,7 @@ def sicherung_bauen(ziel=None):
     """ZIP mit allem aus _sicherungs_liste(). ziel=None → Bytes zurück, sonst in diese Datei."""
     puffer = io.BytesIO() if ziel is None else None
     tmp = None if ziel is None else ziel + ".teil"
-    n = 0
+    n, ohne_db = 0, False
     with zipfile.ZipFile(puffer if ziel is None else tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for p in _sicherungs_liste():
             if os.path.isfile(p):
@@ -140,43 +149,133 @@ def sicherung_bauen(ziel=None):
                     if os.path.getsize(q) > 200 * 1024 * 1024:
                         continue
                     if q.endswith("mixxxdb.sqlite"):
-                        z.writestr(os.path.relpath(q, MEIN), _sqlite_kopie(q))
+                        roh = _sqlite_kopie(q)
+                        if roh is None:                # beschädigt → nicht mitsichern (verdrängte sonst heile Sicherungen)
+                            ohne_db = True
+                            continue
+                        z.writestr(os.path.relpath(q, MEIN), roh)
                     else:
                         z.write(q, os.path.relpath(q, MEIN))
                     n += 1
                 except OSError:
                     pass
         z.writestr("SICHERUNG.txt", f"Zynthian-Sicherung vom {time.strftime('%d.%m.%Y %H:%M')} · {n} Dateien\n"
-                                    "Zurückspielen: Zynthian-Zentrale → Sichern → „Sicherung zurückspielen“.\n")
+                                    "Zurückspielen: Zynthian-Zentrale → Sichern → „Sicherung zurückspielen“.\n"
+                                    + ("Die Mixxx-Bibliothek fehlt: sie war beim Sichern beschädigt (🩺 Alles prüfen → "
+                                       "„Bibliothek reparieren“).\n" if ohne_db else ""))
     if ziel is None:
         return puffer.getvalue()
     os.replace(tmp, ziel)
     return ziel
 
 
-def _sqlite_kopie(pfad):
-    """Stimmige Kopie der Bibliothek, auch wenn gerade jemand liest (SQLite-Backup statt Datei kopieren)."""
+def _db_heil(pfad, zeitgrenze=60):
+    """quick_check = ok und eine Tabelle library? (mit Zeitgrenze – hängt nie)"""
     import sqlite3
+    try:
+        con = sqlite3.connect(f"file:{pfad}?mode=ro", uri=True, timeout=2)
+        ende = time.monotonic() + zeitgrenze
+        con.set_progress_handler(lambda: 1 if time.monotonic() > ende else 0, 20000)
+        try:
+            if [r[0] for r in con.execute("PRAGMA quick_check").fetchmany(2)] != ["ok"]:
+                return False
+            return con.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='library'").fetchone()[0] == 1
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return False
+
+
+def _sqlite_sichern(pfad, ziel):
+    """Stimmige Kopie der Bibliothek nach <ziel>, auch wenn gerade jemand liest (SQLite-Backup statt Datei kopieren).
+    → True nur, wenn die Kopie heil ist. Nie die Datei roh kopieren: mitten im Schreiben von Mixxx wäre die Kopie kaputt."""
+    import sqlite3
+    try:
+        os.remove(ziel)
+    except OSError:
+        pass
+    try:
+        import sicher_schreiben
+        q = sicher_schreiben.db_verbinden(pfad, zeitgrenze=10)
+        try:
+            z = sqlite3.connect(ziel)
+            try:
+                q.backup(z)
+            finally:
+                z.close()
+        finally:
+            q.close()
+    except Exception:
+        return False
+    return _db_heil(ziel)
+
+
+def _sqlite_kopie(pfad):
+    """Bytes einer heilen Kopie der Bibliothek – None, wenn sie beschädigt ist (dann gehört sie in keine Sicherung)."""
     import tempfile
     fd, tmp = tempfile.mkstemp(suffix=".sqlite", dir=os.path.dirname(pfad))
     os.close(fd)
     try:
-        import sicher_schreiben
-        q = sicher_schreiben.db_verbinden(pfad, zeitgrenze=10)
-        z = sqlite3.connect(tmp)
-        q.backup(z)
-        z.close()
-        q.close()
+        if not _sqlite_sichern(pfad, tmp):
+            return None
         with open(tmp, "rb") as f:
-            return f.read()
-    except Exception:
-        with open(pfad, "rb") as f:
             return f.read()
     finally:
         try:
             os.remove(tmp)
         except OSError:
             pass
+
+
+def bibliothek_sichern(jetzt=False):
+    """Einmal am Tag eine Kopie nur der Mixxx-Bibliothek (Sterne, BPM, Tonart, Hotcues, Playlists) – nur wenn heil,
+    die letzten 3 bleiben. → Pfad der neuen Sicherung, None (heute schon / nichts zu tun) oder "beschaedigt"."""
+    if not os.path.isfile(MIXXX_DB):
+        return None
+    os.makedirs(BIB_SICHERUNGEN, exist_ok=True)
+    ziel = os.path.join(BIB_SICHERUNGEN, f"mixxxdb-{time.strftime('%Y-%m-%d')}.sqlite")
+    if os.path.exists(ziel) and not jetzt:
+        return None
+    if not jetzt:                                # während gespielt wird oder im Auftritts-Modus ruht das (nächste Stunde wieder)
+        try:
+            if os.path.exists(AUFTRITT) or time.time() - os.path.getmtime(SPIELT) < 180:
+                return None
+        except OSError:
+            pass
+    try:
+        if shutil.disk_usage(BIB_SICHERUNGEN).free < 2 * os.path.getsize(MIXXX_DB) + 300 * 1024 * 1024:
+            return None
+    except OSError:
+        return None
+    teil = ziel + ".teil"
+    if not _sqlite_sichern(MIXXX_DB, teil):
+        try:
+            os.remove(teil)
+        except OSError:
+            pass
+        return "beschaedigt"                     # eine kaputte Bibliothek verdrängt nie eine heile Sicherung
+    try:
+        fd = os.open(teil, os.O_RDONLY)
+        os.fsync(fd)
+        os.close(fd)
+    except OSError:
+        pass
+    os.replace(teil, ziel)
+    alte = sorted(glob.glob(os.path.join(BIB_SICHERUNGEN, "mixxxdb-*.sqlite")), key=os.path.getmtime, reverse=True)
+    for p in alte[BIB_BEHALTEN:]:
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    return ziel
+
+
+def bibliothek_sicherungen():
+    try:
+        return [{"name": os.path.basename(p), "t": int(os.path.getmtime(p)), "groesse": os.path.getsize(p)}
+                for p in sorted(glob.glob(os.path.join(BIB_SICHERUNGEN, "mixxxdb-*.sqlite")), key=os.path.getmtime, reverse=True)]
+    except OSError:
+        return []
 
 
 def sicherungen():
@@ -199,7 +298,11 @@ def _aufraeumen(praefix, behalten):
 
 
 def auto_sicherung():
-    """Einmal am Tag eine Sicherung auf dem Gerät (die letzten 5 bleiben)."""
+    """Einmal am Tag eine Sicherung auf dem Gerät (die letzten 5 bleiben) – und eine Kopie nur der Bibliothek."""
+    try:
+        bibliothek_sichern()
+    except Exception:
+        pass
     os.makedirs(SICHERUNGEN, exist_ok=True)
     heute = os.path.join(SICHERUNGEN, f"auto-{time.strftime('%Y-%m-%d')}.zip")
     if os.path.exists(heute):

@@ -100,6 +100,7 @@ def alles_gut():
     c.execute("INSERT INTO library (title) VALUES ('Lied')")
     c.commit()
     c.close()
+    schreib(os.path.join(g.BIB_SICHERUNGEN, "mixxxdb-2026-12-04.sqlite"), "x")   # Zentrale: tägliche Bibliotheks-Sicherung
     g.platz = lambda p: Genug           # nicht der echte Rechner: dessen Platte kann knapp sein (dann wäre „daten“ gelb)
 
 
@@ -234,7 +235,8 @@ with open(g.MIXXX_DB, "r+b") as f:
     f.write(b"\x00kaputt" * 400)
 e = frisch()
 pruef("kaputtes JSON: rot, nennt die Datei", e["einstellungen"]["stufe"] == "rot" and "dj/pads.json" in e["einstellungen"]["wert"], e["einstellungen"])
-pruef("kaputte Mixxx-DB: rot", e["mixxxdb"]["stufe"] == "rot", e["mixxxdb"])
+pruef("kaputte Mixxx-DB: rot, mit Knopf „Bibliothek reparieren“", e["mixxxdb"]["stufe"] == "rot"
+      and e["mixxxdb"].get("knopf") == "bibliothek", e["mixxxdb"])
 werkzeug("pgrep", "exit 0")
 e = frisch()
 pruef("Mixxx läuft: DB-Prüfung übersprungen", e["mixxxdb"]["stufe"] == "grau" and "übersprungen" in e["mixxxdb"]["wert"], e["mixxxdb"])

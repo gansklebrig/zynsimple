@@ -88,6 +88,45 @@ except ValueError:
     pruef("Zurückspielen: Unsinn abgelehnt", True)
 pruef("Auto-Sicherung: einmal am Tag", x.auto_sicherung() and x.auto_sicherung() is None)
 
+# --- Bibliothek täglich mitsichern (nur heil, die letzten 3, auf der Karte) – und nie eine kaputte in die ZIP
+import glob  # noqa: E402
+import sqlite3  # noqa: E402
+x.SPIELT = os.path.join(T, "spielt")                    # nichts spielt
+x.AUFTRITT = os.path.join(T, "auftritt-modus")
+os.makedirs(os.path.dirname(x.MIXXX_DB), exist_ok=True)
+con = sqlite3.connect(x.MIXXX_DB)
+con.execute("CREATE TABLE library (id INTEGER PRIMARY KEY, title TEXT)")
+con.executemany("INSERT INTO library (title) VALUES (?)", [("Titel %d " % i + "x" * 300,) for i in range(300)])
+con.commit()
+con.close()
+z1 = x.bibliothek_sichern()
+pruef("Bibliothek: tägliche Sicherung angelegt, heil", z1 and os.path.isfile(z1) and x._db_heil(z1)
+      and z1.startswith(x.BIB_SICHERUNGEN))
+pruef("Bibliothek: einmal am Tag", x.bibliothek_sichern() is None)
+for i, tag in enumerate(("2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01")):
+    p_ = os.path.join(x.BIB_SICHERUNGEN, f"mixxxdb-{tag}.sqlite")
+    with open(p_, "wb") as f:
+        f.write(b"alt")
+    os.utime(p_, (time.time() - (10 - i) * 86400,) * 2)
+x.bibliothek_sichern(jetzt=True)
+pruef("Bibliothek: die letzten 3 bleiben", len(glob.glob(os.path.join(x.BIB_SICHERUNGEN, "mixxxdb-*.sqlite"))) == 3
+      and os.path.isfile(z1))
+with open(x.SPIELT, "w"):
+    pass
+os.remove(z1)
+pruef("Bibliothek: während gespielt wird, ruht die Sicherung", x.bibliothek_sichern() is None and not os.path.exists(z1))
+os.remove(x.SPIELT)
+roh_db = bytearray(open(x.MIXXX_DB, "rb").read())                # Seiten mitten in der Datei zerstören
+roh_db[4096 * 3:4096 * 5] = b"\x5a" * 8192
+with open(x.MIXXX_DB, "wb") as f:
+    f.write(roh_db)
+pruef("Bibliothek beschädigt: keine Sicherung (verdrängt keine heile)", x.bibliothek_sichern() == "beschaedigt"
+      and not os.path.exists(z1) and not glob.glob(os.path.join(x.BIB_SICHERUNGEN, "*.teil")))
+zz = zipfile.ZipFile(io.BytesIO(x.sicherung_bauen()))
+pruef("Bibliothek beschädigt: nicht in der ZIP, Hinweis in SICHERUNG.txt", "dj/.mixxx/mixxxdb.sqlite" not in zz.namelist()
+      and "beschädigt" in zz.read("SICHERUNG.txt").decode())
+os.remove(x.MIXXX_DB)
+
 # --- Protokoll
 jetzt = time.strftime("%Y-%m-%d %H:%M:%S")
 with open(x.WACHE, "w") as f:
