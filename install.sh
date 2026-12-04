@@ -44,7 +44,14 @@ mkdir -p "$DEST"
 [ -z "$ZS_OHNE_SYSTEM" ] && [ -f "$SRC/dj/wlan_speicher.py" ] && ZS_DATEN="$DEST" python3 "$SRC/dj/wlan_speicher.py" sichern 2>/dev/null || true
 if [ "$SRC" != "$DEST" ]; then
     # die bisherige Version aufheben – „Vorherige Version wiederherstellen“ (Einstellungen → System)
-    if [ -d "$DEST/zynsimple" ] && [ "$SRC" != "$DEST/.vorher" ]; then
+    # Dieselbe Version nochmal installiert? Dann bleibt die bisherige .vorher – sonst wäre „Zurück zu …“ dieselbe Version
+    GLEICH=""
+    if [ -d "$DEST/.vorher" ] && [ -f "$DEST/VERSION" ] && [ -f "$SRC/VERSION" ] \
+       && [ "$(cat "$DEST/VERSION" 2>/dev/null)" = "$(cat "$SRC/VERSION" 2>/dev/null)" ]; then
+        GLEICH=1
+        echo "Gleiche Version nochmal – die gesicherte Vorversion ($(cat "$DEST/.vorher/VERSION" 2>/dev/null)) bleibt"
+    fi
+    if [ -d "$DEST/zynsimple" ] && [ "$SRC" != "$DEST/.vorher" ] && [ -z "$GLEICH" ]; then
         rm -rf "$DEST/.vorher.neu" && mkdir -p "$DEST/.vorher.neu"
         cp -r "$DEST/zynsimple" "$DEST/.vorher.neu/"
         [ -d "$DEST/dj" ] && cp -r "$DEST/dj" "$DEST/.vorher.neu/"

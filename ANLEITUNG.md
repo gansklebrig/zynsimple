@@ -73,6 +73,10 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 8.7 – „Zurück zu …“ bleibt eine echte Vorversion
+
+- Wird dieselbe Version nochmal installiert (z. B. weil ein Update hängen blieb), überschreibt das nicht mehr die gesicherte Vorversion. So führt „Zurück zu …“ immer wirklich auf eine ältere Version.
+
 ## Neu in Version 8.6 – Fernzugriff: nach 1½ Stunden ohne Eingabe neu anmelden
 
 - Von unterwegs (Tailscale) bleibt man angemeldet, solange man etwas tut. Nach **1½ Stunden ohne Eingabe** (Tippen, Klicken, Tasten – das selbsttätige Nachladen der Seite zählt nicht) muss man das Passwort neu eingeben. Unten links steht das als Hinweis.
