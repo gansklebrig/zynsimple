@@ -257,11 +257,69 @@ def soundconfig_zurueck():
         log("Ton-Einstellung vom DJ-Pult wiederhergestellt")
 
 
+STANDARD_RATEN = (44100, 48000, 88200, 96000)
+SICHERE_RATE = 48000
+
+
+def _letzte_raten(log_pfad):
+    """Aus dem Protokoll des letzten Mixxx-Laufs: (verlangte, tatsächliche) Abtastrate der Soundkarte oder None."""
+    try:
+        with open(log_pfad, encoding="utf-8", errors="replace") as f:
+            text = f.read()[-400000:]
+    except OSError:
+        return None
+    verlangt = re.findall(r"Requested sample rate:\s*(\d+)", text)
+    ist = re.findall(r"Actual sample rate:\s*(\d+)", text)
+    if not verlangt or not ist:
+        return None
+    return int(verlangt[-1]), int(ist[-1])
+
+
+def soundconfig_rate_pruefen(pfad, log_pfad=None):
+    """Nur die Abtastrate in soundconfig.xml richten – auch in eigenen Ton-Einstellungen, sonst nichts.
+    Hintergrund (Absturz 04.12.2026): Mixxx öffnete die HiFiBerry direkt (hw:2,0) mit 44100 Hz, bekam aber 42666 Hz
+    (die Karte taktet dabei aus dem 48-kHz-Quarz). Dann liegt die obere Ecke des Filter-Effekts (22050 Hz) über der
+    halben Abtastrate, fidlib beendete Mixxx aus dem Ton-Faden heraus. Mit 48000 Hz läuft die Karte genau.
+    Gerichtet wird, wenn die eingetragene Rate keine Standardrate ist – oder wenn Mixxx beim letzten Lauf eine andere
+    (krumme) Rate bekam als verlangt. Rückgabe: neue Rate oder None (nichts geändert)."""
+    try:
+        with open(pfad, encoding="utf-8", errors="replace") as f:
+            xml = f.read()
+    except OSError:
+        return None
+    m = re.search(r'(<SoundManagerConfig\b[^>]*?\bsamplerate=")([^"]*)(")', xml)
+    if not m:
+        return None
+    try:
+        rate = int(float(m.group(2)))
+    except ValueError:
+        rate = 0
+    grund = ""
+    if rate not in STANDARD_RATEN:
+        grund = f"{m.group(2)} Hz ist keine übliche Abtastrate"
+    else:
+        r = _letzte_raten(log_pfad or os.path.join(MIXXX, "mixxx.log"))
+        if r and r[0] == rate and r[1] != rate and r[1] not in STANDARD_RATEN and rate != SICHERE_RATE:
+            grund = f"die Soundkarte lief beim letzten Mal mit {r[1]} statt {rate} Hz"
+    if not grund:
+        return None
+    neu = xml[:m.start(2)] + str(SICHERE_RATE) + xml[m.end(2):]
+    with open(pfad + ".neu", "w", encoding="utf-8") as f:
+        f.write(neu)
+    os.replace(pfad + ".neu", pfad)
+    log(f"Ton-Einstellungen: Abtastrate auf {SICHERE_RATE} Hz gestellt ({grund}) – sonst bleibt alles, wie es ist")
+    return SICHERE_RATE
+
+
 def soundconfig(s, kh, ver):
     """soundconfig.xml – nur verwaltet, solange der Nutzer sie nicht selbst geändert hat."""
     pfad = os.path.join(MIXXX, "soundconfig.xml")
     merker = os.path.join(MIXXX, ".soundconfig.zynsimple")
     soundconfig_zurueck()
+    try:
+        soundconfig_rate_pruefen(pfad)
+    except Exception as e:
+        log("Abtastrate prüfen:", e)
     try:
         with open(pfad, encoding="utf-8", errors="replace") as f:
             if 'api="JACK' in f.read():
@@ -836,7 +894,9 @@ def keylock_sicher(data):
     import mixxx_korrektur
     app = data.setdefault("[App]", {})
     ist26 = "mixxx-2.6" in os.environ.get("ZS_MIXXX", "")
-    if ist26 and mixxx_korrektur.noetig():
+    inst = mixxx_korrektur.installiert()
+    # nur Korrektur 01 betrifft RubberBand – spätere Korrekturen (02: Filter) brauchen kein SoundTouch
+    if ist26 and inst is not None and inst < 1 <= mixxx_korrektur.soll():
         if app.get("keylock_engine", "") != "0":
             if not os.path.exists(KEYLOCK_MERK):
                 with open(KEYLOCK_MERK, "w", encoding="utf-8") as f:

@@ -4,6 +4,7 @@ erkennt ein Paket ohne Korrektur, wartet, solange GitHub noch baut, das DJ-Pult 
 (hier: nachgestelltes Holen-Skript) – und stellt das Tempo-Halten bis dahin auf SoundTouch und danach zurück."""
 import importlib.util
 import os
+import re
 import sys
 import tempfile
 import time
@@ -104,6 +105,92 @@ with open(os.path.join(PREFIX, "stand.txt"), "w") as f:
 data = {"[App]": {}}
 de.keylock_sicher(data)
 pruef("normales Mixxx (ohne Stems): Keylock bleibt, wie er ist", "keylock_engine" not in data["[App]"])
+
+os.environ["ZS_MIXXX"] = PREFIX + "/bin/mixxx"
+with open(os.path.join(PREFIX, "stand.txt"), "w") as f:
+    f.write("korrektur=1\n")                                       # 01 drin, neuere Korrektur fehlt noch
+data = {"[App]": {"keylock_engine": "2"}}
+de.keylock_sicher(data)
+pruef("Korrektur 01 drin (nur 02 fehlt): Keylock bleibt RubberBand", data["[App]"]["keylock_engine"] == "2"
+      and not os.path.exists(de.KEYLOCK_MERK))
+os.environ["ZS_MIXXX"] = "mixxx"
+
+# ---- Korrektur 02: Filter über der halben Abtastrate, fidlib ohne exit() ----
+KORR = os.path.join(HIER, "dj", "mixxx", "korrekturen")
+patches = sorted(p for p in os.listdir(KORR) if p.endswith(".patch"))
+pruef("STAND = Zahl der Korrekturen", soll == len(patches) and soll >= 2)
+p02 = [p for p in patches if p.startswith("02-")]
+pruef("Korrektur 02 vorhanden", len(p02) == 1)
+text = open(os.path.join(KORR, p02[0]), encoding="utf-8").read() if p02 else ""
+neu = [z[1:] for z in text.splitlines() if z.startswith("+") and not z.startswith("+++")]
+weg = [z[1:] for z in text.splitlines() if z.startswith("-") and not z.startswith("---")]
+code_neu = [z.split("//")[0] for z in neu]
+pruef("02 ändert fidlib.c und enginefilteriir.h",
+      "+++ b/lib/fidlib/fidlib.c" in text and "+++ b/src/engine/filters/enginefilteriir.h" in text)
+pruef("02: Ecken werden unter 0,49·Rate geklemmt", any("sampleRate * 0.49" in z for z in code_neu)
+      and sum("engineFilterIIRClampFrequency(sampleRate" in z for z in code_neu) >= 5)
+pruef("02: fidlib error() ruft kein exit() mehr", any(z.strip() == "exit(1);" for z in weg)
+      and not any(re.search(r"\bexit\s*\(", z) for z in code_neu) and any("longjmp(" in z for z in code_neu))
+pruef("02: fid_design/fid_design_coef fangen Fehler ab", sum("setjmp(sprung)" in z for z in code_neu) == 2)
+pruef("02: alter Filter bleibt bei Fehler (Prüfung fast-math-fest)",
+      any("util_isfinite(coef[i])" in z for z in code_neu) and not any("std::isfinite" in z for z in code_neu))
+# Mit Mixxx-Quelle (z. B. ZS_MIXXX_QUELLE=/tmp/mixxx, sauberer Zweig 2.6): spielen sich alle Korrekturen ein?
+quelle = os.environ.get("ZS_MIXXX_QUELLE")
+if quelle and os.path.isdir(os.path.join(quelle, ".git")):
+    import shutil
+    import subprocess
+    kopie = os.path.join(T, "quelle")
+    subprocess.run(["git", "-C", quelle, "worktree", "add", "-f", "--detach", kopie, "HEAD"], capture_output=True)
+    ok = os.path.isdir(kopie) and all(
+        subprocess.run(["git", "-C", kopie, "apply", os.path.join(KORR, p)], capture_output=True).returncode == 0
+        for p in patches)
+    pruef("alle Korrekturen spielen sich auf die Mixxx-Quelle ein", ok)
+    subprocess.run(["git", "-C", quelle, "worktree", "remove", "--force", kopie], capture_output=True)
+    shutil.rmtree(kopie, ignore_errors=True)
+else:
+    print("(ohne Mixxx-Quelle: Einspielen nicht geprüft – ZS_MIXXX_QUELLE setzen)")
+
+# ---- Abtastrate in soundconfig.xml (dj-einrichten.soundconfig_rate_pruefen) ----
+SC = os.path.join(T, "soundconfig.xml")
+LOG = os.path.join(T, "mixxx.log")
+
+
+def sc(rate, geraet="hw:2,0"):
+    with open(SC, "w", encoding="utf-8") as f:
+        f.write('<!DOCTYPE SoundManagerConfig>\n<SoundManagerConfig api="ALSA" samplerate="%s" latency="5" '
+                'sync_buffers="2" deck_count="4" force_network_clock="0">\n <SoundDevice name="%s" '
+                'portAudioIndex="3">\n  <output type="Main" index="0" channel="0" channel_count="2"/>\n'
+                ' </SoundDevice>\n</SoundManagerConfig>\n' % (rate, geraet))
+
+
+def mlog(verlangt, ist):
+    with open(LOG, "w", encoding="utf-8") as f:
+        f.write(f"Debug [Main] Requested sample rate:  {verlangt} Hz Hz and buffer size: 23.22 ms\n"
+                f"Debug [Main]    Actual sample rate:  {ist} Hz Hz, latency: 24 ms\n")
+
+
+def rate_in_datei():
+    return re.search(r'samplerate="([^"]*)"', open(SC, encoding="utf-8").read()).group(1)
+
+
+sc(44100)
+mlog(44100, 42666)
+vorher = open(SC, encoding="utf-8").read()
+pruef("44100 verlangt, 42666 bekommen → 48000", de.soundconfig_rate_pruefen(SC, LOG) == 48000 and rate_in_datei() == "48000")
+nachher = open(SC, encoding="utf-8").read()
+pruef("nur die Rate geändert, Gerät und Rest bleiben", nachher == vorher.replace('samplerate="44100"', 'samplerate="48000"'))
+pruef("zweiter Lauf ändert nichts mehr", de.soundconfig_rate_pruefen(SC, LOG) is None and rate_in_datei() == "48000")
+sc(44100)
+mlog(44100, 44100)
+pruef("44100 läuft genau → bleibt", de.soundconfig_rate_pruefen(SC, LOG) is None and rate_in_datei() == "44100")
+os.remove(LOG)
+pruef("ohne Protokoll: Standardrate bleibt", de.soundconfig_rate_pruefen(SC, LOG) is None and rate_in_datei() == "44100")
+sc(42666)
+pruef("krumme Rate eingetragen → 48000", de.soundconfig_rate_pruefen(SC, LOG) == 48000 and rate_in_datei() == "48000")
+sc(48000)
+mlog(48000, 47999)
+pruef("48000 eingetragen → nie angefasst", de.soundconfig_rate_pruefen(SC, LOG) is None and rate_in_datei() == "48000")
+pruef("keine soundconfig.xml → nichts", de.soundconfig_rate_pruefen(os.path.join(T, "fehlt.xml"), LOG) is None)
 
 print("Mixxx-Korrektur-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

@@ -41,7 +41,8 @@ jobs:
           git -C quelle log -1 --format='Mixxx-Stand: %H vom %ci'
 
       # Eigene Korrekturen (dj/mixxx/korrekturen/*.patch) – z. B. 01: RubberBand-Fäden fest statt QThreadPool aus dem
-      # Ton-Faden (daran stürzte Mixxx beim Laden von Stem-Titeln ab). Passt eine nicht mehr, bricht der Bau ab,
+      # Ton-Faden (daran stürzte Mixxx beim Laden von Stem-Titeln ab); 02: Filter-Ecken unter der halben Abtastrate,
+      # fidlib beendet Mixxx bei einem Fehler nicht mehr per exit(). Passt eine nicht mehr, bricht der Bau ab,
       # statt ein Paket ohne sie abzulegen.
       - name: Korrekturen einspielen
         run: |

@@ -1,0 +1,265 @@
+diff --git a/lib/fidlib/fidlib.c b/lib/fidlib/fidlib.c
+index 2867222ff6..4bb17d42b4 100644
+--- a/lib/fidlib/fidlib.c
++++ b/lib/fidlib/fidlib.c
+@@ -246,6 +246,7 @@
+ 
+ #include <stdlib.h>
+ #include <stdarg.h>
++#include <setjmp.h>
+ #include <stdio.h>
+ #include <string.h>
+ #include <ctype.h>
+@@ -291,6 +292,14 @@
+ 
+ static void (*error_handler)(char *err)= 0;
+ 
++// ZynSimple-Korrektur 02: per-thread jump target for error()
++#if defined(_MSC_VER)
++#define FID_THREAD __declspec(thread)
++#else
++#define FID_THREAD _Thread_local
++#endif
++static FID_THREAD jmp_buf *fid_sprung= 0;
++
+ static void
+ error(char *fmt, ...) {
+    char buf[1024];
+@@ -301,9 +310,15 @@ error(char *fmt, ...) {
+    buf[sizeof(buf)-1]= 0;
+    if (error_handler) error_handler(buf);
+ 
+-   // If error handler routine returns, we dump to STDERR and exit anyway
++   // ZynSimple-Korrektur 02: never exit() here. Mixxx designs filters inside the audio
++   // callback; exit() from that thread ran the atexit handlers (Qt statics) under the
++   // running GUI and crashed it. Instead jump back to the guarded public entry point
++   // (fid_design / fid_design_coef), which reports the failure to the caller.
+    fprintf(stderr, "fidlib error: %s\n", buf);
+-   exit(1);
++   if (fid_sprung) longjmp(*fid_sprung, 1);
++   // Not reachable from Mixxx (all its calls are guarded). abort() does not run the
++   // atexit handlers and leaves a clean backtrace.
++   abort();
+ }
+ 
+ static char *
+@@ -1528,8 +1543,8 @@ struct Spec {
+    int fi;		// Filter index (filter[fi])
+ };
+ 
+-FidFilter *
+-fid_design(const char *spec, double rate, double freq0, double freq1, int f_adj, char **descp) {
++static FidFilter *
++fid_design_innen(const char *spec, double rate, double freq0, double freq1, int f_adj, char **descp) {
+    FidFilter *rv;
+    Spec sp;
+    double f0, f1;
+@@ -1786,10 +1801,10 @@ expand_spec(char *buf, char *bufend, char *str) {
+ //	'n_coef' argument provides a partial safeguard.
+ //
+ 
+-double
+-fid_design_coef(double *coef, int n_coef, const char *spec, double rate,
++static double
++fid_design_coef_innen(double *coef, int n_coef, const char *spec, double rate,
+                 double freq0, double freq1, int adj) {
+-   FidFilter *filt= fid_design(spec, rate, freq0, freq1, adj, 0);
++   FidFilter *filt= fid_design_innen(spec, rate, freq0, freq1, adj, 0);
+    FidFilter *ff= filt;
+    int a, len;
+    int cnt= 0;
+@@ -1859,6 +1874,45 @@ fid_design_coef(double *coef, int n_coef, const char *spec, double rate,
+    return gain;
+ }
+ 
++//
++//	ZynSimple-Korrektur 02: guarded public entry points. On any fidlib error they
++//	return instead of terminating the program: fid_design() gives 0 (no filter),
++//	fid_design_coef() gives NaN as gain (caller keeps its previous coefficients).
++//	A few bytes allocated before the error may leak; that is far better than exit().
++//
++
++FidFilter *
++fid_design(const char *spec, double rate, double freq0, double freq1, int f_adj, char **descp) {
++   jmp_buf sprung;
++   jmp_buf *vorher= fid_sprung;
++   FidFilter *rv;
++   if (setjmp(sprung)) {
++      fid_sprung= vorher;
++      if (descp) *descp= 0;
++      return 0;
++   }
++   fid_sprung= &sprung;
++   rv= fid_design_innen(spec, rate, freq0, freq1, f_adj, descp);
++   fid_sprung= vorher;
++   return rv;
++}
++
++double
++fid_design_coef(double *coef, int n_coef, const char *spec, double rate,
++                double freq0, double freq1, int adj) {
++   jmp_buf sprung;
++   jmp_buf *vorher= fid_sprung;
++   double rv;
++   if (setjmp(sprung)) {
++      fid_sprung= vorher;
++      return NAN;
++   }
++   fid_sprung= &sprung;
++   rv= fid_design_coef_innen(coef, n_coef, spec, rate, freq0, freq1, adj);
++   fid_sprung= vorher;
++   return rv;
++}
++
+ //
+ //	List all the known filters to the given file handle
+ //
+diff --git a/src/engine/filters/enginefilteriir.h b/src/engine/filters/enginefilteriir.h
+index 2c0cbd817c..420814551c 100644
+--- a/src/engine/filters/enginefilteriir.h
++++ b/src/engine/filters/enginefilteriir.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <QtDebug>
+ #include <cstdio>
+ #include <cstring>
+ 
+@@ -8,6 +9,7 @@
+ 
+ #include "engine/engine.h"
+ #include "engine/engineobject.h"
++#include "util/fpclassify.h"
+ #include "util/sample.h"
+ 
+ // set to 1 to print some analysis data using qDebug()
+@@ -36,6 +38,51 @@ class EngineFilterIIRBase : public EngineObjectConstIn {
+ // length of the 3rd argument to fid_design_coef
+ #define FIDSPEC_LENGTH 40
+ 
++// ZynSimple-Korrektur 02: fidlib rejects corner frequencies outside (0, rate/2).
++// The audio device may run at a rate other than the requested one (seen on a
++// HiFiBerry: 44100 Hz requested, 42666 Hz actual), so e.g. the Filter effect's
++// default low-pass corner of 22050 Hz is above Nyquist. Keep every corner safely
++// inside (epsilon, 0.49 * rate). Returns false if the rate itself is unusable.
++inline bool engineFilterIIRClampFrequency(double sampleRate, double* pFreq) {
++    // util_isfinite/util_isnan: std:: versions do not work with -ffast-math
++    if (!util_isfinite(sampleRate) || sampleRate <= 0) {
++        return false;
++    }
++    const double fMin = sampleRate * 1e-6;
++    const double fMax = sampleRate * 0.49;
++    double f = *pFreq;
++    if (!util_isfinite(f)) {
++        return false;
++    }
++    if (f < fMin) {
++        f = fMin;
++    } else if (f > fMax) {
++        f = fMax;
++    }
++    *pFreq = f;
++    return true;
++}
++
++// Reports a refused filter design, but only the first few times (audio thread).
++inline void engineFilterIIRReport(const char* spec, double sampleRate, double freq0, double freq1) {
++    static int s_count = 0;
++    if (s_count < 5) {
++        ++s_count;
++        qWarning() << "EngineFilterIIR: filter design refused, keeping previous filter:"
++                   << spec << "rate" << sampleRate << "freq" << freq0 << freq1;
++    }
++}
++
++template<std::size_t N>
++inline bool engineFilterIIRFinite(const double (&coef)[N]) {
++    for (std::size_t i = 0; i < N; ++i) {
++        if (!util_isfinite(coef[i])) {
++            return false;
++        }
++    }
++    return true;
++}
++
+ template<unsigned int SIZE, enum IIRPass PASS>
+ class EngineFilterIIR : public EngineFilterIIRBase {
+   public:
+@@ -105,11 +152,25 @@ class EngineFilterIIR : public EngineFilterIIRBase {
+         }
+         // Copy to dynamic-ish memory to prevent fidlib API breakage.
+         std::strncpy(spec_d, spec, bufsize);
++        spec_d[FIDSPEC_LENGTH - 1] = '\0';
++
++        // ZynSimple-Korrektur 02: clamp corners below Nyquist; design into a
++        // scratch array and keep the previous filter if fidlib refuses.
++        if (!engineFilterIIRClampFrequency(sampleRate, &freq0) ||
++                (freq1 != 0 && !engineFilterIIRClampFrequency(sampleRate, &freq1))) {
++            engineFilterIIRReport(spec_d, sampleRate, freq0, freq1);
++            return;
++        }
++        double coef[SIZE + 1];
++        coef[0] = fid_design_coef(coef + 1, SIZE, spec_d, sampleRate, freq0, freq1, adj);
++        if (!engineFilterIIRFinite(coef)) {
++            engineFilterIIRReport(spec_d, sampleRate, freq0, freq1);
++            return;
++        }
+ 
+         // Copy the old coefficients into m_oldCoef
+         memcpy(m_oldCoef, m_coef, sizeof(m_coef));
+-
+-        m_coef[0] = fid_design_coef(m_coef + 1, SIZE, spec_d, sampleRate, freq0, freq1, adj);
++        memcpy(m_coef, coef, sizeof(m_coef));
+ 
+         initBuffers();
+ 
+@@ -168,22 +229,38 @@ class EngineFilterIIR : public EngineFilterIIRBase {
+         spec1_d[FIDSPEC_LENGTH - 1] = '\0';
+         spec2_d[FIDSPEC_LENGTH - 1] = '\0';
+ 
+-        // Copy the old coefficients into m_oldCoef
+-        memcpy(m_oldCoef, m_coef, sizeof(m_coef));
+-        m_coef[0] = fid_design_coef(m_coef + 1,
+-                            n_coef1,
+-                            spec1,
+-                            sampleRate,
+-                            freq01,
+-                            freq11,
+-                            adj1) *
+-                fid_design_coef(m_coef + 1 + n_coef1,
++        // ZynSimple-Korrektur 02: clamp corners below Nyquist; design into a
++        // scratch array and keep the previous filter if fidlib refuses.
++        if (!engineFilterIIRClampFrequency(sampleRate, &freq01) ||
++                (freq11 != 0 && !engineFilterIIRClampFrequency(sampleRate, &freq11)) ||
++                !engineFilterIIRClampFrequency(sampleRate, &freq02) ||
++                (freq12 != 0 && !engineFilterIIRClampFrequency(sampleRate, &freq12))) {
++            engineFilterIIRReport(spec1_d, sampleRate, freq01, freq02);
++            return;
++        }
++        double coef[SIZE + 1];
++        coef[0] = fid_design_coef(coef + 1,
++                          n_coef1,
++                          spec1_d,
++                          sampleRate,
++                          freq01,
++                          freq11,
++                          adj1) *
++                fid_design_coef(coef + 1 + n_coef1,
+                         SIZE - n_coef1,
+-                        spec2,
++                        spec2_d,
+                         sampleRate,
+                         freq02,
+                         freq12,
+                         adj2);
++        if (!engineFilterIIRFinite(coef)) {
++            engineFilterIIRReport(spec1_d, sampleRate, freq01, freq02);
++            return;
++        }
++
++        // Copy the old coefficients into m_oldCoef
++        memcpy(m_oldCoef, m_coef, sizeof(m_coef));
++        memcpy(m_coef, coef, sizeof(m_coef));
+ 
+         initBuffers();
+ 
