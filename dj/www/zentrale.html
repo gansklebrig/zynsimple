@@ -780,7 +780,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
           <div class="reihe" style="margin-top:8px">
             <button id="dgu-speichern" class="haupt">Speichern und testen</button>
             <button id="dgu-test">Test senden</button>
-            <button id="dgu-aus">Ausschalten</button>
+            <button id="dgu-aus" class="gefahr">Ausschalten</button>
           </div>
         </div>
         <div class="karte" id="kp-karte">
@@ -1481,7 +1481,12 @@ $("#ber-senden").onclick = async () => {
   if (j) { $("#ber-notiz").value = ""; systemLaden(false); }
 };
 $("#ber-alles").onclick = async () => { $("#ber-alles").disabled = true; await tu("/api/diagnose/alles", {}); setTimeout(() => systemLaden(false), 600); };
-$("#dgu-aus").onclick = async () => { if (confirm("Automatisches Hochladen ausschalten?")) { await tu("/api/diagnose/upload", { was: "aus" }); systemLaden(false); } };
+$("#dgu-aus").onclick = async (e) => {                 // keine Rückfrage: zweimal tippen (springt nach 4 s zurück)
+  const b = e.currentTarget;
+  if (!b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = "Wirklich ausschalten?"; setTimeout(() => { b.classList.remove("frage"); b.textContent = "Ausschalten"; }, 4000); return; }
+  b.classList.remove("frage"); b.textContent = "Ausschalten";
+  await tu("/api/diagnose/upload", { was: "aus" }); systemLaden(false);
+};
 $("#upd-zs").onclick = async () => { await tu("/api/update", { was: "zynsimple" }); };
 $("#upd-bb").onclick = async () => { await tu("/api/update", { was: "barden" }); setTimeout(() => systemLaden(false), 800); };
 $("#upd-alle").onclick = async () => { $("#upd-alle").disabled = true; await tu("/api/update", { was: "alle" }); setTimeout(() => systemLaden(false), 800); };

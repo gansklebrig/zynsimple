@@ -117,6 +117,7 @@ soll(post("/api/analyse", {"was": "weiter"}).get("ok"), "Pause: Weitermachen ohn
 with open(os.path.join(HIER, "..", "dj", "www", "zentrale.html"), encoding="utf-8") as f:
     seite = f.read()
 soll('id="an-pause"' in seite and "pause-60" in seite, "Pause: Knopf in der Seite")
+soll("confirm(" not in seite and "alert(" not in seite, "Zentrale-Seite: keine Rückfrage-Dialoge (zweimal tippen statt confirm)")
 
 # ---- Nacht-Analyse abbrechen: Nacht-Modus aus, „danach ausschalten“ und ein laufender Countdown abgesagt ----
 z.NACHT, z.NACHT_WAHL, z.NACHT_AUS_GLEICH = os.path.join(DJ, ".nacht-analyse"), os.path.join(DJ, ".nacht-ausschalten"), os.path.join(T, "nacht-aus")
