@@ -538,17 +538,71 @@ def _alle_blobs(seite):
     return erg
 
 
+def _als_daten(wert, tiefe=0):
+    """JSON in Zeichenketten aufmachen (Bandcamp legt manche Teile als Text-JSON ab)."""
+    if isinstance(wert, str) and tiefe < 3 and wert[:1] in "{[":
+        try:
+            return _als_daten(json.loads(wert), tiefe + 1)
+        except ValueError:
+            return wert
+    return wert
+
+
+def _suche_playlist(wert, tiefe=0):
+    """Irgendwo in den Seitendaten das Stück mit der Titelliste finden: ein Objekt mit „tracks“ (Liste von Titeln mit
+    id/title) oder „additionalTrackIds“ – egal, wie tief Bandcamp es gerade verschachtelt."""
+    wert = _als_daten(wert)
+    if tiefe > 8:
+        return None
+    if isinstance(wert, dict):
+        for schl in ("tracks", "trackList", "track_list", "items"):
+            t = _als_daten(wert.get(schl))
+            if isinstance(t, list) and t and isinstance(t[0], dict) and \
+                    any(k in t[0] for k in ("title", "trackTitle", "track_title", "trackId", "track_id")):
+                return dict(wert, tracks=t)
+        if wert.get("additionalTrackIds"):
+            return wert
+        for k in ("appData", "playlist", "data", "pageData", "props"):
+            if k in wert:
+                r = _suche_playlist(wert[k], tiefe + 1)
+                if r:
+                    return r
+        for v in wert.values():
+            if isinstance(v, (dict, list, str)):
+                r = _suche_playlist(v, tiefe + 1)
+                if r:
+                    return r
+    elif isinstance(wert, list):
+        for v in wert[:200]:
+            r = _suche_playlist(v, tiefe + 1)
+            if r:
+                return r
+    return None
+
+
+def _aufbau(wert, tiefe=0):
+    """Nur die Schlüssel und Typen (ohne Inhalte) – für den Bericht, wenn keine Titel gefunden werden."""
+    wert = _als_daten(wert)
+    if isinstance(wert, dict) and tiefe < 2:
+        return "{" + ", ".join(f"{k}: {_aufbau(v, tiefe + 1)}" for k, v in list(wert.items())[:25]) + "}"
+    if isinstance(wert, list):
+        return f"Liste[{len(wert)}]"
+    return type(wert).__name__
+
+
 def _playlist_daten(seite):
-    """Die Playlist-Daten (appData mit tracks/additionalTrackIds) aus einer Playlist-Seite – erst am bekannten Platz
-    (#PlaylistPage), sonst in jedem data-blob der Seite suchen."""
+    """Die Playlist-Daten (mit tracks/additionalTrackIds) aus einer Playlist-Seite – erst am bekannten Platz
+    (#PlaylistPage → appData), sonst in allen data-blob der Seite, beliebig tief."""
     b = _blob(seite, "PlaylistPage")
-    if b and isinstance(b.get("appData"), dict):
-        return b["appData"]
-    for b in _alle_blobs(seite):
-        for kandidat in (b.get("appData") if isinstance(b, dict) else None, b):
-            if isinstance(kandidat, dict) and ("tracks" in kandidat or "additionalTrackIds" in kandidat):
-                return kandidat
-    return {}
+    if isinstance(b, dict) and isinstance(_als_daten(b.get("appData")), dict):
+        app = _als_daten(b["appData"])
+        if app.get("tracks") or app.get("additionalTrackIds"):
+            return app
+    for kandidat in ([b] if b else []) + _alle_blobs(seite):
+        r = _suche_playlist(kandidat)
+        if r:
+            return r
+    return _als_daten(b.get("appData")) if isinstance(b, dict) and isinstance(_als_daten(b.get("appData")), dict) else {}
 
 
 def _seitenbild(seite):
@@ -678,8 +732,9 @@ def playlists_holen():
         titel = list(app.get("tracks") or [])
         soll = (it.get("tracksSummary") or {}).get("totalCount") or 0
         if html_seite and soll and not titel and not app.get("additionalTrackIds"):
+            _b = _blob(html_seite, "PlaylistPage")
             probleme.append(f"„{it.get('title') or '?'}“: {soll} Titel laut Bandcamp, aber keine Titeldaten auf der Seite "
-                            f"({_seitenbild(html_seite)})")
+                            f"({_seitenbild(html_seite)}; Aufbau: {_aufbau(_b)[:1500]})")
         mehr = [i for i in (app.get("additionalTrackIds") or []) if i not in {t.get("id") for t in titel}]
         for a in range(0, len(mehr), 50):                # lange Playlists kommen in Stücken
             time.sleep(PAUSE_ZWISCHEN)
