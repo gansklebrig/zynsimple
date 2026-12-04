@@ -773,6 +773,13 @@ def bibliothek_pflegen():
     """Stem-Dateien „[Stems]“ im Titel, Reste aus „Stems erzeugen“ ohne Datei austragen (dj/duplikate.py)."""
     sys.path.insert(0, HIER)
     import duplikate
+    try:                                              # „Stems nach Ordnern sortieren“, während das DJ-Pult lief
+        import stems_ordner
+        r = stems_ordner.vorgemerkt_ausfuehren(laeuft=lambda: False)
+        if r:
+            log("Stems sortiert (vorgemerkt):", r.get("text") or r.get("fehler"))
+    except Exception as e:
+        log("Stems sortieren:", e)
     r = duplikate.vorgemerkt_ausfuehren()             # in der Zentrale gelöscht, während das DJ-Pult lief
     if r:
         log("Duplikate aufgeräumt (vorgemerkt):", {k: v for k, v in r.items() if k != "fertig"})

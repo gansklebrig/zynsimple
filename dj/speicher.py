@@ -349,9 +349,12 @@ def loeschen(bereich, pfade):
                 break
             d = os.path.dirname(d)
     if bereich == "musik":
-        # dazugehörige Stems gleich mit (gleicher Name, .stem.mp4)
+        # dazugehörige Stems gleich mit (gleicher Name, .stem.mp4 – im Ordner des Originals oder noch flach)
+        import stems_ordner
         for f in musik_dateien:
-            s = os.path.join(STEMS, os.path.splitext(os.path.basename(f))[0] + ".stem.mp4")
+            s = stems_ordner.vorhanden(f, MUSIK, STEMS, os.path.join(MUSIK, "Stems erzeugen"))
+            if not s:
+                continue
             try:
                 frei += os.path.getsize(s)
                 os.remove(s)

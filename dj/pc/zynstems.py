@@ -13,6 +13,8 @@ Damit die Grafikkarte nie wartet, laufen drei Dinge nebeneinander:
 Außerdem (Fenster):
   • Stems sichern – jede fertige Stem-Datei bleibt auch am PC liegen; „Alle Stems vom Zynthian sichern“ holt die
     übrigen nach. Geht am Zynthian etwas verloren, spielt „Zurückspielen“ sie wieder hin, ohne neu zu rechnen.
+    Sie liegen in denselben Ordnern wie die Songs auf dem Zynthian („Vom Zynthian/Künstler/Album/03 Titel.stem.mp4“);
+    früher flach gesicherte werden beim Start in diese Ordner sortiert, Unzuordenbares kommt nach „_unsortiert“.
   • Eigene Musik – Dateien oder Ordner auf der Festplatte auswählen und in Stems umwandeln (auch ganz ohne Zynthian).
   • Sicherung – einmal am Tag holt es die Sicherung des Zynthian (Einstellungen, DJ-Bibliothek mit Cues, Tempo,
     Tonart, Playlists, Kisten, Tekk-Projekte …) auf den PC; die letzten 30 bleiben. Zurückspielen geht von hier aus.
@@ -36,7 +38,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "5"
+import stemdatei          # liegt daneben (kommt mit diesem Skript vom Zynthian): Bau der Stem-Datei, sichere Ordnernamen
+
+VERSION = "6"
 VORAUS = 3              # so viele Titel liegen höchstens fertig geladen bereit
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 EINSTELLUNG = os.path.join(ORDNER, "einstellung.json")
@@ -419,24 +423,121 @@ def stem_name(quelle_name):
     return os.path.splitext(os.path.basename(quelle_name))[0] + ".stem.mp4"
 
 
+PFAD_MAX = 240          # Windows: ganze Pfade bleiben unter 260 Zeichen
+UNSORTIERT = stemdatei.UNSORTIERT
+
+
+def pc_ziel(ordner, unterordner, name):
+    """Platz einer Stem-Datei am PC: <ordner>/<Unterordner des Originals>/<Name> – Windows-taugliche Namen, ohne „..“,
+    Pfadlänge begrenzt (zu lang: die tiefsten Ordner fallen weg, zuletzt wird der Name gekürzt)."""
+    try:
+        teile = [t for t in stemdatei.unterordner_sauber(unterordner).split("/") if t]
+    except stemdatei.PfadFehler:
+        teile = [UNSORTIERT]
+    n = stemdatei.name_sauber(os.path.basename(str(name).replace("\\", "/")), 120)
+    while teile and len(os.path.join(ordner, *teile, n)) > PFAD_MAX:
+        teile.pop()
+    p = os.path.join(ordner, *teile, n)
+    if len(p) > PFAD_MAX:
+        p = os.path.join(ordner, stemdatei.name_sauber(n, max(16, PFAD_MAX - len(ordner) - 1)))
+    return p
+
+
+def _lokale_stems(ordner):
+    """Alle Stem-Dateien unter dem Ordner → [(pfad, relativer Pfad mit „/“)]"""
+    out = []
+    for wurzel, unter, namen in os.walk(ordner):
+        unter[:] = sorted(u for u in unter if not u.startswith("."))
+        for f in sorted(namen, key=str.lower):
+            if f.lower().endswith(".stem.mp4") and not f.startswith("."):
+                p = os.path.join(wurzel, f)
+                out.append((p, os.path.relpath(p, ordner).replace(os.sep, "/")))
+    return out
+
+
+def _frei(p):
+    if not os.path.exists(p):
+        return p
+    b, e = p[:-len(".stem.mp4")], ".stem.mp4"
+    for i in range(2, 1000):
+        q = f"{b} ({i}){e}"
+        if not os.path.exists(q):
+            return q
+    raise Fehler("kein freier Name")
+
+
+def pc_sortieren(z, ordner):
+    """Früher flach gesicherte Stems in die Ordner der Songs auf dem Zynthian legen. Der Zynthian sagt, wohin jede
+    gehört (wo sie bei ihm liegt, sonst wo ihr Original liegt). Nichts wird gelöscht; was er nicht kennt, kommt nach
+    „_unsortiert“. → (sortiert, unsortiert)"""
+    flach = []
+    for o in (ordner, os.path.join(ordner, UNSORTIERT)):
+        try:
+            flach += [os.path.join(o, f) for f in sorted(os.listdir(o))
+                      if f.lower().endswith(".stem.mp4") and not f.startswith(".") and os.path.isfile(os.path.join(o, f))]
+        except OSError:
+            pass
+    if not flach:
+        return 0, 0
+    wohin = z.frage("/api/stems/pc/ordner", {"namen": sorted({os.path.basename(p) for p in flach})}).get("ordner") or {}
+    sortiert = unsortiert = 0
+    for p in flach:
+        rel = wohin.get(os.path.basename(p))
+        im_unsortiert = os.path.dirname(p) != ordner
+        if rel is None:
+            if im_unsortiert:
+                continue
+            ziel = _frei(os.path.join(ordner, UNSORTIERT, os.path.basename(p)))
+        else:
+            ziel = pc_ziel(ordner, rel, os.path.basename(p))
+            if os.path.abspath(ziel) == os.path.abspath(p):
+                continue
+            if os.path.exists(ziel):                          # dort liegt sie schon (z. B. frisch gesichert)
+                if im_unsortiert:
+                    continue
+                ziel, rel = _frei(os.path.join(ordner, UNSORTIERT, os.path.basename(p))), None
+        try:
+            os.makedirs(os.path.dirname(ziel), exist_ok=True)
+            os.replace(p, ziel)
+        except OSError as f:
+            sag(f"✕ {os.path.basename(p)}: {f}")
+            continue
+        if rel is None:
+            unsortiert += 1
+        else:
+            sortiert += 1
+    return sortiert, unsortiert
+
+
 def sichern_alle(z, ordner, stop, melde):
-    """Alle Stem-Dateien des Zynthian in den Ordner holen, die dort noch fehlen. → (neu, gesamt)"""
+    """Alle Stem-Dateien des Zynthian in den Ordner holen, die dort noch fehlen – in dieselben Unterordner wie auf dem
+    Zynthian. → (neu, gesamt)"""
     liste = z.frage("/api/stems/pc/liste")["stems"]
     os.makedirs(ordner, exist_ok=True)
     neu = 0
     for i, s in enumerate(liste, 1):
         if stop.is_set():
             break
-        ziel = os.path.join(ordner, s["name"])
+        rel = s.get("pfad") or s["name"]
+        ziel = pc_ziel(ordner, s.get("ordner", ""), s["name"])
         if os.path.exists(ziel) and os.path.getsize(ziel) == s["groesse"]:
             continue
-        melde(i, len(liste), s["name"])
+        flach = os.path.join(ordner, s["name"])               # noch vom alten, flachen Sichern da → nur verschieben
+        if flach != ziel and os.path.isfile(flach) and os.path.getsize(flach) == s["groesse"] and not os.path.exists(ziel):
+            try:
+                os.makedirs(os.path.dirname(ziel), exist_ok=True)
+                os.replace(flach, ziel)
+                continue
+            except OSError:
+                pass
+        melde(i, len(liste), rel)
         try:
-            z.holen("/api/stems/pc/datei?name=" + urllib.parse.quote(s["name"]), ziel + ".teil", s["groesse"])
+            os.makedirs(os.path.dirname(ziel), exist_ok=True)
+            z.holen("/api/stems/pc/datei?name=" + urllib.parse.quote(rel), ziel + ".teil", s["groesse"])
             os.replace(ziel + ".teil", ziel)
             neu += 1
-        except Fehler as f:
-            sag(f"✕ {s['name']}: {f}")
+        except (Fehler, OSError) as f:
+            sag(f"✕ {rel}: {f}")
             try:
                 os.remove(ziel + ".teil")
             except OSError:
@@ -445,22 +546,22 @@ def sichern_alle(z, ordner, stop, melde):
 
 
 def zurueckspielen(z, ordner, stop, melde):
-    """Stem-Dateien aus dem Ordner zum Zynthian schicken, die er nicht (mehr) hat. → (geschickt, fehlten)"""
-    da = {s["name"] for s in z.frage("/api/stems/pc/liste")["stems"]}
-    try:
-        lokal = sorted(f for f in os.listdir(ordner) if f.lower().endswith(".stem.mp4") and f not in da)
-    except OSError:
-        lokal = []
+    """Stem-Dateien aus dem Ordner (mit Unterordnern) zum Zynthian schicken, die er nicht (mehr) hat – samt Unterordner,
+    damit sie dort wieder bei ihren Songs liegen. → (geschickt, fehlten)"""
+    da = {s["name"].lower() for s in z.frage("/api/stems/pc/liste")["stems"]}
+    lokal = [(p, rel) for p, rel in _lokale_stems(ordner) if os.path.basename(p).lower() not in da]
     n = 0
-    for i, f in enumerate(lokal, 1):
+    for i, (p, rel) in enumerate(lokal, 1):
         if stop.is_set():
             break
-        melde(i, len(lokal), f)
+        melde(i, len(lokal), rel)
+        if rel.split("/")[0] == UNSORTIERT:
+            rel = os.path.basename(p)                     # der Zynthian sucht selbst den passenden Ordner
         try:
-            z.schicken("/api/stems/pc/zurueck?name=" + urllib.parse.quote(f), os.path.join(ordner, f))
+            z.schicken("/api/stems/pc/zurueck?name=" + urllib.parse.quote(rel), p)
             n += 1
         except Fehler as e:
-            sag(f"✕ {f}: {e}")
+            sag(f"✕ {rel}: {e}")
             if "fast voll" in str(e):
                 break
     return n, len(lokal)
@@ -788,7 +889,7 @@ def fenster(adresse=""):
 
     def sichern_hier(a, stem):
         if v_sichern.get():
-            ziel = os.path.join(zynthian_ordner(), stem_name(a["name"]))
+            ziel = pc_ziel(zynthian_ordner(), a.get("unterordner", ""), stem_name(a["name"]))
             os.makedirs(os.path.dirname(ziel), exist_ok=True)
             shutil.copyfile(stem, ziel + ".teil")
             os.replace(ziel + ".teil", ziel)
@@ -815,6 +916,23 @@ def fenster(adresse=""):
                     time.sleep(3)
             post.put(("zstand", "nicht erreichbar – Zynthian an? Gleiches WLAN? Adresse prüfen"))
         z_stand.configure(text="verbinde …")
+        threading.Thread(target=lauf, daemon=True).start()
+
+    def sortieren_beim_start(z):
+        """Einmal je Programmstart: früher flach gesicherte Stems in die Ordner der Songs legen."""
+        if zustand.get("sortiert"):
+            return
+        zustand["sortiert"] = True
+
+        def lauf():
+            try:
+                n, u = pc_sortieren(z, zynthian_ordner())
+            except Exception as f:
+                if not isinstance(f, PinNoetig):
+                    sag(f"(Stems in Ordner sortieren ging noch nicht: {f})")
+                return
+            if n or u:
+                sag(f"⇅ {n} Stems in Ordner sortiert" + (f" · {u} ohne passenden Song in „{UNSORTIERT}“" if u else ""))
         threading.Thread(target=lauf, daemon=True).start()
 
     def werk_starten(z):
@@ -998,6 +1116,7 @@ def fenster(adresse=""):
                     sag(f"Verbunden mit dem Zynthian ({adr_var.get().strip()})")
                     werk_starten(wert)
                     analyse_neu(wert)
+                    sortieren_beim_start(wert)
                 elif art == "pin":
                     pin = simpledialog.askstring("PIN", "PIN der Zentrale:", parent=root, show="•")
                     if pin:

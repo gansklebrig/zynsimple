@@ -14,6 +14,7 @@ import importlib.util
 import json
 import os
 import shutil
+import sys
 import time
 
 HIER = os.path.dirname(os.path.abspath(__file__))
@@ -27,6 +28,11 @@ SPUR_MAX = 400 * 1024 * 1024
 STATUS = "/tmp/zynsimple-stems.json"
 PC_ORDNER = os.path.join(HIER, "pc")
 _modul = {}
+for _p in (HIER, PC_ORDNER):
+    if _p not in sys.path:
+        sys.path.append(_p)
+import stemdatei  # noqa: E402      Ordnernamen prüfen – derselbe Code wie im PC-Programm
+import stems_ordner  # noqa: E402   Stems im gleichen Unterordner wie ihr Original
 
 
 class Fehler(ValueError):
@@ -131,45 +137,105 @@ def platz_fuer(n):
     return a.platz_frei() - n >= a.RESERVE / 2
 
 
-def stem_liste():
-    """Alle Stem-Dateien auf dem Zynthian – für „Stems am PC sichern“. → [{name, groesse, zeit}]"""
+def _ordner():
+    """Musik-, Stems- und Eingangsordner, wie sie der Stem-Dienst gerade benutzt."""
     a = arbeiter()
+    return a.MUSIK, a.AUSGABE, a.EINGANG
+
+
+def unterordner_von(quelle):
+    """Unterordner des Originals („Künstler/Album“) – dort liegt seine Stem-Datei, auf dem Zynthian wie am PC."""
+    musik, _, eingang = _ordner()
+    return stems_ordner.unterordner(quelle, musik, eingang)
+
+
+def stem_liste():
+    """Alle Stem-Dateien auf dem Zynthian – für „Stems am PC sichern“.
+    → [{name, pfad (relativ zum Stems-Ordner, mit „/“), ordner, groesse, zeit}]"""
+    _, stems, _ = _ordner()
     out = []
-    try:
-        for n in sorted(os.listdir(a.AUSGABE), key=str.lower):
-            p = os.path.join(a.AUSGABE, n)
-            if n.lower().endswith(".stem.mp4") and not n.startswith(".") and os.path.isfile(p):
-                st = os.stat(p)
-                out.append({"name": n, "groesse": st.st_size, "zeit": int(st.st_mtime)})
-    except OSError:
-        pass
+    for p, rel in stems_ordner.alle_stems(stems):
+        if not rel.lower().endswith(".stem.mp4"):
+            continue
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        ordner = rel.rpartition("/")[0]
+        out.append({"name": os.path.basename(p), "pfad": rel, "ordner": ordner, "groesse": st.st_size, "zeit": int(st.st_mtime)})
     return out
 
 
 def _stem_name(name):
-    name = str(name or "")
-    if name != os.path.basename(name) or not name.lower().endswith(".stem.mp4") or name.startswith(".") or "/" in name or "\\" in name or "\x00" in name:
-        raise Fehler("Kein gültiger Name für eine Stem-Datei")
-    return name
+    """Relativer Pfad („Künstler/Album/Titel.stem.mp4“) oder nur der Name → (Unterordner, Name). Gefährliches → Fehler."""
+    try:
+        return stemdatei.stem_relpfad(name)
+    except stemdatei.PfadFehler as e:
+        raise Fehler(str(e))
 
 
 def stem_pfad(name):
-    """Eine Stem-Datei des Zynthian (zum Sichern am PC)."""
-    p = os.path.join(arbeiter().AUSGABE, _stem_name(name))
+    """Eine Stem-Datei des Zynthian (zum Sichern am PC). Nur der Name (ältere PC-Fassung): wird überall gesucht."""
+    rel, n = _stem_name(name)
+    _, stems, _ = _ordner()
+    p = stems_ordner.pfad(stems, rel, n)
+    if not os.path.isfile(p) and "/" not in str(name).replace("\\", "/"):
+        treffer = [q for q, r in stems_ordner.alle_stems(stems) if os.path.basename(q) == n]
+        p = treffer[0] if len(treffer) == 1 else p
     if not os.path.isfile(p):
         raise Fehler("Diese Stem-Datei gibt es auf dem Zynthian nicht")
     return p
 
 
+def _original_ordner(namen):
+    """{Stem-Name: Unterordner des Originals} für Namen, deren Original eindeutig auf dem Zynthian liegt."""
+    musik, stems, eingang = _ordner()
+    aussen, drin = stems_ordner.originale(musik, stems, eingang)
+    out = {}
+    for n in namen:
+        b = stems_ordner._basis(n).lower()
+        for quelle in (aussen, drin):
+            k = stems_ordner._eindeutig(quelle.get(b, []))
+            if len(k) == 1:
+                out[n] = stems_ordner.unterordner(k[0], musik, eingang)
+                break
+            if k:
+                break
+    return out
+
+
+def ordner_fuer(namen):
+    """Für das Sortieren am PC: in welchen Unterordner gehört jede Stem-Datei? Zuerst, wo sie auf dem Zynthian liegt,
+    sonst wo ihr Original liegt. → {name: Unterordner ("" = oben) oder None (unbekannt)}"""
+    namen = [str(n) for n in namen if isinstance(n, str)][:20000]
+    _, stems, _ = _ordner()
+    da = {}
+    for p, rel in stems_ordner.alle_stems(stems):
+        o = rel.rpartition("/")[0]
+        if o.split("/")[0] != stemdatei.UNSORTIERT:
+            da.setdefault(os.path.basename(p).lower(), o)
+    out = {n: da.get(n.lower()) for n in namen}
+    fehlt = [n for n, o in out.items() if o is None]
+    if fehlt:
+        out.update(_original_ordner(fehlt))
+    return out
+
+
 def zurueck_ziel(name, n):
-    """Wohin eine vom PC zurückgespielte Stem-Datei kommt. Vorhandene werden nie überschrieben."""
+    """Wohin eine vom PC zurückgespielte Stem-Datei kommt: in den Ordner ihres Originals (liegt es eindeutig auf dem
+    Zynthian), sonst in den mitgeschickten Unterordner. Vorhandene werden nie überschrieben – auch nicht, wenn
+    dieselbe Stem-Datei in einem anderen Ordner liegt."""
     a = arbeiter()
-    p = os.path.join(a.AUSGABE, _stem_name(name))
-    if os.path.exists(p):
+    rel, n_ = _stem_name(name)
+    if rel.split("/")[0] == stemdatei.UNSORTIERT:
+        rel = ""
+    if n_.lower() in {os.path.basename(q).lower() for q, _ in stems_ordner.alle_stems(a.AUSGABE)}:
         raise Fehler("Diese Stem-Datei ist schon auf dem Zynthian")
+    rel = _original_ordner([n_]).get(n_, rel)
+    p = stems_ordner.pfad(a.AUSGABE, rel, n_)
     if not platz_fuer(n):
         raise Fehler("Speicher des Zynthian fast voll")
-    os.makedirs(a.AUSGABE, exist_ok=True)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
     return p
 
 
@@ -229,7 +295,8 @@ def naechster(wer="", nur_melden=False):
         os.makedirs(ordner, exist_ok=True)
         with open(os.path.join(ordner, "auftrag.json"), "w", encoding="utf-8") as f:
             json.dump({"quelle": quelle, "schluessel": schl, "wer": str(wer)[:60], "t": int(time.time())}, f, ensure_ascii=False)
-        antwort.update(auftrag=h, name=os.path.basename(quelle), groesse=os.path.getsize(quelle))
+        antwort.update(auftrag=h, name=os.path.basename(quelle), groesse=os.path.getsize(quelle),
+                       unterordner=unterordner_von(quelle))
         return antwort
     return antwort
 

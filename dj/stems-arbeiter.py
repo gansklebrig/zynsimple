@@ -8,7 +8,7 @@ Woher die Tracks kommen:
   - Ordner „MUSIK gekauft/Stems erzeugen“ (per WLAN Dateien hineinlegen)
 
 Was passiert: Demucs trennt jeden Track in Drums, Bass, Melodie (Rest) und Vocals. Daraus wird eine
-NI-Stem-Datei (.stem.mp4) im Ordner „MUSIK gekauft/Stems“, die Mixxx 2.6 mit einzeln schaltbaren Spuren abspielt.
+NI-Stem-Datei (.stem.mp4) im Ordner „MUSIK gekauft/Stems/<Künstler>/<Album>“ (gleicher Unterordner wie das Original), die Mixxx 2.6 mit einzeln schaltbaren Spuren abspielt.
 
 Rücksicht: Läuft mit niedrigster Priorität und pausiert, solange gespielt wird – DJ-Pult, Barden Beats,
 Tekk-Maschine, Bard Hero oder Ton/MIDI im Mischpult.
@@ -41,6 +41,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pc"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stemdatei  # noqa: E402
 import stems_liste  # noqa: E402   eingereihte Titel (Liste statt Verknüpfungen im Musik-Ordner)
+import stems_ordner  # noqa: E402   Stems im gleichen Unterordner wie ihr Original (Künstler/Album)
 import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 from stemdatei import DEMUCS_NAMEN  # noqa: E402
 
@@ -159,8 +160,13 @@ def schluessel(p):
 
 
 def ziel_fuer(p):
-    name = os.path.splitext(os.path.basename(p))[0]
-    return os.path.join(AUSGABE, name + ".stem.mp4")
+    """Stems/<Unterordner des Originals>/<Name>.stem.mp4 – so bleibt die Sammlung sortiert wie die Musik."""
+    return stems_ordner.ziel(p, MUSIK, AUSGABE, EINGANG)
+
+
+def stem_da(p):
+    """Gibt es zu diesem Titel schon eine Stem-Datei (neuer Platz, alter flacher Platz oder „_unsortiert“)?"""
+    return stems_ordner.vorhanden(p, MUSIK, AUSGABE, EINGANG) is not None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -219,7 +225,7 @@ def warteschlange():
     liste = stems_liste.lesen()
     raus = []
     for p in aus_kiste() + liste + aus_ordner():
-        if not os.path.isfile(p) or p.lower().endswith((".stem.mp4", ".stem.m4a")) or os.path.exists(ziel_fuer(p)):
+        if not os.path.isfile(p) or p.lower().endswith((".stem.mp4", ".stem.m4a")) or stem_da(p):
             if p in liste:
                 raus.append(p)                            # verschwunden oder schon fertig → aus der Liste
             continue
@@ -386,8 +392,8 @@ def pc_eingang_abarbeiten(erledigt_jetzt):
         fertig = os.path.join(ordner, "stem.mp4")
         stems_liste.weg([quelle])
         if os.path.exists(fertig):                        # der PC hat die Stem-Datei schon gebaut → nur noch ablegen
-            os.makedirs(AUSGABE, exist_ok=True)
             ziel = ziel_fuer(quelle)
+            os.makedirs(os.path.dirname(ziel), exist_ok=True)
             shutil.move(fertig, ziel + ".teil")
             os.replace(ziel + ".teil", ziel)
         else:                                             # ältere PC-Fassung: vier Spuren → hier zusammenbauen
@@ -432,6 +438,7 @@ def stem_packen(quelle, spuren):
             if not os.path.exists(s):
                 raise RuntimeError(f"Spur fehlt: {os.path.basename(s)}")
         ziel = ziel_fuer(quelle)
+        os.makedirs(os.path.dirname(ziel), exist_ok=True)
         zwischen = os.path.join(tmp, "stem.mp4")
         stemdatei.bauen(["nice", "-n", "19", "ffmpeg"], quelle, spuren, zwischen)
         shutil.move(zwischen, ziel + ".teil")

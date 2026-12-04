@@ -19,6 +19,75 @@ DEMUCS_NAMEN = ["drums", "bass", "other", "vocals"]
 STEM_MARKE = " [Stems]"      # hinter dem Titel – sonst steht die Stem-Datei in der DJ-Bibliothek wie ein Duplikat da
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Ordner der Stems: Eine Stem-Datei liegt im gleichen Unterordner wie ihr Original (relativ zum Musik-Ordner), also
+# „Stems/Künstler/Album/03 Titel.stem.mp4“ auf dem Zynthian und „…/Vom Zynthian/Künstler/Album/03 Titel.stem.mp4“ am PC.
+# Der Unterordner reist zwischen Zynthian und PC als Text mit „/“ – hier wird er geprüft und Windows-tauglich gemacht.
+UNSORTIERT = "_unsortiert"            # was sich keinem Original zuordnen lässt (nie gelöscht, nur hierher gelegt)
+_VERBOTEN = '<>:"/\\|?*'
+_RESERVIERT = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
+TEIL_MAX = 64                         # Zeichen je Ordner- oder Dateiname
+ORDNER_MAX = 140                      # Zeichen für den ganzen Unterordner
+
+
+class PfadFehler(ValueError):
+    pass
+
+
+def name_sauber(teil, laenge=TEIL_MAX):
+    """Ein Ordner- oder Dateiname, den auch Windows nimmt: keine verbotenen Zeichen, kein Punkt/Leerzeichen am Ende,
+    keine Gerätenamen (CON, NUL …), begrenzte Länge (die Endung bleibt erhalten)."""
+    t = "".join("_" if (c in _VERBOTEN or ord(c) < 32) else c for c in str(teil or ""))
+    t = t.strip().rstrip(". ")
+    if len(t) > laenge:
+        stamm, endung = t, ""
+        for e in (".stem.mp4", ".stem.m4a"):
+            if t.lower().endswith(e):
+                stamm, endung = t[:-len(e)], t[-len(e):]
+        stamm = stamm[:max(1, laenge - len(endung))].rstrip(". ")
+        t = stamm + endung
+    if not t or t in (".", ".."):
+        t = "_"
+    if t.split(".")[0].upper() in _RESERVIERT:
+        t = "_" + t
+    return t
+
+
+def unterordner_sauber(rel):
+    """Unterordner („Künstler/Album“) prüfen und sicher machen → Text mit „/“ ("" = direkt im Stems-Ordner).
+    Gefährliches wird abgelehnt (PfadFehler): „..“, absolute Pfade, Laufwerksbuchstaben, Nullzeichen."""
+    rel = str(rel or "")
+    if "\x00" in rel:
+        raise PfadFehler("Ungültiger Ordner")
+    rel = rel.replace("\\", "/")
+    if rel.startswith("/") or re.match(r"^[A-Za-z]:", rel):
+        raise PfadFehler("Der Ordner muss relativ sein")
+    teile = []
+    for t in rel.split("/"):
+        if t in ("", "."):
+            continue
+        if t.strip() == "..":
+            raise PfadFehler("„..“ ist im Ordner nicht erlaubt")
+        teile.append(name_sauber(t))
+    while teile and len("/".join(teile)) > ORDNER_MAX:   # zu lang: hinten kürzen, die oberen Ebenen bleiben
+        rest = ORDNER_MAX - len("/".join(teile[:-1])) - 1
+        if rest >= 8:
+            teile[-1] = name_sauber(teile[-1][:rest])
+            break
+        teile.pop()
+    return "/".join(teile)
+
+
+def stem_relpfad(rel):
+    """Relativer Pfad einer Stem-Datei („Künstler/Album/03 Titel.stem.mp4“ oder nur der Name) prüfen.
+    → (Unterordner, Dateiname). Der Name muss auf .stem.mp4 enden und darf nicht versteckt sein."""
+    rel = str(rel or "").replace("\\", "/")
+    ordner, _, name = rel.rpartition("/")
+    if not name or name.startswith(".") or not name.lower().endswith(".stem.mp4") or "\x00" in name or name.strip() == "..":
+        raise PfadFehler("Kein gültiger Name für eine Stem-Datei")
+    return unterordner_sauber(ordner), name
+
+
 def titel_von(ffmpeg, quelle, **kw):
     """Titel aus den Tags des Originals (nur mit ffmpeg, ohne ffprobe – das hat das PC-Programm nicht);
     ohne Titel-Tag der Dateiname."""

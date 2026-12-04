@@ -74,7 +74,7 @@ pruef("Einrichtung: Windows-Zeilenenden, nur ASCII, Marke richtig geschrieben", 
       and all(c < 128 for c in cmd) and b">umgebung.ok echo %SOLL%" in cmd)
 st = get("/starter/stems").decode()
 pruef("Starter kennt die Adresse des Zynthian und holt das Programm von dort", f'set "ADR={ADR}"' in st and "/pc/lauf.cmd" in st)
-pruef("PC-Version wird gemeldet", sp.version() == "5")
+pruef("PC-Version wird gemeldet", sp.version() == "6")
 
 # ---- Pausen: der PC bekommt nichts ----
 open(a.AUFTRITT, "w").close()
@@ -271,6 +271,85 @@ try:
     pruef("Herunterladen nur aus dem Stems-Ordner", False)
 except zs.Fehler:
     pruef("Herunterladen nur aus dem Stems-Ordner", True)
+
+# ---- Stems liegen in denselben Ordnern wie ihre Songs (Zynthian und PC), gefährliche Pfade werden abgelehnt ----
+import stems_liste  # noqa: E402
+album = os.path.join(M, "Die Gänse", "Federlesen")
+os.makedirs(album)
+drei = os.path.join(album, "03 Drei.mp3")
+with open(drei, "wb") as f_:
+    f_.write(b"DREI" * 1000)
+stems_liste.dazu([drei])
+n_ = sp.naechster("pc")
+pruef("Arbeitsliste trägt den Unterordner des Songs mit", n_["auftrag"] and n_["name"] == "03 Drei.mp3"
+      and n_["unterordner"] == "Die Gänse/Federlesen")
+stem_inhalt = b"\x00\x00\x00\x18ftypM4A " + b"drei" * 40
+urllib.request.urlopen(urllib.request.Request(f"http://{ADR}/api/stems/pc/stem?auftrag={n_['auftrag']}", data=stem_inhalt, method="PUT"))
+pruef("Lieferung abgelegt", a.pc_eingang_abarbeiten(erledigt))
+z_drei = os.path.join(a.AUSGABE, "Die Gänse", "Federlesen", "03 Drei.stem.mp4")
+pruef("Zynthian: Stem-Datei liegt in Stems/Künstler/Album wie der Song", os.path.isfile(z_drei)
+      and not os.path.exists(os.path.join(a.AUSGABE, "03 Drei.stem.mp4")))
+pruef("fertige Stem-Datei im Unterordner zählt als vorhanden (nicht neu rechnen)", a.stem_da(drei) and drei not in a.warteschlange())
+eintrag = [x for x in sp.stem_liste() if x["name"] == "03 Drei.stem.mp4"]
+pruef("Liste für den PC: relativer Pfad und Ordner", eintrag and eintrag[0]["pfad"] == "Die Gänse/Federlesen/03 Drei.stem.mp4"
+      and eintrag[0]["ordner"] == "Die Gänse/Federlesen")
+vz = os.path.join(ablage, "Vom Zynthian")
+pruef("PC: „jede fertige auch hier sichern“ legt sie in denselben Unterordner",
+      zs.pc_ziel(vz, n_["unterordner"], zs.stem_name(n_["name"])) == os.path.join(vz, "Die Gänse", "Federlesen", "03 Drei.stem.mp4"))
+neu_, gesamt_ = zs.sichern_alle(zp, vz, halt, lambda *x: None)
+pc_drei = os.path.join(vz, "Die Gänse", "Federlesen", "03 Drei.stem.mp4")
+pruef("PC: „Alle Stems sichern“ holt sie in den Unterordner, nicht in die lange Liste", neu_ == 1 and os.path.isfile(pc_drei)
+      and open(pc_drei, "rb").read() == stem_inhalt and not os.path.exists(os.path.join(vz, "03 Drei.stem.mp4")))
+os.remove(z_drei)                                                           # am Zynthian verloren
+n_, fehlten = zs.zurueckspielen(zp, vz, halt, lambda *x: None)
+pruef("Zurückspielen mit Unterordner: landet wieder beim Song", n_ == fehlten == 1 and os.path.isfile(z_drei))
+zp.schicken("/api/stems/pc/zurueck?name=" + urllib.parse.quote("Neue Band/Erstes Album/01 Neu.stem.mp4"), pc_drei)
+pruef("Upload mit relativem Pfad (Song nicht auf dem Zynthian) → genau dieser Unterordner",
+      os.path.isfile(os.path.join(a.AUSGABE, "Neue Band", "Erstes Album", "01 Neu.stem.mp4")))
+os.makedirs(os.path.join(M, "AC:DC", "Live"))
+with open(os.path.join(M, "AC:DC", "Live", "Thunder.flac"), "wb") as f_:
+    f_.write(b"x" * 100)
+zp.schicken("/api/stems/pc/zurueck?name=Thunder.stem.mp4", pc_drei)
+pruef("nur der Name: der Zynthian sucht den Ordner des Songs selbst (Windows-tauglich: „AC_DC“)",
+      os.path.isfile(os.path.join(a.AUSGABE, "AC_DC", "Live", "Thunder.stem.mp4")))
+for unsinn in ("../Boese.stem.mp4", "A/../../Boese.stem.mp4", "/etc/Boese.stem.mp4", "C:/Boese.stem.mp4",
+               "A\\..\\..\\Boese.stem.mp4", "A/B/..", "A/.Boese.stem.mp4", "A/Boese.mp3"):
+    try:
+        zp.schicken("/api/stems/pc/zurueck?name=" + urllib.parse.quote(unsinn), pc_drei)
+        pruef(f"gefährlicher Pfad abgelehnt ({unsinn})", False)
+    except zs.Fehler:
+        pruef(f"gefährlicher Pfad abgelehnt ({unsinn})", not [w for w, _, d in os.walk(T) if "Boese.stem.mp4" in d])
+for unsinn in ("../../etc/passwd", "Die Gänse/../../../etc/passwd.stem.mp4"):
+    try:
+        zp.holen("/api/stems/pc/datei?name=" + urllib.parse.quote(unsinn), os.path.join(T, "x"))
+        pruef(f"Herunterladen: gefährlicher Pfad abgelehnt ({unsinn[:20]})", False)
+    except zs.Fehler:
+        pruef(f"Herunterladen: gefährlicher Pfad abgelehnt ({unsinn[:20]})", True)
+zp.holen("/api/stems/pc/datei?name=" + urllib.parse.quote("03 Drei.stem.mp4"), os.path.join(T, "alt-pc.mp4"))
+pruef("ältere PC-Fassung (nur der Name) findet die Datei im Unterordner", open(os.path.join(T, "alt-pc.mp4"), "rb").read() == stem_inhalt)
+sd_ = zs.stemdatei
+pruef("Ordnernamen Windows-tauglich", sd_.unterordner_sauber("AC:DC/Live?/CON/ Ende. ") == "AC_DC/Live_/_CON/Ende"
+      and sd_.unterordner_sauber("a\\b/./c") == "a/b/c" and len(sd_.unterordner_sauber("/".join(["x" * 60] * 6))) <= sd_.ORDNER_MAX)
+lang = zs.pc_ziel("C:\\Users\\Gans\\Music\\Zynthian-Stems\\Vom Zynthian", "/".join(["Sehr langer Ordnername " * 3] * 5), "T" * 200 + ".stem.mp4")
+pruef("PC-Pfade bleiben unter der Windows-Grenze", len(lang) <= zs.PFAD_MAX and lang.endswith(".stem.mp4"))
+# ---- am PC: früher flach gesicherte Stems werden beim Start in die Ordner sortiert ----
+os.makedirs(os.path.join(vz, "_unsortiert"), exist_ok=True)
+import shutil as _sh  # noqa: E402
+_sh.move(pc_drei, os.path.join(vz, "03 Drei.stem.mp4"))                    # so lag es früher: flach
+with open(os.path.join(vz, "Thunder.stem.mp4"), "wb") as f_:
+    f_.write(stem_inhalt)
+with open(os.path.join(vz, "Unbekannt.stem.mp4"), "wb") as f_:
+    f_.write(stem_inhalt)
+vorher = sorted(os.path.basename(p_) for p_, _ in zs._lokale_stems(vz))
+n_, u_ = zs.pc_sortieren(zp, vz)
+pruef("PC-Sortieren: n Stems in Ordner sortiert, Unbekanntes nach _unsortiert", (n_, u_) == (2, 1)
+      and os.path.isfile(pc_drei) and os.path.isfile(os.path.join(vz, "AC_DC", "Live", "Thunder.stem.mp4"))
+      and os.path.isfile(os.path.join(vz, "_unsortiert", "Unbekannt.stem.mp4")))
+pruef("PC-Sortieren löscht nichts, zweimal schadet nicht", sorted(os.path.basename(p_) for p_, _ in zs._lokale_stems(vz)) == vorher
+      and zs.pc_sortieren(zp, vz) == (0, 0))
+for p_ in (os.path.join(a.AUSGABE, "AC_DC"), os.path.join(a.AUSGABE, "Neue Band"), os.path.join(M, "AC:DC"), os.path.join(vz, "AC_DC"),
+           os.path.join(vz, "_unsortiert"), os.path.join(vz, "Neue Band")):
+    _sh.rmtree(p_, ignore_errors=True)
 
 musik_pc = os.path.join(T, "Meine Musik")
 os.makedirs(os.path.join(musik_pc, "Band", "Album"))

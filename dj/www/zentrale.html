@@ -301,6 +301,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
             <button id="st-alle" hidden>≋ Ganze Bibliothek in Stems zerlegen</button>
             <button id="st-mixxx26" hidden>◆ Mixxx 2.6 einbauen</button>
             <button data-geh="musik">Titel auswählen → „≋ Stems erzeugen“</button>
+            <button id="st-sortieren" title="Legt jede Stem-Datei in denselben Ordner wie ihren Song (Stems/Künstler/Album/…) und zieht die Pfade in der DJ-Bibliothek mit – Playlists und Kisten bleiben. Nichts wird gelöscht; was keinem Song zugeordnet werden kann, kommt nach Stems/_unsortiert.">⇅ Stems nach Ordnern sortieren</button>
           </div>
           <div class="reihe" style="margin-top:8px"><a href="/starter/stems"><button title="Lädt Zynthian-Stems.bat – doppelklicken, den Rest macht es selbst">🖥 Stems am PC rechnen (Windows)</button></a>
             <span class="klein" id="stems-pc"></span></div>
@@ -1057,6 +1058,7 @@ async function stemsLaden() {
 }
 $("#st-einrichten").onclick = async () => { await tu("/api/stems", { was: "einrichten" }); setTimeout(stemsLaden, 1500); };
 $("#st-alle").onclick = async () => { await tu("/api/stems", { was: "alle" }); setTimeout(statusLaden, 1000); };
+$("#st-sortieren").onclick = async () => { await tu("/api/stems", { was: "sortieren" }); };
 $("#st-mixxx26").onclick = async () => { await tu("/api/stems", { was: "mixxx26" }); setTimeout(stemsLaden, 1500); };
 $$("[data-modus]").forEach(b => b.onclick = async () => {
   const z = b.dataset.modus;

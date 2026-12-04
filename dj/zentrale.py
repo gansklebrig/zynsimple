@@ -40,6 +40,7 @@ import wlan  # noqa: E402                    WLAN-Netze verwalten (nmcli)
 import stems_pc  # noqa: E402                Stems am PC rechnen lassen (dj/pc/zynstems.py)
 import analyse_pc  # noqa: E402              Tempo/Tonart/Lautheit am PC rechnen lassen (dj/pc/zynanalyse.py)
 import stems_liste  # noqa: E402             eingereihte Titel für die Stems (Liste statt Verknüpfungen)
+import stems_ordner  # noqa: E402            Stems im gleichen Unterordner wie ihr Original, flache sortieren
 import usbspeicher  # noqa: E402             USB-Stick/Festplatte als Speicher-Erweiterung
 import duplikate  # noqa: E402               Duplikate finden und aufräumen, Bibliothek pflegen
 import mixxx_analyse  # noqa: E402           Tempo/Beatgrid/Tonart wie Mixxx (was noch offen ist)
@@ -300,10 +301,9 @@ def _sicher(rel, muss_da_sein=True):
 
 
 def _stem_namen():
-    try:
-        return {f[:-len(".stem.mp4")].lower() for f in os.listdir(STEMS) if f.lower().endswith(".stem.mp4")}
-    except OSError:
-        return set()
+    """Namen aller Stem-Dateien (ohne .stem.mp4, klein) – auch in den Unterordnern Künstler/Album."""
+    return {os.path.basename(r)[:-len(".stem.mp4")].lower() for _, r in stems_ordner.alle_stems(STEMS)
+            if r.lower().endswith(".stem.mp4")}
 
 
 _dateien_cache = {"t": 0, "liste": []}
@@ -491,6 +491,10 @@ def aenderungen_anwenden(con=None):
     if con is None:
         try:
             bandcamp_playlists_anlegen()              # vorgemerkte Bandcamp-Playlists (dj/bandcamp.py)
+        except Exception:
+            pass
+        try:
+            stems_ordner.vorgemerkt_ausfuehren(STEMS_GEMERKT, laeuft=speicher._mixxx_laeuft)   # vorgemerktes „Stems sortieren“
         except Exception:
             pass
     offen = _aenderungen()
@@ -1266,6 +1270,23 @@ def stems_stand():
             "auto": bool(einstellungen().get("dj_stems", True))}
 
 
+_sortier_lock = threading.Lock()
+
+
+def stems_sortieren():
+    """„Stems nach Ordnern sortieren“: flache Stem-Dateien in die Ordner ihrer Originale (Künstler/Album) legen und die
+    Pfade in der DJ-Bibliothek mitziehen. Läuft das DJ-Pult, wird es vorgemerkt und beim nächsten Start erledigt."""
+    if not _sortier_lock.acquire(blocking=False):
+        return "Das Sortieren läuft schon"
+    try:
+        r = stems_ordner.sortieren(MUSIK, STEMS, EINGANG, DB, STEMS_GEMERKT, laeuft=speicher._mixxx_laeuft)
+    finally:
+        _sortier_lock.release()
+    _dateien_cache["t"] = 0
+    speicher._cache["daten"] = None
+    return r["text"]
+
+
 def stems_befehl(was):
     dj = _dj_modul()
     if was == "einrichten":
@@ -1275,6 +1296,8 @@ def stems_befehl(was):
         return "Stem-Werkzeug wird eingerichtet – etwa 1 GB, braucht Internet, dauert 10–30 Minuten"
     if was == "alle":
         return stems_alle()
+    if was == "sortieren":
+        return stems_sortieren()
     if was == "mixxx26":
         if dj.mixxx26_da() and mixxx_korrektur.noetig():
             _kein_auftritt()
@@ -2673,6 +2696,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": stems_auftrag(d.get("pfade") or [])})
             if p == "/api/bandcamp":
                 return self.antwort(200, {"ok": True, "text": bandcamp_befehl(d)})
+            if p == "/api/stems/pc/ordner":                          # Sortieren am PC: wohin gehört welche Stem-Datei?
+                return self.antwort(200, {"ordner": stems_pc.ordner_fuer(d.get("namen") or [])})
             if p == "/api/stems/pc/abgeben":
                 return self.antwort(200, {"ok": True, "text": stems_pc.abgeben(str(d.get("auftrag", "")), str(d.get("grund", "")))})
             if p == "/api/wlan":
