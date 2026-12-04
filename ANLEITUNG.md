@@ -73,6 +73,15 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 9.2 – WLAN in jedem Programm, Mixxx-Absturz behoben, Updates kommen immer an
+
+- 📶 **WLAN am Gerät, auch mitten im Auftritt:** Mischpult → Einstellungen → System → „WLAN“, DJ-Pult → ☰ → SYSTEM → „📶 WLAN“. Netz antippen: gespeicherte und offene verbinden sofort, sonst öffnet sich eine Tastatur auf dem Bildschirm (Regler/Pfeile wählen die Taste, SEL tippt). Ton und Mixxx laufen weiter. Klappt es nicht, verbindet sich der Zynthian wieder mit dem vorigen Netz und sagt, warum.
+- **DJ-Pult: Absturz beim ersten Titel behoben.** Die HiFiBerry lief bei „44100 Hz“ in Wahrheit mit 42666 Hz; der Filter-Effekt lag damit über der halben Abtastrate, und eine Filter-Bibliothek beendete Mixxx. Mixxx 2.6 enthält dafür jetzt Korrektur 02 (wird nach dem Update von selbst geladen, sobald das DJ-Pult zu ist und nichts spielt), und das DJ-Pult stellt eine krumme Rate auf 48000 Hz um – alle anderen Ton-Einstellungen bleiben.
+- **Nie ohne Oberfläche:** Läuft länger als 25 s nichts (kein Mischpult, kein DJ-Pult, keine App), holt das Gerät von selbst das Mischpult zurück und sagt kurz warum. Hängt ein Update 10 min, wird es abgebrochen: einfach nochmal „Update“ tippen.
+- **Update nach dem Dauertest:** Direkt nach dem Beenden wartet das Update von selbst, bis der Test aufgeräumt hat; danach geht es ins Mischpult (bzw. dorthin, wo du vorher warst).
+- **Updates kommen immer an:** Die Zentrale holt ZynSimple-Updates jetzt selbst (mit Fortschritt) und zeigt jeden Grund an, wenn etwas nicht geht – nichts bricht mehr still ab. Protokoll: `zynsimple/update.log` (geht mit „Alle Meldungen senden“ mit).
+- **Kein Zurücksetzen aus Versehen:** Ein Update nimmt nie eine ältere Version (auch nicht ohne WLAN vom Stick). Eine zurückgespielte Sicherung ändert keine Update-Einstellungen mehr; veraltete Einträge räumt die Selbstheilung beim Start auf. Zurück geht nur ausdrücklich über „Zurück zu …“.
+
 ## Neu in Version 9.1 – Titel-Analyse am PC (viel schneller)
 
 - **Am PC analysieren:** Zentrale → Übersicht → Karte „Im Hintergrund“ → „🖥 Am PC analysieren lassen (schneller)“ lädt Zynthian-Stems (dasselbe Programm wie für die Stems); am Windows-PC starten, fertig. Im Fenster gibt es die Karte „Titel analysieren“.
