@@ -19,7 +19,6 @@ import subprocess
 import threading
 import time
 import zipfile
-from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
 HIER = os.path.dirname(os.path.abspath(__file__))
@@ -472,9 +471,13 @@ def _gesundheit_get(handler, q):
 ZUSATZ_GET = {"/api/gesundheit": _gesundheit_get}
 
 
-def einhaengen(klasse):
+def einhaengen(klasse, modul=None):
     """Hängt die Endpunkte aus ZUSATZ_GET vor das do_GET der Zentrale. Gleiche Regeln wie dort: PIN bzw. Anmeldung
-    (erlaubt()), Antwort als JSON, Fehler als {"fehler": …}. Mehrfach aufrufen schadet nicht."""
+    (erlaubt()), Antwort als JSON, Fehler als {"fehler": …}. Mehrfach aufrufen schadet nicht.
+    dj/zentrale.py ruft das direkt nach „class Handler“ auf (der Eingang für draußen erbt davon).
+    modul: das Modul der Zentrale (für die gemerkte Update-Suche); Vorgabe: das Modul, in dem die Klasse steht."""
+    import sys
+    _ZENTRALE["modul"] = modul or sys.modules.get(klasse.__module__)
     if klasse.__dict__.get("_zusatz_eingehaengt"):
         return klasse
     vorher = klasse.do_GET
@@ -496,19 +499,3 @@ def einhaengen(klasse):
     klasse.do_GET = do_GET
     klasse._zusatz_eingehaengt = True
     return klasse
-
-
-def _beim_klassenbau(cls, **kw):
-    """Entsteht in dj/zentrale.py die Klasse „Handler“, werden die Zusatz-Endpunkte eingehängt. (zentrale.py importiert
-    dieses Modul, bevor es Handler baut; der „Eingang für draußen“ erbt davon und prüft vorher die Anmeldung.)"""
-    super(BaseHTTPRequestHandler, cls).__init_subclass__(**kw)
-    import sys
-    modul = sys.modules.get(cls.__module__)
-    if cls.__name__ == "Handler" and os.path.basename(getattr(modul, "__file__", "") or "") == "zentrale.py":
-        _ZENTRALE["modul"] = modul
-        einhaengen(cls)
-
-
-if not getattr(BaseHTTPRequestHandler, "_zs_zusatz_haken", False):
-    BaseHTTPRequestHandler.__init_subclass__ = classmethod(_beim_klassenbau)
-    BaseHTTPRequestHandler._zs_zusatz_haken = True

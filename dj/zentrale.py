@@ -2738,6 +2738,8 @@ def fern_befehl(d, aussen=False, token=""):
     raise ValueError("unbekannt")
 
 
+extra.einhaengen(Handler)         # /api/gesundheit („🩺 Alles prüfen“) und weitere Zusatz-Endpunkte aus zentrale_extra.py
+
 # Nur im Heimnetz, nie von draußen: das Programm „Stems am PC“ und seine Schnittstelle, Starter-Dateien
 NUR_HEIMNETZ_PFADE = ("/pc/", "/starter/", "/api/stems/pc/", "/api/klangpack/")
 # GET, die draußen trotzdem frisch bestätigt sein müssen (ganze Sicherung = alles auf einmal)
