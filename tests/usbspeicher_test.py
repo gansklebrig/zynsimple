@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 
 TMP = tempfile.mkdtemp(prefix="usbspeicher-")
 os.environ.update(ZS_MEIN=os.path.join(TMP, "mein"), ZS_USB_ZIEL=os.path.join(TMP, "ziel"),
@@ -277,11 +278,14 @@ U._datei_kopieren = bricht_ab_nach(99)
 U.arbeit_quittieren()
 U._zustand["fortgesetzt"] = None
 U.verbinden()                                              # wie beim Einstecken: setzt von selbst fort
-for _ in range(200):
-    if not U.status()["arbeit"]["laeuft"] and U.status()["arbeit"]["fertig"]:
+# Auf den Zustand warten (fertig oder Fehler), nicht auf eine feste kurze Zeit: der Umzug läuft in einem eigenen Faden,
+# der auf einem langsamen Rechner auch mal länger braucht. time.sleep ist oben stillgelegt – darum Event().wait.
+_frist = U.time.monotonic() + 120
+while U.time.monotonic() < _frist:
+    _a = U.status()["arbeit"]
+    if not _a["laeuft"] and (_a["fertig"] or _a["fehler"]):
         break
-    import time as _t
-    _t.sleep(0.02)
+    threading.Event().wait(0.05)
 st = U.status()
 pruef("Einstecken setzt den Umzug von selbst fort: " + (st["arbeit"]["fehler"] or "–"), st["arbeit"]["fertig"] and not U.konf().get("umzug"))
 pruef("halb kopierte große Datei ist danach vollständig und richtig",
