@@ -394,6 +394,18 @@ online(tekk="1.0")
 z._update["daten"]["barden"]["online"] = z._git_barden("rev-parse", "HEAD") if hat_git else None
 soll("aktuell" in post("/api/update", {"was": "alle"}).get("text", ""), "Alles aktualisieren: nichts offen")
 z.subprocess.call = lambda *a, **k: 0
+# ---- PIN der Zentrale setzen (System & Updates → „Einstellungen: PIN“) ----
+with open(z.ZS_JSON, "w") as f:
+    json.dump({"lautstaerke": 7}, f)
+soll("4 bis 12" in post("/api/pin", {"pin": "12"}).get("fehler", ""), "PIN setzen: zu kurz → abgelehnt")
+r = post("/api/pin", {"pin": "4711"})
+gespeichert = json.load(open(z.ZS_JSON))
+soll(r.get("ok") and gespeichert.get("pin") == "4711" and gespeichert.get("lautstaerke") == 7 and get("/api/status")["pin"],
+     "PIN setzen: steht in zynsimple.json, andere Einstellungen bleiben")
+r = post("/api/pin", {"pin": ""})
+soll(r.get("ok") and json.load(open(z.ZS_JSON)).get("pin") == "" and "gesperrt" in r["text"], "PIN entfernen: Terminal-Hinweis")
+soll("PIN-Einstellung" in urllib.request.urlopen(BASIS + "/").read().decode() and 'id="k-pin"' in
+     urllib.request.urlopen(BASIS + "/").read().decode(), "PIN: Karte und Link aus dem Notfall auf der Seite")
 with open(z.ZS_JSON, "w") as f:
     json.dump({"pin": "1234"}, f)
 try:

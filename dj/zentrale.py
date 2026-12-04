@@ -86,6 +86,22 @@ def einstellungen():
     return d if isinstance(d, dict) else {}
 
 
+def pin_setzen(neu):
+    """PIN der Zentrale (= PIN der Handy-Seite) setzen oder entfernen (leer). Schreibt nur den Schlüssel „pin“ in
+    zynsimple.json – unter derselben Sperre wie ZynSimple, darum geht dort nichts verloren."""
+    neu = str(neu or "").strip()
+    if neu and not re.fullmatch(r"[0-9A-Za-z]{4,12}", neu):
+        raise ValueError("Die PIN braucht 4 bis 12 Ziffern oder Buchstaben")
+
+    def setzen(d):
+        d = d if isinstance(d, dict) else {}
+        d["pin"] = neu
+        return d
+    sicher.json_aendern(ZS_JSON, setzen, vorgabe=dict, zeitgrenze=3.0, einrueckung=2)
+    return ("✓ PIN gesetzt – die Handy-Seite übernimmt sie nach dem nächsten Neustart des Mischpults" if neu
+            else "✓ PIN entfernt – das Terminal ist jetzt gesperrt")
+
+
 def version():
     try:
         with open(os.path.join(ZS_DIR, "VERSION"), encoding="utf-8") as f:
@@ -2669,6 +2685,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.antwort(401, {"fehler": "pin"})
         try:
             d = self.daten()
+            if p == "/api/pin":                     # nur im Heimnetz; eine schon gesetzte PIN prüft erlaubt() oben
+                if self.AUSSEN:
+                    return self.antwort(403, {"fehler": "Die PIN lässt sich nur im Heimnetz ändern"})
+                return self.antwort(200, {"ok": True, "text": pin_setzen(d.get("pin", ""))})
             if p == "/api/fern":
                 return self.antwort(200, {"ok": True, "text": fern_befehl(d, self.AUSSEN, getattr(self, "_token", ""))})
             if p == "/api/tasten":

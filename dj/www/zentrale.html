@@ -740,6 +740,17 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
           <p class="klein" id="upd-reste"></p>
           <div class="reihe"><button id="upd-aufraeumen" hidden>Update-Reste aufräumen</button></div>
         </div>
+        <div class="karte" id="k-pin">
+          <h2>🔒 Einstellungen: PIN der Zentrale</h2>
+          <p class="klein">Dieselbe PIN schützt die Zentrale und die Handy-Seite. Ohne PIN gibt es kein Terminal (🛟 Notfall) – die Notfall-Knöpfe gehen trotzdem.</p>
+          <div class="werte"><span>Stand</span><b id="pin-stand">…</b></div>
+          <div class="reihe" style="margin-top:8px">
+            <input id="pin-neu" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="neue PIN (4–12 Zeichen)">
+            <button class="haupt" id="pin-setzen">✓ PIN setzen</button>
+            <button id="pin-weg" data-text="PIN entfernen">PIN entfernen</button>
+          </div>
+          <p class="klein">Ändern geht nur im Heimnetz. Die Handy-Seite übernimmt eine neue PIN nach dem nächsten Neustart des Mischpults.</p>
+        </div>
         <div class="karte">
           <h2>Als Programm auf dem Computer</h2>
           <p class="klein">Chrome oder Edge: Adressleiste → Symbol „App installieren“ (⊕). Dann gibt es die Zentrale als eigenes Fenster mit Symbol im Startmenü.</p>
@@ -973,6 +984,7 @@ async function statusLaden() {
   $("#modus").textContent = MODUS[m] || m; $("#modus").className = "modus " + m;
   $("#kopf").innerHTML = `${esc(ST.geraet?.name || "zynthian")} · <span class="modus ${m}">${esc(MODUS[m] || m)}</span>`;
   $("#fuss").textContent = "ZynSimple " + ST.version;
+  pinStand();
   $$("[data-modus]").forEach(b => { if (["zynthian", "dj", "imres", "bardhero", "tekk"].includes(b.dataset.modus)) b.classList.toggle("haupt", ({ zynthian: "mischpult", dj: "dj", imres: "barden", bardhero: "bardhero", tekk: "tekk" })[b.dataset.modus] === m); });
   $("#mischer-link").hidden = m !== "mischpult"; $("#mischer-a").href = location.protocol + "//" + location.hostname + ":8090/";
   const dj = m === "dj";
@@ -2237,6 +2249,7 @@ async function notfallLaden() {
   $("#nf-gruppen").innerHTML = gruppen;
   const t = d.terminal || {};
   $("#nf-term-sperre").textContent = t.darf ? "" : (t.grund || "Das Terminal ist hier nicht erlaubt.");
+  if (t.pin_fehlt && !d.aussen) $("#nf-term-sperre").insertAdjacentHTML("beforeend", ' <button id="nf-pin-geh">🔒 Zur PIN-Einstellung</button>');
   $("#nf-oeffnen").hidden = !t.darf || !!NT.sid;
   $("#nf-heim").hidden = !!d.aussen;
   $("#nf-unterwegs").checked = !!t.unterwegs;
@@ -2297,6 +2310,28 @@ $("#nf-unterwegs").onchange = async e => {
   const an = e.target.checked;
   try { const j = await api("/api/notfall/einstellung", { terminal_unterwegs: an }); toast(j.text); }
   catch (x) { e.target.checked = !an; toast(x.message, true); }
+};
+
+// PIN der Zentrale setzen (System & Updates → Karte „Einstellungen: PIN“); Notfall verlinkt dorthin, solange keine PIN gesetzt ist
+function pinStand() { const e = $("#pin-stand"); if (e) e.textContent = ST.pin ? "✓ PIN ist gesetzt" : "keine PIN – Terminal gesperrt"; $("#pin-weg").hidden = !ST.pin; }
+document.addEventListener("click", e => {
+  if (!e.target.closest("#nf-pin-geh")) return;
+  geh("system"); setTimeout(() => { $("#k-pin").scrollIntoView({ behavior: "smooth", block: "start" }); $("#pin-neu").focus(); }, 50);
+});
+async function pinSchicken(neu) {
+  try {
+    const j = await api("/api/pin", { pin: neu });
+    PIN = neu; localStorage.setItem("zs_pin", PIN); $("#pin-neu").value = "";
+    ST.pin = !!neu; pinStand(); toast(j.text);
+  } catch (x) { toast(x.message, true); }
+}
+$("#pin-setzen").onclick = () => { const v = $("#pin-neu").value.trim(); if (!v) { toast("Erst eine PIN eintippen", true); return; } pinSchicken(v); };
+$("#pin-neu").addEventListener("keydown", e => { if (e.key === "Enter") $("#pin-setzen").click(); });
+$("#pin-weg").onclick = e => {                              // keine Rückfrage: zweimal tippen
+  const b = e.currentTarget;
+  if (!b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = "Nochmal tippen = PIN entfernen";
+    setTimeout(() => { b.classList.remove("frage"); b.textContent = b.dataset.text; }, 4000); return; }
+  b.classList.remove("frage"); b.textContent = b.dataset.text; pinSchicken("");
 };
 
 // Terminal: einfache Befehlszeile (bash -lc mit Zeitgrenze), Ausgabe streamt, Verlauf ↑↓ (nur in diesem Tab)

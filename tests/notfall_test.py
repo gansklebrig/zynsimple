@@ -159,7 +159,14 @@ pruef("Übersicht: alle Knöpfe da", st == 200 and {"zs_stabil", "zs_main", "zs_
                                                    "aufraeumen", "selbstheilung", "bibliothek", "senden", "tekk", "bardhero", "barden",
                                                    "neustart"} <= ids, j)
 pruef("Übersicht: jeder Knopf hat Titel und Erklärung", all(k["titel"] and len(k["text"]) > 20 for k in j["knoepfe"]))
-pruef("Übersicht: Terminal im Heimnetz erlaubt, von unterwegs aus", j["terminal"]["darf"] and not j["terminal"]["unterwegs"])
+pruef("Übersicht ohne PIN: Terminal gesperrt mit Hinweis „erst eine PIN setzen“", not j["terminal"]["darf"]
+      and j["terminal"].get("pin_fehlt") and "erst eine PIN setzen" in j["terminal"]["grund"] and not j["terminal"]["unterwegs"], j["terminal"])
+st, j = anfrage("POST", "/api/notfall/terminal", {"was": "oeffnen"})
+pruef("ohne PIN: Terminal öffnen → 403 mit Hinweis", st == 403 and j.get("pin_fehlt") and "Zentrale → Einstellungen" in j.get("fehler", ""), j)
+st, j = anfrage("GET", "/api/notfall/terminal?sitzung=x&ab=0")
+pruef("ohne PIN: auch Terminal lesen → 403", st == 403 and j.get("pin_fehlt"))
+st, j = anfrage("POST", "/api/notfall/einstellung", {"terminal_unterwegs": True})
+pruef("ohne PIN: „Terminal auch von unterwegs“ lässt sich nicht einschalten", st == 403 and not notfall.einstellung()["terminal_unterwegs"])
 
 st, j = anfrage("POST", "/api/notfall/los", {"knopf": "zs_stabil; rm -rf /"})
 pruef("unbekannter Knopf → abgelehnt", st == 400 and "Unbekannt" in j.get("fehler", ""))
@@ -283,6 +290,8 @@ notfall.TERMINAL_ZEIT = (1, 600, 120)
 # Terminal – Heimnetz
 # =============================================================================================================
 PIN["wert"] = "4711"
+st, j = anfrage("GET", "/api/notfall", kopf={"X-Zynsimple-Pin": "4711"})
+pruef("Übersicht mit PIN: Terminal im Heimnetz erlaubt", st == 200 and j["terminal"]["darf"] and not j["terminal"].get("pin_fehlt"), j.get("terminal"))
 st, j = anfrage("POST", "/api/notfall/terminal", {"was": "oeffnen"})
 pruef("PIN gesetzt, ohne PIN → abgelehnt (auch vom Gerät selbst)", st == 401 and j.get("fehler") == "pin")
 st, j = anfrage("POST", "/api/notfall/terminal", {"was": "oeffnen"}, kopf={"X-Zynsimple-Pin": "1234"})

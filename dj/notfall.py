@@ -11,8 +11,9 @@ Knöpfe (ABLAEUFE): jeder Knopf startet genau seinen im Code hinterlegten Ablauf
 
 Terminal (Befehlszeile): Befehl eingeben → „bash -lc“ mit Zeitgrenze, Ausgabe streamt, Abbrechen, Verlauf ↑↓.
 Es läuft als root wie die Zentrale – darum gelten strenge Schranken (siehe darf_terminal):
-  • im Heimnetz: nur von privaten Adressen (nicht Tailscale 100.64/10), nur mit der PIN der Zentrale (falls gesetzt –
-    auch vom Gerät selbst), nur mit einem Host-Namen aus dem eigenen Netz (gegen DNS-Rebinding);
+  • ohne gesetzte PIN der Zentrale gibt es gar kein Terminal (Hinweis „erst eine PIN setzen“), die Knöpfe gehen trotzdem;
+  • im Heimnetz: nur von privaten Adressen (nicht Tailscale 100.64/10), nur mit der PIN der Zentrale (auch vom
+    Gerät selbst), nur mit einem Host-Namen aus dem eigenen Netz (gegen DNS-Rebinding);
   • über den Fernzugriff (Tailscale Funnel = öffentliches Internet): standardmäßig AUS; einschaltbar nur im Heimnetz
     („Terminal auch von unterwegs“), dann nur angemeldet UND mit frisch bestätigtem Passwort (fern.py, 15 min);
   • eine Terminal-Sitzung endet nach 15 min ohne Eingabe und gilt nur für den, der sie geöffnet hat;
@@ -704,8 +705,16 @@ def _pin():
         return ""
 
 
+PIN_FEHLT = "Für das Terminal erst eine PIN setzen (Zentrale → Einstellungen)"
+
+
+def pin_gesetzt():
+    return bool(_pin())
+
+
 def pin_stimmt(handler):
-    """Strenger als erlaubt(): die PIN gilt auch für Anfragen vom Gerät selbst"""
+    """Strenger als erlaubt(): die PIN gilt auch für Anfragen vom Gerät selbst. Ohne gesetzte PIN: True – wer etwas
+    nur MIT PIN erlauben will (Terminal, „Terminal auch von unterwegs“), prüft vorher pin_gesetzt()."""
     pin = _pin()
     if not pin:
         return True
@@ -721,7 +730,10 @@ def fremd(handler):
 
 
 def darf_terminal(handler):
-    """→ (kanal, wer, None) oder (None, None, (code, antwort))"""
+    """→ (kanal, wer, None) oder (None, None, (code, antwort)). Ohne PIN der Zentrale gibt es kein Terminal – auch
+    nicht im Heimnetz (sonst könnte jedes Gerät im WLAN root-Befehle schicken); die Notfall-Knöpfe gehen trotzdem."""
+    if not pin_gesetzt():
+        return None, None, (403, {"fehler": PIN_FEHLT, "pin_fehlt": True})
     if getattr(handler, "AUSSEN", False):
         if not einstellung()["terminal_unterwegs"]:
             return None, None, (403, {"fehler": "Das Terminal ist von unterwegs ausgeschaltet – einschalten geht nur im "
@@ -756,6 +768,8 @@ def _ueberblick(handler):
         ip = handler.client_address[0]
         ok = heimnetz(ip) and host_heimisch(handler.headers.get("Host"))
         terminal = {"darf": ok, "grund": "" if ok else "Das Terminal geht nur im Heimnetz (über die IP-Adresse der Zentrale)."}
+    if not pin_gesetzt():
+        terminal = {"darf": False, "grund": PIN_FEHLT, "pin_fehlt": True}
     terminal["unterwegs"] = e["terminal_unterwegs"]
     d = {"knoepfe": knoepfe(), "gruppen": list(GRUPPEN), "lauf": stand(), "aussen": aussen, "terminal": terminal}
     if not aussen:
@@ -827,6 +841,8 @@ def einhaengen(klasse, modul=None):
                 # nur im Heimnetz, mit PIN – nie von unterwegs (sonst könnte man sich das Terminal von draußen einschalten)
                 if getattr(self, "AUSSEN", False) or not heimnetz(self.client_address[0]):
                     return self.antwort(403, {"fehler": "Das geht nur im Heimnetz"})
+                if not pin_gesetzt():
+                    return self.antwort(403, {"fehler": PIN_FEHLT, "pin_fehlt": True})
                 if not pin_stimmt(self):
                     return self.antwort(401, {"fehler": "pin"})
                 d = self.daten()
