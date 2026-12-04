@@ -33,6 +33,7 @@ jobs:
           python3 tests/dauertest_test.py
           python3 tests/auftritt_test.py
           python3 tests/rueckfall_test.py
+          python3 tests/install_platz_test.py
           python3 tests/rettung_test.py
           python3 tests/kein_zurueck_test.py
           python3 tests/update_weg_test.py

@@ -77,8 +77,34 @@ schritt "2/6 Kopiere die neuen Dateien"
 mkdir -p "$DEST"
 # WLAN-Speicher: vor allem anderen die gespeicherten Netze sichern (Passwörter überstehen so jedes Update)
 [ -z "$ZS_OHNE_SYSTEM" ] && [ -f "$SRC/dj/wlan_speicher.py" ] && ZS_DATEN="$DEST" python3 "$SRC/dj/wlan_speicher.py" sichern 2>/dev/null || true
+# Ein halber Tausch von früher (Strom weg zwischen den beiden mv)? Dann die alte Fassung zurück an ihren Platz.
+for N in zynsimple dj; do
+    [ ! -d "$DEST/$N" ] && [ -d "$DEST/$N.alt" ] && mv "$DEST/$N.alt" "$DEST/$N" && echo "Halbes Update repariert: $N"
+done
+rm -rf "$DEST/zynsimple.neu" "$DEST/dj.neu" "$DEST/zynsimple.alt" "$DEST/dj.alt" "$DEST/.vorher.neu" 2>/dev/null || true
 if [ "$SRC" != "$DEST" ]; then
-    # die bisherige Version aufheben – „Vorherige Version wiederherstellen“ (Einstellungen → System)
+    # Platz prüfen, bevor irgendetwas angefasst wird: neue Fassung (.neu) + gesicherte Vorversion + Luft = 3× Größe
+    GROESSE=$(du -sk "$SRC/zynsimple" "$SRC/dj" 2>/dev/null | awk '{s += $1} END {print s + 0}')
+    FREI=$(df -Pk "$DEST" 2>/dev/null | awk 'NR == 2 {print $4}')
+    if [ -n "$FREI" ] && [ "$FREI" -lt $(( GROESSE * 3 )) ] 2>/dev/null; then
+        echo "Zu wenig Platz – nichts geändert (frei: $(( FREI / 1024 )) MB, nötig: $(( GROESSE * 3 / 1024 + 1 )) MB)."
+        echo "Erst Platz schaffen: Zentrale → Speicher oder 🛟 Notfall → Aufräumen."
+        exit 1
+    fi
+    abbruch() {
+        rm -rf "$DEST/zynsimple.neu" "$DEST/dj.neu" "$DEST/.vorher.neu" 2>/dev/null
+        for f in zynsimple_boot.py install.sh uninstall.sh ANLEITUNG.md VERSION; do rm -f "$DEST/$f.neu" 2>/dev/null; done
+        echo "Kopieren ging schief (Karte voll oder kaputt?) – nichts geändert, die bisherige Version bleibt."
+        exit 1
+    }
+    # 1. die neue Fassung erst daneben (*.neu) – die laufende bleibt unberührt, bis alles vollständig da ist
+    cp -r "$SRC/zynsimple" "$DEST/zynsimple.neu" || abbruch
+    if [ -d "$SRC/dj" ]; then cp -r "$SRC/dj" "$DEST/dj.neu" || abbruch; fi
+    cp "$SRC/zynsimple_boot.py" "$DEST/zynsimple_boot.py.neu" || abbruch
+    for f in install.sh uninstall.sh ANLEITUNG.md VERSION; do
+        if [ -f "$SRC/$f" ]; then cp "$SRC/$f" "$DEST/$f.neu" || abbruch; fi
+    done
+    # 2. die bisherige Version aufheben – „Vorherige Version wiederherstellen“ (Einstellungen → System)
     # Dieselbe Version nochmal installiert? Dann bleibt die bisherige .vorher – sonst wäre „Zurück zu …“ dieselbe Version
     GLEICH=""
     if [ -d "$DEST/.vorher" ] && [ -f "$DEST/VERSION" ] && [ -f "$SRC/VERSION" ] \
@@ -87,24 +113,26 @@ if [ "$SRC" != "$DEST" ]; then
         echo "Gleiche Version nochmal – die gesicherte Vorversion ($(cat "$DEST/.vorher/VERSION" 2>/dev/null)) bleibt"
     fi
     if [ -d "$DEST/zynsimple" ] && [ "$SRC" != "$DEST/.vorher" ] && [ -z "$GLEICH" ]; then
-        rm -rf "$DEST/.vorher.neu" && mkdir -p "$DEST/.vorher.neu"
-        cp -r "$DEST/zynsimple" "$DEST/.vorher.neu/"
-        [ -d "$DEST/dj" ] && cp -r "$DEST/dj" "$DEST/.vorher.neu/"
+        rm -rf "$DEST/.vorher.neu" && mkdir -p "$DEST/.vorher.neu" || abbruch
+        cp -r "$DEST/zynsimple" "$DEST/.vorher.neu/" || abbruch
+        if [ -d "$DEST/dj" ]; then cp -r "$DEST/dj" "$DEST/.vorher.neu/" || abbruch; fi
         for f in zynsimple_boot.py install.sh uninstall.sh ANLEITUNG.md VERSION; do
-            [ -f "$DEST/$f" ] && cp "$DEST/$f" "$DEST/.vorher.neu/"
+            if [ -f "$DEST/$f" ]; then cp "$DEST/$f" "$DEST/.vorher.neu/" || abbruch; fi
         done
         [ -f "$DEST/.vorher.neu/VERSION" ] || sed -n 's/^VERSION = "\(.*\)"/\1/p' "$DEST/zynsimple/__init__.py" > "$DEST/.vorher.neu/VERSION"
         find "$DEST/.vorher.neu" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null || true
         rm -rf "$DEST/.vorher" && mv "$DEST/.vorher.neu" "$DEST/.vorher"
     fi
-    rm -rf "$DEST/zynsimple"
-    cp -r "$SRC/zynsimple" "$DEST/"
-    rm -rf "$DEST/dj"
-    [ -d "$SRC/dj" ] && cp -r "$SRC/dj" "$DEST/"
-    cp "$SRC/zynsimple_boot.py" "$DEST/"
-    cp "$SRC/install.sh" "$SRC/uninstall.sh" "$DEST/" 2>/dev/null || true
-    cp "$SRC/ANLEITUNG.md" "$DEST/" 2>/dev/null || true
-    cp "$SRC/VERSION" "$DEST/" 2>/dev/null || true
+    # 3. tauschen – nur noch Umbenennen (braucht keinen Platz, dauert Millisekunden)
+    for N in zynsimple dj; do
+        [ -d "$DEST/$N.neu" ] || continue
+        [ -d "$DEST/$N" ] && mv "$DEST/$N" "$DEST/$N.alt"
+        mv "$DEST/$N.neu" "$DEST/$N"
+        rm -rf "$DEST/$N.alt"
+    done
+    for f in zynsimple_boot.py install.sh uninstall.sh ANLEITUNG.md VERSION; do
+        if [ -f "$DEST/$f.neu" ]; then mv -f "$DEST/$f.neu" "$DEST/$f"; fi
+    done
     # Update mit Rückfall: die ersten Minuten prüft die Wache, ob die neue Version gesund läuft – sonst zurück auf
     # .vorher (dj/update_rueckfall.py). Nur wenn die neue Version wirklich neuer ist als die gesicherte.
     rm -f "$DEST/boot-fehler.json"
@@ -114,7 +142,7 @@ if [ "$SRC" != "$DEST" ]; then
     fi
 fi
 if [ ! -f "$DEST/zynsimple.json" ]; then
-    cat > "$DEST/zynsimple.json" <<'JSON'
+    cat > "$DEST/zynsimple.json" <<'JSON' || true
 {
   "web_enabled": true,
   "web_port": 8090,
@@ -185,23 +213,23 @@ if [ -f "$DEST/dj/zynsimple-notfall" ] && [ -w /usr/local/bin ] && [ -z "$ZS_OHN
 fi
 if [ -d "$SYSD" ]; then
     for D in analyse wache zentrale leistung usbspeicher selbstheilung; do
-        [ -f "$DEST/dj/zynsimple-$D.service" ] && cp "$DEST/dj/zynsimple-$D.service" /etc/systemd/system/ 2>/dev/null
+        [ -f "$DEST/dj/zynsimple-$D.service" ] && { cp "$DEST/dj/zynsimple-$D.service" /etc/systemd/system/ 2>/dev/null || true; }
     done
     # Zynthian-Oberfläche: erst starten, wenn der Ton-Server bereit ist; zügig beenden statt bis zu 40 s zu hängen
     if [ -f "$DEST/dj/zynthian-zynsimple.conf" ]; then
-        mkdir -p /etc/systemd/system/zynthian.service.d
+        mkdir -p /etc/systemd/system/zynthian.service.d || true
         cp "$DEST/dj/zynthian-zynsimple.conf" /etc/systemd/system/zynthian.service.d/zynsimple.conf 2>/dev/null \
-            && echo "Zynthian-Oberfläche: startet erst mit bereitem Ton-Server, beendet sich zügig"
+            && echo "Zynthian-Oberfläche: startet erst mit bereitem Ton-Server, beendet sich zügig" || true
     fi
-    systemctl daemon-reload
+    systemctl daemon-reload || true
     systemctl disable --now imres-knopf.service >/dev/null 2>&1 || true
     systemctl enable zynsimple-analyse.service zynsimple-wache.service zynsimple-zentrale.service \
-        zynsimple-leistung.service zynsimple-usbspeicher.service >/dev/null 2>&1
+        zynsimple-leistung.service zynsimple-usbspeicher.service >/dev/null 2>&1 || true
     # Selbstheilung: bei jedem Start vor der Oberfläche (dj/selbstheilung.py, höchstens 15 s, hält den Start nie auf)
     systemctl enable zynsimple-selbstheilung.service >/dev/null 2>&1 || true
     # im Hintergrund neu starten – darauf muss die Installation nicht warten
     systemctl restart --no-block zynsimple-analyse.service zynsimple-wache.service zynsimple-zentrale.service \
-        zynsimple-leistung.service >/dev/null 2>&1
+        zynsimple-leistung.service >/dev/null 2>&1 || true
     echo "Dienste: Wache, Zentrale (http://$(hostname).local:8091), Titel-Analyse, Leistung"
 fi
 # WLAN-Speicher: Netze sichern, sobald sie sich ändern (kein ständiges Nachsehen), beim Hochfahren fehlende zurückspielen
@@ -234,7 +262,7 @@ if [ -d "$SYSD" ] && [ ! -f /etc/systemd/system.conf.d/zynsimple-wachhund.conf ]
 fi
 
 # 2f) Altlasten früherer Versionen wegräumen (siehe dj/altlasten.sh) – ändert nichts, wenn nichts da ist
-[ -f "$DEST/dj/altlasten.sh" ] && ZS_PTH="$SITE/zynsimple.pth" bash "$DEST/dj/altlasten.sh" "$DEST" 2>/dev/null
+[ -f "$DEST/dj/altlasten.sh" ] && { ZS_PTH="$SITE/zynsimple.pth" bash "$DEST/dj/altlasten.sh" "$DEST" 2>/dev/null || true; }
 
 schritt "4/6 Hänge ZynSimple in die Oberfläche ein"
 # 3) Startdatei (.pth) anlegen – wird bei jedem Python-Start gelesen,
@@ -256,14 +284,14 @@ schritt "5/6 Selbsttest"
 
 # Merker für die Oberfläche: nach dem Neustart „Update fertig“ zeigen
 VER=$(cat "$SRC/VERSION" 2>/dev/null || echo "?")
-echo "$VER" > "$DEST/.update_fertig"
+{ echo "$VER" > "$DEST/.update_fertig"; } 2>/dev/null || true
 [ -f "$DEST/update-probe.json" ] && { ZS_DIR="$DEST" "$PY" "$DEST/dj/update_rueckfall.py" fertig || true; }
 echo "Fertig! Version $VER ist installiert."
 schritt "6/6 Die Oberfläche startet neu"
 # 5) Oberfläche neu starten
 if [ -z "$ZS_NO_RESTART" ] && command -v systemctl >/dev/null && systemctl list-units --type=service 2>/dev/null | grep -q zynthian.service; then
     echo "Starte die Zynthian-Oberfläche neu ..."
-    systemctl restart zynthian
+    systemctl restart zynthian || true
 fi
 
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')

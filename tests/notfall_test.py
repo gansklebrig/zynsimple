@@ -209,6 +209,21 @@ lauf, text, _ = bis_fertig()
 os.remove(os.path.join(T, "offline"))
 pruef("ohne Internet: Ergebnis rot, Grund steht da", lauf.get("ergebnis") == "fehler" and "Kein Internet" in text, text[-200:])
 
+# zu wenig Platz auf der Karte: „neu installieren“ bricht vorher ab, lädt nichts
+open(AUFRUFE, "w").close()
+_pz, _pa = notfall.PLATZ_ZS_MB, notfall.PLATZ_APP_MB
+notfall.PLATZ_ZS_MB = notfall.PLATZ_APP_MB = 10 ** 9
+notfall.ABLAEUFE = notfall._ablaeufe()
+anfrage("POST", "/api/notfall/los", {"knopf": "zs_stabil"})
+lauf, text, _ = bis_fertig()
+anfrage("POST", "/api/notfall/los", {"knopf": "tekk"})
+lauf2, text2, _ = bis_fertig()
+notfall.PLATZ_ZS_MB, notfall.PLATZ_APP_MB = _pz, _pa
+notfall.ABLAEUFE = notfall._ablaeufe()
+pruef("zu wenig Platz: ZynSimple/Apps neu installieren brechen vorher ab, ohne zu laden",
+      lauf.get("ergebnis") == "fehler" and "Zu wenig Platz auf der Karte – nichts geändert" in text
+      and lauf2.get("ergebnis") == "fehler" and "Zu wenig Platz" in text2 and "curl" not in aufrufe(), (text[-300:], aufrufe()))
+
 # vorige Version
 anfrage("POST", "/api/notfall/los", {"knopf": "zs_vorher"})
 lauf, text, _ = bis_fertig()

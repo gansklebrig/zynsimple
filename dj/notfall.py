@@ -49,6 +49,8 @@ LAUF = os.path.join(ORDNER, "lauf.json")
 RUN = os.environ.get("ZS_RUN", "/run")
 REPO = "gansklebrig/zynsimple"
 BEHALTEN = 20                        # so viele Protokolle alter Abläufe bleiben liegen
+PLATZ_ZS_MB = int(os.environ.get("ZS_NOTFALL_PLATZ_ZS_MB", "100"))     # „ZynSimple neu installieren“ braucht so viel frei
+PLATZ_APP_MB = int(os.environ.get("ZS_NOTFALL_PLATZ_APP_MB", "300"))   # Tekk-Maschine, Bard Hero, Barden Beats (mit Klängen)
 TERMINAL_UNTAETIG_S = 15 * 60        # Terminal-Sitzung endet nach 15 min ohne Eingabe
 TERMINAL_ZEIT = (5, 600, 120)        # Zeitgrenze je Befehl: mindestens, höchstens, Vorgabe (Sekunden)
 TERMINAL_PUFFER = 2_000_000          # so viel Ausgabe hält eine Sitzung höchstens (ältere fällt vorne weg)
@@ -73,9 +75,19 @@ def _arbeitsordner():
             'rm -rf "$ARBEIT" && mkdir -p "$ARBEIT" && cd "$ARBEIT" || exit 1\n')
 
 
+def _platz(mb):
+    """Vor jedem „neu installieren“: genug Platz auf der Karte? Sonst klarer Abbruch – nichts wird angefasst."""
+    return (f'FREI=$(df -Pm {_q(MEIN)} 2>/dev/null | awk \'NR==2{{print $4}}\')\n'
+            f'if [ -n "$FREI" ] && [ "$FREI" -lt {int(mb)} ] 2>/dev/null; then\n'
+            f'  echo "Zu wenig Platz auf der Karte – nichts geändert (frei: $FREI MB, nötig: {int(mb)} MB)."\n'
+            '  echo "Erst Platz schaffen: Zentrale → Speicher oder System & Updates → „Update-Reste aufräumen“."\n'
+            '  exit 1\n'
+            'fi\n')
+
+
 def _zynsimple_holen(zweig):
     # genau der Weg, der per SSH geholfen hat: ZIP laden, auspacken, install.sh – nur auf der Karte statt in /tmp
-    return (_arbeitsordner()
+    return (_platz(PLATZ_ZS_MB) + _arbeitsordner()
             + f'echo "SCHRITT 1/3 Lade ZynSimple ({zweig}) von GitHub …"\n'
             + f'curl -fL --retry 3 --connect-timeout 20 -o zs.zip https://codeload.github.com/{REPO}/zip/refs/heads/{zweig} '
               '|| { echo "Kein Internet oder GitHub nicht erreichbar"; exit 1; }\n'
@@ -91,7 +103,7 @@ def _zynsimple_vorher():
     return (f'V={_q(v)}\n'
             '[ -f "$V/install.sh" ] || { echo "Es gibt keine gesicherte vorige Version"; exit 1; }\n'
             'echo "Vorige Version: $(cat "$V/VERSION" 2>/dev/null || echo ?)"\n'
-            + _arbeitsordner()
+            + _platz(PLATZ_ZS_MB) + _arbeitsordner()
             # erst kopieren: install.sh räumt .vorher selbst weg, bevor es die laufende Fassung dorthin schiebt
             + 'cp -a "$V" "$ARBEIT/zynsimple-vorher" || exit 1\n'
             'bash "$ARBEIT/zynsimple-vorher/install.sh"\nRC=$?\ncd / && rm -rf "$ARBEIT"\nexit $RC\n')
@@ -99,7 +111,7 @@ def _zynsimple_vorher():
 
 def _app_holen(name, repo, ordner, dienst):
     return (f'echo "{name} wird neu geladen und installiert …"\n'
-            + _arbeitsordner()
+            + _platz(PLATZ_APP_MB) + _arbeitsordner()
             + 'OK=""\n'
             f'for Z in stabil main; do\n'
             f'  echo "SCHRITT 1/3 Lade {name} ($Z) von GitHub …"\n'
