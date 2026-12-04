@@ -79,6 +79,14 @@ trap 'kill $JACK 2>/dev/null' EXIT
 export JACK_DEFAULT_SERVER=zs-nachstellen
 sleep 2
 
+# Beim allerersten Start fragt Mixxx nach dem Musik-Ordner (Dialog blockiert ohne Bildschirm): einmal kurz starten,
+# damit die Bibliothek entsteht, dann den Ordner eintragen – wie dj-einrichten.py
+if [ ! -s "$EINST/mixxxdb.sqlite" ] || ! python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(0 if c.execute('SELECT count(*) FROM directories').fetchone()[0] else 1)" "$EINST/mixxxdb.sqlite" 2>/dev/null; then
+  HOME="$HEIM" timeout 20 xvfb-run -a "$MIXXX" --settingsPath "$EINST" >/dev/null 2>&1
+  python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('INSERT OR IGNORE INTO directories (directory) VALUES (?)', (sys.argv[2],)); c.commit()" \
+    "$EINST/mixxxdb.sqlite" "$HEIM/MUSIK gekauft" || echo "  (Musik-Ordner ließ sich nicht eintragen)"
+fi
+
 ABST=0; WARN=0
 for R in $(seq 1 "$RUNDEN"); do
   LOG="$AUS/gdb-$R.log"
