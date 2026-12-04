@@ -212,13 +212,16 @@ def besetzt():
 GEMERKT_FASSUNG = 5      # erhöhen, wenn sich das Verfahren ändert: dann wird alles Gescheiterte noch einmal versucht
 
 
-def gemerkt():
+def gemerkt_lesen():
     """Titel, bei denen nichts Brauchbares herauskam (Pfad → Größe|Zeit). Aus einer älteren Fassung: verwerfen."""
     try:
         d = sicher.json_lesen(GEMERKT, {})
         return d if d.get("_fassung") == GEMERKT_FASSUNG else {"_fassung": GEMERKT_FASSUNG}
     except Exception:
         return {"_fassung": GEMERKT_FASSUNG}
+
+
+gemerkt = gemerkt_lesen           # alter Name
 
 
 def merken(d):
@@ -262,7 +265,7 @@ def ffmpeg_da():
 # ---------------------------------------------------------------------------------------------
 # Lautheit (EBU R128)
 # ---------------------------------------------------------------------------------------------
-RG_BEZUG_LUFS = -18.0          # Mixxx: kReplayGain2ReferenceLUFS (src/analyzer/analyzerebur128.cpp)
+RG_BEZUG_LUFS = ma.RG_BEZUG_LUFS          # Mixxx: kReplayGain2ReferenceLUFS (src/analyzer/analyzerebur128.cpp)
 
 
 def lautheit_an():
@@ -273,32 +276,15 @@ def lautheit_an():
         return True
 
 
-def lufs_lesen(text):
-    """Integrierte Lautheit aus der Zusammenfassung von ffmpeg ebur128 („I:  -9.4 LUFS“) – die letzte zählt."""
-    import re
-    werte = re.findall(r"\bI:\s+(-?\d+(?:\.\d+)?)\s+LUFS", text or "")
-    if not werte:
-        return None
-    v = float(werte[-1])
-    return v if -70.0 < v < 0.0 else None          # −70 = Stille (Mixxx verwirft das ebenso)
-
-
-def lufs_zu_replaygain(lufs):
-    """Wie Mixxx: Faktor = 10^((−18 − LUFS) / 20)."""
-    return 10 ** ((RG_BEZUG_LUFS - lufs) / 20.0)
+lufs_lesen = ma.lufs_lesen                  # gemeinsam mit der Analyse am PC (dj/mixxx_analyse.py)
+lufs_zu_replaygain = ma.lufs_zu_replaygain
 
 
 def lautheit(pfad):
     """Ganzen Titel nach EBU R128 messen (niedrigste Priorität). → LUFS oder None."""
     if not ffmpeg_da():
         raise WerkzeugFehlt()
-    for filt in ("ebur128=framelog=quiet", "ebur128"):     # alte ffmpeg kennen framelog nicht
-        r = subprocess.run(["nice", "-n", "19", "ffmpeg", "-hide_banner", "-nostats", "-nostdin", "-i", pfad, "-vn",
-                            "-map", "0:a:0", "-af", filt, "-f", "null", "-"], capture_output=True, timeout=900)
-        v = lufs_lesen(r.stderr.decode("utf-8", "replace")[-4000:])
-        if v is not None or r.returncode == 0:
-            return v
-    return None
+    return ma.lautheit_messen(pfad)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -342,16 +328,94 @@ def eintragen(tid, werte, replaygain=None):
     """werte: Spalten aus mixxx_analyse.spalten() – Beatgrid und Tonart in Mixxx' eigenem Format."""
     con = sicher.db_verbinden(DB, schreiben=True, zeitgrenze=10)   # verweigert, falls Mixxx inzwischen läuft
     try:
-        if replaygain and replaygain > 0:   # wie Mixxx: linearer Faktor, nur wenn noch keiner da ist
-            con.execute("UPDATE library SET replaygain = ? WHERE id = ? AND IFNULL(replaygain, 0) <= 0",
-                        (float(replaygain), tid))
-        if werte:
-            namen = list(werte)
-            con.execute("UPDATE library SET " + ", ".join(f"{n} = ?" for n in namen) + " WHERE id = ?",
-                        [sqlite3.Binary(werte[n]) if isinstance(werte[n], bytes) else werte[n] for n in namen] + [tid])
+        _eintragen(con, tid, werte, replaygain)
         con.commit()
     finally:
         con.close()
+
+
+def _eintragen(con, tid, werte, replaygain):
+    if replaygain and replaygain > 0:   # wie Mixxx: linearer Faktor, nur wenn noch keiner da ist
+        con.execute("UPDATE library SET replaygain = ? WHERE id = ? AND IFNULL(replaygain, 0) <= 0",
+                    (float(replaygain), tid))
+    if werte:
+        namen = list(werte)
+        con.execute("UPDATE library SET " + ", ".join(f"{n} = ?" for n in namen) + " WHERE id = ?",
+                    [sqlite3.Binary(werte[n]) if isinstance(werte[n], bytes) else werte[n] for n in namen] + [tid])
+
+
+def ergebnis_schreiben(tid, pfad, sig, erg, rg, gefragt_rg, erledigt=None, einst=None, mixxx_pruefen=None):
+    """Ein fertiges Ergebnis in die Bibliothek – DER gemeinsame Weg für den Zynthian selbst und für die Analyse am PC
+    (dj/analyse_pc.py, auch beim Einspielen vorgemerkter Ergebnisse). Liest die Zeile frisch und schreibt nur, was dort
+    noch fehlt und was Mixxx' Einstellungen genauso rechnen würden – hat Mixxx inzwischen selbst analysiert, bleibt
+    dessen Wert. Was gefragt war, aber nicht bestimmbar ist, kommt in die Liste „versucht“ (erledigt), damit es nicht
+    endlos wiederholt wird. Wirft sicher.MixxxLaeuft, solange das DJ-Pult läuft.
+    erg: {"bpm", "erster_schlag", "tonart", "wechsel"} (Teile dürfen fehlen) · rg: ReplayGain-Faktor oder None
+    → {"geschrieben": [...], "gemerkt": bool}"""
+    einst = einst or ma.mixxx_einstellungen()
+    erg = erg or {}
+    con = sicher.db_verbinden(DB, schreiben=True, zeitgrenze=10, mixxx_pruefen=mixxx_pruefen)
+    try:
+        z = con.execute("SELECT beats, beats_version, beats_sub_version, IFNULL(bpm_lock, 0), keys, replaygain "
+                        "FROM library WHERE id = ?", (tid,)).fetchone()
+        if z is None:
+            return {"geschrieben": [], "gemerkt": False}
+        braucht_b = ma.braucht_beats(z[0], z[1], z[2], z[3])
+        braucht_k = ma.braucht_tonart(z[4])
+        braucht_rg = bool(gefragt_rg and not (z[5] and z[5] > 0))
+        werte = ma.spalten(erg, braucht_b and einst["bpm"] and "bpm" in erg, braucht_k and einst["key"] and "tonart" in erg)
+        rg = rg if (braucht_rg and rg and rg > 0) else None
+        if werte or rg:
+            _eintragen(con, tid, werte, rg)
+            con.commit()
+    finally:
+        con.close()
+    geschrieben = (["beats"] if "beats" in werte else []) + (["keys"] if "keys" in werte else []) + (["replaygain"] if rg else [])
+    gemerkt = False
+    # was sich nicht bestimmen ließ (oder Mixxx anders rechnen würde), nicht endlos wiederholen
+    if (braucht_b and "beats" not in werte) or (braucht_k and "keys" not in werte) or (braucht_rg and not rg):
+        d = erledigt if erledigt is not None else gemerkt_lesen()
+        d[pfad] = sig
+        merken(d)
+        gemerkt = True
+    return {"geschrieben": geschrieben, "gemerkt": gemerkt}
+
+
+# ---------------------------------------------------------------------------------------------
+# Analyse am PC (dj/analyse_pc.py): Titel, die gerade ein PC rechnet, und vorgemerkte Ergebnisse überspringt der
+# Zynthian – sonst rechnen beide denselben Titel.
+# ---------------------------------------------------------------------------------------------
+PC_VORMERKUNG = os.environ.get("ZS_ANALYSE_PC", os.path.join(DATEN, ".analyse-pc.json"))
+PC_ERGEBNISSE = os.environ.get("ZS_ANALYSE_PC_ERGEBNISSE", os.path.join(DATEN, ".analyse-pc-ergebnisse.json"))
+
+
+def beim_pc(jetzt=None):
+    """Pfade, die ein PC gerade rechnet (Vormerkung noch nicht abgelaufen) oder deren Ergebnis schon wartet."""
+    jetzt = jetzt or time.time()
+    pfade = set()
+    try:
+        for v in (sicher.json_lesen(PC_VORMERKUNG, {}) or {}).values():
+            if isinstance(v, dict) and float(v.get("bis", 0)) > jetzt:
+                pfade.add(v.get("pfad"))
+    except Exception:
+        pass
+    try:
+        for v in (sicher.json_lesen(PC_ERGEBNISSE, {}) or {}).values():
+            if isinstance(v, dict):
+                pfade.add(v.get("pfad"))
+    except Exception:
+        pass
+    pfade.discard(None)
+    return pfade
+
+
+def pc_einspielen():
+    """Vorgemerkte Ergebnisse vom PC eintragen (dj/analyse_pc.py) – Fehler stören den Arbeiter nicht."""
+    try:
+        import analyse_pc
+        return analyse_pc.einspielen()
+    except Exception:
+        return 0
 
 
 def main():
@@ -361,7 +425,7 @@ def main():
         print(json.dumps({k: v for k, v in (e or {}).items() if k != "wechsel"}, ensure_ascii=False),
               "Tonart", ma.KEY_TEXT[e["tonart"]] if e and e.get("tonart") else None)
         return
-    erledigt = gemerkt()
+    erledigt = gemerkt_lesen()
     fertig = 0
     while True:
         if not einstellung_an():
@@ -372,6 +436,8 @@ def main():
             schreiben(aktiv=True, pause=True, aktuell="", grund=warum_pause() if os.path.exists(DB) else "keine Bibliothek")
             time.sleep(30)
             continue
+        if not os.path.exists(AUFTRITT):
+            pc_einspielen()                   # Ergebnisse, die der PC lieferte, während das DJ-Pult lief
         try:
             con = sicher.db_verbinden(DB, zeitgrenze=10)
             liste = offene(con, erledigt, lautheit_an())
@@ -381,10 +447,17 @@ def main():
             schreiben(fehler=str(e))
             time.sleep(120)
             continue
+        pc = beim_pc()
+        beim_pc_zahl = sum(1 for e in liste if e[1] in pc)
+        liste = [e for e in liste if e[1] not in pc]        # rechnet gerade ein PC (Analyse am PC)
         offen_bt = sum(1 for e in liste if e[3] or e[4])
         schreiben(aktiv=True, pause=False, grund="", offen=len(liste), fertig=fertig, aktuell="", nacht=os.path.exists(NACHT),
                   fehlen=fehlen, unbestimmbar=max(0, fehlen - offen_bt),
-                  lautheit_offen=sum(1 for e in liste if e[6]))
+                  lautheit_offen=sum(1 for e in liste if e[6]), beim_pc=beim_pc_zahl)
+        if not liste and beim_pc_zahl:          # der Rest liegt beim PC: abwarten (nicht schon „fertig“ melden/ausschalten)
+            schreiben(grund=f"{beim_pc_zahl} Titel rechnet gerade der PC")
+            time.sleep(30)
+            continue
         if not liste:
             if os.path.exists(NACHT):             # über Nacht: alles erledigt
                 wahl = aus_wahl()
@@ -401,8 +474,8 @@ def main():
             time.sleep(300)
             continue
         tid, pfad, rate, braucht_b, braucht_k, sig, braucht_rg = liste[0]
-        schreiben(aktuell=os.path.basename(pfad))
-        werte, rg, erg = {}, None, None
+        schreiben(aktuell=os.path.basename(pfad), aktuell_pfad=pfad)
+        rg, erg = None, None
         einst = ma.mixxx_einstellungen()
         mit_b, mit_k = braucht_b and einst["bpm"], braucht_k and einst["key"]
         try:
@@ -413,13 +486,12 @@ def main():
                 if not w:
                     raise WerkzeugFehlt("Analyse-Werkzeug fehlt: " + (ma._VERSUCH["fehler"] or "wird gebaut"))
                 erg = ma.analysieren(pfad, rate, bpm=mit_b, key=mit_k, einst=einst, werkzeug_pfad=w)
-                werte = ma.spalten(erg or {}, mit_b, mit_k)
         except WerkzeugFehlt as e:
             schreiben(pause=True, aktuell="", grund=str(e) or "ffmpeg fehlt und ließ sich nicht installieren (Internet?)")
             time.sleep(300)
             continue
         except Exception:
-            werte = {}
+            erg = None
         try:
             if braucht_rg and not besetzt():
                 lu = lautheit(pfad)
@@ -432,18 +504,16 @@ def main():
             rg = None
         if besetzt():                           # Mixxx ist inzwischen gestartet → später nochmal
             continue
+        if pfad in beim_pc():                   # ein PC war schneller (oder hat ihn inzwischen übernommen)
+            continue
         try:
-            if werte or rg:
-                eintragen(tid, werte, rg)
+            r = ergebnis_schreiben(tid, pfad, sig, erg or {}, rg, braucht_rg, erledigt, einst)
+            if r["geschrieben"]:
                 fertig += 1
         except Exception as e:
             schreiben(fehler=str(e))
             time.sleep(60)
             continue
-        # was sich nicht bestimmen ließ (oder Mixxx anders rechnen würde), nicht endlos wiederholen
-        if (braucht_b and "beats" not in werte) or (braucht_k and "keys" not in werte) or (braucht_rg and not rg):
-            erledigt[pfad] = sig
-            merken(erledigt)
         time.sleep(1)
 
 

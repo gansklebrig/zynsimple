@@ -1,0 +1,32 @@
+name: Analyse am PC – Windows-Programm
+
+# Ändert sich die Quelle des Analyse-Programms (dj/analyse/), braucht der PC eine neu übersetzte zs-analyse-<abdruck>.exe.
+# Diese Aktion baut sie mit mingw-w64 und legt sie nach dj/pc/bin/ (die alte Fassung fliegt raus). Solange sie fehlt,
+# gibt die Zentrale dem PC keine Arbeit (der Zynthian rechnet selbst), und tests/analyse_pc_test.py ist rot.
+on:
+  push:
+    branches: [main]
+    paths: ["dj/analyse/**", "dj/mixxx_analyse.py", "dj/pc/bau_analyse_exe.py"]
+  workflow_dispatch:
+
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -q --no-install-recommends mingw-w64 >/dev/null
+      - run: python3 dj/pc/bau_analyse_exe.py --wenn-fehlt
+      - name: Hochladen, falls neu
+        run: |
+          git add -A dj/pc/bin
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git commit -m "Analyse am PC: Windows-Programm zur neuen Quelle übersetzt"
+          for i in 1 2 3 4 5; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1

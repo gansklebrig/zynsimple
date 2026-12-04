@@ -38,6 +38,7 @@ import zentrale_extra as extra  # noqa: E402   Tasten, Sichern, Protokoll, Dauer
 import bandcamp as bc  # noqa: E402          Bandcamp-Abgleich (Netz-Befehle laufen als eigener Prozess)
 import wlan  # noqa: E402                    WLAN-Netze verwalten (nmcli)
 import stems_pc  # noqa: E402                Stems am PC rechnen lassen (dj/pc/zynstems.py)
+import analyse_pc  # noqa: E402              Tempo/Tonart/Lautheit am PC rechnen lassen (dj/pc/zynanalyse.py)
 import stems_liste  # noqa: E402             eingereihte Titel für die Stems (Liste statt Verknüpfungen)
 import usbspeicher  # noqa: E402             USB-Stick/Festplatte als Speicher-Erweiterung
 import duplikate  # noqa: E402               Duplikate finden und aufräumen, Bibliothek pflegen
@@ -249,6 +250,10 @@ def status():
         d["stems_pc"] = stems_pc.stand()
     except Exception:
         d["stems_pc"] = None
+    try:
+        d["analyse_pc"] = analyse_pc.stand()
+    except Exception:
+        d["analyse_pc"] = None
     bis = hand_pause()
     d["hand_pause"] = None if bis is None else {"bis": bis}
     try:
@@ -2752,9 +2757,10 @@ def fern_befehl(d, aussen=False, token=""):
 
 
 extra.einhaengen(Handler)         # /api/gesundheit („🩺 Alles prüfen“) und weitere Zusatz-Endpunkte aus zentrale_extra.py
+analyse_pc.einhaengen(Handler)    # Analyse am PC: /api/analyse/pc/…, /pc/zynanalyse.py, /pc/zs-analyse.exe (nur Heimnetz)
 
 # Nur im Heimnetz, nie von draußen: das Programm „Stems am PC“ und seine Schnittstelle, Starter-Dateien
-NUR_HEIMNETZ_PFADE = ("/pc/", "/starter/", "/api/stems/pc/", "/api/klangpack/")
+NUR_HEIMNETZ_PFADE = ("/pc/", "/starter/", "/api/stems/pc/", "/api/analyse/pc/", "/api/klangpack/")
 # GET, die draußen trotzdem frisch bestätigt sein müssen (ganze Sicherung = alles auf einmal)
 GET_BESTAETIGEN = ("/api/sicherung/neu", "/api/sicherung/datei")
 

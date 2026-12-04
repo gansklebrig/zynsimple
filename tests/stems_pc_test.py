@@ -74,7 +74,7 @@ pruef("Einrichtung: Windows-Zeilenenden, nur ASCII, Marke richtig geschrieben", 
       and all(c < 128 for c in cmd) and b">umgebung.ok echo %SOLL%" in cmd)
 st = get("/starter/stems").decode()
 pruef("Starter kennt die Adresse des Zynthian und holt das Programm von dort", f'set "ADR={ADR}"' in st and "/pc/lauf.cmd" in st)
-pruef("PC-Version wird gemeldet", sp.version() == "4")
+pruef("PC-Version wird gemeldet", sp.version() == "5")
 
 # ---- Pausen: der PC bekommt nichts ----
 open(a.AUFTRITT, "w").close()

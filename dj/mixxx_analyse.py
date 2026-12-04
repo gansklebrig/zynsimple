@@ -177,10 +177,22 @@ def _abtastrate(pfad):
         return 0
 
 
-def _dekodier_befehl(pfad, rate, spuren=None):
+def _vorne(nett):
+    """Niedrigste Priorität: auf dem Zynthian „nice -n 19“, unter Windows (Analyse am PC) über creationflags."""
+    return ["nice", "-n", "19"] if nett and os.name != "nt" else []
+
+
+def _prozess_optionen(nett):
+    if os.name == "nt":                     # kein schwarzes Fenster je Titel, PC bleibt bedienbar
+        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0) |
+                (getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) if nett else 0)}
+    return {}
+
+
+def _dekodier_befehl(pfad, rate, spuren=None, ffmpeg="ffmpeg", nett=True):
     """ffmpeg: ganzer Titel, 32-Bit-Float, Stereo, Original-Abtastrate. spuren = Liste der Stem-Spuren (1–4), die
-    wie in Mixxx einfach addiert werden."""
-    cmd = ["nice", "-n", "19", "ffmpeg", "-v", "error", "-nostdin", "-i", pfad]
+    wie in Mixxx einfach addiert werden. Derselbe Befehl auf dem Zynthian und am PC (Analyse am PC)."""
+    cmd = _vorne(nett) + [ffmpeg, "-v", "error", "-nostdin", "-i", pfad]
     if spuren:
         eing = "".join(f"[0:a:{s}]" for s in spuren)
         cmd += ["-filter_complex", f"{eing}amix=inputs={len(spuren)}:normalize=0:duration=longest[m]" if len(spuren) > 1
@@ -190,10 +202,12 @@ def _dekodier_befehl(pfad, rate, spuren=None):
     return cmd + ["-ac", "2", "-ar", str(rate), "-f", "f32le", "-acodec", "pcm_f32le", "-"]
 
 
-def _rechnen(werkzeug_pfad, pfad, rate, spuren):
-    ff = subprocess.Popen(_dekodier_befehl(pfad, rate, spuren), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+def _rechnen(werkzeug_pfad, pfad, rate, spuren, ffmpeg="ffmpeg", nett=True):
+    opt = _prozess_optionen(nett)
+    ff = subprocess.Popen(_dekodier_befehl(pfad, rate, spuren, ffmpeg, nett), stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, **opt)
     try:
-        r = subprocess.run(["nice", "-n", "19", werkzeug_pfad, str(rate)], stdin=ff.stdout, capture_output=True, timeout=1800)
+        r = subprocess.run(_vorne(nett) + [werkzeug_pfad, str(rate)], stdin=ff.stdout, capture_output=True, timeout=1800, **opt)
     finally:
         ff.stdout.close()
         ff.wait(timeout=60)
@@ -203,6 +217,40 @@ def _rechnen(werkzeug_pfad, pfad, rate, spuren):
         return json.loads(r.stdout.decode().strip().splitlines()[-1])
     except (ValueError, IndexError):
         return None
+
+
+def spuren_fuer(pfad, einst):
+    """Welche Stem-Spuren Mixxx 2.6 für Tempo bzw. Tonart addiert (stem_strategy) – None = normaler Titel."""
+    if ist_stem(pfad) and mit_stems():
+        return ([1] if einst["bpm_nur_drums"] else [1, 2, 3, 4]), ([2, 3, 4] if einst["key_ohne_drums"] else [1, 2, 3, 4])
+    return None, None
+
+
+def rechnen_teile(w, pfad, rate, bpm=True, key=True, b_spuren=None, k_spuren=None, ffmpeg="ffmpeg", nett=True):
+    """Der eigentliche Rechenweg – gemeinsam für den Zynthian (analysieren) und den PC (dj/pc/zynanalyse.py):
+    {"bpm", "erster_schlag", "tonart", "wechsel", "frames", "rate"} – nur die gewünschten Teile."""
+    erg = {}
+    if bpm and key and b_spuren == k_spuren:
+        e = _rechnen(w, pfad, rate, b_spuren, ffmpeg, nett)
+        if e:
+            erg.update(e)
+    else:
+        if bpm:
+            e = _rechnen(w, pfad, rate, b_spuren, ffmpeg, nett)
+            if e:
+                erg.update(bpm=e["bpm"], erster_schlag=e["erster_schlag"], frames=e["frames"])
+        if key:
+            e = _rechnen(w, pfad, rate, k_spuren, ffmpeg, nett)
+            if e:
+                erg.update(tonart=e["tonart"], wechsel=e["wechsel"], frames=e["frames"])
+    if not bpm:
+        erg.pop("bpm", None)
+        erg.pop("erster_schlag", None)
+    if not key:
+        erg.pop("tonart", None)
+        erg.pop("wechsel", None)
+    erg["rate"] = rate
+    return erg
 
 
 def analysieren(pfad, rate=0, bpm=True, key=True, einst=None, werkzeug_pfad=None):
@@ -216,31 +264,60 @@ def analysieren(pfad, rate=0, bpm=True, key=True, einst=None, werkzeug_pfad=None
     rate = rate or _abtastrate(pfad)
     if not rate:
         return None
-    if ist_stem(pfad) and mit_stems():
-        b_spuren = [1] if einst["bpm_nur_drums"] else [1, 2, 3, 4]
-        k_spuren = [2, 3, 4] if einst["key_ohne_drums"] else [1, 2, 3, 4]
-    else:
-        b_spuren = k_spuren = None
-    erg = {}
-    if bpm and key and b_spuren == k_spuren:
-        e = _rechnen(w, pfad, rate, b_spuren)
-        if e:
-            erg.update(e)
-    else:
-        if bpm:
-            e = _rechnen(w, pfad, rate, b_spuren)
-            if e:
-                erg.update(bpm=e["bpm"], erster_schlag=e["erster_schlag"], frames=e["frames"])
-        if key:
-            e = _rechnen(w, pfad, rate, k_spuren)
-            if e:
-                erg.update(tonart=e["tonart"], wechsel=e["wechsel"], frames=e["frames"])
-    if not bpm:
-        erg.pop("bpm", None)
-    if not key:
-        erg.pop("tonart", None)
-    erg["rate"] = rate
-    return erg
+    b_spuren, k_spuren = spuren_fuer(pfad, einst)
+    return rechnen_teile(w, pfad, rate, bpm, key, b_spuren, k_spuren)
+
+
+# ---------------------------------------------------------------------------------------------
+# Lautheit (EBU R128) – gemeinsam für den Zynthian und den PC
+# ---------------------------------------------------------------------------------------------
+RG_BEZUG_LUFS = -18.0          # Mixxx: kReplayGain2ReferenceLUFS (src/analyzer/analyzerebur128.cpp)
+
+
+def lufs_lesen(text):
+    """Integrierte Lautheit aus der Zusammenfassung von ffmpeg ebur128 („I:  -9.4 LUFS“) – die letzte zählt."""
+    import re
+    werte = re.findall(r"\bI:\s+(-?\d+(?:\.\d+)?)\s+LUFS", text or "")
+    if not werte:
+        return None
+    v = float(werte[-1])
+    return v if -70.0 < v < 0.0 else None          # −70 = Stille (Mixxx verwirft das ebenso)
+
+
+def lufs_zu_replaygain(lufs):
+    """Wie Mixxx: Faktor = 10^((−18 − LUFS) / 20)."""
+    return 10 ** ((RG_BEZUG_LUFS - lufs) / 20.0)
+
+
+def lautheit_messen(pfad, ffmpeg="ffmpeg", nett=True):
+    """Ganzen Titel nach EBU R128 messen. → LUFS oder None."""
+    for filt in ("ebur128=framelog=quiet", "ebur128"):     # alte ffmpeg kennen framelog nicht
+        r = subprocess.run(_vorne(nett) + [ffmpeg, "-hide_banner", "-nostats", "-nostdin", "-i", pfad, "-vn",
+                                           "-map", "0:a:0", "-af", filt, "-f", "null", "-"], capture_output=True,
+                           timeout=900, **_prozess_optionen(nett))
+        v = lufs_lesen(r.stderr.decode("utf-8", "replace")[-4000:])
+        if v is not None or r.returncode == 0:
+            return v
+    return None
+
+
+# ---------------------------------------------------------------------------------------------
+# Abdruck einer Datei (Analyse am PC: liegt derselbe Titel schon am PC? Dann nicht übers WLAN laden)
+# ---------------------------------------------------------------------------------------------
+ABDRUCK_STUECK = 1024 * 1024
+
+
+def abdruck(pfad):
+    """Größe + SHA-1 des ersten und letzten MB – schnell, und bei Musikdateien praktisch eindeutig."""
+    h = hashlib.sha1()
+    n = os.path.getsize(pfad)
+    h.update(str(n).encode())
+    with open(pfad, "rb") as f:
+        h.update(f.read(ABDRUCK_STUECK))
+        if n > ABDRUCK_STUECK:
+            f.seek(max(ABDRUCK_STUECK, n - ABDRUCK_STUECK))
+            h.update(f.read(ABDRUCK_STUECK))
+    return h.hexdigest()
 
 
 # ---------------------------------------------------------------------------------------------

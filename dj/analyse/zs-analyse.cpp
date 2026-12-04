@@ -12,6 +12,7 @@
 //
 // Übersetzen (macht analyse-arbeiter.py von selbst):
 //   g++ -O2 -std=c++17 -Dkiss_fft_scalar=double -Iqm-dsp zs-analyse.cpp qm-dsp/... -o zs-analyse
+// Für Windows (Analyse am PC, dj/pc/bau-analyse-exe.sh): dieselbe Quelle mit mingw-w64 → dj/pc/bin/zs-analyse-<abdruck>.exe
 #include <dsp/keydetection/GetKeyMode.h>
 #include <dsp/onsets/DetectionFunction.h>
 #include <dsp/tempotracking/TempoTrackV2.h>
@@ -24,6 +25,11 @@
 #include <functional>
 #include <map>
 #include <vector>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace {
 
@@ -318,6 +324,9 @@ int main(int argc, char** argv) {
         return 2;
     }
     const double sampleRate = rate;
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);    // Windows (Analyse am PC): stdin sonst als Text – Bytes würden verfälscht
+#endif
 
     // Beats (analyzerqueenmarybeats.cpp)
     const int stepSize = static_cast<int>(static_cast<float>(rate) * 0.01161f);

@@ -954,6 +954,16 @@ def zentrale_aenderungen():
         log(f"Zentrale: {n} Tag-Änderung(en) übernommen")
 
 
+def analyse_pc_einspielen():
+    """Analyse am PC: Ergebnisse, die kamen, während das DJ-Pult lief, jetzt eintragen – bevor Mixxx die Bibliothek
+    übernimmt (im Auftritts-Modus nicht, dann bleiben sie vorgemerkt)."""
+    sys.path.insert(0, HIER)
+    import analyse_pc
+    n = analyse_pc.einspielen(zeitgrenze=8.0)
+    if n:
+        log(f"Analyse am PC: {n} Titel eingetragen")
+
+
 def wiederauf_leeren():
     """Normaler Start: keine Wiederaufnahme (die Datei muss aber da sein – das Mapping lädt sie)."""
     with open(os.path.join(MIXXX, "controllers", "ZynSimple-Wiederauf.js"), "w", encoding="utf-8") as f:
@@ -1065,7 +1075,7 @@ def main():
             log("Auto-DJ: Playlist liegt bereit")
     except Exception as e:
         log("Auto-DJ:", e)
-    for schritt in (lambda: config_js(s), wiederauf_leeren, lambda: bibliothek(ordner), zentrale_aenderungen,
+    for schritt in (lambda: config_js(s), wiederauf_leeren, lambda: bibliothek(ordner), zentrale_aenderungen, analyse_pc_einspielen,
                     lambda: passende_kiste(s),
                     stem_kiste, favoriten_kiste, stick_status, spalten_einrichten, bibliothek_pflegen, playlist_kisten):
         try:

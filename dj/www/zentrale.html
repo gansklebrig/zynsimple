@@ -253,6 +253,10 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
             <select id="an-pause-dauer" title="Wie lange pausieren?"><option value="pause">bis ich weitermache</option>
               <option value="pause-60">1 Stunde</option><option value="pause-180">3 Stunden</option><option value="pause-480">8 Stunden</option></select>
           </div>
+          <div class="reihe" style="margin-top:8px"><a href="/starter/stems"><button id="an-pc" title="Lädt Zynthian-Stems.bat (dasselbe Programm wie für die Stems) – am Windows-PC doppelklicken; es analysiert die Titel mit allen Kernen und schickt die Werte zurück">🖥 Am PC analysieren lassen (schneller)</button></a>
+            <span class="klein" id="analyse-pc"></span></div>
+          <div class="klein" id="analyse-pc-t">Tempo, Beatgrid, Tonart und Lautheit rechnet der PC auf genau demselben Weg wie der Zynthian, nur viele Titel
+            zugleich. Liegt deine Musik auch am PC, lädt er nichts übers WLAN. Läuft das DJ-Pult, merkt sich der Zynthian die Werte und trägt sie danach ein.</div>
           <div class="reihe" style="margin-top:8px">
             <label class="klein">Nach der Nacht-Analyse</label>
             <select id="an-danach"><option value="an">anlassen</option><option value="bpm">ausschalten</option>
@@ -905,7 +909,11 @@ async function statusLaden() {
     $("#platte").classList.toggle("knapp", frei < 3e9); $("#platte i").style.width = (anteil * 100).toFixed(1) + "%";
     $("#platte-t").textContent = `${gr(frei)} frei von ${gr(p.gesamt)}`;
   }
-  const s = ST.stems, a = ST.analyse, hp = ST.hand_pause, pc = ST.stems_pc;
+  const s = ST.stems, a = ST.analyse, hp = ST.hand_pause, pc = ST.stems_pc, apc = ST.analyse_pc;
+  $("#analyse-pc").textContent = !apc ? "" : apc.aktiv ? `● ${apc.wer || "PC"} analysiert mit` + (apc.beim_pc ? ` · ${apc.beim_pc} Titel dort` : "") +
+    (apc.vorgemerkt ? ` · ${apc.vorgemerkt} warten, bis das DJ-Pult zu ist` : "") :
+    (apc.vorgemerkt ? `${apc.vorgemerkt} Ergebnisse vom PC warten, bis das DJ-Pult zu ist` : (apc.programm_da === false ? "in dieser Version nicht möglich" : ""));
+  $("#an-pc").classList.toggle("haupt", !!(ST.analyse_fehlen > 50 && !(apc && apc.aktiv)));
   $("#stems-pc").textContent = pc && pc.aktiv ? `● ${pc.wer || "PC"} rechnet mit` + (pc.beim_pc ? ` · ${pc.beim_pc} Titel dort` : "") + (pc.abgeliefert ? ` · ${pc.abgeliefert} warten aufs Zusammenbauen` : "") : "";
   const hpText = hp ? "❚❚ von dir pausiert" + (hp.bis ? " bis " + new Date(hp.bis * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "") : "";
   $("#an-pause").textContent = hp ? "▶ Weitermachen" : "❚❚ Pausieren";
@@ -937,6 +945,7 @@ function analyseText(a) {
   if (a && a.aktuell) t += ` · gerade: ${esc(a.aktuell)}`;
   else if (a && a.pause) t += ` · pausiert${a.grund ? ": " + esc(a.grund) : ""}`;
   if (a && a.unbestimmbar) t += ` · ${a.unbestimmbar} ließen sich nicht bestimmen`;
+  if (ST.analyse_pc && ST.analyse_pc.aktiv) t += ` · 🖥 ${esc(ST.analyse_pc.wer || "PC")} rechnet mit`;
   if (ST.nacht_analyse) t += " · 🌙 Nacht-Analyse an";
   return t;
 }

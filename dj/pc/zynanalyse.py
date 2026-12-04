@@ -1,0 +1,395 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Zynthian-Stems: Titel analysieren – Tempo, Beatgrid, Tonart und Lautheit fürs DJ-Pult am PC rechnen.
+
+Genau derselbe Rechenweg wie auf dem Zynthian: das Analyse-Programm ist dieselbe Quelle für Windows übersetzt
+(zs-analyse-<abdruck>.exe, kommt vom Zynthian), der ffmpeg-Befehl und die Stem-Regel stehen in mixxx_analyse.py, das
+ebenfalls vom Zynthian kommt. Nur gerechnet wird hier – mehrere Titel zugleich (Kerne − 1), während der Zynthian
+einen nach dem anderen schafft. Die Zentrale prüft jedes Ergebnis und trägt es in die DJ-Bibliothek ein.
+
+  • Liegt ein Titel schon im Musikordner am PC (gleiche Größe und gleicher Abdruck – erstes und letztes MB), wird er
+    nicht übers WLAN geladen.
+  • Geladene Titel liegen nur, solange sie gerechnet werden (Ordner analyse-arbeit), danach sind sie weg.
+  • Abbruch (Fenster zu, Strom weg): beim nächsten Start bekommt der PC dieselben Titel wieder, halb geladene Dateien
+    werden weitergeladen.
+  • Läuft neben dem Stems-Rechnen (das braucht die Grafikkarte, die Analyse die Prozessor-Kerne).
+  • Update: die Zentrale meldet ihre Version; ist sie anders, beendet sich das Programm mit Rückgabe 3 und der Starter
+    holt die neue Fassung. Das Analyse-Programm wird geholt, sobald sich das Verfahren ändert; alte Fassungen werden
+    gelöscht.
+
+Allein aufrufen (zum Ausprobieren):  python zynanalyse.py <adresse:port>"""
+import concurrent.futures
+import hashlib
+import json
+import os
+import platform
+import shutil
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+VERSION = "1"
+ORDNER = os.path.dirname(os.path.abspath(__file__))
+ARBEIT = os.environ.get("ZS_ANALYSE_ARBEIT", os.path.join(ORDNER, "analyse-arbeit"))
+ENDUNGEN = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".mp4", ".aac", ".aif", ".aiff", ".opus", ".wv", ".wma")
+STANDARD_MUSIK = os.path.join(os.path.expanduser("~"), "Music")
+INDEX_ALLE_S = 30 * 60           # Musikordner am PC so oft neu einlesen
+MELDEN_S = 30                    # so oft „ich rechne noch“ – hält die Vormerkungen am Zynthian frisch
+REST_AUFHEBEN_S = 24 * 3600      # halb geladene Dateien so lange aufheben (Weiterladen nach Abbruch)
+
+sys.path.insert(0, ORDNER)
+
+
+def _sag_standard(text=""):
+    try:
+        print(text, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
+class Fehler(Exception):
+    pass
+
+
+def kerne():
+    return max(1, (os.cpu_count() or 2) - 1)
+
+
+def ffmpeg_pfad():
+    """ffmpeg am PC: dasselbe wie für die Stems (imageio-ffmpeg in der Umgebung von Zynthian-Stems)."""
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return shutil.which("ffmpeg")
+
+
+class Analyse:
+    """Holt Titel vom Zynthian, rechnet sie parallel und liefert die Werte zurück. lauf() blockiert bis ende."""
+
+    def __init__(self, z, wer=None, musik=None, parallel=None, sag=_sag_standard, ffmpeg=None):
+        self.z = z
+        self.wer = wer or platform.node() or "PC"
+        self.musik = musik if musik is not None else STANDARD_MUSIK
+        self.parallel = parallel or kerne()
+        self.sag = sag
+        self.ffmpeg = ffmpeg
+        self.ende = threading.Event()
+        self.halt = threading.Event()             # gesetzt = keine neuen Titel annehmen (laufende werden fertig)
+        self.erneuern = False                     # der Zynthian hat eine neue Fassung dieses Programms
+        self.erreichbar = True
+        self.meldung = ""
+        self.fertig = 0
+        self.lokal = 0
+        self.gescheitert = 0
+        self.offen = None                         # wie viele Titel am Zynthian noch warten
+        self.laufend = {}                         # kennung → Name
+        self.schloss = threading.Lock()
+        self._index = {}                          # Größe → [Pfade] im Musikordner am PC
+        self._index_t = 0.0
+        self._index_laeuft = False
+        self._exe = None
+        self.ma = None
+
+    # ---- Werkzeuge
+    def _ma(self):
+        if self.ma is None:
+            import mixxx_analyse
+            self.ma = mixxx_analyse
+        return self.ma
+
+    def werkzeug(self, info):
+        """Das Analyse-Programm, das zum Verfahren des Zynthian passt – fehlt es, holen (und alte Fassungen löschen)."""
+        if os.environ.get("ZS_ANALYSE_EXE"):            # Tests: eigenes Programm (Linux-Bau oder wine-Hülle)
+            self._exe = os.environ["ZS_ANALYSE_EXE"]
+            return self._exe
+        if not info:
+            raise Fehler("Der Zynthian hat kein Analyse-Programm für Windows")
+        ziel = os.path.join(ORDNER, f"zs-analyse-{info['verfahren']}.exe" if os.name == "nt" else f"zs-analyse-{info['verfahren']}")
+        if self._exe == ziel and os.path.exists(ziel):
+            return ziel
+        if not (os.path.exists(ziel) and os.path.getsize(ziel) == info["groesse"] and _sha256(ziel) == info["sha256"]):
+            self.sag("Analyse-Programm wird vom Zynthian geholt …")
+            teil = ziel + ".teil"
+            self.z.holen("/pc/zs-analyse.exe", teil, info["groesse"])
+            if _sha256(teil) != info["sha256"]:
+                os.remove(teil)
+                raise Fehler("Das Analyse-Programm kam beschädigt an")
+            os.replace(teil, ziel)
+            if os.name != "nt":
+                os.chmod(ziel, 0o755)
+        for alt in os.listdir(ORDNER):                      # alte Fassungen weg
+            if alt.startswith("zs-analyse-") and os.path.join(ORDNER, alt) != ziel:
+                try:
+                    os.remove(os.path.join(ORDNER, alt))
+                except OSError:
+                    pass
+        self._exe = ziel
+        return ziel
+
+    # ---- Musik, die schon am PC liegt
+    def _index_bauen(self):
+        idx = {}
+        if self.musik and os.path.isdir(self.musik):
+            for wurzel, _, dateien in os.walk(self.musik):
+                for n in dateien:
+                    if n.lower().endswith(ENDUNGEN):
+                        p = os.path.join(wurzel, n)
+                        try:
+                            idx.setdefault(os.path.getsize(p), []).append(p)
+                        except OSError:
+                            pass
+        self._index, self._index_t, self._index_laeuft = idx, time.time(), False
+
+    def index_auffrischen(self, warten=False):
+        if self._index_laeuft or time.time() - self._index_t < INDEX_ALLE_S:
+            return
+        self._index_laeuft = True
+        if warten:
+            self._index_bauen()
+        else:
+            threading.Thread(target=self._index_bauen, daemon=True).start()
+
+    def lokal_finden(self, t):
+        for p in self._index.get(t.get("groesse"), []):
+            try:
+                if self._ma().abdruck(p) == t.get("abdruck"):
+                    return p
+            except OSError:
+                pass
+        return None
+
+    # ---- Laden mit Weiterladen
+    def laden(self, t):
+        os.makedirs(ARBEIT, exist_ok=True)
+        ziel = os.path.join(ARBEIT, f"{t['kennung']}-{t['sig'].replace('|', '-')}{t.get('endung', '')}")
+        if os.path.exists(ziel) and os.path.getsize(ziel) == t["groesse"]:
+            return ziel
+        teil = ziel + ".teil"
+        schon = os.path.getsize(teil) if os.path.exists(teil) else 0
+        if schon > t["groesse"]:
+            os.remove(teil)
+            schon = 0
+        kopf = self.z._kopf({"Range": f"bytes={schon}-"} if schon else None)
+        req = urllib.request.Request(self.z.basis + "/api/analyse/pc/datei?kennung=" + urllib.parse.quote(t["kennung"]), headers=kopf)
+        with self.z._auf(req, zeit=120) as r:
+            weiter = schon and getattr(r, "status", 200) == 206
+            with open(teil, "ab" if weiter else "wb") as f:
+                while not self.ende.is_set():
+                    s = r.read(1 << 20)
+                    if not s:
+                        break
+                    f.write(s)
+        if self.ende.is_set():
+            raise Fehler("abgebrochen")
+        if os.path.getsize(teil) != t["groesse"]:
+            raise Fehler("Die Datei kam unvollständig an")
+        os.replace(teil, ziel)
+        return ziel
+
+    # ---- ein Titel
+    def bearbeiten(self, t, verfahren):
+        ma = self._ma()
+        t0 = time.time()
+        geladen = None
+        try:
+            pfad = self.lokal_finden(t)
+            woher = "lag am PC"
+            if not pfad:
+                pfad = geladen = self.laden(t)
+                woher = f"geladen ({t['groesse'] / 1e6:.0f} MB)"
+            ff = self.ffmpeg or ffmpeg_pfad()
+            if not ff:
+                raise Fehler("ffmpeg fehlt")
+            erg = {}
+            if t.get("bpm") or t.get("tonart"):
+                erg = ma.rechnen_teile(self._exe, pfad, t["rate"], bool(t.get("bpm")), bool(t.get("tonart")),
+                                       t.get("b_spuren"), t.get("k_spuren"), ffmpeg=ff, nett=True)
+                if "frames" not in erg:
+                    raise Fehler("Die Analyse lieferte nichts (Datei beschädigt?)")
+            lufs = ma.lautheit_messen(pfad, ffmpeg=ff, nett=True) if t.get("lautheit") else None
+            if self.ende.is_set():
+                return
+            d = dict(erg, kennung=t["kennung"], sig=t["sig"], verfahren=verfahren, programm=VERSION, lufs=lufs, rate=t["rate"])
+            r = self.z.frage("/api/analyse/pc/ergebnis", d)
+            with self.schloss:
+                self.fertig += 1
+                self.lokal += woher == "lag am PC"
+            teile = []
+            if erg.get("bpm"):
+                teile.append(f"{erg['bpm']:.2f} BPM")
+            if erg.get("tonart"):
+                teile.append(ma.KEY_TEXT[erg["tonart"]])
+            if lufs is not None:
+                teile.append(f"{lufs:.1f} LUFS")
+            self.sag(f"✓ {t['name']} – {' · '.join(teile) or 'nicht bestimmbar'} · {woher}, {time.time() - t0:.0f} s"
+                     + (" · vorgemerkt (DJ-Pult läuft)" if r.get("vorgemerkt") else ""))
+        except Exception as f:
+            with self.schloss:
+                self.gescheitert += 1
+            self.sag(f"✕ {t['name']}: {f}")
+            try:
+                self.z.frage("/api/analyse/pc/abgeben", {"kennung": t["kennung"], "grund": str(f)[:200]})
+            except Exception:
+                pass
+        finally:
+            if geladen:
+                for p in (geladen, geladen + ".teil"):
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
+            with self.schloss:
+                self.laufend.pop(t["kennung"], None)
+
+    # ---- Hauptschleife
+    def aufraeumen(self):
+        """Reste eines abgebrochenen Laufs, die älter als ein Tag sind (jüngere werden weitergeladen bzw. gleich benutzt)."""
+        try:
+            for n in os.listdir(ARBEIT):
+                p = os.path.join(ARBEIT, n)
+                if time.time() - os.path.getmtime(p) > REST_AUFHEBEN_S:
+                    os.remove(p)
+        except OSError:
+            pass
+
+    def lauf(self, einmal=False):
+        """einmal: nur bis nichts mehr zu tun ist (für Tests). → 3 = neue Fassung holen, 0 = Ende, 1 = Zynthian weg"""
+        self.aufraeumen()
+        self.index_auffrischen(warten=einmal)
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=self.parallel)
+        gemeldet = 0.0
+        try:
+            while not self.ende.is_set():
+                with self.schloss:
+                    halten = list(self.laufend)
+                frei = 0 if (self.halt.is_set() or self.erneuern) else self.parallel - len(halten)
+                if self.erneuern and not halten:
+                    return 3
+                if frei <= 0 and time.time() - gemeldet < MELDEN_S:
+                    self.ende.wait(1)
+                    continue
+                try:
+                    r = self.z.frage("/api/analyse/pc/liste?" + urllib.parse.urlencode(
+                        {"wer": self.wer, "anzahl": frei, "halten": ",".join(halten)}))
+                    gemeldet = time.time()
+                    self.erreichbar = True
+                except Exception as f:
+                    self.erreichbar = False
+                    self.meldung = f"{f} – ich versuche es weiter"
+                    if einmal:
+                        return 1
+                    self.ende.wait(10)
+                    continue
+                self.offen = r.get("offen")
+                if r.get("version") and r["version"] != VERSION:
+                    self.erneuern = True
+                    for t in r.get("titel") or []:
+                        try:
+                            self.z.frage("/api/analyse/pc/abgeben", {"kennung": t["kennung"], "grund": "neue Fassung"})
+                        except Exception:
+                            pass
+                    continue
+                titel = r.get("titel") or []
+                if titel:
+                    try:
+                        self.werkzeug(r.get("werkzeug"))
+                    except Exception as f:
+                        self.meldung = f"Analyse-Programm: {f}"
+                        for t in titel:
+                            try:
+                                self.z.frage("/api/analyse/pc/abgeben", {"kennung": t["kennung"], "grund": str(f)[:200]})
+                            except Exception:
+                                pass
+                        self.ende.wait(60 if not einmal else 0)
+                        if einmal:
+                            return 1
+                        continue
+                    self.meldung = ""
+                    self.index_auffrischen()
+                    for t in titel:
+                        with self.schloss:
+                            self.laufend[t["kennung"]] = t["name"]
+                        pool.submit(self.bearbeiten, t, r.get("verfahren", ""))
+                    self.ende.wait(0.5)
+                    continue
+                if not halten:
+                    self.meldung = ("Pause: " + r["pause"]) if r.get("pause") else "Alle Titel sind analysiert – ich warte auf neue"
+                    if einmal:
+                        return 0
+                self.ende.wait(2 if halten else 30)
+        finally:
+            self.ende.set()
+            pool.shutdown(wait=True)
+        return 0
+
+    def stand_text(self):
+        teile = []
+        if self.laufend:
+            teile.append(f"{len(self.laufend)} laufen")
+        teile.append(f"{self.fertig} fertig" + (f" ({self.lokal} lagen am PC)" if self.lokal else ""))
+        if self.offen is not None:
+            teile.append(f"{self.offen} offen")
+        if self.gescheitert:
+            teile.append(f"{self.gescheitert} gescheitert")
+        if self.meldung and not self.laufend:
+            teile.append(self.meldung)
+        return " · ".join(teile)
+
+
+def _sha256(pfad):
+    h = hashlib.sha256()
+    with open(pfad, "rb") as f:
+        for s in iter(lambda: f.read(1 << 20), b""):
+            h.update(s)
+    return h.hexdigest()
+
+
+class _Zynthian:
+    """Kleiner Ersatz, wenn das Modul allein läuft (sonst kommt der von Zynthian-Stems)."""
+
+    def __init__(self, adresse, pin=""):
+        self.basis = "http://" + adresse.replace("http://", "").strip("/")
+        self.pin = pin
+
+    def _kopf(self, extra=None):
+        k = {"X-Zynsimple-Pin": self.pin} if self.pin else {}
+        k.update(extra or {})
+        return k
+
+    def _auf(self, req, zeit=60):
+        try:
+            return urllib.request.urlopen(req, timeout=zeit)
+        except urllib.error.HTTPError as e:
+            try:
+                grund = json.loads(e.read()).get("fehler", "")
+            except Exception:
+                grund = ""
+            raise Fehler(grund or f"Der Zynthian antwortet mit Fehler {e.code}")
+        except OSError as e:
+            raise Fehler(f"Der Zynthian ist nicht erreichbar ({getattr(e, 'reason', e)})")
+
+    def frage(self, pfad, daten=None):
+        roh = None if daten is None else json.dumps(daten).encode()
+        kopf = self._kopf({"Content-Type": "application/json"} if roh is not None else None)
+        with self._auf(urllib.request.Request(self.basis + pfad, data=roh, headers=kopf)) as r:
+            return json.loads(r.read())
+
+    def holen(self, pfad, ziel, groesse=0):
+        with self._auf(urllib.request.Request(self.basis + pfad, headers=self._kopf()), zeit=120) as r, open(ziel, "wb") as f:
+            shutil.copyfileobj(r, f, 1 << 20)
+        if groesse and os.path.getsize(ziel) != groesse:
+            raise Fehler("Die Datei kam unvollständig an")
+
+
+if __name__ == "__main__":
+    a = Analyse(_Zynthian(sys.argv[1] if len(sys.argv) > 1 else "zynthian.local:8091", os.environ.get("ZS_PIN", "")),
+                musik=os.environ.get("ZS_MUSIK", STANDARD_MUSIK))
+    try:
+        sys.exit(a.lauf(einmal=os.environ.get("ZS_EINMAL") == "1"))
+    except KeyboardInterrupt:
+        a.ende.set()
+        sys.exit(0)

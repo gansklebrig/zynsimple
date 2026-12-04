@@ -16,6 +16,8 @@ Außerdem (Fenster):
   • Eigene Musik – Dateien oder Ordner auf der Festplatte auswählen und in Stems umwandeln (auch ganz ohne Zynthian).
   • Sicherung – einmal am Tag holt es die Sicherung des Zynthian (Einstellungen, DJ-Bibliothek mit Cues, Tempo,
     Tonart, Playlists, Kisten, Tekk-Projekte …) auf den PC; die letzten 30 bleiben. Zurückspielen geht von hier aus.
+  • Titel analysieren – Tempo, Beatgrid, Tonart und Lautheit fürs DJ-Pult, mit mehreren Prozessor-Kernen zugleich und
+    genau wie auf dem Zynthian gerechnet (zynanalyse.py, kommt ebenfalls vom Zynthian). Läuft neben den Stems.
 
 Dieses Skript liegt auf dem Zynthian (Zentrale: /pc/zynstems.py). Der Starter am PC holt es bei jedem Start frisch –
 Updates kommen also von selbst mit dem Zynthian-Update. Ist der Zynthian aus, läuft die zuletzt geholte Fassung.
@@ -34,7 +36,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "4"
+VERSION = "5"
 VORAUS = 3              # so viele Titel liegen höchstens fertig geladen bereit
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 EINSTELLUNG = os.path.join(ORDNER, "einstellung.json")
@@ -58,6 +60,7 @@ _hoerer = []                 # das Fenster hängt sich hier an, um alle Meldunge
 _gpu = threading.Lock()      # die Grafikkarte trennt immer nur einen Titel – egal ob für den Zynthian oder eigene Musik
 ENDUNGEN = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".aif", ".aiff", ".opus", ".wv")
 STANDARD_ABLAGE = os.path.join(os.path.expanduser("~"), "Music", "Zynthian-Stems")
+STANDARD_MUSIK = os.path.join(os.path.expanduser("~"), "Music")      # Titel analysieren: liegt der Titel schon hier?
 
 
 def sag(text=""):
@@ -391,7 +394,21 @@ def main():
         merken(e)
     sag(f"Verbunden mit dem Zynthian ({adresse}). Dieses Fenster einfach offen lassen.")
     sag()
-    return Werk(z, wer, geraet).lauf()
+    werk = Werk(z, wer, geraet)
+    an = analyse_starten(z, wer, e.get("musik_pc"))
+    if an is not None:
+        threading.Thread(target=lambda: setattr(werk, "erneuern", an.lauf() == 3 or werk.erneuern), daemon=True).start()
+    return werk.lauf()
+
+
+def analyse_starten(z, wer, musik=None, still=False):
+    """„Titel analysieren“ (zynanalyse.py) – fehlt das Modul (alter Starter), läuft alles andere trotzdem."""
+    try:
+        import zynanalyse
+    except Exception as f:
+        sag(f"(Titel analysieren geht noch nicht: {f})")
+        return None
+    return zynanalyse.Analyse(z, wer, musik=musik or None, sag=sag)
 
 
 # =============================================================================================================
@@ -582,12 +599,14 @@ def fenster(adresse=""):
     e.setdefault("daneben", False)
     e.setdefault("an_zynthian", False)
     e.setdefault("auto_sicherung", True)
+    e.setdefault("analysieren", True)
+    e.setdefault("musik_pc", STANDARD_MUSIK)
     adresse = adresse or e.get("adresse", "")
     F = FARBEN
     root = tk.Tk()
     root.title(f"Zynthian-Stems {VERSION}")
     root.configure(bg=F["bg"])
-    root.geometry("880x900")
+    root.geometry("880x980")
     root.minsize(720, 640)
     st = ttk.Style(root)
     st.theme_use("clam")
@@ -612,7 +631,7 @@ def fenster(adresse=""):
     post = _q.Queue()                                   # alles, was Fäden dem Fenster mitteilen wollen
     _hoerer.append(lambda t: post.put(("log", t)))
     zustand = {"z": None, "werk": None, "werk_faden": None, "aufgabe": None, "stop": threading.Event(), "auswahl": [],
-               "ende": None}
+               "ende": None, "analyse": None}
     geraet, geraet_name = ("cpu", "Probe") if PROBE else geraet_waehlen()
 
     def karte(titel, unter=None):
@@ -652,6 +671,25 @@ def fenster(adresse=""):
     knopf_hol.pack(side="left")
     knopf_zur = ttk.Button(r, text="⇧ Gesicherte Stems zum Zynthian zurückspielen")
     knopf_zur.pack(side="left", padx=8)
+
+    # ---- Titel analysieren (zynanalyse.py)
+    k5 = karte("Titel analysieren (Tempo, Beatgrid, Tonart, Lautheit)",
+               "Rechnet für das DJ-Pult, was sonst der Zynthian Titel für Titel macht – hier mit mehreren Kernen zugleich, "
+               "auf genau demselben Weg. Titel, die schon im Musikordner am PC liegen, werden nicht übers WLAN geladen; "
+               "geladene werden nach dem Rechnen gleich wieder gelöscht. Läuft neben den Stems.")
+    v_analyse = tk.BooleanVar(value=e["analysieren"])
+    ttk.Checkbutton(k5, text="Titel für den Zynthian analysieren", variable=v_analyse).pack(anchor="w")
+    r = ttk.Frame(k5, style="Karte.TFrame")
+    r.pack(fill="x", pady=(6, 0))
+    ttk.Label(r, text="Musik am PC:", style="Karte.TLabel").pack(side="left")
+    musik_lbl = ttk.Label(r, text=e["musik_pc"], style="Klein.TLabel")
+    musik_lbl.pack(side="left", padx=6)
+    knopf_musik = ttk.Button(r, text="Ändern …")
+    knopf_musik.pack(side="right")
+    an_balken = ttk.Progressbar(k5, mode="determinate", maximum=100)
+    an_balken.pack(fill="x", pady=(8, 2))
+    an_lbl = ttk.Label(k5, text="startet nach dem Verbinden", style="Klein.TLabel")
+    an_lbl.pack(anchor="w")
 
     # ---- Eigene Musik
     k2 = karte("Eigene Musik in Stems umwandeln", "Dateien oder einen ganzen Ordner (mit Unterordnern) von der Festplatte "
@@ -716,7 +754,7 @@ def fenster(adresse=""):
 
     def merken_alles():
         e.update(adresse=adr_var.get().strip(), zynthian_rechnen=v_rechnen.get(), sichern=v_sichern.get(),
-                 daneben=v_daneben.get(), an_zynthian=v_anz.get(), auto_sicherung=v_auto.get())
+                 daneben=v_daneben.get(), an_zynthian=v_anz.get(), auto_sicherung=v_auto.get(), analysieren=v_analyse.get())
         try:
             merken(e)
         except OSError:
@@ -794,6 +832,39 @@ def fenster(adresse=""):
         zustand["werk"] = w
         zustand["werk_faden"] = threading.Thread(target=lauf, daemon=True)
         zustand["werk_faden"].start()
+
+    def analyse_neu(z):
+        alt = zustand["analyse"]
+        if alt is not None:
+            alt.halt.set()
+            alt.ende.set()
+        a = analyse_starten(z, platform.node() or "PC", e["musik_pc"])
+        zustand["analyse"] = a
+        if a is None:
+            an_lbl.configure(text="noch nicht möglich – Zynthian-Stems einmal neu starten")
+            return
+        if not v_analyse.get():
+            a.halt.set()
+
+        def lauf():
+            post.put(("analyse_ende", a.lauf()))
+        threading.Thread(target=lauf, daemon=True).start()
+
+    def analyse_umschalten(*_):
+        merken_alles()
+        a = zustand["analyse"]
+        if a is not None:
+            (a.halt.clear if v_analyse.get() else a.halt.set)()
+
+    def musik_aendern():
+        d = filedialog.askdirectory(title="Wo liegt deine Musik am PC?", initialdir=e["musik_pc"])
+        if d:
+            e["musik_pc"] = d
+            musik_lbl.configure(text=d)
+            merken_alles()
+            a = zustand["analyse"]
+            if a is not None:
+                a.musik, a._index_t = d, 0.0
 
     def aufgabe(name, fn):
         """Eine Arbeit im Hintergrund (Sichern, Zurückspielen, Umwandeln) – immer nur eine zugleich."""
@@ -897,6 +968,8 @@ def fenster(adresse=""):
     knopf_szur.configure(command=sicherung_zurueckspielen)
     v_auto.trace_add("write", lambda *_: merken_alles())
     knopf_auf.configure(command=ablage_oeffnen)
+    knopf_musik.configure(command=musik_aendern)
+    v_analyse.trace_add("write", analyse_umschalten)
     knopf_stop.configure(command=lambda: (zustand["stop"].set(), akt_lbl.configure(text="hält nach dem laufenden Titel an …")))
     v_rechnen.trace_add("write", rechnen_umschalten)
     for v in (v_sichern, v_daneben, v_anz):
@@ -924,6 +997,7 @@ def fenster(adresse=""):
                     z_stand.configure(text="● verbunden")
                     sag(f"Verbunden mit dem Zynthian ({adr_var.get().strip()})")
                     werk_starten(wert)
+                    analyse_neu(wert)
                 elif art == "pin":
                     pin = simpledialog.askstring("PIN", "PIN der Zentrale:", parent=root, show="•")
                     if pin:
@@ -943,7 +1017,7 @@ def fenster(adresse=""):
                         k.configure(state="normal")
                     zeige_auswahl() if zustand["auswahl"] else None
                     zeige_sicherung()
-                elif art == "werk_ende" and wert == 3:
+                elif art in ("werk_ende", "analyse_ende") and wert == 3:
                     zustand["ende"] = 3                 # neue Fassung: beenden, sobald nichts mehr läuft
         except _q.Empty:
             pass
@@ -955,6 +1029,11 @@ def fenster(adresse=""):
                 z_stand.configure(text="○ Zynthian gerade nicht erreichbar – versucht es weiter")
             else:
                 z_stand.configure(text=("● verbunden · " + (w.meldung or f"rechnet mit · {w.fertig} geliefert"))[:110])
+        an = zustand["analyse"]
+        if an is not None:
+            gesamt = an.fertig + len(an.laufend) + (an.offen or 0)
+            an_balken.configure(value=100 * an.fertig / gesamt if gesamt else 0)
+            an_lbl.configure(text=("aus – " if an.halt.is_set() and not an.laufend else "") + an.stand_text()[:140])
         laeuft = zustand["aufgabe"] is not None and zustand["aufgabe"].is_alive()
         # einmal am Tag von selbst sichern – nicht im Auftritt, nicht während gespielt wird, nicht neben anderer Arbeit
         if (v_auto.get() and not laeuft and w is not None and w.erreichbar and zustand["z"] is not None
@@ -964,7 +1043,7 @@ def fenster(adresse=""):
             sag("Tägliche Sicherung wird geholt …")
             sichern_jetzt()
             laeuft = True
-        if zustand["ende"] == 3 and not laeuft and (w is None or w.unterwegs == 0):
+        if zustand["ende"] == 3 and not laeuft and (w is None or w.unterwegs == 0) and (an is None or not an.laufend):
             sag("Es gibt eine neue Fassung dieses Programms – sie wird geholt …")
             root.after(800, lambda: (root.destroy(), os._exit(3)))
             return
@@ -975,6 +1054,8 @@ def fenster(adresse=""):
         if zustand["werk"] is not None:
             zustand["werk"].halt.set()
             zustand["werk"].ende.set()
+        if zustand["analyse"] is not None:
+            zustand["analyse"].ende.set()            # halb Geladenes bleibt liegen und wird beim nächsten Start weitergeladen
         zustand["stop"].set()
         root.destroy()
         os._exit(0)
