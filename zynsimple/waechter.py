@@ -212,8 +212,10 @@ class Waechter:
         if letzter <= self.haenger["seit"]:                 # hängt noch
             if self.haenger["neustart"]:
                 return                                      # je Hänger nur einmal entscheiden
-            if not self.haenger["snapshot"] and self.snapshot_laedt():
+            laedt = self.snapshot_laedt()
+            if laedt:
                 self.haenger["snapshot"] = True             # der Hänger gehört zu einem Snapshot-Ladevorgang
+                self.haenger["snapshot_zuletzt"] = jetzt
             grenze, auftritt = self.neustart_grenze()
             if ruhe <= self.neustart_s:
                 return
@@ -224,12 +226,16 @@ class Waechter:
                                     f"{int(self.ruhig_s)} s ruhig (Hochfahren / Stand laden) · nur protokolliert "
                                     f"(höchstens {int(SNAPSHOT_MAX_S)} s)\n")
                 return
-            if self.haenger["snapshot"] and self.snapshot_laedt() and ruhe <= SNAPSHOT_MAX_S:
+            if self.haenger["snapshot"] and laedt and ruhe <= SNAPSHOT_MAX_S:
                 if not self.haenger.get("hinweis_snapshot"):
                     self.haenger["hinweis_snapshot"] = True
                     self._schreiben(f"    → steht seit {_sek(ruhe)} s · der Zynthian lädt einen Snapshot – Schonzeit, kein Neustart "
                                     f"(höchstens {int(SNAPSHOT_MAX_S)} s)\n")
                 return
+            if self.haenger["snapshot"] and not laedt and grenze is not None:
+                # Snapshot fertig geladen, die Oberfläche hat sich aber noch nicht gemeldet: die Grenze zählt erst ab jetzt
+                if jetzt - self.haenger.get("snapshot_zuletzt", letzter) <= grenze:
+                    return
             if grenze is None or ruhe <= grenze:
                 if auftritt and not self.haenger["hinweis"]:
                     self.haenger["hinweis"] = True
