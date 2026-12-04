@@ -73,6 +73,14 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 9.4 – DJ-Bibliothek reparieren, Stems in Ordnern, mehr Sicherheit
+
+- **Kaputte DJ-Bibliothek:** Die Selbstheilung repariert sie jetzt auch ohne Zusatzwerkzeug (Indizes neu aufbauen oder alles Lesbare Zeile für Zeile retten). Geht das beim Start nicht, in der Zentrale unter 🩺 Alles prüfen oder 🛟 Notfall „🔧 Bibliothek reparieren“ tippen (DJ-Pult vorher beenden). Die kaputte Fassung bleibt als Kopie liegen.
+- Vor jedem Start des DJ-Pults wird die Bibliothek geprüft. Fehlt sie oder ist sie plötzlich viel kleiner, gibt es eine deutliche Meldung. **„♻ Alte Bibliothek retten und übernehmen“** holt Titel, Sterne, BPM, Tonart, Hotcues, Kisten und Playlists aus der alten Fassung zurück, ohne Neueres zu überschreiben.
+- Die Zentrale sichert die Bibliothek jetzt täglich einzeln auf der Karte (nur eine heile, die letzten 3). Eine beschädigte kommt in keine Sicherung mehr.
+- **Stems in Ordnern:** Stems liegen jetzt im selben Ordner wie ihr Song: `Stems/Künstler/Album/03 Titel.stem.mp4`, am PC genauso unter `Vom Zynthian/Künstler/Album/`. Ältere, flach abgelegte Stems sortiert Zentrale → Stems → „⇅ Stems nach Ordnern sortieren“ (Playlists und Kisten bleiben; läuft das DJ-Pult, beim nächsten Start). Das PC-Programm sortiert seine Sicherung beim Start von selbst. Stems ohne passenden Song kommen nach `Stems/_unsortiert`.
+- **Sicherheit:** Das Terminal geht nur mit gesetzter PIN der Zentrale. Die Zentrale erkennt das Heimnetz strenger, und die Sperre gegen Passwort-Raten von unterwegs lässt sich nicht mehr mit erfundenen Adressen umgehen. Das Terminal-Protokoll schwärzt auch WLAN-Passwörter und Zugangs-Schlüssel. „Automatisches Hochladen ausschalten“ braucht jetzt zweimal Tippen statt eines Rückfrage-Fensters.
+
 ## Neu in Version 9.3 – Analyse am PC und Dauertest vertragen sich
 
 - Läuft ein Dauertest, schreibt die Analyse am PC nichts in die DJ-Bibliothek, sondern merkt die Ergebnisse vor und trägt sie danach ein.
