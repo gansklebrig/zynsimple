@@ -152,6 +152,13 @@ tok = ck.split(";")[0].split("=", 1)[1] if "=" in ck else ""
 pruef("Anmeldung setzt sicheres Cookie (HttpOnly, Secure, SameSite=Strict)",
       st == 200 and tok and "HttpOnly" in ck and "Secure" in ck and "SameSite=Strict" in ck)
 pruef("Anmeldung mit der Adresse aus X-Forwarded-For protokolliert", "5.6.7.8" in open(os.environ["ZS_FERN_LOG"]).read())
+# Erfundene Adressen vorn in X-Forwarded-For zählen nicht – sonst ließe sich die Sperre je Adresse umgehen
+_h = z.AussenHandler.__new__(z.AussenHandler)
+_h.client_address = ("127.0.0.1", 1)
+_h.headers = {"X-Forwarded-For": "1.2.3.4, 9.9.9.9"}
+pruef("Adresse = letzter Eintrag von X-Forwarded-For (den setzt Tailscale)", _h.ip() == "9.9.9.9", _h.ip())
+_h.headers = {}
+pruef("ohne X-Forwarded-For: Adresse der Verbindung", _h.ip() == "127.0.0.1")
 st, j, *_ = anfrage("GET", "/fern/ich", cookie=tok)
 pruef("/fern/ich kennt die Anmeldung", j.get("aussen") is True and j.get("email") == "gans@example.org")
 st, j, *_ = anfrage("GET", "/api/fern", cookie=tok)

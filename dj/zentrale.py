@@ -3031,7 +3031,9 @@ class AussenHandler(Handler):
         super().end_headers()
 
     def ip(self):
-        f = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        # Die LETZTE Adresse hat Tailscale selbst eingetragen; alles davor kann der Absender frei erfinden (sonst ließe
+        # sich die Sperre „5 Fehlversuche je Adresse“ mit wechselnden erfundenen Adressen umgehen).
+        f = (self.headers.get("X-Forwarded-For") or "").split(",")[-1].strip()
         return f[:64] or self.client_address[0]
 
     def token(self):
