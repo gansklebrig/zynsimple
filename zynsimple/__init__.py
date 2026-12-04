@@ -41,6 +41,7 @@ DEFAULTS = {
     "led_colors": {},
     "autosave": True,
     "haenger_neustart": True,
+    "haenger_auftritt_s": 90,
     "autosave_seconds": 20,
     "handpan_inputs": [1],
     "update_check": True,
@@ -315,7 +316,11 @@ def _waechter(zyngui, settings):
         from zyngui import zynthian_gui_config
         top = zynthian_gui_config.top
         from . import waechter, hintergrund
-        waechter.starten(top, settings=settings)
+        sm = getattr(zyngui, "state_manager", None)
+
+        def beschaeftigt():                       # lädt der Zynthian gerade einen Snapshot? (nur lesen, im Wächter-Faden)
+            return bool(sm is not None and sm.is_busy())
+        waechter.starten(top, settings=settings, beschaeftigt=beschaeftigt if sm is not None and hasattr(sm, "is_busy") else None)
     except Exception as e:
         log.warning(f"ZynSimple: Hänger-Wächter: {e}")
         return

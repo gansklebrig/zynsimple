@@ -21,6 +21,8 @@ SPEC = [
     ("autosave", "Automatisch speichern", "bool", None, "alles bleibt nach dem Ausschalten erhalten"),
     ("haenger_neustart", "Hängt das Bild: neu starten", "bool", None,
      "steht die Oberfläche über 20 s, startet sie von selbst neu (höchstens 3× in 30 min) · Bericht in haenger.log"),
+    ("haenger_auftritt_s", "Hänger im Auftritt: neu starten nach", "choice", [(60, "1 min"), (90, "1½ min"), (180, "3 min"), (0, "nie")],
+     "im Auftritts-Modus erst so spät neu starten (der Neustart stoppt auch die Klangerzeuger) · vorher nur protokollieren"),
     ("strip_min_width", "Kanalbreite", "choice", [(110, "schmal"), (130, "normal"), (165, "breit")],
      "breiter = leichter zu treffen, weniger Kanäle pro Seite"),
     ("xy_spring", "XY-Feld federt zurück", "bool", None, "nach dem Loslassen zurück zum Startpunkt"),

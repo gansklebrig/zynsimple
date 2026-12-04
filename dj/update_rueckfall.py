@@ -270,8 +270,11 @@ def zentrale_antwortet():
 
 
 def haenger_neustarts(seit):
+    """Neustarts durch den Hänger-Wächter seit … – ohne die, deren Hänger beim Snapshot-Laden passierte („snapshot“: true):
+    langes Laden eines großen Snapshots ist kein Zeichen einer kaputten neuen Version."""
     d = _lesen(HAENGER_NEUSTART, [])
-    return sum(1 for e in d if isinstance(e, dict) and float(e.get("t", 0)) >= seit) if isinstance(d, list) else 0
+    return sum(1 for e in d if isinstance(e, dict) and float(e.get("t", 0)) >= seit and not e.get("snapshot")) \
+        if isinstance(d, list) else 0
 
 
 # ---------------------------------------------------------------------------------------------------------

@@ -17,12 +17,22 @@ Ton setzt dabei einige Sekunden aus. Darum nur bei echten, langen Hängern, und 
 noch protokollieren). Jeder Neustart steht mit Zeit und Grund in haenger.log und haenger-neustart.json; nach dem
 Neustart zeigt das Mischpult kurz, was passiert ist. Abschaltbar: Einstellung „haenger_neustart“.
 
+Auftrittssicher:
+  • Im Auftritts-Modus (Datei auftritt-modus) erst nach AUFTRITT_S = 90 s Hänger neu starten (Einstellung
+    „haenger_auftritt_s“: 60/90/180 s oder nie) – vorher nur protokollieren. Ein Neustart der Oberfläche stoppt auch die
+    Klangerzeuger; ein kurzer Hänger mit weiterlaufendem Ton ist auf der Bühne das kleinere Übel.
+  • Scharf (für Neustarts) erst, wenn die Oberfläche nach dem Start RUHIG_S = 60 s ohne Hänger lief – beim Hochfahren
+    lädt der Zynthian den letzten Stand, das hält den Tk-Faden lange fest.
+  • Lädt der Zynthian gerade einen Snapshot (Stapel des Tk-Fadens steht in …snapshot…/state_manager, oder sm.is_busy()),
+    gilt Schonzeit: kein Neustart, solange er lädt – erst nach SNAPSHOT_MAX_S = 5 min. Ein solcher Neustart steht mit
+    „snapshot“: true in haenger-neustart.json und zählt beim Update-Rückfall (dj/update_rueckfall.py) nicht mit.
+
 Herzschlag nach außen: solange die Oberfläche flüssig läuft, schreibt der Wächter-Faden alle HERZ_NACH_AUSSEN_S
 Sekunden „Zeit PID Version“ nach /run/zynsimple-herzschlag (Arbeitsspeicher, nicht die Karte). Daran sieht der
 Update-Rückfall (dj/update_rueckfall.py, läuft in der Wache), dass eine neue Version wirklich hochgekommen ist.
 
 Umstellbar (für Tests): ZS_DATEN (Datenordner), ZS_HAENGER_LOG (die Datei selbst), ZS_HAENGER_NEUSTART_S,
-ZS_HERZSCHLAG (Herzschlag-Datei).
+ZS_HERZSCHLAG (Herzschlag-Datei), ZS_AUFTRITT (Auftritts-Datei), ZS_HAENGER_RUHIG_S, ZS_HAENGER_AUFTRITT_S.
 """
 import json
 import logging
@@ -46,6 +56,13 @@ NEUSTART_S = float(os.environ.get("ZS_HAENGER_NEUSTART_S", "20"))   # so lange H
 NEUSTART_JSON = os.path.join(os.path.dirname(DATEI) or ".", "haenger-neustart.json")
 NEUSTART_MAX, NEUSTART_FENSTER_S = 3, 30 * 60                       # Schutz vor einer Neustart-Schleife
 HERZ_DATEI = os.environ.get("ZS_HERZSCHLAG", "/run/zynsimple-herzschlag")
+AUFTRITT_DATEI = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus")
+AUFTRITT_S = float(os.environ.get("ZS_HAENGER_AUFTRITT_S", "90"))   # Vorgabe für „haenger_auftritt_s“
+RUHIG_S = float(os.environ.get("ZS_HAENGER_RUHIG_S", "60"))         # erst scharf, wenn die Oberfläche so lange ruhig lief
+SNAPSHOT_MAX_S = 300.0                                              # Schonzeit beim Snapshot-Laden höchstens so lange
+# Woran man im Stapel des Tk-Fadens erkennt, dass der Zynthian gerade einen Snapshot / Zustand lädt: eine Funktion mit
+# „snapshot“ im Namen, oder im state_manager eine dieser Funktionen
+STATE_MANAGER_FUNKTIONEN = ("load", "restore", "set_state")
 HERZ_NACH_AUSSEN_S = 10.0
 
 _laufend = {"w": None}
@@ -61,8 +78,14 @@ def _sek(s):
 
 class Waechter:
     def __init__(self, top, datei=None, grenze=GRENZE_S, takt=TAKT_S, name="Mischpult", settings=None,
-                 neustart_s=None, neustart_json=None):
+                 neustart_s=None, neustart_json=None, ruhig_s=None, beschaeftigt=None, auftritt=None):
         self.top = top
+        self.ruhig_s = RUHIG_S if ruhig_s is None else float(ruhig_s)
+        self.beschaeftigt = beschaeftigt          # z. B. lambda: zyngui.state_manager.is_busy() – im Wächter-Faden gefragt
+        self.auftritt = auftritt or (lambda: os.path.exists(AUFTRITT_DATEI))
+        self.erster_schlag = None                 # monotonic des ersten Herzschlags
+        self.ruhig_ab = None                      # seit wann die Oberfläche ohne Hänger läuft (bis zum ersten Mal scharf)
+        self.neustart_scharf = False              # erst nach RUHIG_S ruhigem Lauf
         self.datei = datei or DATEI
         self.settings = settings if settings is not None else {}
         self.neustart_s = NEUSTART_S if neustart_s is None else float(neustart_s)
@@ -92,6 +115,8 @@ class Waechter:
         self.letzter = time.monotonic()
         self.tk_faden = threading.get_ident()
         self.scharf = True
+        if self.ruhig_ab is None:
+            self.ruhig_ab = self.letzter
         try:
             from . import hintergrund
             hintergrund.abholen()
@@ -134,26 +159,93 @@ class Waechter:
         except Exception as e:
             log.debug(f"ZynSimple: Herzschlag-Datei: {e}")
 
+    def im_auftritt(self):
+        try:
+            return bool(self.auftritt())
+        except Exception:
+            return False
+
+    def neustart_grenze(self):
+        """→ (Sekunden, Auftritt?) – ab wann ein Hänger die Oberfläche neu startet (None = nie)"""
+        if self.im_auftritt():
+            try:
+                a = float(self.settings.get("haenger_auftritt_s", AUFTRITT_S))
+            except (TypeError, ValueError):
+                a = AUFTRITT_S
+            return (max(a, self.neustart_s) if a > 0 else None), True
+        return self.neustart_s, False
+
+    def snapshot_laedt(self):
+        """Lädt der Zynthian gerade einen Snapshot / Zustand? (Stapel des Tk-Fadens oder state_manager.is_busy())"""
+        try:
+            if self.beschaeftigt is not None and self.beschaeftigt():
+                return True
+        except Exception:
+            pass
+        try:
+            fr = sys._current_frames().get(self.tk_faden)
+            while fr is not None:
+                name = fr.f_code.co_name.lower()
+                datei = os.path.basename(fr.f_code.co_filename).lower()
+                if "snapshot" in name or ("state_manager" in datei and name.startswith(STATE_MANAGER_FUNKTIONEN)):
+                    return True
+                fr = fr.f_back
+        except Exception:
+            pass
+        return False
+
     def _pruefen(self):
         if not self.scharf:
             return
         letzter = self.letzter
-        ruhe = time.monotonic() - letzter
+        jetzt = time.monotonic()
+        ruhe = jetzt - letzter
         if self.haenger is None:
+            if not self.neustart_scharf and self.ruhig_ab is not None and jetzt - self.ruhig_ab >= self.ruhig_s:
+                self.neustart_scharf = True                 # ab jetzt dürfen lange Hänger neu starten
             if ruhe > self.grenze:
-                self.haenger = {"seit": letzter, "wand": time.time() - ruhe, "neustart": False}
+                self.haenger = {"seit": letzter, "wand": time.time() - ruhe, "neustart": False, "hinweis": False,
+                                "snapshot": self.snapshot_laedt(), "scharf": self.neustart_scharf}
                 self.anzahl += 1
                 self._melden(ruhe)
             return
         if letzter <= self.haenger["seit"]:                 # hängt noch
-            if ruhe > self.neustart_s and not self.haenger["neustart"]:
-                self.haenger["neustart"] = True             # je Hänger nur einmal entscheiden
-                self._neustart_pruefen(ruhe)
+            if self.haenger["neustart"]:
+                return                                      # je Hänger nur einmal entscheiden
+            if not self.haenger["snapshot"] and self.snapshot_laedt():
+                self.haenger["snapshot"] = True             # der Hänger gehört zu einem Snapshot-Ladevorgang
+            grenze, auftritt = self.neustart_grenze()
+            if ruhe <= self.neustart_s:
+                return
+            if not self.haenger["scharf"] and ruhe <= SNAPSHOT_MAX_S:
+                if not self.haenger.get("hinweis_start"):
+                    self.haenger["hinweis_start"] = True
+                    self._schreiben(f"    → steht seit {_sek(ruhe)} s · noch kein Neustart: die Oberfläche lief seit dem Start noch keine "
+                                    f"{int(self.ruhig_s)} s ruhig (Hochfahren / Stand laden) · nur protokolliert "
+                                    f"(höchstens {int(SNAPSHOT_MAX_S)} s)\n")
+                return
+            if self.haenger["snapshot"] and self.snapshot_laedt() and ruhe <= SNAPSHOT_MAX_S:
+                if not self.haenger.get("hinweis_snapshot"):
+                    self.haenger["hinweis_snapshot"] = True
+                    self._schreiben(f"    → steht seit {_sek(ruhe)} s · der Zynthian lädt einen Snapshot – Schonzeit, kein Neustart "
+                                    f"(höchstens {int(SNAPSHOT_MAX_S)} s)\n")
+                return
+            if grenze is None or ruhe <= grenze:
+                if auftritt and not self.haenger["hinweis"]:
+                    self.haenger["hinweis"] = True
+                    self._schreiben(f"    → steht seit {_sek(ruhe)} s · Auftritts-Modus: "
+                                    + ("kein Neustart (Einstellung „nie“)" if grenze is None else
+                                       f"Neustart erst nach {int(grenze)} s (der Ton läuft weiter)") + " · nur protokolliert\n")
+                return
+            self.haenger["neustart"] = True
+            self._neustart_pruefen(ruhe)
         elif letzter > self.haenger["seit"]:          # der Herzschlag ist wieder da
             dauer = max(0.0, letzter - self.haenger["seit"] - self.takt)
             self._schreiben(f"    → vorbei nach {_sek(dauer)} s (wieder bedienbar ab {_zeit(time.time())[11:]})\n\n")
             log.warning(f"ZynSimple: {self.name} hing {_sek(dauer)} s")
             self.haenger = None
+            if not self.neustart_scharf:
+                self.ruhig_ab = letzter                     # noch nicht scharf: die ruhigen 60 s beginnen von vorn
 
     def stapel(self):
         """(Text, wo) – Stapel des Tk-Fadens und aller anderen Fäden."""
@@ -203,8 +295,10 @@ class Waechter:
             _, wo = self.stapel()
         except Exception:
             wo = "?"
-        eintrag = {"t": int(jetzt), "zeit": _zeit(jetzt), "dauer": round(ruhe, 1), "grund": f"Oberfläche stand in {wo}",
-                   "gezeigt": False}
+        snap = bool(self.haenger and self.haenger.get("snapshot"))
+        eintrag = {"t": int(jetzt), "zeit": _zeit(jetzt), "dauer": round(ruhe, 1), "grund": f"Oberfläche stand in {wo}"
+                   + (" (beim Snapshot-Laden)" if snap else ""), "gezeigt": False, "snapshot": snap,
+                   "auftritt": self.im_auftritt()}
         try:
             tmp = self.neustart_json + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:

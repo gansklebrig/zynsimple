@@ -119,7 +119,7 @@ w.stoppen()
 log_b = os.path.join(TMP, "b", "haenger.log")
 js_b = os.path.join(TMP, "b", "haenger-neustart.json")
 einst = {"haenger_neustart": True}
-w2 = tk.im_tk(lambda: waechter.Waechter(tk, datei=log_b, settings=einst, grenze=0.4, takt=0.1).starten())
+w2 = tk.im_tk(lambda: waechter.Waechter(tk, datei=log_b, settings=einst, grenze=0.4, takt=0.1, ruhig_s=0.3).starten())
 pruef("Neustart-Grenze aus der Umgebungsvariable (ZS_HAENGER_NEUSTART_S)", w2.neustart_s == 1.0, w2.neustart_s)
 neustarts = []
 w2.neustart_ausfuehren = lambda: neustarts.append(time.time())        # Neustart-Befehl gemockt
@@ -166,6 +166,107 @@ time.sleep(2.4)
 pruef("Einstellung „haenger_neustart“ aus: kein Neustart, nur Eintrag",
       len(neustarts) == 4 and "Neustart ist ausgeschaltet" in open(log_b, encoding="utf-8").read())
 w2.stoppen()
+
+# ---------------------------------------------------------------------------------------------------------------
+# (a3) Auftritt: erst nach der Auftritts-Grenze neu starten; erst scharf nach ruhigem Lauf; Snapshot-Laden = Schonzeit;
+#      Neustarts beim Snapshot-Laden zählen beim Update-Rückfall nicht
+# ---------------------------------------------------------------------------------------------------------------
+pruef("Vorgaben: Auftritt 90 s, außerhalb 20 s, scharf nach 60 s ruhig",
+      waechter.AUFTRITT_S == 90 and waechter.RUHIG_S == 60 and float(os.environ.get("ZS_HAENGER_NEUSTART_S")) == 1.0)
+_w0 = waechter.Waechter(tk, datei=os.path.join(TMP, "g", "haenger.log"), settings={}, neustart_s=20, auftritt=lambda: True)
+pruef("Grenze: im Auftritt 90 s, außerhalb 20 s, „nie“ = kein Neustart",
+      _w0.neustart_grenze() == (90.0, True)
+      and waechter.Waechter(tk, settings={}, neustart_s=20, auftritt=lambda: False).neustart_grenze() == (20.0, False)
+      and waechter.Waechter(tk, settings={"haenger_auftritt_s": 0}, neustart_s=20, auftritt=lambda: True).neustart_grenze() == (None, True))
+
+
+def neuer_waechter(name, **kw):
+    ns = []
+    ww = tk.im_tk(lambda: waechter.Waechter(tk, datei=os.path.join(TMP, name, "haenger.log"), grenze=0.4, takt=0.1, **kw).starten())
+    ww.neustart_ausfuehren = lambda: ns.append(time.time())
+    return ww, ns, os.path.join(TMP, name, "haenger.log"), os.path.join(TMP, name, "haenger-neustart.json")
+
+
+def haengen(sek):
+    def tu():
+        time.sleep(sek)
+    return tu
+
+
+auftritt = {"an": True}
+w4, ns4, log4, js4 = neuer_waechter("auftritt", settings={"haenger_neustart": True, "haenger_auftritt_s": 3}, ruhig_s=0.3,
+                                    auftritt=lambda: auftritt["an"])
+time.sleep(0.8)
+tk.after(0, haengen(2.2))                     # über 1 s (normale Grenze), unter 3 s (Auftritt)
+time.sleep(3.0)
+pruef("Auftritt: Hänger über der normalen Grenze → KEIN Neustart, nur protokolliert", not ns4 and
+      "Auftritts-Modus: Neustart erst nach 3 s" in open(log4, encoding="utf-8").read(), ns4)
+tk.after(0, haengen(4.0))
+time.sleep(4.8)
+pruef("Auftritt: Hänger über der Auftritts-Grenze → Neustart", len(ns4) == 1, ns4)
+e4 = json.load(open(js4, encoding="utf-8"))
+pruef("haenger-neustart.json: Auftritt vermerkt, kein Snapshot", e4[-1].get("auftritt") is True and e4[-1].get("snapshot") is False, e4)
+auftritt["an"] = False
+tk.after(0, haengen(1.6))
+time.sleep(2.4)
+pruef("außerhalb Auftritt: wieder nach der normalen Grenze", len(ns4) == 2, ns4)
+w4.stoppen()
+
+# erst scharf, wenn die Oberfläche ruhig lief
+w5, ns5, log5, js5 = neuer_waechter("start", settings={"haenger_neustart": True}, ruhig_s=4, auftritt=lambda: False)
+time.sleep(0.5)
+tk.after(0, haengen(1.8))                     # gleich nach dem Start (Hochfahren, Stand laden)
+time.sleep(2.6)
+pruef("gleich nach dem Start: langer Hänger → kein Neustart, nur protokolliert", not ns5 and not w5.neustart_scharf
+      and "noch keine 4 s ruhig" in open(log5, encoding="utf-8").read(), ns5)
+time.sleep(4.5)
+pruef("nach ruhigem Lauf: scharf", w5.neustart_scharf)
+tk.after(0, haengen(1.6))
+time.sleep(2.4)
+pruef("danach: langer Hänger → Neustart", len(ns5) == 1, ns5)
+w5.stoppen()
+
+# Snapshot laden: Schonzeit (Stapel des Tk-Fadens oder sm.is_busy())
+w6, ns6, log6, js6 = neuer_waechter("snapshot", settings={"haenger_neustart": True}, ruhig_s=0.3, auftritt=lambda: False)
+time.sleep(0.8)
+
+
+def load_snapshot():                          # so heißt es im zynthian_state_manager
+    time.sleep(2.0)
+
+
+tk.after(0, load_snapshot)
+time.sleep(2.8)
+pruef("Snapshot laden (im Stapel erkannt): kein Neustart, Schonzeit protokolliert", not ns6
+      and "lädt einen Snapshot – Schonzeit" in open(log6, encoding="utf-8").read(), ns6)
+busy = {"an": True}
+w6.beschaeftigt = lambda: busy["an"]
+tk.after(0, haengen(2.0))
+time.sleep(2.8)
+pruef("state_manager.is_busy(): ebenfalls Schonzeit", not ns6, ns6)
+w6.beschaeftigt = None
+_max = waechter.SNAPSHOT_MAX_S
+waechter.SNAPSHOT_MAX_S = 1.5                 # Schonzeit ist begrenzt
+tk.after(0, load_snapshot)
+time.sleep(2.8)
+waechter.SNAPSHOT_MAX_S = _max
+e6 = json.load(open(js6, encoding="utf-8")) if os.path.exists(js6) else []
+pruef("Schonzeit vorbei, hängt weiter → Neustart, vermerkt „snapshot“", len(ns6) == 1 and e6 and e6[-1]["snapshot"] is True
+      and "Snapshot-Laden" in e6[-1]["grund"], e6)
+w6.stoppen()
+
+# Update-Rückfall zählt Wächter-Neustarts beim Snapshot-Laden nicht
+sys.path.insert(0, os.path.join(REPO, "dj"))
+import update_rueckfall  # noqa: E402
+_hn = update_rueckfall.HAENGER_NEUSTART
+update_rueckfall.HAENGER_NEUSTART = os.path.join(TMP, "rf-neustarts.json")
+jetzt = time.time()
+json.dump([{"t": jetzt - 10, "snapshot": True}, {"t": jetzt - 5, "snapshot": False}, {"t": jetzt - 3},
+           {"t": jetzt - 999, "snapshot": False}], open(update_rueckfall.HAENGER_NEUSTART, "w"))
+pruef("Update-Rückfall: zählt nur Neustarts, die nicht beim Snapshot-Laden passierten", update_rueckfall.haenger_neustarts(jetzt - 60) == 2,
+      update_rueckfall.haenger_neustarts(jetzt - 60))
+update_rueckfall.HAENGER_NEUSTART = _hn
+
 # Meldung nach dem Neustart: einmal, dann nicht mehr
 json.dump([{"t": int(time.time()) - 5, "dauer": 25.2, "grund": "x", "gezeigt": False}], open(js_b, "w", encoding="utf-8"))
 m1 = waechter.neustart_meldung(js_b)
