@@ -149,6 +149,34 @@
   }
 input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
 
+  /* 🛟 Notfall */
+  nav button.nf-nav { color: rgb(255,144,0); font-weight: 700; }
+  nav button.nf-nav.an { color: rgb(255,144,0); border-color: rgb(255,144,0); }
+  nav button.nf-nav.nf-laeuft { background: rgb(255,144,0) !important; color: #1a0f04 !important; }
+  .nf-gruppen { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; margin-top: 14px; }
+  .nf-k { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .nf-k:last-child { border-bottom: none; }
+  .nf-k button { width: 100%; text-align: left; padding: 12px 14px; font-size: 15px; font-weight: 700; }
+  .nf-k button.frage { background: rgb(255,144,0); border-color: rgb(255,144,0); color: #1a0f04; }
+  .nf-k .klein { margin-top: 4px; }
+  #nf-ausgabe { border-width: 2px; }
+  #nf-ausgabe.ok { border-color: var(--gruen); } #nf-ausgabe.fehler { border-color: var(--rot); } #nf-ausgabe.laeuft { border-color: rgb(255,144,0); }
+  #nf-status { font-size: 16px; font-weight: 800; }
+  #nf-status.ok { color: var(--gruen); } #nf-status.fehler { color: var(--rot); } #nf-status.laeuft { color: rgb(255,144,0); }
+  .nf-pre { white-space: pre-wrap; word-break: break-word; font: 12px/1.4 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+    min-height: 120px; max-height: 55vh; overflow: auto; margin: 8px 0 0; background: #0f0c0a; color: #f3e9d8; }
+  .nf-zeile { margin-top: 8px; flex-wrap: nowrap; }
+  .nf-zeile input { flex: 1; min-width: 0; font: 15px ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
+  #nf-cwd { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--gold2); }
+  .nf-regeln { margin: 10px 0 0; padding-left: 18px; }
+  @media (max-width: 760px) {
+    .nf-gruppen { grid-template-columns: 1fr; }
+    .nf-k button { padding: 15px 14px; font-size: 16px; }
+    .nf-zeile { flex-wrap: wrap; } .nf-zeile input { flex-basis: 100%; font-size: 16px; padding: 11px 10px; }
+    .nf-zeile button, .nf-zeile select { flex: 1; padding: 11px 10px; }
+    .nf-pre { max-height: 45vh; }
+  }
+
   /* Alles prüfen (Ampel) */
   .ampel { display: inline-block; width: 14px; height: 14px; border-radius: 50%; flex: none; margin-top: 3px; background: #5e554c; }
   .ampel.rot { background: rgb(229, 72, 77); box-shadow: 0 0 8px rgba(229, 72, 77, .55); }
@@ -181,6 +209,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <div class="unter" id="kopf">verbinde …</div>
     <button id="auftritt-knopf" title="Auftritts-Modus fürs ganze Gerät: keine Updates, nichts im Hintergrund">🎤 Auftritt</button>
     <button data-s="uebersicht" class="an">⌂ Übersicht</button>
+    <button data-s="notfall" class="nf-nav" title="Feste Rettungs-Abläufe (neu installieren, neu starten, aufräumen) und Terminal">🛟 Notfall</button>
     <button data-s="musik">♪ Musik</button>
     <button data-s="bandcamp">◈ Bandcamp</button>
     <button data-s="hochladen">⇪ Hochladen</button>
@@ -585,6 +614,47 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
       </div>
     </section>
 
+    <!-- 🛟 NOTFALL -->
+    <section class="seite" id="s-notfall">
+      <h1>🛟 Notfall</h1>
+      <p class="klein" style="margin-top:-6px">Feste Rettungs-Abläufe – nichts muss eingetippt werden. Einmal tippen, dann
+        <b>nochmal tippen</b> = los. Die Ausgabe erscheint hier live; die Abläufe laufen auch weiter, wenn das Mischpult
+        oder diese Zentrale dabei neu startet.</p>
+      <div class="karte" id="nf-ausgabe">
+        <div class="reihe"><span id="nf-status">Noch kein Ablauf gestartet</span><span style="flex:1"></span>
+          <button id="nf-kopieren" title="Ausgabe kopieren">📋 Kopieren</button></div>
+        <pre id="nf-aus" class="nf-pre"></pre>
+      </div>
+      <div class="nf-gruppen" id="nf-gruppen"></div>
+      <div class="karte" id="nf-term-karte" style="margin-top:14px">
+        <h2>⌨ Terminal</h2>
+        <p class="klein" id="nf-term-sperre"></p>
+        <div id="nf-term" hidden>
+          <pre id="nf-term-aus" class="nf-pre"></pre>
+          <div class="klein" style="margin-top:6px">Ordner: <span id="nf-cwd">/</span> · <span id="nf-rest"></span></div>
+          <div class="reihe nf-zeile">
+            <input id="nf-befehl" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"
+              placeholder="Befehl – Enter = ausführen, ↑↓ = Verlauf">
+            <select id="nf-zeit" title="Zeitgrenze"><option value="30">30 s</option><option value="120" selected>2 min</option><option value="600">10 min</option></select>
+            <button class="haupt" id="nf-los">▶ Ausführen</button>
+            <button class="gefahr" id="nf-stopp" disabled>■ Abbrechen</button>
+            <button id="nf-zu">Schließen</button>
+          </div>
+        </div>
+        <div class="reihe" style="margin-top:8px"><button id="nf-oeffnen">⌨ Terminal öffnen</button></div>
+        <ul class="klein nf-regeln">
+          <li>Läuft als root – jeder Befehl wirkt sofort. Eingaben während des Befehls gibt es nicht (Abfragen mit <code>-y</code> beantworten).</li>
+          <li>Nur im Heimnetz und nur mit der PIN der Zentrale. Jeder Befehl hat eine Zeitgrenze und lässt sich abbrechen.</li>
+          <li>Nach 15 Minuten ohne Eingabe schließt die Sitzung. Jede Sitzung und jeder Befehl stehen im Terminal-Protokoll (ohne Passwörter).</li>
+        </ul>
+        <div id="nf-heim">
+          <label class="reihe" style="margin-top:10px"><input type="checkbox" id="nf-unterwegs">
+            <span>Terminal auch von unterwegs (Fernzugriff) – dann nur angemeldet und mit frisch bestätigtem Passwort</span></label>
+          <details style="margin-top:10px"><summary class="klein">Terminal-Protokoll</summary><pre id="nf-tlog" class="nf-pre" style="min-height:0"></pre></details>
+        </div>
+      </div>
+    </section>
+
     <!-- ALLES PRÜFEN -->
     <section class="seite" id="s-pruefen">
       <h1>🩺 Alles prüfen</h1>
@@ -867,6 +937,7 @@ function geh(s) {
   if (s === "bandcamp") bcLaden(true);
   if (s === "wlan") wlanLaden(false);
   if (s === "fern") fernLaden();
+  if (s === "notfall") notfallLaden();
   $("#auswahl").classList.toggle("da", s === "musik" && WAHL.size > 0);
 }
 $$("nav button").forEach(b => b.onclick = () => geh(b.dataset.s));
@@ -2084,6 +2155,137 @@ $("#fe-alle-ab").onclick = async e => {
   if (!b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = "Wirklich alle?"; setTimeout(() => { b.classList.remove("frage"); b.textContent = "Alle abmelden"; }, 4000); return; }
   await tu("/api/fern", { was: "alle_abmelden" }); fernLaden();
 };
+// ---- 🛟 Notfall: feste Abläufe (POST /api/notfall/los) mit Live-Ausgabe, dazu das Terminal
+let NF = null, NF_AB = 0, NF_KENNUNG = "", NF_TAKT = null;
+const NF_STATUS = { laeuft: ["⏳", "läuft …"], ok: ["✓", "fertig"], fehler: ["✗", "Fehler"], unterbrochen: ["⚠", "unterbrochen (Neustart?)"] };
+async function notfallLaden() {
+  let d; try { d = await api("/api/notfall"); } catch (e) { toast(e.message, true); return; }
+  NF = d;
+  const gruppen = d.gruppen.map(g => {
+    const k = d.knoepfe.filter(x => x.gruppe === g).map(x => `<div class="nf-k"><button data-nf="${esc(x.id)}" data-text="${esc(x.titel)}">${esc(x.titel)}</button>
+      <div class="klein">${esc(x.text)}</div></div>`).join("");
+    const pruefen = g === "Aufräumen & prüfen" ? `<div class="nf-k"><button data-geh="pruefen">🩺 Alles prüfen</button><div class="klein">Ampel für das ganze Gerät – ändert nichts.</div></div>` : "";
+    return `<div class="karte"><h2>${esc(g)}</h2>${k}${pruefen}</div>`;
+  }).join("");
+  $("#nf-gruppen").innerHTML = gruppen;
+  const t = d.terminal || {};
+  $("#nf-term-sperre").textContent = t.darf ? "" : (t.grund || "Das Terminal ist hier nicht erlaubt.");
+  $("#nf-oeffnen").hidden = !t.darf || !!NT.sid;
+  $("#nf-heim").hidden = !!d.aussen;
+  $("#nf-unterwegs").checked = !!t.unterwegs;
+  if (d.terminal_log) $("#nf-tlog").textContent = d.terminal_log.join("\n") || "(noch leer)";
+  if (d.lauf) nfAbfragen();
+}
+function nfStatus(l) {
+  const z = l ? l.ergebnis : "";
+  const [sym, wort] = NF_STATUS[z] || ["", ""];
+  $("#nf-status").textContent = l ? `${sym} ${l.titel} – ${z === "fehler" && l.code != null ? wort + " (Code " + l.code + ")" : wort}` : "Noch kein Ablauf gestartet";
+  $("#nf-status").className = z === "ok" ? "ok" : z === "laeuft" ? "laeuft" : z ? "fehler" : "";
+  $("#nf-ausgabe").className = "karte " + ($("#nf-status").className || "");
+  const nav = $('nav button[data-s="notfall"]'); if (nav) nav.classList.toggle("nf-laeuft", z === "laeuft");
+}
+async function nfAbfragen() {
+  clearTimeout(NF_TAKT);
+  let j;
+  try { j = await api("/api/notfall/lauf?ab=" + NF_AB); }
+  catch (e) {
+    if (e.message === "PIN nötig") return;
+    $("#nf-status").textContent = "🔌 Keine Verbindung – die Zentrale startet vielleicht gerade neu. Die Ausgabe geht gleich weiter …";
+    NF_TAKT = setTimeout(nfAbfragen, 1500); return;
+  }
+  const l = j.lauf;
+  if (!l) { nfStatus(null); return; }
+  if (l.kennung !== NF_KENNUNG) { NF_KENNUNG = l.kennung; NF_AB = 0; $("#nf-aus").textContent = ""; return nfAbfragen(); }
+  const pre = $("#nf-aus"), unten = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
+  if (l.text) { pre.textContent += l.text; if (unten) pre.scrollTop = pre.scrollHeight; }
+  const mehr = l.ab > NF_AB && l.text && l.text.length > 200000;
+  NF_AB = l.ab;
+  nfStatus(l);
+  if (l.laeuft || mehr) NF_TAKT = setTimeout(nfAbfragen, $("#s-notfall").classList.contains("an") ? 500 : 2000);
+}
+$("#nf-gruppen").addEventListener("click", async e => {
+  const b = e.target.closest("[data-nf]"); if (!b) return;
+  if (!b.classList.contains("frage")) {
+    $$("#nf-gruppen .frage").forEach(x => { x.classList.remove("frage"); x.textContent = x.dataset.text; });
+    b.classList.add("frage"); b.textContent = "Nochmal tippen = los";
+    setTimeout(() => { b.classList.remove("frage"); b.textContent = b.dataset.text; }, 4000); return;
+  }
+  b.classList.remove("frage"); b.textContent = b.dataset.text; b.disabled = true;
+  try {
+    const j = await api("/api/notfall/los", { knopf: b.dataset.nf });
+    toast(j.text || "✓ läuft");
+    NF_KENNUNG = ""; NF_AB = 0; $("#nf-aus").textContent = "";
+    $("#nf-ausgabe").scrollIntoView({ behavior: "smooth", block: "start" });
+    nfAbfragen();
+  } catch (x) { toast(x.message, true); }
+  finally { b.disabled = false; }
+});
+$("#nf-kopieren").onclick = () => {
+  const t = $("#nf-status").textContent + "\n" + $("#nf-aus").textContent;
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t).then(() => toast("✓ kopiert"), () => toast("Kopieren ging nicht", true));
+  const f = document.createElement("textarea"); f.value = t; document.body.appendChild(f); f.select();
+  try { document.execCommand("copy"); toast("✓ kopiert"); } catch (x) { toast("Kopieren ging nicht", true); } f.remove();
+};
+$("#nf-unterwegs").onchange = async e => {
+  const an = e.target.checked;
+  try { const j = await api("/api/notfall/einstellung", { terminal_unterwegs: an }); toast(j.text); }
+  catch (x) { e.target.checked = !an; toast(x.message, true); }
+};
+
+// Terminal: einfache Befehlszeile (bash -lc mit Zeitgrenze), Ausgabe streamt, Verlauf ↑↓ (nur in diesem Tab)
+const NT = { sid: "", ab: 0, takt: null, pos: -1, verlauf: (() => { try { return JSON.parse(sessionStorage.getItem("nf-verlauf") || "[]"); } catch (x) { return []; } })() };
+function ntZu(text) {
+  clearTimeout(NT.takt); NT.sid = ""; NT.ab = 0;
+  $("#nf-term").hidden = true; $("#nf-oeffnen").hidden = !(NF && NF.terminal && NF.terminal.darf);
+  if (text) toast(text, true);
+}
+$("#nf-oeffnen").onclick = async () => {
+  try {
+    const j = await api("/api/notfall/terminal", { was: "oeffnen" });
+    NT.sid = j.sitzung; NT.ab = 0; $("#nf-term-aus").textContent = ""; $("#nf-cwd").textContent = j.cwd;
+    $("#nf-term").hidden = false; $("#nf-oeffnen").hidden = true; $("#nf-befehl").focus();
+    $("#nf-rest").textContent = `schließt nach ${j.untaetig_min} min ohne Eingabe`;
+  } catch (x) { toast(x.message, true); }
+};
+async function ntAbfragen() {
+  clearTimeout(NT.takt); if (!NT.sid) return;
+  let j;
+  try { j = await api("/api/notfall/terminal?sitzung=" + encodeURIComponent(NT.sid) + "&ab=" + NT.ab); }
+  catch (x) { if (/Sitzung|Terminal/.test(x.message)) return ntZu(x.message); NT.takt = setTimeout(ntAbfragen, 2000); return; }
+  const pre = $("#nf-term-aus");
+  if (j.text) { pre.textContent += j.text; pre.scrollTop = pre.scrollHeight; }
+  NT.ab = j.ab; $("#nf-cwd").textContent = j.cwd;
+  $("#nf-stopp").disabled = !j.laeuft; $("#nf-los").disabled = !!j.laeuft;
+  if (j.laeuft) NT.takt = setTimeout(ntAbfragen, 500);
+  else $("#nf-befehl").focus();
+}
+async function ntLos() {
+  const befehl = $("#nf-befehl").value.trim(); if (!befehl || !NT.sid) return;
+  if (befehl === "clear") { $("#nf-term-aus").textContent = ""; $("#nf-befehl").value = ""; return; }
+  NT.verlauf = NT.verlauf.filter(x => x !== befehl).concat([befehl]).slice(-50); NT.pos = -1;
+  try { sessionStorage.setItem("nf-verlauf", JSON.stringify(NT.verlauf)); } catch (x) {}
+  try {
+    await api("/api/notfall/terminal", { was: "befehl", sitzung: NT.sid, befehl, zeit: +$("#nf-zeit").value });
+    $("#nf-befehl").value = ""; $("#nf-los").disabled = true; $("#nf-stopp").disabled = false; ntAbfragen();
+  } catch (x) { if (/Sitzung/.test(x.message)) ntZu(x.message); else toast(x.message, true); }
+}
+$("#nf-los").onclick = ntLos;
+$("#nf-stopp").onclick = async () => { try { await api("/api/notfall/terminal", { was: "abbrechen", sitzung: NT.sid }); ntAbfragen(); } catch (x) { toast(x.message, true); } };
+$("#nf-zu").onclick = async () => { try { await api("/api/notfall/terminal", { was: "schliessen", sitzung: NT.sid }); } catch (x) {} ntZu(""); };
+$("#nf-befehl").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); ntLos(); return; }
+  if (e.key === "c" && e.ctrlKey && !$("#nf-stopp").disabled) { e.preventDefault(); $("#nf-stopp").click(); return; }
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    if (!NT.verlauf.length) return;
+    e.preventDefault();
+    if (e.key === "ArrowUp") NT.pos = NT.pos < 0 ? NT.verlauf.length - 1 : Math.max(0, NT.pos - 1);
+    else NT.pos = NT.pos < 0 ? -1 : NT.pos + 1;
+    if (NT.pos >= NT.verlauf.length) NT.pos = -1;
+    $("#nf-befehl").value = NT.pos < 0 ? "" : NT.verlauf[NT.pos];
+  }
+});
+// läuft gerade ein Notfall-Ablauf (z. B. nach einem Neustart der Zentrale)? Dann den Menüpunkt leuchten lassen
+api("/api/notfall/lauf?ab=999999999").then(j => { if (j.lauf && j.lauf.laeuft) { nfStatus(j.lauf); nfAbfragen(); } }).catch(() => {});
 // ---- 🎤 Auftritts-Modus (eigener Endpunkt /api/auftritt) und Meldung nach einem Update-Rückfall
 async function auftrittLaden() {
   let d; try { d = await api("/api/auftritt"); } catch (e) { return; }

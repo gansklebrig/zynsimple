@@ -49,6 +49,7 @@ import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit
 import auftritt_dienst  # noqa: E402         🎤 Auftritts-Modus (Schalter, Stand, Update-Rückfall-Meldung)
 import merker  # noqa: E402                  Merker mit Ablaufzeit: Dauertest räumt auf, Installation läuft, Wechsel
 import update_kanal  # noqa: E402            Repo/Zweig für ZynSimple-Updates – dieselbe Stelle wie im Mischpult
+import notfall  # noqa: E402                 🛟 Notfall: feste Rettungs-Abläufe und Terminal (eigene Schranken)
 
 WWW = os.path.join(HIER, "www")
 ZS_DIR = os.path.dirname(HIER)
@@ -2984,6 +2985,7 @@ def fern_befehl(d, aussen=False, token=""):
 
 extra.einhaengen(Handler)         # /api/gesundheit („🩺 Alles prüfen“) und weitere Zusatz-Endpunkte aus zentrale_extra.py
 analyse_pc.einhaengen(Handler)    # Analyse am PC: /api/analyse/pc/…, /pc/zynanalyse.py, /pc/zs-analyse.exe (nur Heimnetz)
+notfall.einhaengen(Handler)       # 🛟 Notfall: /api/notfall… (Knöpfe; Terminal nur Heimnetz + PIN, unterwegs nur mit Einstellung + frisch)
 
 # Nur im Heimnetz, nie von draußen: das Programm „Stems am PC“ und seine Schnittstelle, Starter-Dateien
 NUR_HEIMNETZ_PFADE = ("/pc/", "/starter/", "/api/stems/pc/", "/api/analyse/pc/", "/api/klangpack/")
