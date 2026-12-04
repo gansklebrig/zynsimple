@@ -60,6 +60,19 @@ pruef("alter update_branch und fremdes Repo → gansklebrig/zynsimple, Zweig sta
       (r, z) == ("gansklebrig/zynsimple", "stabil") and len(h) == 2, (r, z, h))
 pruef("Kanal Test → main, Vorgabe → stabil", uk.repo_zweig({"update_kanal": "test"})[1] == "main" and uk.repo_zweig({})[1] == "stabil"
       and uk.repo_zweig({"update_branch": "main"})[1] == "stabil")
+pruef("alter update_branch „stabil“ überstimmt den Kanal „Test“ nicht (der Kanal entscheidet)",
+      uk.repo_zweig({"update_kanal": "test", "update_branch": "stabil"})[1] == "main"
+      and uk.repo_zweig({"update_kanal": "stabil", "update_branch": "main"})[1] == "stabil"
+      and uk.repo_zweig({"update_kanal": "test", "update_branch": "main"})[2] == [])
+for _wert in ("stabil", "main", "claude/alt"):
+    _p = os.path.join(T, f"altlast-{_wert.replace('/', '-')}.json")
+    with open(_p, "w") as f:
+        json.dump({"update_kanal": "test", "update_branch": _wert, "led_hell": 5}, f)
+    _h = uk.aufraeumen(_p)
+    _d = json.load(open(_p, encoding="utf-8"))
+    pruef(f"aufraeumen(): Altlast update_branch „{_wert}“ entfernt, Kanal Test und Rest bleiben",
+          _h and "update_branch" not in _d and _d.get("update_kanal") == "test" and _d.get("led_hell") == 5, _d)
+pruef("aufraeumen(): nichts zu tun → keine Änderung", uk.aufraeumen(_p) == [])
 pruef("ein Fork in gültiger Form bleibt erlaubt", uk.repo_zweig({"update_repo": "freund/zynsimple"})[0] == "freund/zynsimple")
 pruef("Mischpult-Updater nimmt dieselbe Stelle", updater._repo(ALT) == ("gansklebrig/zynsimple", "stabil"))
 log = open(os.path.join(ZS, "update.log"), encoding="utf-8").read()
@@ -86,7 +99,7 @@ for _ in range(100):
 d = json.load(open(zs_json, encoding="utf-8"))
 pruef("Sicherung zurückgespielt: Nutzer-Einstellung (led_hell) kommt zurück", d.get("led_hell") == 80, d)
 pruef("… Update-Einträge bleiben wie vorher (Zweig, Updates suchen an, kein fremdes Repo)",
-      d.get("update_branch") == "main" and d.get("update_check") is True and "update_repo" not in d, d)
+      "update_branch" not in d and d.get("update_check") is True and "update_repo" not in d, d)
 pruef("… und die Anzeige sagt, was behalten wurde", "Update-/interne Einstellungen blieben" in ze._zurueck.get("text", ""),
       ze._zurueck)
 pruef("Update geht danach auf stabil", updater._repo(d) == ("gansklebrig/zynsimple", "stabil"))
@@ -101,7 +114,7 @@ sh.DATEN = ZS
 sh.pruefe_update_eintraege()
 d = json.load(open(zs_json, encoding="utf-8"))
 pruef("Selbstheilung: veralteter Zweig/fremdes Repo in zynsimple.json richtiggestellt (Rest bleibt)",
-      d.get("update_branch") == "main" and d.get("update_repo") == "gansklebrig/zynsimple" and d.get("led_hell") == 80
+      "update_branch" not in d and d.get("update_repo") == "gansklebrig/zynsimple" and d.get("led_hell") == 80
       and any("Update-Einstellungen" in x for x in sh._ergebnis["repariert"]), d)
 
 # ---- 4. Zentrale aktualisiert selbst

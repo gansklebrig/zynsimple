@@ -6,8 +6,10 @@ ZynSimple – woher kommt das Update? EINE Stelle für Mischpult (zynsimple/upda
 Früher las das Mischpult einen „ausdrücklichen“ update_branch, die Zentrale nicht – stand in zynsimple.json noch ein alter
 Zweig (z. B. aus einer zurückgespielten Sicherung), zeigte die Zentrale „9.1 ist da“, das Mischpult fragte aber einen
 anderen Zweig und fand nichts. Jetzt gilt:
-  • Kanal „stabil“ (Vorgabe) → Zweig stabil, Kanal „test“ → Zweig main. Andere Zweige gibt es nicht; ein unbekannter
-    update_branch wird ignoriert (mit Hinweis).
+  • Kanal „stabil“ (Vorgabe) → Zweig stabil, Kanal „test“ → Zweig main. Andere Zweige gibt es nicht. NUR der Kanal
+    entscheidet: update_branch ist eine Altlast – egal welcher Wert („stabil“, „main“ oder fremd) –, wird nie mehr
+    ausgewertet und von aufraeumen() (Selbstheilung beim Start, nach dem Zurückspielen) aus zynsimple.json entfernt.
+    Früher konnte ein alter update_branch „stabil“ den Kanal „Test“ überstimmen.
   • Repo: gansklebrig/zynsimple; ein anderes nur, wenn es eine gültige Form „besitzer/zynsimple…“ hat.
 Nur Standardbibliothek.
 """
@@ -35,10 +37,8 @@ def repo_zweig(settings):
         kanal = "stabil"
     zweig = KANAELE[kanal]
     ub = s.get("update_branch")
-    if ub in ("stabil",):
-        zweig = "stabil"
-    elif ub not in (None, "", "main"):
-        hinweise.append(f"veralteter Update-Zweig „{ub}“ ignoriert – Kanal {kanal} (Zweig {zweig})")
+    if ub not in (None, "", zweig):             # Altlast: nur melden, wenn sie etwas anderes sagt als der Kanal
+        hinweise.append(f"veralteter Update-Zweig „{ub}“ ignoriert – der Kanal entscheidet: {kanal} (Zweig {zweig})")
     repo = s.get("update_repo") or STANDARD_REPO
     if not isinstance(repo, str) or not REPO_FORM.match(repo):
         hinweise.append(f"ungültiges Update-Repo „{repo}“ ignoriert – nehme {STANDARD_REPO}")
@@ -62,19 +62,29 @@ def aufraeumen(pfad, protokoll=None):
     if not isinstance(d, dict):
         return []
     repo, zweig, hinweise = repo_zweig(d)
-    neu = dict(d)
-    if neu.get("update_branch") not in (None, "", "main", "stabil"):
-        neu["update_branch"] = "main"           # „main“ = dem Kanal folgen (Vorgabe von ZynSimple)
-    if neu.get("update_kanal") not in (None,) + tuple(KANAELE):
-        neu["update_kanal"] = "stabil"
-    if neu.get("update_repo") not in (None, repo):
-        neu["update_repo"] = repo
-    if neu == d:
+    def richtigstellen(neu):
+        neu.pop("update_branch", None)          # Altlast – nur der Kanal entscheidet (auch „stabil“/„main“ weg)
+        if neu.get("update_kanal") not in (None,) + tuple(KANAELE):
+            neu["update_kanal"] = "stabil"
+        if neu.get("update_repo") not in (None, repo):
+            neu["update_repo"] = repo
+        return neu
+    if richtigstellen(dict(d)) == d:
         return []
-    tmp = f"{pfad}.tmp{os.getpid()}"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(neu, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, pfad)
+    try:                                         # unter derselben Sperre wie ZynSimple (dj/sicher_schreiben.py)
+        import sys
+        hier = os.path.dirname(os.path.abspath(__file__))
+        if hier not in sys.path:
+            sys.path.append(hier)
+        import sicher_schreiben
+        sicher_schreiben.json_aendern(pfad, lambda x: richtigstellen(x if isinstance(x, dict) else dict(d)), vorgabe=dict,
+                                      zeitgrenze=3.0, einrueckung=2)
+    except ImportError:
+        neu = richtigstellen(dict(d))
+        tmp = f"{pfad}.tmp{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(neu, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, pfad)
     if protokoll:
         try:
             with open(protokoll, "a", encoding="utf-8") as f:
@@ -82,4 +92,4 @@ def aufraeumen(pfad, protokoll=None):
                     f.write(f"{time.strftime('%F %T')} AUFGERÄUMT zynsimple.json: {h}\n")
         except OSError:
             pass
-    return hinweise or ["Update-Einträge vereinheitlicht"]
+    return hinweise or ["Update-Einträge vereinheitlicht (Altlast update_branch entfernt)"]
