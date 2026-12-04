@@ -30,6 +30,10 @@ import lan
 import wlan_speicher
 
 NMCLI = os.environ.get("ZS_NMCLI", "nmcli")
+# Regel (Dezember 2026): Solange eine Verbindung besteht (WLAN oder LAN), sucht und verbindet ZynSimple NIE von selbst –
+# kein „dev wifi list“, kein Rescan, kein „con up“ im Hintergrund. Nur von Hand (↻ Suchen, Netz antippen) oder wenn
+# keine Verbindung da ist. Den Stand liefern „nmcli -t … dev status“, „con show“, /proc/net/wireless und /sys.
+PROC_WIRELESS = os.environ.get("ZS_PROC_WIRELESS", "/proc/net/wireless")
 PRIO_MAX = 90
 ZEIT = int(float(os.environ.get("ZS_WLAN_ZEIT", "40")))          # so lange darf das Verbinden dauern (Sekunden)
 PUFFER = float(os.environ.get("ZS_WLAN_PUFFER", "8"))            # dazu: Luft, bis nmcli selbst abgebrochen wird
@@ -349,14 +353,32 @@ def verbindung():
                     break
         except Fehler:
             pass
-        try:
-            jetzt = next((e for e in in_der_naehe("no") if e["verbunden"]), None)
-            if jetzt:
-                d["wlan"]["signal"] = jetzt["staerke"]
-        except Fehler:
-            pass
+        d["wlan"]["signal"] = signal(d["wlan"]["geraet"])     # aus /proc – nie „dev wifi list“ (Regel oben)
     d["ip"] = (d["kabel"] or {}).get("ip") or ls.get("ip") or (d["wlan"] or {}).get("ip") or ip_schnell()
     return d
+
+
+def signal(geraet="", pfad=None):
+    """WLAN-Signal in % aus /proc/net/wireless (Link-Qualität von 70) – ohne nmcli, ohne Suche. 0 = unbekannt."""
+    try:
+        with open(pfad or PROC_WIRELESS, encoding="utf-8") as f:
+            zeilen = f.read().splitlines()[2:]
+    except OSError:
+        return 0
+    for z in zeilen:
+        teile = z.split()
+        if len(teile) >= 3 and (not geraet or teile[0].rstrip(":") == geraet):
+            try:
+                return max(0, min(100, int(round(float(teile[2].rstrip(".")) * 100 / 70))))
+            except ValueError:
+                return 0
+    return 0
+
+
+def verbunden(st):
+    """Besteht gerade eine Verbindung (WLAN oder LAN)? st = verbindung()"""
+    st = st or {}
+    return bool(st.get("wlan") or st.get("kabel") or (st.get("lan") or {}).get("verbunden"))
 
 
 def _wlan_ip(v):
@@ -568,9 +590,16 @@ class Verwalter:
             return False
         return self._starten("schaut", "", self._stand_holen)
 
-    def suchen(self):
+    def suchen_wenn_getrennt(self):
+        """Beim Öffnen der WLAN-Seite: nur suchen, wenn KEINE Verbindung besteht (Regel oben) – sonst nur den Stand
+        holen und die zuletzt gefundene Liste zeigen; ↻ Suchen sucht immer."""
+        return self.suchen(nur_wenn_getrennt=True)
+
+    def suchen(self, nur_wenn_getrennt=False):
         def lauf():
             self._stand_holen()
+            if nur_wenn_getrennt and verbunden(self.stand):
+                return
             if not self.stand.get("da"):
                 self.naehe, self.such_fehler = [], self.stand.get("grund", "")
                 return

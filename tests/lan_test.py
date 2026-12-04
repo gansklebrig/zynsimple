@@ -112,8 +112,14 @@ pruef("Profil ohne Autoconnect → eingeschaltet, kein zweites", nm.profile[u]["
 kabel(True, "")
 nm = NmAttrappe()
 nm.eth["zustand"] = "disconnected"
+nm.aktiv = None                                  # WLAN nicht verbunden
 erg = lan.einrichten(nm)
-pruef("Kabel steckt beim Einrichten → gleich verbunden", any(a[:3] == ("dev", "connect", "eth0") for a in nm.aufrufe), erg)
+pruef("Kabel steckt beim Einrichten, sonst keine Verbindung → gleich verbunden", any(a[:3] == ("dev", "connect", "eth0") for a in nm.aufrufe), erg)
+nm = NmAttrappe()                                # WLAN „Heim“ ist verbunden
+nm.eth["zustand"] = "disconnected"
+erg = lan.einrichten(nm)
+pruef("Kabel steckt, WLAN schon verbunden → kein automatisches Verbinden (Regel: verbunden = nichts von selbst)",
+      not any(a[:2] == ("dev", "connect") for a in nm.aufrufe) and any("schon verbunden" in h for h in erg["hinweise"]), erg)
 kabel(False)
 
 # ---- unmanaged + dhcpcd aktiv → nichts geändert, nur Hinweis

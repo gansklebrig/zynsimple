@@ -53,7 +53,7 @@ class WlanSeite:
             return
         v = self.wlan_v()
         if suchen:
-            v.suchen()
+            v.suchen_wenn_getrennt()                  # verbunden: keine Suche von selbst, nur ↻ Suchen
         self.seite = "wlan"
         self.wl_seite, self.wl_nr, self.wl_tast = 0, -1, None
         self.fokus = 0

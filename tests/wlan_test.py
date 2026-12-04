@@ -122,6 +122,11 @@ from nmcli_attrappe import NmAttrappe  # noqa: E402
 nm2 = NmAttrappe()
 wlan._nm = nm2
 wlan.da = lambda: True
+import tempfile as _tf  # noqa: E402
+wlan.PROC_WIRELESS = os.path.join(_tf.mkdtemp(), "wireless")       # Signal kommt aus /proc, nie aus „dev wifi list“
+with open(wlan.PROC_WIRELESS, "w") as _f:
+    _f.write("Inter-| sta-|   Quality        |   Discarded packets\n face | tus | link level noise |  nwid\n"
+             " wlan0: 0000   56.  -54.  -256        0      0      0      0     12        0\n")
 v0 = wlan.verbindung()
 pruef("Stand: Netz, Signal und IP", v0["wlan"]["ssid"] == "Heim" and v0["wlan"]["signal"] == 80 and v0["ip"] == "192.168.178.42")
 pruef("Kurztext fürs Menü: Netz · Signal · IP", wlan.kurz_text(v0) == "Heim · 80 % · 192.168.178.42")

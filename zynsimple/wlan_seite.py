@@ -61,7 +61,7 @@ class WlanBaustein:
             return
         v = self._wlan_v()
         if suchen:
-            v.suchen()
+            v.suchen_wenn_getrennt()                  # verbunden: keine Suche von selbst, nur ↻ Suchen
         self.wl = {"seite": 0, "nr": -1, "tast": None}
         self.mode = "wlan"
         self.fokus_i = 0

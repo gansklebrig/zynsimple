@@ -750,6 +750,17 @@ try:
     o.draw_wlan()
     if "🔌 LAN: verbunden · IP 10.0.0.9" not in o.canvas.svg():
         raise AssertionError("WLAN-Seite: oben fehlt die LAN-Zeile")
+    # Regel: verbunden → beim Öffnen keine Suche von selbst; erst ↻ Suchen (von Hand) sucht
+    if any("wifi" in a and "list" in a for a in NM.aufrufe[-40:]) and v_.naehe:
+        raise AssertionError("WLAN-Seite: sucht beim Öffnen, obwohl verbunden")
+    _s = next(h for h in o.trk_hits if h[4] == "w_suchen")
+    o.wlan_press(Ev((_s[0] + _s[2]) / 2, (_s[1] + _s[3]) / 2))
+    for _ in range(100):
+        if not v_.beschaeftigt():
+            break
+        time.sleep(0.02)
+    o.tick_wlan()
+    o.draw_wlan()
     _netz = [h for h in o.trk_hits if h[4] == "w_netz"]
     _i = next(i for i, n in enumerate(v_.naehe) if n["ssid"] == "Proberaum")
     _h = next(h for h in _netz if h[5] == _i)

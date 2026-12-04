@@ -252,6 +252,7 @@ def einrichten(nm=None):
         erg["zustand"] = "kein-nm"
         hinweise.append("NetworkManager antwortet nicht (" + (aus.strip()[-120:] or str(rc)) + ") – nichts geändert")
         return erg
+    eth_status_text = aus
     eth = [_felder(z) for z in aus.splitlines()]
     eth = [f for f in eth if len(f) >= 4 and f[1] == "ethernet"]
     if not name:
@@ -315,7 +316,12 @@ def einrichten(nm=None):
         geaendert.append("Profil „LAN“ angelegt (verbindet von selbst, LAN vor WLAN, WLAN bleibt)")
         erg["zustand"] = "angelegt"
     # Kabel steckt schon, aber noch nicht verbunden? Gleich verbinden (sonst erst beim nächsten Einstecken)
-    if geaendert and stand().get("kabel"):
+    # Regel: solange schon eine Verbindung besteht (WLAN oder LAN), verbindet ZynSimple nie von selbst – dann übernimmt
+    # das Profil (verbindet von selbst) beim nächsten Einstecken bzw. der NetworkManager.
+    schon = [f[0] for f in (_felder(z) for z in eth_status_text.splitlines()) if len(f) >= 3 and f[2] == "connected"]
+    if geaendert and stand().get("kabel") and schon:
+        hinweise.append(f"Kabel steckt – {', '.join(schon)} ist schon verbunden: kein Verbinden von uns (das Profil verbindet von selbst)")
+    elif geaendert and stand().get("kabel"):
         rc, aus = nm("dev", "connect", name, zeit=25)
         (geaendert if rc == 0 else hinweise).append("Kabel steckt: " + ("verbunden" if rc == 0 else "verbinden klappte nicht – " + aus.strip()[-100:]))
     return erg
