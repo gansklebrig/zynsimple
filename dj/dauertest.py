@@ -126,6 +126,31 @@ def test_hotkeys():
 
 WACHE = os.path.join(DATEN, "wache.log")
 SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")
+# Klang-Zustand, den das Mischpult für die Töne herstellt (zynsimple/dauertest.klang_herstellen): Spur, MIDI-Kanal, Grund
+TON = os.environ.get("ZS_DT_TON", os.path.join(merker.RUN, "zynsimple-dauertest.ton"))
+
+
+def ton_zustand(max_alter=60):
+    """→ Wörterbuch aus TON (nur, wenn jünger als max_alter s) oder {}"""
+    try:
+        with open(TON, encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict) and time.time() - float(d.get("t", 0)) <= max_alter:
+            return d
+    except Exception:
+        pass
+    return {}
+
+
+def ton_erklaerung(d):
+    """Warum kam kein Ton an? (für den Bericht)"""
+    if not d:
+        return "nein (das Mischpult meldete keinen Klang-Zustand – Ansicht ohne Mischpult oder ältere Fassung)"
+    if d.get("grund"):
+        return f"nein – {d['grund']}"
+    k = d.get("kanal")
+    return (f"nein – Spur „{d.get('spur', '?')}“ war bereit (MIDI-Kanal {k + 1 if isinstance(k, int) else '?'}, nicht stumm, "
+            f"Fader ≥ 0,5), trotzdem kein Pegel über −42 dB (Klang ohne Ton? Hüllkurve/Lautstärke im Synth?)")
 BEFEHL = "/usr/local/bin/zynsimple-dj"
 BEFEHL_SOCK = "/tmp/zynsimple-dj-befehl.sock"
 EINHEIT = "zynsimple-dauertest"
@@ -1053,20 +1078,27 @@ class Noten:
         except OSError:
             return False
 
+    def kanal(self):
+        """MIDI-Kanal der Spur, die das Mischpult für die Töne bereit gemacht hat (TON), sonst Kanal 1."""
+        k = ton_zustand().get("kanal")
+        return k if isinstance(k, int) and 0 <= k < 16 else 0
+
     def naechster(self):
         if self.an is not None:
-            self._schreiben([0x80, self.an, 0])
+            self._schreiben([0x80 | getattr(self, "_k", 0), self.an, 0])
+        self._k = self.kanal()
         self.an = random.choice(self.TOENE)
-        if self._schreiben([0x90, self.an, 90]):
+        if self._schreiben([0x90 | self._k, self.an, 90]):
             self.zahl += 1
             notiere(f"Ton {self.an}")
 
     def aus(self):
+        k = getattr(self, "_k", 0)
         if self.an is not None:
-            self._schreiben([0x80, self.an, 0])
+            self._schreiben([0x80 | k, self.an, 0])
             self.an = None
         if self.bereit():
-            self._schreiben([0xB0, 123, 0])     # alle Noten aus
+            self._schreiben([0xB0 | k, 123, 0])     # alle Noten aus
         if self.seq is not None:
             self.seq.schliessen()
             self.seq = None
@@ -1200,8 +1232,10 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
     if noten:
         noten.aus()
         weg = getattr(noten, "weg", "")
-        e["aktion"] = (f"{noten.zahl} Töne gespielt{' über ' + weg if weg else ''} · Ton kam an: "
-                       f"{'ja' if ton else 'nein (keine Spur hört auf MIDI?)'}"
+        tz = ton_zustand(max_alter=10 ** 9)
+        ziel_ = f" an „{tz['spur']}“ (Kanal {tz['kanal'] + 1})" if tz.get("spur") and isinstance(tz.get("kanal"), int) else ""
+        e["aktion"] = (f"{noten.zahl} Töne gespielt{ziel_}{' über ' + weg if weg else ''} · Ton kam an: "
+                       f"{'ja' if ton else ton_erklaerung(tz)}"
                        if noten.zahl else f"{getattr(noten, 'grund', '') or 'kein MIDI-Anschluss für Töne'} – ohne Töne")
     e["ende"] = uhr()
     if ziel == "imres":                       # Barden Beats zählt seine Ruckler selbst (Bild oder Ton stand kurz)

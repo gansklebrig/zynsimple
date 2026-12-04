@@ -320,6 +320,15 @@ def _waechter(zyngui, settings):
         def beschaeftigt():                       # lädt der Zynthian gerade einen Snapshot? (nur lesen, im Wächter-Faden)
             return bool(sm is not None and sm.is_busy())
         waechter.starten(top, settings=settings, beschaeftigt=beschaeftigt if sm is not None and hasattr(sm, "is_busy") else None)
+        # Beendet sich die Oberfläche (Programmwechsel, Ausschalten), schweigt der Wächter – das ist kein Hänger
+        waechter.signal_einhaengen()
+        _exit = getattr(zyngui, "exit", None)
+        if callable(_exit) and not getattr(_exit, "_zs_waechter", False):
+            def exit_mit_waechter(*a, **k):
+                waechter.beenden("Oberfläche beendet sich (zyngui.exit)")
+                return _exit(*a, **k)
+            exit_mit_waechter._zs_waechter = True
+            zyngui.exit = exit_mit_waechter
     except Exception as e:
         log.warning(f"ZynSimple: Hänger-Wächter: {e}")
         return

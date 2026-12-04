@@ -7,6 +7,8 @@ kein Programmwechsel, kein Ausschalten, kein Update, keine Aufnahme, nichts lös
 Einstellungen und Spuren sichert der Dauertest vorher und stellt sie danach wieder her.
 BACK lange halten beendet den Test.
 """
+import collections
+import json
 import logging
 import os
 import random
@@ -23,10 +25,20 @@ AUFRAEUMEN = os.environ.get("ZS_DT_AUFRAEUMEN", "/run/zynsimple-dauertest.aufrae
 # Nur in diesen Ansichten wird wahllos gedrückt. Alle anderen (Einstellungen, Speicher, USB-Stick, Tasten belegen,
 # ⇄ Apps, Playlists, Neue Spur …) verlässt der Test sofort wieder: dort könnte ein Zufallstipp etwas löschen,
 # umstellen oder ein anderes Programm starten.
+# Klang-Zustand für die Töne des Dauertests (dj/dauertest.py liest ihn): welche Spur die Töne hören soll, auf welchem
+# MIDI-Kanal, was dafür zurückgestellt wurde – oder warum kein Ton kommen kann. JSON, im Arbeitsspeicher (/run).
+TON = os.environ.get("ZS_DT_TON", "/run/zynsimple-dauertest.ton")
+KLANG_ALLE_S = 12          # so oft stellt der Test den Klang-Zustand wieder her (die Zufallstasten verstellen ihn)
 ERLAUBT = ("mix", "track", "xy", "fxview", "help", "edit", "browse", "lernen", "tuner", "looper", "autogain")
 TASTEN = list(range(4, 36))
 _gesehen = set()
 _zustand = {"schritte": 0, "fehler": 0}
+_letzte = collections.deque(maxlen=12)      # die letzten Eingaben (für den Hänger-Bericht: was lief kurz davor?)
+
+
+def letzte_eingaben():
+    """→ [„hh:mm:ss.s Eingabe“] – die letzten Zufalls-Eingaben (liest zynsimple/waechter.py, nur lesen)."""
+    return [time.strftime("%H:%M:%S", time.localtime(t)) + f".{int(t * 10) % 10} {w}" for t, w in list(_letzte)]
 
 
 def aktiv():
@@ -183,16 +195,90 @@ def schritt(scr, zyngui, zufall=random):
             scr.back_action()
     except Exception:
         _merken(was)
+    finally:
+        _letzte.append((time.time(), was))
+
+
+def _db(m):
+    try:
+        return round(max(float(m[0]), float(m[1])), 1)
+    except Exception:
+        return None
+
+
+def klang_herstellen(scr, zyngui):
+    """Definierter Zustand für die Töne des Dauertests (im Tk-Faden, nur schnelle Aufrufe): eine Spur mit Klangerzeuger
+    wählen (bevorzugt die gewählte), Solo überall aus, Stumm aus und Fader mindestens 0,5 – für diese Spur und die
+    Summe –, die Spur im Zynthian aktiv setzen (dorthin gehen Töne von MIDI-Geräten). Die Zufallstasten verstellen
+    das immer wieder (Stumm, Fader, Solo, andere Spur …) – darum alle KLANG_ALLE_S neu.
+    → Wörterbuch für TON: spur, kanal (MIDI 0–15 oder None), getan [...], grund ("" = bereit), pegel (dB)."""
+    b = scr.bridge
+    strips = list((b.snapshot() or {}).get("strips") or [])
+    synths = [x for x in strips if x.get("kind") == "synth"]
+    if not synths:
+        return {"t": time.time(), "spur": "", "kanal": None, "getan": [], "pegel": None,
+                "grund": "keine Spur mit Klangerzeuger (Synth) – die Töne haben kein Ziel"}
+    sel = strips[scr.selected] if 0 <= getattr(scr, "selected", -1) < len(strips) else None
+    s = sel if sel in synths else synths[0]
+    getan = []
+    for x in strips:
+        if x.get("solo"):
+            b.action(x["id"], "solo", False)
+            getan.append(f"Solo aus ({x.get('name')})")
+    for x in [s] + [y for y in strips if y.get("kind") == "main"]:
+        if x.get("mute"):
+            b.action(x["id"], "mute", False)
+            getan.append(f"Stumm aus ({x.get('name')})")
+        if x.get("level") is not None and x["level"] < 0.5:
+            b.action(x["id"], "level", 0.7)
+            getan.append(f"Fader {x['level']:.2f}→0,70 ({x.get('name')})")
+    kanal = None
+    try:
+        mc = getattr(b._chain(s["id"]), "midi_chan", None)
+        kanal = mc if isinstance(mc, int) and 0 <= mc < 16 else None
+    except Exception:
+        pass
+    try:
+        zyngui.chain_manager.set_active_chain_by_id(s["id"])
+    except Exception:
+        pass
+    if sel is not s:
+        scr.selected = strips.index(s)
+        getan.append(f"Spur gewählt ({s.get('name')})")
+    return {"t": time.time(), "spur": str(s.get("name") or ""), "kanal": kanal, "getan": getan, "grund": "",
+            "pegel": _db(s.get("meter") or [-99, -99])}
+
+
+def _ton_schreiben(d):
+    """TON schreiben – im Hintergrund (nie Dateien im Tk-Faden)."""
+    def tu():
+        tmp = f"{TON}.{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.replace(tmp, TON)
+    try:
+        from . import hintergrund
+        hintergrund.ausfuehren(tu, name="zs-dauertest-ton")
+    except Exception:
+        pass
 
 
 def einhaengen(zyngui, top, screen_name):
     """Sieht alle 2 s nach, ob ein Dauertest läuft; wenn ja: etwa drei Eingaben pro Sekunde."""
+    klang = {"t": 0.0}
+
     def runde():
         warte = 2000
         try:
             if aktiv():
                 scr = zyngui.screens.get(screen_name)
                 if scr is not None:
+                    if time.monotonic() - klang["t"] >= KLANG_ALLE_S and getattr(scr, "mode", "") in ERLAUBT:
+                        klang["t"] = time.monotonic()
+                        try:
+                            _ton_schreiben(klang_herstellen(scr, zyngui))
+                        except Exception:
+                            _merken("Klang-Zustand herstellen")
                     schritt(scr, zyngui)
                     warte = random.choice([120, 250, 400, 900])
         except Exception:

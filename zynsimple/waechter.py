@@ -31,9 +31,20 @@ Herzschlag nach außen: solange die Oberfläche flüssig läuft, schreibt der W�
 Sekunden „Zeit PID Version“ nach /run/zynsimple-herzschlag (Arbeitsspeicher, nicht die Karte). Daran sieht der
 Update-Rückfall (dj/update_rueckfall.py, läuft in der Wache), dass eine neue Version wirklich hochgekommen ist.
 
+Beim Beenden still: Beendet sich die Oberfläche (Programmwechsel, Ausschalten, Neustart), schlägt das Herz nicht mehr –
+das ist kein Hänger. Der Wächter schweigt dann und startet nichts neu, sobald eins davon gilt:
+  • beenden() wurde gerufen (zyngui.exit, SIGTERM, atexit – siehe __init__._waechter und signal_einhaengen()),
+  • der Tk-Faden steckt in threading._shutdown (Python wartet beim Programmende auf die übrigen Fäden), der
+    Interpreter fährt herunter (sys.is_finalizing) oder den Tk-Faden gibt es nicht mehr,
+  • der Wechsel-Merker /run/zynsimple-wechsel (dj/merker.py) ist gültig – ein gewollter Programmwechsel läuft. Der
+    Merker unterdrückt nur, solange er gilt; hängt die Oberfläche danach noch, wird es gemeldet.
+Das erste und zweite ist endgültig (der Wächter hört auf), der Merker nur vorübergehend.
+
 Umstellbar (für Tests): ZS_DATEN (Datenordner), ZS_HAENGER_LOG (die Datei selbst), ZS_HAENGER_NEUSTART_S,
-ZS_HERZSCHLAG (Herzschlag-Datei), ZS_AUFTRITT (Auftritts-Datei), ZS_HAENGER_RUHIG_S, ZS_HAENGER_AUFTRITT_S.
+ZS_HERZSCHLAG (Herzschlag-Datei), ZS_AUFTRITT (Auftritts-Datei), ZS_HAENGER_RUHIG_S, ZS_HAENGER_AUFTRITT_S,
+ZS_WECHSEL_MERKER (Wechsel-Merker).
 """
+import atexit
 import json
 import logging
 import os
@@ -64,6 +75,9 @@ SNAPSHOT_MAX_S = 300.0                                              # Schonzeit 
 # „snapshot“ im Namen, oder im state_manager eine dieser Funktionen
 STATE_MANAGER_FUNKTIONEN = ("load", "restore", "set_state")
 HERZ_NACH_AUSSEN_S = 10.0
+WECHSEL_MERKER = os.environ.get("ZS_WECHSEL_MERKER", "/run/zynsimple-wechsel")   # dj/merker.py: „<bis> <wer>“
+# Daran erkennt man im Stapel des Tk-Fadens, dass sich Python gerade beendet (wartet auf die übrigen Fäden)
+ENDE_FUNKTIONEN = (("threading.py", "_shutdown"),)
 
 _laufend = {"w": None}
 
@@ -74,6 +88,21 @@ def _zeit(t):
 
 def _sek(s):
     return f"{s:.1f}".replace(".", ",")
+
+
+def wechsel_gilt(pfad=None, jetzt=None):
+    """Ist der Wechsel-Merker gültig (gewollter Programmwechsel läuft)? Gleiche Regel wie dj/merker.gueltig():
+    „<bis> …“ mit bis in der Zukunft, höchstens 1 h. → Text („Programmwechsel (dj)“) oder "" """
+    jetzt = time.time() if jetzt is None else jetzt
+    try:
+        with open(pfad or WECHSEL_MERKER, encoding="utf-8") as f:
+            teile = f.read(200).split()
+        bis = float(teile[0])
+    except (OSError, ValueError, IndexError):
+        return ""
+    if jetzt < bis <= jetzt + 3600:
+        return "Programmwechsel" + (f" ({teile[1]})" if len(teile) > 1 else "")
+    return ""
 
 
 class Waechter:
@@ -100,6 +129,9 @@ class Waechter:
         self.lauf = False
         self.haenger = None             # {"seit": monotonic, "wand": time}, solange einer läuft
         self.anzahl = 0
+        self.ende = None                # Grund, sobald sich die Oberfläche beendet (dann schweigt der Wächter)
+        self.still = 0                  # so oft hat er geschwiegen (Beenden/Wechsel statt Hänger)
+        self.wechsel_merker = None      # Pfad (None = WECHSEL_MERKER)
 
     # ---------------- im Tk-Faden ----------------
     def starten(self):
@@ -130,6 +162,12 @@ class Waechter:
 
     def stoppen(self):
         self.lauf = False
+
+    def beenden(self, grund="Programmende"):
+        """Die Oberfläche beendet sich gewollt: ab jetzt kein Hänger-Bericht und kein Neustart mehr.
+        Aus jedem Faden rufbar (setzt nur Werte)."""
+        if self.ende is None:
+            self.ende = str(grund or "Programmende")
 
     # ---------------- im Wächter-Faden ----------------
     def _wache(self):
@@ -194,12 +232,61 @@ class Waechter:
             pass
         return False
 
+    def endet(self):
+        """→ Grund, wenn sich die Oberfläche gerade beendet (endgültig), sonst "" (im Wächter-Faden)."""
+        if self.ende:
+            return self.ende
+        try:
+            if sys.is_finalizing():
+                return "Python fährt herunter"
+        except Exception:
+            pass
+        try:
+            if self.tk_faden is not None and not any(t.ident == self.tk_faden for t in threading.enumerate()):
+                return "Tk-Faden beendet"
+            fr = sys._current_frames().get(self.tk_faden)
+            tiefe = 0
+            while fr is not None and tiefe < 6:              # nur die innersten Rahmen
+                datei = os.path.basename(fr.f_code.co_filename)
+                if (datei, fr.f_code.co_name) in ENDE_FUNKTIONEN:
+                    return "Programmende (Python wartet auf die übrigen Fäden)"
+                fr = fr.f_back
+                tiefe += 1
+        except Exception:
+            pass
+        return ""
+
+    def schweigen_grund(self):
+        """→ (Grund, endgültig?) – warum ein stehender Herzschlag gerade kein Hänger ist; ("", False) = doch einer."""
+        g = self.endet()
+        if g:
+            return g, True
+        g = wechsel_gilt(self.wechsel_merker)
+        if g:
+            return g, False
+        return "", False
+
     def _pruefen(self):
-        if not self.scharf:
+        if not self.scharf or self.ende:
             return
         letzter = self.letzter
         jetzt = time.monotonic()
         ruhe = jetzt - letzter
+        if ruhe > self.grenze:
+            grund, endgueltig = self.schweigen_grund()
+            if grund:
+                if endgueltig:
+                    self.beenden(grund)
+                    self.lauf = False                       # die Oberfläche geht – der Wächter auch
+                    if self.haenger is not None:            # ein laufender Hänger endet mit dem Programm: kein Neustart
+                        self._schreiben(f"    → Oberfläche beendet sich ({grund}) – kein Neustart\n\n")
+                        self.haenger = None
+                if self.haenger is None and not getattr(self, "_still_gemerkt", False):
+                    self._still_gemerkt = True
+                    self.still += 1
+                    log.info(f"ZynSimple: {self.name}: Herzschlag steht – {grund}, kein Hänger")
+                return
+        self._still_gemerkt = False
         if self.haenger is None:
             if not self.neustart_scharf and self.ruhig_ab is not None and jetzt - self.ruhig_ab >= self.ruhig_s:
                 self.neustart_scharf = True                 # ab jetzt dürfen lange Hänger neu starten
@@ -330,11 +417,48 @@ class Waechter:
             args = ["setsid", "/bin/sh", "-c", cmd]
         subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
+    def zusatz(self):
+        """Mehr Hinweise für Hänger mitten in Tcl/Tk (Stapel nur „mainloop“): was der X-Server gerade tut und welche
+        Eingaben der Dauertest kurz davor machte. Nur /proc lesen – im Wächter-Faden."""
+        teile = []
+        try:
+            for pid in os.listdir("/proc"):
+                if not pid.isdigit():
+                    continue
+                try:
+                    with open(f"/proc/{pid}/comm") as f:
+                        if f.read().strip() != "Xorg":
+                            continue
+                    with open(f"/proc/{pid}/stat") as f:
+                        st = f.read().rsplit(")", 1)[1].split()
+                    with open(f"/proc/{pid}/wchan") as f:
+                        wchan = f.read().strip() or "-"
+                    tick = os.sysconf("SC_CLK_TCK")
+                    teile.append(f"  --- X-Server: Xorg {pid} Zustand {st[0]} wartet in {wchan} · CPU bisher "
+                                 f"{(int(st[11]) + int(st[12])) / tick:.0f} s ---\n")
+                except (OSError, IndexError, ValueError):
+                    continue
+        except OSError:
+            pass
+        try:
+            from . import dauertest
+            ein = dauertest.letzte_eingaben()
+            if ein:
+                teile.append("  --- Dauertest: letzte Eingaben vor dem Hänger ---\n"
+                             + "".join(f"    {z}\n" for z in ein))
+        except Exception:
+            pass
+        return "".join(teile)
+
     def _melden(self, ruhe):
         try:
             text, wo = self.stapel()
         except Exception as e:
             text, wo = f"  (Stapel nicht lesbar: {e})\n", "?"
+        try:
+            text += self.zusatz()
+        except Exception:
+            pass
         kopf = (f"{_zeit(self.haenger['wand'])} HÄNGER {self.name}: Oberfläche steht seit {_sek(ruhe)} s · in {wo}\n")
         log.warning(f"ZynSimple: {kopf.strip()}")
         self._schreiben(kopf + text)
@@ -381,6 +505,42 @@ def neustart_meldung(neustart_json=None, max_alter=900):
         return None
 
 
+def beenden(grund="Programmende"):
+    """Die Oberfläche beendet sich gewollt (Wechsel, Ausschalten): der Wächter meldet nichts mehr und startet nichts neu."""
+    w = _laufend["w"]
+    if w is not None:
+        w.beenden(grund)
+
+
+def signal_einhaengen(signale=None):
+    """SIGTERM/SIGINT: erst dem Wächter Bescheid sagen, dann den bisherigen Handler (Zynthian) wie gewohnt rufen.
+    Nur im Hauptfaden möglich; sonst passiert nichts (dann greift die Erkennung über den Stapel)."""
+    import signal as _sig
+    if threading.current_thread() is not threading.main_thread():
+        return False
+    for nr in (signale or (_sig.SIGTERM, _sig.SIGINT)):
+        try:
+            vorher = _sig.getsignal(nr)
+            if getattr(vorher, "_zs_waechter", False):
+                continue
+
+            def handler(signum, frame, vorher=vorher):
+                beenden(f"Signal {signum}")
+                if callable(vorher):
+                    return vorher(signum, frame)
+                if vorher == _sig.SIG_IGN:
+                    return None
+                if signum == _sig.SIGINT:                   # Vorgabe von Python
+                    raise KeyboardInterrupt
+                _sig.signal(signum, _sig.SIG_DFL)          # Vorgabe: beenden wie ohne uns
+                os.kill(os.getpid(), signum)
+            handler._zs_waechter = True
+            _sig.signal(nr, handler)
+        except Exception as e:
+            log.debug(f"ZynSimple: Wächter-Signal {nr}: {e}")
+    return True
+
+
 def starten(top, **kw):
     """Den Wächter einmal je Prozess starten (im Tk-Faden aufrufen)."""
     if _laufend["w"] is not None:
@@ -388,6 +548,7 @@ def starten(top, **kw):
     try:
         _laufend["w"] = Waechter(top, **kw).starten()
         log.info(f"ZynSimple: Hänger-Wächter läuft ({_laufend['w'].datei})")
+        atexit.register(beenden, "Programmende (atexit)")
     except Exception as e:
         log.warning(f"ZynSimple: Hänger-Wächter nicht gestartet ({e})")
     return _laufend["w"]

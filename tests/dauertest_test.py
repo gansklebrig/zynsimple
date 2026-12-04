@@ -545,5 +545,77 @@ dt.MIXXX_DB = _alt_db
 pruef("neue Analyse während des Tests bleibt, Sterne kommen zurück", _r1 == (3, 140.0, b"\x0a\x0b"))
 pruef("vorher analysierter Titel: Tempo kommt zurück", _r2 == (128.0,))
 
+# ---- „Ton kam an“: definierter Zustand im Mischpult, Töne auf dem Kanal der Spur, Bericht nennt den Grund ----
+# (Nacht-Dauertest 2026-12-04: „Ton kam an: nein“ in etwa der Hälfte der Runden – die Zufallstasten hatten eine Spur
+#  ohne Synth gewählt, stumm geschaltet, Solo gesetzt oder den Fader zugezogen)
+sys.path.insert(0, HIER)
+os.environ["ZS_DT_TON"] = dt.TON
+import importlib  # noqa: E402
+import types  # noqa: E402
+sys.path.insert(0, os.path.join(HIER, "tests", "stub"))
+from zynsimple import dauertest as zdt  # noqa: E402
+zdt.TON = dt.TON
+_pruef2 = pruef
+
+
+def pruef(text, ok, info=""):                 # noqa: F811 – mit Zusatzangabe bei Fehlern
+    _pruef2(text + ("" if ok or info == "" else f"  ({info})"), ok)
+
+
+class BrueckeAttrappe:
+    def __init__(self, strips):
+        self.strips, self.aktionen = strips, []
+
+    def snapshot(self):
+        return {"strips": self.strips}
+
+    def action(self, cid, op, wert=None):
+        self.aktionen.append((cid, op, wert))
+        s = next(x for x in self.strips if x["id"] == cid)
+        s[{"level": "level", "mute": "mute", "solo": "solo"}[op]] = wert
+
+    def _chain(self, cid):
+        return types.SimpleNamespace(midi_chan={2: 3}.get(cid, 0))
+
+
+aktiv_ = []
+zg = types.SimpleNamespace(chain_manager=types.SimpleNamespace(set_active_chain_by_id=aktiv_.append))
+strips = [{"id": 0, "kind": "main", "name": "Summe", "level": 0.1, "mute": True, "solo": None, "meter": [-99, -99]},
+          {"id": 1, "kind": "audio", "name": "Handpan", "level": 0.8, "mute": False, "solo": True, "meter": [-99, -99]},
+          {"id": 2, "kind": "synth", "name": "Streichfett", "level": 0.0, "mute": True, "solo": False, "meter": [-60, -61]}]
+br = BrueckeAttrappe(strips)
+scr = types.SimpleNamespace(bridge=br, selected=1, mode="mix")
+d = zdt.klang_herstellen(scr, zg)
+pruef("Mischpult: Spur mit Synth gewählt und aktiv, Solo/Stumm aus, Fader hoch (auch Summe)",
+      d["spur"] == "Streichfett" and d["kanal"] == 3 and not d["grund"] and scr.selected == 2 and aktiv_ == [2]
+      and strips[1]["solo"] is False and strips[2]["mute"] is False and strips[0]["mute"] is False
+      and strips[2]["level"] == 0.7 and strips[0]["level"] == 0.7, (d, strips))
+d2 = zdt.klang_herstellen(types.SimpleNamespace(bridge=BrueckeAttrappe([strips[0], strips[1]]), selected=0, mode="mix"), zg)
+pruef("Mischpult: keine Spur mit Synth → Grund statt Raten", d2["grund"].startswith("keine Spur mit Klangerzeuger"), d2)
+os.makedirs(os.path.dirname(dt.TON), exist_ok=True)
+json.dump(d, open(dt.TON, "w", encoding="utf-8"))
+_spec2 = importlib.util.spec_from_file_location("dauertest2", os.path.join(HIER, "dj", "dauertest.py"))
+dt2 = importlib.util.module_from_spec(_spec2)
+_spec2.loader.exec_module(dt2)                 # frische Fassung: dt.Noten ist oben durch eine Attrappe ersetzt
+dt2.time.sleep = lambda s: None
+n = dt2.Noten(seq_fabrik=lambda: dt2.SeqAnschluss(lib=lib, warten=0))
+lib.ereignisse.clear()
+n.naechster()
+n.aus()
+pruef("Töne gehen auf den MIDI-Kanal der bereit gemachten Spur (Kanal 4)",
+      len(lib.ereignisse) >= 3 and all(x[16] == 3 for x in lib.ereignisse), lib.ereignisse[:3])   # Byte 16 = Kanal
+pruef("Bericht: Grund, warum kein Ton kam",
+      dt.ton_erklaerung({}).startswith("nein (das Mischpult meldete keinen")
+      and dt.ton_erklaerung(d2).startswith("nein – keine Spur mit Klangerzeuger")
+      and "„Streichfett“ war bereit (MIDI-Kanal 4" in dt.ton_erklaerung(d))
+w = Welt()
+dt.aktiv = lambda dd: dd in w.an
+dt.wechseln = w.wechseln
+dt.Noten = lambda: type("N", (), {"zahl": 3, "weg": "ALSA-Sequencer", "grund": "", "naechster": lambda s: None,
+                                  "aus": lambda s: None})()
+e = dt.abschnitt(dt.PROGRAMME[0], 20, schlaf=w.schlaf, uhr=w.uhr)
+pruef("Bericht im Mischpult: Ziel der Töne und Grund", "an „Streichfett“ (Kanal 4)" in e["aktion"]
+      and ("Ton kam an: ja" in e["aktion"] or "war bereit" in e["aktion"]), e["aktion"])
+
 print("Dauertest-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

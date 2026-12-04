@@ -329,6 +329,7 @@ class zynsimple_screen(TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaust
                     if sig != self.sig:
                         self.sig = sig
                         self._ton_sig = None
+                        self._dyn_vergessen()
                         if not self._teil_neu():
                             self.draw()
                     self.update_dynamic()

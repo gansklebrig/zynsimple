@@ -285,6 +285,93 @@ pruef("Neustart-Befehl: systemctl restart zynthian, losgelöst (systemd-run/sets
       aufrufe and "systemctl restart zynthian" in " ".join(aufrufe[0][0]) and aufrufe[0][1].get("start_new_session"), aufrufe)
 
 # ---------------------------------------------------------------------------------------------------------------
+# (a4) Beenden ist kein Hänger: Programmende (threading._shutdown), beenden(), Signal, Wechsel-Merker → still, kein Neustart
+#      (Nacht-Dauertest 2026-12-04: 14 Fehlalarme „HÄNGER … in threading.py:1542 _shutdown“ bei jedem Wechsel ins DJ-Pult)
+# ---------------------------------------------------------------------------------------------------------------
+import importlib.util  # noqa: E402
+_ende_dir = os.path.join(TMP, "ende")
+os.makedirs(_ende_dir, exist_ok=True)
+with open(os.path.join(_ende_dir, "threading.py"), "w", encoding="utf-8") as _f:     # heißt wie Pythons threading.py
+    _f.write("import time\n\ndef _shutdown(sek=1.6):\n    time.sleep(sek)\n")
+_spec = importlib.util.spec_from_file_location("zs_ende_threading", os.path.join(_ende_dir, "threading.py"))
+ende_mod = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ende_mod)
+merker_datei = os.path.join(TMP, "zynsimple-wechsel")
+
+
+def ende_waechter(name):
+    ww, ns, lg, _ = neuer_waechter(name, settings={"haenger_neustart": True}, ruhig_s=0.2, auftritt=lambda: False)
+    ww.wechsel_merker = merker_datei
+    time.sleep(0.6)
+    return ww, ns, lg
+
+
+w7, ns7, log7 = ende_waechter("ende1")
+tk.after(0, ende_mod._shutdown)
+time.sleep(2.6)
+pruef("Programmende (Tk-Faden in threading._shutdown): kein HÄNGER-Eintrag, kein Neustart, Wächter hört auf",
+      w7.anzahl == 0 and not ns7 and not os.path.exists(log7) and not w7.lauf and "Programmende" in (w7.ende or ""),
+      (w7.anzahl, ns7, w7.ende))
+
+w8, ns8, log8 = ende_waechter("ende2")
+w8.beenden("Test: zyngui.exit")
+tk.after(0, haengen(1.6))
+time.sleep(2.4)
+pruef("beenden() gerufen (zyngui.exit/Signal): danach stehender Herzschlag ist kein Hänger", w8.anzahl == 0 and not ns8
+      and not os.path.exists(log8), (w8.anzahl, ns8))
+
+w9, ns9, log9 = ende_waechter("ende3")
+with open(merker_datei, "w") as _f:
+    _f.write(f"{time.time() + 60:.0f} dauertest\n")
+tk.after(0, haengen(1.6))
+time.sleep(2.4)
+pruef("Wechsel-Merker gültig: still, kein Neustart", w9.anzahl == 0 and not ns9 and not os.path.exists(log9), (w9.anzahl, ns9))
+pruef("Wechsel-Merker: nur vorübergehend – Wächter läuft weiter", w9.lauf and not w9.ende)
+with open(merker_datei, "w") as _f:
+    _f.write(f"{time.time() - 5:.0f} dauertest\n")                   # abgelaufen
+tk.after(0, haengen(0.9))
+time.sleep(1.6)
+pruef("Wechsel-Merker abgelaufen: ein echter Hänger wird wieder gemeldet", w9.anzahl == 1 and os.path.exists(log9), w9.anzahl)
+w9.stoppen()
+os.remove(merker_datei)
+
+w10, ns10, log10 = ende_waechter("ende4")
+
+
+def haengt_dann_ende():
+    time.sleep(0.7)                       # echter Hänger (gemeldet) …
+    ende_mod._shutdown(1.4)               # … dann beendet sich das Programm: kein Neustart
+
+
+tk.after(0, haengt_dann_ende)
+time.sleep(2.8)
+t10 = open(log10, encoding="utf-8").read() if os.path.exists(log10) else ""
+pruef("Hänger und dann Programmende: kein Neustart, „beendet sich“ vermerkt", w10.anzahl == 1 and not ns10
+      and "beendet sich" in t10, (w10.anzahl, ns10, t10[-200:]))
+
+# Signal: erst dem Wächter Bescheid, dann der bisherige Handler (Zynthian)
+import signal as _signal  # noqa: E402
+gerufen = []
+_alt = _signal.getsignal(_signal.SIGTERM)
+_signal.signal(_signal.SIGTERM, lambda n, f: gerufen.append(n))
+w11, ns11, log11 = ende_waechter("ende5")
+_vorher_w = waechter._laufend["w"]
+waechter._laufend["w"] = w11
+waechter.signal_einhaengen((_signal.SIGTERM,))
+os.kill(os.getpid(), _signal.SIGTERM)
+time.sleep(0.3)
+pruef("SIGTERM: Wächter weiß Bescheid, Zynthians Handler läuft trotzdem", gerufen == [_signal.SIGTERM]
+      and (w11.ende or "").startswith("Signal"), (gerufen, w11.ende))
+_signal.signal(_signal.SIGTERM, _alt)
+waechter._laufend["w"] = _vorher_w
+w11.stoppen()
+pruef("wechsel_gilt(): Format „<bis> <wer>“ wie dj/merker.py, Unsinn (> 1 h) zählt nicht",
+      waechter.wechsel_gilt(merker_datei) == "" and (open(merker_datei, "w").write(f"{time.time() + 30:.0f} dj\n") and
+      waechter.wechsel_gilt(merker_datei) == "Programmwechsel (dj)") and
+      (open(merker_datei, "w").write(f"{time.time() + 7200:.0f} dj\n") and waechter.wechsel_gilt(merker_datei) == ""))
+os.remove(merker_datei)
+
+# ---------------------------------------------------------------------------------------------------------------
 # (b) Umgebaute Stellen blockieren nicht mehr, wenn das Werkzeug dahinter 10 s hängt
 # ---------------------------------------------------------------------------------------------------------------
 from zynsimple import helfer, dj, extras, geraete  # noqa: E402

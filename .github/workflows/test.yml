@@ -69,6 +69,8 @@ jobs:
           python3 tests/sicher_schreiben_test.py
           python3 tests/selbstheilung_test.py
           python3 tests/haenger_mischpult_test.py
+          python3 tests/haenger_upload_test.py
+          python3 tests/tk_last_test.py
           python3 tests/haenger_dienste_test.py
 
   stabil:

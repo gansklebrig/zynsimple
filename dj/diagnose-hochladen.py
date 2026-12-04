@@ -35,8 +35,13 @@ KONF = os.environ.get("ZS_DIAG_KONF", "/zynthian/zynthian-my-data/zynsimple/diag
 ORDNER = os.environ.get("ZS_DIAG_ORDNER", "/zynthian/zynthian-my-data/dj/MUSIK gekauft/_Diagnose")
 MERKER = os.path.join(ORDNER, ".hochgeladen.json")
 WACHE = os.environ.get("ZS_DIAG_WACHE", "/zynthian/zynthian-my-data/zynsimple/wache.log")
-# Hänger-Bericht des Mischpults (zynsimple/waechter.py): wird hochgeladen, sobald er sich geändert hat
+# Hänger-Bericht des Mischpults (zynsimple/waechter.py): hochgeladen werden nur die NEUEN Einträge seit dem letzten
+# Upload, gebündelt höchstens einmal je HAENGER_BUENDEL_S (30 min), und nur echte Hänger – Einträge „… _shutdown“
+# (Programmende beim Wechsel, alte Fassungen des Wächters meldeten das fälschlich) bleiben weg.
 HAENGER = os.environ.get("ZS_DIAG_HAENGER", os.path.join(WURZEL, "zynsimple", "haenger.log"))
+HAENGER_BUENDEL_S = float(os.environ.get("ZS_DIAG_HAENGER_BUENDEL_S", str(30 * 60)))
+HAENGER_OFFEN_S = 120          # ein Eintrag ohne „→ vorbei …“ wird erst nach so vielen Sekunden mitgeschickt
+KEIN_HAENGER = ("threading.py:", " _shutdown")
 SPERRE = os.environ.get("ZS_DIAG_SPERRE", "/run/zynsimple-diagnose.lock")
 AUFTRITT = os.environ.get("ZS_AUFTRITT", os.path.join(WURZEL, "auftritt-modus"))
 API = os.environ.get("ZS_DIAG_API", "https://api.github.com")
@@ -75,6 +80,62 @@ def hochladen(k, pfad_im_repo, inhalt, nachricht):
 def lesen(p):
     with open(p, "rb") as f:
         return f.read()
+
+
+def haenger_eintraege(text):
+    """haenger.log → [(Kopfzeile, Eintragstext)] – ein Eintrag beginnt mit „JJJJ-MM-TT hh:mm:ss HÄNGER …“."""
+    out, kopf, zeilen = [], None, []
+    for z in text.splitlines(keepends=True):
+        if len(z) > 20 and z[:4].isdigit() and z[4] == "-" and " HÄNGER " in z[:60]:
+            if kopf is not None:
+                out.append((kopf, "".join(zeilen)))
+            kopf, zeilen = z.rstrip("\n"), [z]
+        elif kopf is not None:
+            zeilen.append(z)
+    if kopf is not None:
+        out.append((kopf, "".join(zeilen)))
+    return out
+
+
+def haenger_echt(kopf):
+    """False für Einträge, die nur das Programmende waren (Tk-Faden in threading._shutdown)."""
+    return not all(k in kopf for k in KEIN_HAENGER)
+
+
+def haenger_neu(text, erledigt, jetzt=None):
+    """→ (Text zum Hochladen oder None, neuer Merker-Stand). Nur echte Einträge mit einer Kopfzeit nach der zuletzt
+    gesendeten; höchstens einmal je HAENGER_BUENDEL_S. erledigt wird nicht verändert."""
+    jetzt = time.time() if jetzt is None else jetzt
+    zuletzt = erledigt.get("@haenger.zuletzt", "")
+    try:
+        zuletzt_t = float(erledigt.get("@haenger.zeit", 0))
+    except (TypeError, ValueError):
+        zuletzt_t = 0.0
+    if jetzt - zuletzt_t < HAENGER_BUENDEL_S:
+        return None, erledigt
+    neu, hoechste = [], zuletzt
+    for kopf, eintrag in haenger_eintraege(text):
+        zeit = kopf[:19]
+        if zeit <= zuletzt or not haenger_echt(kopf):
+            continue
+        fertig = "→ vorbei nach" in eintrag or "neu gestartet" in eintrag or "beendet sich" in eintrag
+        if not fertig:
+            try:
+                alter = jetzt - time.mktime(time.strptime(zeit, "%Y-%m-%d %H:%M:%S"))
+            except ValueError:
+                alter = HAENGER_OFFEN_S
+            if alter < HAENGER_OFFEN_S:
+                break                     # läuft noch: diesen und alle späteren beim nächsten Mal
+        neu.append(eintrag)
+        hoechste = max(hoechste, zeit)
+    if not neu:
+        return None, erledigt
+    stand = dict(erledigt)
+    stand["@haenger.zuletzt"] = hoechste
+    stand["@haenger.zeit"] = int(jetzt)
+    kopf = (f"{len(neu)} neue{'r' if len(neu) == 1 else ''} Hänger im Mischpult seit "
+            f"{zuletzt or 'Beginn der Datei'} (gebündelt, höchstens alle {int(HAENGER_BUENDEL_S // 60)} min)\n\n")
+    return kopf + "".join(neu), stand
 
 
 def sammeln():
@@ -289,14 +350,15 @@ def _main(k):
             fehler += 1
             print(n, "→", e)
             break
-    try:                                                   # haenger.log: nur wenn neu oder geändert
-        mt = int(os.path.getmtime(HAENGER))
-        if os.path.getsize(HAENGER) > 0 and erledigt.get("@haenger.log") != mt:
-            hochladen(k, f"{geraet}/{tag}/haenger-{time.strftime('%H%M%S')}.txt", lesen(HAENGER)[-MAX_BYTES:],
-                      "Hänger im Mischpult")
-            erledigt["@haenger.log"] = mt
-            neu.append(("@haenger.log", HAENGER, mt))
-            print("hochgeladen: haenger.log")
+    try:                                                   # haenger.log: nur neue, echte Hänger, gebündelt
+        if os.path.getsize(HAENGER) > 0:                   # (jede Minute prüfen ist billig; geschrieben wird nur beim Upload)
+            text, stand = haenger_neu(lesen(HAENGER)[-MAX_BYTES:].decode("utf-8", "replace"), erledigt)
+            if text:
+                hochladen(k, f"{geraet}/{tag}/haenger-{time.strftime('%H%M%S')}.txt", text.encode("utf-8")[-MAX_BYTES:],
+                          "Hänger im Mischpult")
+                erledigt.update(stand)
+                neu.append(("@haenger.log", HAENGER, 0))
+                print("hochgeladen: haenger.log (nur neue Einträge)")
     except FileNotFoundError:
         pass
     except Exception as e:

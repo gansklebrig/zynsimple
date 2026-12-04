@@ -562,9 +562,33 @@ class MischerBaustein:
         elif not self.warn or now - self.warn["t"] > 1.5:
             self.warn = {"text": text, "t": now}
 
+    def _dyn(self, art, item, *werte, **kw):
+        """coords/itemconfig nur, wenn sich der Wert geändert hat. update_dynamic läuft alle 80 ms für jeden Kanal –
+        früher gingen so ~1500 Tk-Aufrufe je Sekunde an Tcl/X, auch wenn sich nichts bewegte (Nacht-Dauertest
+        2026-12-04: Hänger in update_dynamic, Xorg dauerhaft ~12 % CPU). Der Merker gilt je Canvas-Element; nach dem
+        Neuzeichnen (neue Element-Nummern) leert ihn tick()."""
+        c = self.__dict__.setdefault("_dyn_merker", {})
+        schl = (art, item)
+        if art == "coords":
+            werte = tuple(int(round(v)) for v in werte)          # ganze Bildpunkte: kleinere Schwankungen zeichnen nichts neu
+        wert = (werte, tuple(sorted(kw.items()))) if kw else werte
+        if c.get(schl) == wert:
+            return False
+        c[schl] = wert
+        if art == "coords":
+            self.canvas.coords(item, *werte)
+        else:
+            self.canvas.itemconfig(item, **kw)
+        return True
+
+    def _dyn_vergessen(self):
+        self.__dict__["_dyn_merker"] = {}
+
     def update_dynamic(self):
         now = time.monotonic()
         cv = self.canvas
+        if len(self.__dict__.get("_dyn_merker") or ()) > 4000:      # Sicherung: Merker wächst nie unbegrenzt
+            self._dyn_vergessen()
         for s in self.strips:
             it = self.items.get(s["id"])
             if not it:
@@ -574,12 +598,12 @@ class MischerBaustein:
             if self.drag and self.drag[0] == "fader" and self.drag[1] == s["id"] and self.drag[4] is not None:
                 lvl = self.drag[4]
             yy = fy1 - (fy1 - fy0) * max(0.0, min(1.0, lvl))
-            cv.coords(it["fill"], fx0 + 2, yy, fx1 - 2, fy1 - 1)
-            cv.coords(it["glow"], fx0 + 2, yy, fx1 - 2, yy)
-            cv.coords(it["cap"], fx0 + 5, yy - 4, fx1 - 5, yy + 4)
-            cv.itemconfig(it["fill"], fill="#4a3f33" if s["mute"] else P["gold"])
+            self._dyn("coords", it["fill"], fx0 + 2, yy, fx1 - 2, fy1 - 1)
+            self._dyn("coords", it["glow"], fx0 + 2, yy, fx1 - 2, yy)
+            self._dyn("coords", it["cap"], fx0 + 5, yy - 4, fx1 - 5, yy + 4)
+            self._dyn("cfg", it["fill"], fill="#4a3f33" if s["mute"] else P["gold"])
             db = "−∞" if lvl <= 0.0001 else f"{20 * math.log10(lvl):.1f}"
-            cv.itemconfig(it["val"], text=f"{db} dB")
+            self._dyn("cfg", it["val"], text=f"{db} dB")
             m = s.get("meter") or [FLOOR] * 4
             if max(m[2], m[3]) >= -0.5:
                 self.clip_t[s["id"]] = now
@@ -590,15 +614,15 @@ class MischerBaustein:
                     self._warn(f"„{s['name']}“ ist zu laut – Gain runter (−) oder Auto-Gain (Namen antippen)")
                 else:
                     self._warn(f"„{s['name']}“ ist zu laut – Fader runter")
-            cv.itemconfig(it["name"], fill=P["rose"] if now - self.clip_t.get(s["id"], -99) < 2.5 else P["champ"])
+            self._dyn("cfg", it["name"], fill=P["rose"] if now - self.clip_t.get(s["id"], -99) < 2.5 else P["champ"])
             for k, key in enumerate(("meterA", "meterB")):
                 a, b, c, d = it[key]
                 frac = max(0.0, min(1.0, (m[k] - FLOOR) / -FLOOR))
                 hold = max(0.0, min(1.0, (m[k + 2] - FLOOR) / -FLOOR))
-                cv.coords(it[key + "_bar"], a, d - (d - b) * frac, c, d)
-                cv.itemconfig(it[key + "_bar"], fill=P["emerald"] if m[k] < -12 else (P["gold2"] if m[k] < -3 else P["rose"]))
+                self._dyn("coords", it[key + "_bar"], a, d - (d - b) * frac, c, d)
+                self._dyn("cfg", it[key + "_bar"], fill=P["emerald"] if m[k] < -12 else (P["gold2"] if m[k] < -3 else P["rose"]))
                 yh = d - (d - b) * hold
-                cv.coords(it[key + "_hold"], a, yh, c, yh)
+                self._dyn("coords", it[key + "_hold"], a, yh, c, yh)
         # Systemlast
         self._paint_sys()
         v = self.data.get("sys") or {}
@@ -612,8 +636,8 @@ class MischerBaustein:
         if wi:
             show = self.warn and now - self.warn["t"] < 4.0
             try:
-                cv.itemconfig(wi[0], state="normal" if show else "hidden")
-                cv.itemconfig(wi[1], state="normal" if show else "hidden", text=self.warn["text"] if show else "")
+                self._dyn("cfg", wi[0], state="normal" if show else "hidden")
+                self._dyn("cfg", wi[1], state="normal" if show else "hidden", text=self.warn["text"] if show else "")
                 if show:
                     cv.tag_raise(wi[0])
                     cv.tag_raise(wi[1])
@@ -627,8 +651,8 @@ class MischerBaustein:
                 for k, bar, vt, (bx0, by0, bx1, by1) in self.live_items:
                     if k < len(slots):
                         v = max(0.0, min(1.0, float(slots[k].get("value") or 0)))
-                        cv.coords(bar, bx0 + 1, by0 + 1, bx0 + 1 + (bx1 - bx0 - 2) * v, by1 - 1)
-                        cv.itemconfig(vt, text=slots[k].get("text", ""))
+                        self._dyn("coords", bar, bx0 + 1, by0 + 1, bx0 + 1 + (bx1 - bx0 - 2) * v, by1 - 1)
+                        self._dyn("cfg", vt, text=slots[k].get("text", ""))
             except Exception as e:
                 log.debug(f"Live-Anzeige: {e}")
 
