@@ -37,6 +37,7 @@ MIXXX_DB = os.environ.get("ZS_GH_MIXXX_DB", os.path.join(MEIN, "dj", ".mixxx", "
 MIXXX_26 = os.environ.get("ZS_M26_PREFIX", "/opt/mixxx-2.6")
 MIXXX_ABSTUERZE = os.environ.get("ZS_DT_MIXXX_ABSTUERZE", "/run/zynsimple-mixxx-abstuerze")
 DAUERTEST_STAND = os.path.join(os.environ.get("ZS_DT_DATEN", ZS), "dauertest.json")
+SELBSTHEILUNG = os.environ.get("ZS_GH_SELBSTHEILUNG", os.path.join(ZS, "selbstheilung.json"))   # dj/selbstheilung.py
 NEUSTARTS = os.environ.get("ZS_GH_NEUSTARTS", os.path.join(ZS, "haenger-neustart.json"))
 GITHUB = os.environ.get("ZS_GH_GITHUB", "github.com:443")
 ZEITGRENZE = float(os.environ.get("ZS_GH_ZEITGRENZE", "6"))      # je Prüfung und für alle zusammen (sie laufen parallel)
@@ -622,6 +623,28 @@ def pruef_mixxx_db():
 # Alles zusammen
 # =============================================================================================================
 # (Kennung, Gruppe, Name, Funktion) – in dieser Reihenfolge erscheinen sie
+def pruef_selbstheilung():
+    """Was die Selbstheilung beim letzten Start gefunden und repariert hat (dj/selbstheilung.py → selbstheilung.json)."""
+    try:
+        with open(SELBSTHEILUNG, encoding="utf-8") as f:
+            d = json.load(f)
+    except FileNotFoundError:
+        return _erg("grau", "noch nie gelaufen – läuft ab dem nächsten Einschalten bei jedem Start")
+    except (OSError, ValueError):
+        return _erg("grau", "Ergebnis nicht lesbar")
+    wann = _zeit(d.get("zeit", 0))
+    if d.get("probleme"):
+        return _erg("rot", f"beim Start ({wann}): " + "; ".join(d["probleme"][:2])[:300],
+                    "Nicht von selbst zu reparieren – Protokoll selbstheilung.log ansehen; unter 🛟 Sichern eine Sicherung zurückspielen.")
+    if d.get("zeitgrenze"):
+        return _erg("gelb", f"beim Start ({wann}) nicht fertig geworden (Zeitgrenze)",
+                    "Läuft beim nächsten Start wieder – bleibt das so, ist die Karte langsam oder sehr voll.")
+    if d.get("repariert") and time.time() - d.get("zeit", 0) < 7 * 86400:
+        return _erg("gelb", f"beim Start ({wann}) repariert: " + "; ".join(d["repariert"][:2])[:300],
+                    "Nichts zu tun – wiederholt sich das, Strom beim Ausschalten prüfen (erst herunterfahren, dann Stecker).")
+    return _erg("gruen", f"beim letzten Start ({wann}) alles heil")
+
+
 PRUEFUNGEN = [
     ("daten", "Speicher", "Speicherplatz (Daten)", pruef_daten_platz),
     ("tmp", "Speicher", "Speicherplatz /tmp", pruef_tmp),
@@ -641,6 +664,7 @@ PRUEFUNGEN = [
     ("dauertest", "Letzte Probleme", "Letzter Dauertest", pruef_dauertest),
     ("einstellungen", "Dateien", "Einstellungsdateien", pruef_einstellungen),
     ("mixxxdb", "Dateien", "Mixxx-Bibliothek", pruef_mixxx_db),
+    ("selbstheilung", "Dateien", "Selbstheilung beim Start", pruef_selbstheilung),
 ]
 
 _haengt = {}                    # Kennung → Faden, der beim letzten Mal nicht fertig wurde

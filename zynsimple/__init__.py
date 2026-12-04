@@ -168,6 +168,7 @@ def setup(zyngui):
     _hook_power(zyngui)
     _start_aktion(zyngui)
     _update_fertig_zeigen(zyngui)
+    _selbstheilung_zeigen(zyngui)
 
 
 START_AKTION = "/run/zynsimple-start-aktion"
@@ -515,6 +516,38 @@ def _rueckfall_zeigen(zyngui):
     except Exception:
         pass
     return True
+
+
+def _selbstheilung_zeigen(zyngui):
+    """Hat die Selbstheilung beim Start etwas repariert (dj/selbstheilung.py)? Dann einmal kurz oben zeigen.
+    Gelesen wird im Hintergrund, angezeigt im Tk-Faden – hier wartet nichts."""
+    p = os.path.join(HOME_DIR, ".selbstheilung-meldung")
+
+    def lesen():  # hintergrund
+        from . import sicher
+        d = sicher.json_lesen(p, None)
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+        return (d or {}).get("text") if isinstance(d, dict) else None
+
+    def zeigen(ok, text):
+        if not ok or not text:
+            return
+        try:
+            from zyngui import zynthian_gui_config
+
+            def flash():
+                scr = zyngui.screens.get(SCREEN_NAME)
+                if scr is not None and hasattr(scr, "_flash"):
+                    scr._flash(str(text)[:120])
+            zynthian_gui_config.top.after(9000, flash)
+        except Exception:
+            pass
+    if os.path.exists(p):
+        from . import hintergrund
+        hintergrund.ausfuehren(lesen, zeigen, name="zs-selbstheilung")
 
 
 def _update_fertig_zeigen(zyngui):

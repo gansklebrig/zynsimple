@@ -1,0 +1,17 @@
+[Unit]
+Description=ZynSimple: Selbstheilung beim Start (kaputte Einstellungen, Reste, Mixxx-Bibliothek) – höchstens 15 s
+# läuft vor allem, was die Dateien liest; hängt sie oder scheitert sie, startet trotzdem alles (kein Requires=)
+DefaultDependencies=no
+After=local-fs.target
+Before=zynthian.service zynsimple-zentrale.service zynsimple-wache.service zynsimple-analyse.service zynsimple-stems.service zynsimple-usbspeicher.service zynsimple-dj.service imres-buehne.service imres-bruecke.service bard-hero.service tekk-maschine.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/python3 /zynthian/zynthian-my-data/zynsimple/dj/selbstheilung.py
+TimeoutStartSec=15
+StandardOutput=null
+
+[Install]
+WantedBy=multi-user.target

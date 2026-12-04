@@ -82,6 +82,8 @@ def alles_gut():
                                                   " wlan0: 0000   54.  -55.  -256        0      0      0      0     12        0\n")
     schreib(os.path.join(g.ZS, "zynsimple.json"), json.dumps({"update_kanal": "stabil"}))
     schreib(os.path.join(MEIN, "dj", "pads.json"), "[]")
+    schreib(g.SELBSTHEILUNG, json.dumps({"zeit": int(time.time()), "repariert": [], "probleme": [], "hinweise": [],
+                                         "zeitgrenze": False}))   # dj/selbstheilung.py beim Start: alles heil
     schreib(os.path.join(MEIN, "tekk-maschine", "VERSION"), "0.50\n")
     schreib(g.DAUERTEST_STAND, json.dumps({"laeuft": False, "ergebnis": "✓ 72 Abschnitte, keine Probleme", "ende": time.time() - 3600}))
     schreib(g.WACHE, "=== Start 2026-12-01 10:00:00 ===\n")
