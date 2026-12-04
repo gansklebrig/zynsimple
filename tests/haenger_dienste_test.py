@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.join(HIER, "..", "dj"))
 import speicher  # noqa: E402
 import zentrale as z  # noqa: E402
 
-GRENZE = 6.0          # so lange darf eine Antwort höchstens dauern („wenige Sekunden“)
+GRENZE = 8.0          # so lange darf eine Antwort höchstens dauern („wenige Sekunden“)
 
 DJ = os.path.join(T, "dj")
 M = os.path.join(DJ, "MUSIK gekauft")

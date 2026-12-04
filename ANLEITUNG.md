@@ -73,6 +73,13 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 9.5 – auftrittssicherer, PIN, keine Rückfragen mehr
+
+- **Auftritt:** Hängt das Bild, startet das Mischpult erst nach 90 s neu (einstellbar unter Einstellungen → Erweitert „Hänger im Auftritt: neu starten nach“), beim Laden eines Snapshots gar nicht – der Ton läuft weiter. Außerhalb des Auftritts bleibt es bei 20 s.
+- **PIN der Zentrale:** Zentrale → System & Updates → „🔒 PIN der Zentrale“ setzen. Ohne PIN bleibt das Terminal gesperrt; die Notfall-Knöpfe gehen weiter. Alle ändernden Aktionen der Zentrale sind jetzt gegen fremde Webseiten geschützt.
+- **Updates bei voller Karte:** Platz wird vorher geprüft, und erst nach vollständigem Kopieren wird getauscht – sonst „Zu wenig Platz – nichts geändert“, die alte Version bleibt.
+- Der Update-Kanal (Stabil/Test) entscheidet allein; ein alter Eintrag wird entfernt. Rückfrage-Fenster gibt es nirgends mehr – wichtige Knöpfe zweimal tippen, Playlist-Namen direkt in der Zeile ändern.
+
 ## Neu in Version 9.4 – DJ-Bibliothek reparieren, Stems in Ordnern, mehr Sicherheit
 
 - **Kaputte DJ-Bibliothek:** Die Selbstheilung repariert sie jetzt auch ohne Zusatzwerkzeug (Indizes neu aufbauen oder alles Lesbare Zeile für Zeile retten). Geht das beim Start nicht, in der Zentrale unter 🩺 Alles prüfen oder 🛟 Notfall „🔧 Bibliothek reparieren“ tippen (DJ-Pult vorher beenden). Die kaputte Fassung bleibt als Kopie liegen.
