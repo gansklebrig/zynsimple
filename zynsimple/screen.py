@@ -296,6 +296,10 @@ class zynsimple_screen(TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaust
             if getattr(self, "spaet_meldung", None):       # Meldung aus einem Hintergrund-Faden (Speicher)
                 m_, self.spaet_meldung = self.spaet_meldung, None
                 self._flash(m_)
+            from . import sperre as sperre_
+            if sperre_.letzte["t"] > getattr(self, "_sperre_gezeigt", 0.0):     # Umbau im Hintergrund gescheitert
+                self._sperre_gezeigt = sperre_.letzte["t"]
+                self._flash("Audio-Wege: Umbau ging nicht – " + sperre_.letzte["fehler"][:90])
             g_ = getattr(self.bridge, "geraete", None)
             if g_ is not None and getattr(g_, "hinweis", None):
                 txt_, g_.hinweis = g_.hinweis, None

@@ -203,25 +203,48 @@ class Tracks:
         return title
 
     def set_inputs(self, chain_id, inputs):
+        """Eingänge einer Spur setzen. Läuft im Tk-Faden: nie auf die Autoconnect-Sperre warten (siehe sperre.py) –
+        belegt → Belegt (der Nutzer sieht „gleich nochmal versuchen“); Rückfälle nach einem Fehler im Hintergrund."""
+        from . import sperre
         chain = self.b._chain(chain_id)
         inputs = sorted({int(i) for i in inputs if 1 <= int(i) <= 32})
+        # Nur Eingänge, die es wirklich gibt: Zynthians rebuild_audio_graph greift für das zweite Glied eines Paars ohne
+        # Prüfung auf get_audio_capture_ports()[b-1] zu – IndexError MITTEN in der Autoconnect-Sperre, die dann für immer
+        # belegt bleibt (kein try/finally). Die Spur-Seite zeigt aber immer mindestens 2 Eingänge.
+        da = self._echte_eingaenge()
+        if da is not None and any(i > da for i in inputs):
+            zu_viel = [i for i in inputs if i > da]
+            inputs = [i for i in inputs if i <= da]
+            jetzt = sorted(i for i in (getattr(chain, "audio_in", None) or []) if isinstance(i, int))
+            if inputs == jetzt:                           # es bliebe alles, wie es ist: nur sagen, warum
+                raise ValueError(f"Eingang {', '.join(map(str, zu_viel))} gibt es gerade nicht "
+                                 f"({'kein Eingang' if not da else f'nur {da}'} am Zynthian)")
+        sperre.pruefen(was="Spur-Eingänge")
         try:
             self.cm.set_chain_audio_inputs(chain.chain_id, inputs or None)
-        except Exception:
+        except Exception as e:
+            # Früher hier synchron chain.rebuild_audio_graph() – hielt die gescheiterte Zynthian-Funktion die Sperre
+            # noch, wartete der Tk-Faden für immer (Dauertest 2026-12-04, 07:12:32: 20 s, Neustart der Oberfläche).
+            log.warning(f"Spur-Eingänge: set_chain_audio_inputs ging nicht ({e!r}) – Umbau im Hintergrund")
+            sperre.nach_fehler_freigeben(e)               # hat der Zynthian die Sperre liegen lassen? → wieder frei
             chain.audio_in = inputs
-            try:
-                chain.rebuild_audio_graph()
-            except Exception:
-                pass
+            sperre.im_hintergrund(chain.rebuild_audio_graph, was="Spur-Eingänge umbauen")
+            self._reconnect()
+            return list(inputs)
         if not inputs:
-            # Zynthian setzt bei leerer Liste „SYSTEM“ – wir wollen wirklich gar keinen Eingang
+            # Zynthian setzt bei leerer Liste „SYSTEM“ – wir wollen wirklich gar keinen Eingang (Umbau im Hintergrund)
             chain.audio_in = []
-            try:
-                chain.rebuild_audio_graph()
-            except Exception:
-                pass
+            sperre.im_hintergrund(chain.rebuild_audio_graph, was="Spur ohne Eingang umbauen")
         self._reconnect()
         return [i for i in (getattr(chain, "audio_in", None) or []) if isinstance(i, int)]
+
+    def _echte_eingaenge(self):
+        """Zahl der Audio-Eingänge, die JACK gerade wirklich hat (None = unbekannt)."""
+        try:
+            import zynautoconnect
+            return len(zynautoconnect.get_audio_capture_ports())
+        except Exception:
+            return None
 
     def toggle_input(self, chain_id, n):
         chain = self.b._chain(chain_id)

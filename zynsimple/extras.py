@@ -467,6 +467,8 @@ class Extras:
         if not hasattr(self, "trials"):
             self.trials = {}
         old = None if keep else self._trial(chain)
+        from . import sperre
+        sperre.pruefen(warte=5.0, was="Effekt laden")   # Hintergrund-Faden: nicht ewig auf eine liegengebliebene Sperre warten
         try:
             sm.start_busy("zynsimple_fx", "Effekt wird geladen")
         except Exception:
@@ -512,7 +514,9 @@ class Extras:
 
     def remove_fx(self, chain, index):
         import zynautoconnect
+        from . import sperre
         proc = self.find_fx(chain, index)
+        sperre.pruefen(was="Effekt entfernen")        # läuft im Tk-Faden: nie auf die Autoconnect-Sperre warten
         self.b.cm.remove_processor(chain.chain_id, proc)
         try:
             chain.rebuild_graph()
@@ -899,9 +903,12 @@ class Extras:
                 cm.chains[chain_id].title = title
             try:
                 cm.set_chain_audio_inputs(chain_id, inputs)
-            except Exception:
+            except Exception as e:
+                from . import sperre
+                log.warning(f"Handpan-Spur: set_chain_audio_inputs ging nicht ({e!r}) – Umbau im Hintergrund")
+                sperre.nach_fehler_freigeben(e)
                 cm.chains[chain_id].audio_in = inputs
-                cm.chains[chain_id].rebuild_audio_graph()
+                sperre.im_hintergrund(cm.chains[chain_id].rebuild_audio_graph, was="Handpan-Eingänge umbauen")
             try:
                 cm.rebuild_optimisation_cache()
             except Exception:
