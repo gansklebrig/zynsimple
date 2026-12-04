@@ -97,7 +97,11 @@ def alles_gut():
     c.execute("INSERT INTO library (title) VALUES ('Lied')")
     c.commit()
     c.close()
-    g.platz = os.statvfs
+    g.platz = lambda p: Genug           # nicht der echte Rechner: dessen Platte kann knapp sein (dann wäre „daten“ gelb)
+
+
+class Genug:
+    f_frsize, f_blocks, f_bavail = 4096, 16_000_000, 10_000_000       # 64 GB, 40 GB frei
 
 
 def frisch():
