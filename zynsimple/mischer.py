@@ -348,13 +348,13 @@ class MischerBaustein:
         self._button(W - pad - mw, y + pad + 2, mw, h - 2 * pad - 2, "⋯", True, "more", None, None,
                      font=self.f_big, fg=P["gold"])
         self._button(W - 2 * (pad + mw), y + pad + 2, mw, h - 2 * pad - 2,
-                     "AUFTRITT" if self.locked else "Auftritt", True, "lock", None, None,
+                     "🔒 SPERRE" if self.locked else "🔒 Sperre", True, "lock", None, None,
                      fill=P["rose"] if self.locked else P["card2"], font=self.f_tiny)
         self._anchor(W - 3 * (pad + mw) - (ew - mw), y + pad, W - 3 * (pad + mw) - (ew - mw) + ew, y + h - pad,
                      "DJ-Pult: Mixxx im Vollbild mit dem DDJ (⇄ Apps)" if getattr(self, "dj_installed", False)
                      else "alle Effekte aller Spuren", "up")
         self._anchor(W - 2 * (pad + mw), y + pad, W - pad, y + h - pad,
-                     "Auftritt: nur Fader, Mute, Szenen, Panik · ⋯ = Mehr: DJ, Barden Beats, Einstellungen", "up")
+                     "🔒 Sperre: nur Fader, Mute, Szenen, Panik · ⋯ = Mehr: DJ, Barden Beats, Einstellungen", "up")
         try:
             from . import auftritt as _au
             from . import updater

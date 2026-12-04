@@ -99,7 +99,7 @@ class BeruehrungBaustein:
             return
         art, cid, extra = h[4], h[5], h[6]
         if self.locked and art not in ("lock", "select", "fader", "scene", "szene_undo", "panic", "mute", "help", "rec"):
-            self._flash("Auftritts-Modus: nur Fader, Mute, Szenen und Panik – „AUFTRITT“ lang drücken beendet ihn")
+            self._flash("🔒 Sperre: nur Fader, Mute, Szenen und Panik – „🔒 SPERRE“ lang drücken hebt sie auf")
             return
         if art in self.DEFER:
             # kurz tippen = wie immer (beim Loslassen) · lang drücken = Erklärung
@@ -248,7 +248,7 @@ class BeruehrungBaustein:
             elif art == "lock":
                 self.press = None
                 self.locked = not self.locked
-                self._flash("Auftritts-Modus an" if self.locked else "Auftritts-Modus beendet – alles wieder bedienbar")
+                self._flash("🔒 Sperre an" if self.locked else "Sperre aufgehoben – alles wieder bedienbar")
         except Exception as e:
             self._flash(str(e))
         self.sig = None
@@ -294,9 +294,9 @@ class BeruehrungBaustein:
             elif art == "lock" and not long_done:
                 if not self.locked:
                     self.locked = True
-                    self._flash("Auftritts-Modus: nur Fader, Mute, Szenen und Panik – lang drücken beendet ihn")
+                    self._flash("🔒 Sperre: nur Fader, Mute, Szenen und Panik – lang drücken hebt sie auf")
                 else:
-                    self._flash("Zum Beenden „AUFTRITT“ lang drücken")
+                    self._flash("Zum Aufheben „🔒 SPERRE“ lang drücken")
             elif art == "p_throw":
                 self.bridge.action(cid, "throw", False)
             elif art == "p_freeze":

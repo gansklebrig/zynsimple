@@ -201,7 +201,7 @@ class TastenEingabeBaustein:
             return
         self._touch()
         if self.locked and aid not in ("panik", "kanal_links", "kanal_rechts") and not aid.startswith("szene"):
-            self._flash("Auftritts-Modus – nur Panik, Szenen und Kanalwahl")
+            self._flash("🔒 Sperre – nur Panik, Szenen und Kanalwahl")
             return
         if aid == "panik":
             b.action(None, "panic")
@@ -383,7 +383,7 @@ class TastenEingabeBaustein:
             alt = False
         if self.locked and not (role == "STOP" or role in ("LEFT", "RIGHT") or (alt and role.startswith("F"))):
             if t == "S":
-                self._flash("Auftritts-Modus – nur Panik, Szenen (ALT+F) und Kanalwahl")
+                self._flash("🔒 Sperre – nur Panik, Szenen (ALT+F) und Kanalwahl")
             return True
         try:
             if role.startswith("F"):
