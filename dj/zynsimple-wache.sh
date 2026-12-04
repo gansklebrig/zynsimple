@@ -45,7 +45,8 @@ THR_VORHER=""
 # vcgencmd get_throttled in Worte: Bit 0/2 = jetzt, Bit 16/18 = seit dem Einschalten schon einmal
 # ps-Zeilen „pcpu rss unit comm args…“ → „comm(skript)@dienst cpu% MB | …“ (Skript: erstes Argument auf .py/.sh/.js)
 top_text() {
-  awk '{ s = ""; for (i = 5; i <= NF; i++) if ($i ~ /\.(py|sh|js)$/) { s = $i; sub(".*/", "", s); break }
+  awk '$4 == "ps" { next }   # die eigene Messung nicht mitzählen
+       { s = ""; for (i = 5; i <= NF; i++) if ($i ~ /\.(py|sh|js)$/) { s = $i; sub(".*/", "", s); break }
          u = $3; sub(/\.service$/, "", u); if (u == "-" || u ~ /\.(scope|slice)$/) u = ""
          printf "%s%s%s %s%% %dMB | ", $4, (s != "" ? "(" s ")" : ""), (u != "" ? "@" u : ""), $1, $2 / 1024 }'
 }
@@ -98,7 +99,7 @@ webconf_anhalten() {
     echo "Zynthian-Webconf startet ständig neu: $(date '+%F %T') – von der ZynSimple-Wache bis zum nächsten Einschalten angehalten"
     echo "--- Dienst ---"; systemctl show -p ActiveState,SubState,NRestarts,ExecMainStatus "$WC_DIENST" 2>/dev/null
     echo "--- Protokoll (Ende) ---"; journalctl -u "$WC_DIENST" -n 120 --no-pager 2>/dev/null
-    echo "--- Port 80 ---"; ss -ltnp 2>/dev/null | grep -E ':80 ' 
+    echo "--- Port 80 und 443 ---"; ss -ltnp 2>/dev/null | grep -E ':(80|443) '
   } > "$AUSGABE/webconf-$(date +%F_%H%M%S).txt" 2>/dev/null
   systemctl stop "$WC_DIENST" >/dev/null 2>&1
   echo "$(date '+%F %T') WEBCONF startete ständig neu (4× in 3 min, kostet Ton-Aussetzer) – angehalten bis zum nächsten Einschalten; Protokoll im Diagnose-Ordner" >> "$LOG"
@@ -142,7 +143,7 @@ while true; do
   if [ "$au" = 0 ] || [ $((N % 6)) -eq 1 ] || [ -z "$TOP" ]; then
     # mit Skriptname und Dienst, z. B. „python3(analyse-arbeiter.py)@zynsimple-analyse 90.1% 220MB“ – sonst bleibt
     # ein kurzlebiges „python3 90% 220MB“ alle 20 s ein Rätsel (Dauertest 04.12.: wer war das?)
-    TOP=$(ps -eo pcpu=,rss=,unit=,comm=,args= --sort=-pcpu 2>/dev/null | head -3 | top_text)
+    TOP=$(ps -eo pcpu=,rss=,unit=,comm=,args= --sort=-pcpu 2>/dev/null | head -4 | top_text)
     [ -n "$TOP" ] || TOP=$(ps -eo pcpu,rss,comm --sort=-pcpu --no-headers 2>/dev/null | head -3 | awk '{printf "%s %s%% %dMB | ", $3, $1, $2/1024}')
   fi
   top="$TOP"

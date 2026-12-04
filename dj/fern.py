@@ -362,18 +362,49 @@ def _ts_json():
         return {}
 
 
+# Port für den Fernzugriff von außen. NICHT 443: dort will die Zynthian-Webconf (seit Zynthian 2610) selbst HTTPS
+# anbieten – hielt Tailscale 443 belegt, stürzte sie alle 10–20 s mit „Address already in use“ ab (NRestarts 2913 am
+# 04.12.) und jeder Neustart kostete Ton-Aussetzer. Funnel erlaubt 443, 8443 und 10000.
+FUNNEL_PORT = int(os.environ.get("ZS_FUNNEL_PORT", "8443"))
+
+
+def _funnel_ports(j=None):
+    """Auf welchen Ports leitet Funnel gerade auf unseren Eingang? (tailscale funnel status --json) → Menge"""
+    if j is None:
+        c, t = _lauf([TS, "funnel", "status", "--json"], 8)
+        if c != 0 or "{" not in t:
+            return set()
+        try:
+            j = json.loads(t[t.index("{"):])
+        except ValueError:
+            return set()
+    erlaubt = {k for k, v in (j.get("AllowFunnel") or {}).items() if v}
+    ports = set()
+    for k, v in (j.get("Web") or {}).items():
+        roh = json.dumps(v)
+        if k in erlaubt and (f"127.0.0.1:{PORT_AUSSEN}" in roh or f"localhost:{PORT_AUSSEN}" in roh):
+            try:
+                ports.add(int(k.rsplit(":", 1)[1]))
+            except (IndexError, ValueError):
+                pass
+    return ports
+
+
 def _funnel_an_dran():
-    """Leitet Funnel gerade auf unseren Eingang? (tailscale funnel status --json)"""
-    c, t = _lauf([TS, "funnel", "status", "--json"], 8)
-    if c != 0 or "{" not in t:
+    """Leitet Funnel gerade (auf dem richtigen Port) auf unseren Eingang?"""
+    return FUNNEL_PORT in _funnel_ports()
+
+
+def port_443_freigeben():
+    """Alte Fassungen legten den Fernzugriff auf 443 – das gibt den Port für die Zynthian-Webconf frei.
+    → True, wenn etwas umgestellt wurde (der Fernzugriff öffnet danach auf FUNNEL_PORT neu)."""
+    if FUNNEL_PORT == 443 or not installiert() or 443 not in _funnel_ports():
         return False
-    try:
-        j = json.loads(t[t.index("{"):])
-    except ValueError:
-        return False
-    if not any(j.get("AllowFunnel", {}).values()):
-        return False
-    return f"127.0.0.1:{PORT_AUSSEN}" in json.dumps(j.get("Web", {})) or f"localhost:{PORT_AUSSEN}" in json.dumps(j.get("Web", {}))
+    _lauf([TS, "funnel", "--https=443", "off"], 15)
+    protokoll(f"Fernzugriff zieht von Port 443 auf {FUNNEL_PORT} um (443 braucht die Zynthian-Einstellungsseite)")
+    _lauf(["systemctl", "reset-failed", "zynthian-webconf.service"], 10)
+    _lauf(["systemctl", "start", "--no-block", "zynthian-webconf.service"], 10)
+    return True
 
 
 def stand():
@@ -391,7 +422,7 @@ def stand():
         d["anmelde_url"] = j.get("AuthURL", "") or _ts["anmelde_url"]
         name = ((j.get("Self") or {}).get("DNSName") or "").rstrip(".")
         if name:
-            d["adresse"] = "https://" + name
+            d["adresse"] = "https://" + name + ("" if FUNNEL_PORT == 443 else f":{FUNNEL_PORT}")
         if zustand == "Running":
             d["offen"] = _funnel_an_dran()
             _ts["anmelde_url"] = ""
@@ -568,7 +599,7 @@ def funnel_an():
         return _funnel_an_dran()
 
     def starten(extra):
-        proz = subprocess.Popen([TS, "funnel", "--bg"] + extra + ["--https=443", f"http://127.0.0.1:{PORT_AUSSEN}"],
+        proz = subprocess.Popen([TS, "funnel", "--bg"] + extra + [f"--https={FUNNEL_PORT}", f"http://127.0.0.1:{PORT_AUSSEN}"],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         zeilen = []
 
@@ -622,7 +653,7 @@ def funnel_an():
 def funnel_aus():
     if _funnel_lauf_aktiv():                       # wartete noch aufs Freischalten
         _ts["funnel_proz"].kill()
-    c, t = _lauf([TS, "funnel", "--https=443", "off"], 15)
+    c, t = _lauf([TS, "funnel", f"--https={FUNNEL_PORT}", "off"], 15)
     if c != 0:
         _lauf([TS, "funnel", "reset"], 15)
     protokoll("Fernzugriff geschlossen")
@@ -649,6 +680,7 @@ def soll_anwenden():
         return ""
     if _ts_json().get("BackendState") != "Running":
         return ""
+    port_443_freigeben()
     offen = _funnel_an_dran()
     soll = soll_offen()
     if soll and not offen:

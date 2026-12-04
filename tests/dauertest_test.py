@@ -631,7 +631,7 @@ with tempfile.TemporaryDirectory() as tv:
                      "ruckler_arten": {"ui": 2, "kern": 40}}], time.time() - 60, time.time(), "fertig")
     dt.VERSIONEN = alt_v
     pruef("Bericht nennt die Fassungen", b.splitlines()[1] == "Fassungen: ZynSimple 9.7 · Tekk-Maschine 1.0", b[:300])
-    pruef("Bericht nennt Ruckler je Art", "3 Ruckler (von der Bühne gemeldet) (gesamt seit Start je Art: kern 40, ui 2)" in b, b)
+    pruef("Bericht nennt Ruckler je Art", "3 Ruckler (von der Bühne gemeldet) (im Bühnen-Protokoll je Art: kern 40, ui 2)" in b, b)
 
 print("Dauertest-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

@@ -73,6 +73,19 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.2 – Ursache der Webconf-Abstürze behoben, Fernzugriff auf Port 8443
+
+- **Die Ton-Aussetzer sind weg:** Die Dauertests am 4.12. nach 9.8 liefen über 3 Stunden mit **0 Aussetzern** in Tekk-Maschine,
+  DJ-Pult und Barden Beats.
+- **Ursache gefunden:** Die Zynthian-Einstellungsseite (Webconf) will seit Zynthian 2610 zusätzlich HTTPS auf Port 443
+  anbieten. Dort saß aber schon der **Fernzugriff** (Tailscale Funnel) – die Webconf brach mit „Address already in use“
+  ab und startete 2900× neu. 9.8 hat sie nur angehalten; jetzt ist der Grund weg.
+- **Der Fernzugriff zieht auf Port 8443 um** – von selbst, beim nächsten Abgleich (spätestens nach einer Minute). Die
+  Adresse ist jetzt `https://zynthian.<dein-tailnet>.ts.net:8443` – die Zentrale zeigt sie unter „Fernzugriff“. Ein altes
+  Lesezeichen ohne `:8443` bitte ersetzen; die Zentrale-App übernimmt die neue Adresse von selbst.
+- Danach startet die Zynthian-Einstellungsseite wieder normal (unter `http://zynthian.local`).
+- Wache: zählt ihre eigene Messung (`ps`) nicht mehr bei den rechenstärksten Prozessen mit; das Webconf-Protokoll zeigt auch Port 443.
+
 ## Neu in Version 10.1 – Bluetooth am Gerät
 
 - **Mischpult:** Einstellungen → System → **🎧 Bluetooth** (gleich unter 📶 WLAN). **DJ-Pult:** ☰ → SYSTEM → **🎧 Bluetooth**
@@ -488,7 +501,7 @@ Proberaum …), ohne Router-Einstellungen. Der Zynthian baut die Verbindung selb
    z. B. mit Google, Apple oder GitHub. Jeder Zynthian-Besitzer nimmt sein eigenes Konto.
 3. Ein Konto für die Zentrale anlegen: E-Mail + Passwort (mind. 10 Zeichen).
 4. Beim ersten Öffnen zeigt Tailscale evtl. einmal einen Link „Funnel erlauben“ – öffnen, bestätigen, „Jetzt öffnen“.
-5. Die Adresse (z. B. `https://zynthian.xyz.ts.net`) als Lesezeichen aufs Handy – sie bleibt immer gleich.
+5. Die Adresse (z. B. `https://zynthian.xyz.ts.net:8443`) als Lesezeichen aufs Handy – sie bleibt immer gleich.
 
 **Schutz:**
 - Von außen gibt es nur die Zentrale – kein SSH, keine anderen Dienste. Ohne Anmeldung sieht man nur die Anmeldeseite.

@@ -1437,7 +1437,7 @@ def bericht(liste, beginn, ende, grund, nur=None):
                  f"{x.get('temp', 0):4.1f} °C  frei {x.get('frei', 0)} MB  {x.get('aktion', '')}"
                  + (f" · {x['tasten']} Zufalls-Eingaben" if x.get("tasten") else "")
                  + (f" · {x['ruckler']} Ruckler (von der Bühne gemeldet)" if x.get("ruckler") else "")
-                 + (" (gesamt seit Start je Art: " + ", ".join(f"{k} {v}" for k, v in sorted(x["ruckler_arten"].items())) + ")"
+                 + (" (im Bühnen-Protokoll je Art: " + ", ".join(f"{k} {v}" for k, v in sorted(x["ruckler_arten"].items())) + ")"
                     if x.get("ruckler_arten") else "")
                  + (f"  ← {x['meldung']}" if x.get("meldung") else ""))
         for k in x.get("kernel") or []:

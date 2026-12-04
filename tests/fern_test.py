@@ -210,12 +210,17 @@ import json, sys
 Z = {ZUSTAND!r}
 z = json.load(open(Z))
 a = sys.argv[1:]
+port = next((int(x.split("=")[1]) for x in a if x.startswith("--https=")), 443)
 if a[:2] == ["status", "--json"]:
     print(json.dumps({{"BackendState": z["state"], "AuthURL": "", "Self": {{"DNSName": "zynthian.gans.ts.net."}}}}))
 elif a[:3] == ["funnel", "status", "--json"]:
-    w = {{"zynthian.gans.ts.net:443": {{"Handlers": {{"/": {{"Proxy": "http://127.0.0.1:8092"}}}}}}}} if z["funnel"] else {{}}
-    print(json.dumps({{"Web": w, "AllowFunnel": {{"zynthian.gans.ts.net:443": True}} if z["funnel"] else {{}}}}))
-elif a[:1] == ["funnel"] and "off" in a or a[:2] == ["funnel", "reset"]:
+    k = "zynthian.gans.ts.net:%d" % (z["funnel"] or 0)
+    w = {{k: {{"Handlers": {{"/": {{"Proxy": "http://127.0.0.1:8092"}}}}}}}} if z["funnel"] else {{}}
+    print(json.dumps({{"Web": w, "AllowFunnel": {{k: True}} if z["funnel"] else {{}}}}))
+elif a[:1] == ["funnel"] and "off" in a:
+    if z["funnel"] == port:
+        z["funnel"] = False
+elif a[:2] == ["funnel", "reset"]:
     z["funnel"] = False
 elif a[:1] == ["funnel"] and z.get("wartend"):        # wie das echte tailscale: Link zeigen, warten bis freigeschaltet
     import time
@@ -223,12 +228,12 @@ elif a[:1] == ["funnel"] and z.get("wartend"):        # wie das echte tailscale:
     while not json.load(open(Z))["erlaubt"]:
         time.sleep(0.2)
     z = json.load(open(Z))
-    z["funnel"] = True
+    z["funnel"] = port
 elif a[:1] == ["funnel"]:
     if not z["erlaubt"]:
         print("Funnel is not enabled on your tailnet.\\nTo enable, visit:\\n\\n         https://login.tailscale.com/f/funnel?node=abc123\\n")
         sys.exit(1)
-    z["funnel"] = True
+    z["funnel"] = port
 if a[:1] == ["funnel"] and a[1:2] != ["status"]:        # nur wer etwas ändert, schreibt (sonst überschreiben sich Aufrufe)
     json.dump(z, open(Z, "w"))
 """)
@@ -242,8 +247,13 @@ z_ = json.load(open(ZUSTAND))
 z_["erlaubt"] = True
 json.dump(z_, open(ZUSTAND, "w"))
 pruef("nach dem Freischalten: Funnel geht auf", fern.soll_anwenden() == "an" and json.load(open(ZUSTAND))["funnel"])
+pruef("Fernzugriff auf Port 8443 (443 bleibt für die Zynthian-Webconf frei)", json.load(open(ZUSTAND))["funnel"] == 8443)
 st_ = fern.stand()
-pruef("Stand: offen, feste Adresse", st_["offen"] and st_["adresse"] == "https://zynthian.gans.ts.net" and st_["zustand"] == "Running")
+pruef("Stand: offen, feste Adresse", st_["offen"] and st_["adresse"] == "https://zynthian.gans.ts.net:8443" and st_["zustand"] == "Running")
+# Umzug von einer alten Fassung: Funnel hing noch auf 443 → freigeben, danach auf 8443 neu öffnen
+z_ = json.load(open(ZUSTAND)); z_["funnel"] = 443; json.dump(z_, open(ZUSTAND, "w"))
+pruef("alter Funnel auf 443 wird erkannt", fern._funnel_ports() == {443} and not fern._funnel_an_dran())
+pruef("Umzug: 443 frei, danach auf 8443 offen", fern.soll_anwenden() == "an" and json.load(open(ZUSTAND))["funnel"] == 8443)
 pruef("nichts zu tun, wenn schon offen", fern.soll_anwenden() == "")
 open(os.environ["ZS_AUFTRITT"], "w").close()
 pruef("Auftritts-Modus an → Fernzugriff geht zu", fern.soll_anwenden() == "aus" and not json.load(open(ZUSTAND))["funnel"])
