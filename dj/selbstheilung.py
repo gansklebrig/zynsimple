@@ -446,6 +446,18 @@ def _versuch_sicherung(neu):
     return None
 
 
+def _titel_zahl(pfad):
+    """Wie viele Titel stehen in der Bibliothek? -1 = nicht lesbar / keine Titel-Tabelle."""
+    try:
+        con = sqlite3.connect(f"file:{pfad}?mode=ro", uri=True, timeout=1)
+        try:
+            return con.execute("SELECT COUNT(*) FROM library").fetchone()[0]
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return -1
+
+
 def pruefe_mixxx_db():
     _knapp(0.5)
     pfad = os.path.join(MIXXX, "mixxxdb.sqlite")
@@ -480,24 +492,27 @@ def pruefe_mixxx_db():
             except OSError:
                 pass
     neu = pfad + ".heil.neu"
+    aus_sich = pfad + ".sicherung.neu"
     try:
+        # Rettung zählt nur, wenn danach wirklich Titel drinstehen – und nicht weniger als in der Sicherung
+        gerettet, wie = -1, ""
         if _versuch_recover(kopie, neu):
-            _einsetzen(pfad, neu)
-            return repariert(f"Mixxx-Bibliothek war beschädigt ({befund[8:80]}) → gerettet (.recover) · "
-                             f"Kopie: {os.path.basename(kopie)}")
-        if _versuch_vacuum(kopie, neu):
-            _einsetzen(pfad, neu)
-            return repariert(f"Mixxx-Bibliothek war beschädigt ({befund[8:80]}) → neu geschrieben (VACUUM) · "
-                             f"Kopie: {os.path.basename(kopie)}")
-        quelle = _versuch_sicherung(neu)
-        if quelle:
-            _einsetzen(pfad, neu)
+            gerettet, wie = _titel_zahl(neu), "gerettet (.recover)"
+        if gerettet <= 0 and _versuch_vacuum(kopie, neu):
+            gerettet, wie = _titel_zahl(neu), "neu geschrieben (VACUUM)"
+        quelle = _versuch_sicherung(aus_sich)
+        if quelle and _titel_zahl(aus_sich) > max(gerettet, 0):
+            _einsetzen(pfad, aus_sich)
             return repariert(f"Mixxx-Bibliothek war beschädigt ({befund[8:80]}) → aus der Sicherung {quelle} zurück · "
+                             f"Kopie: {os.path.basename(kopie)}")
+        if gerettet > 0:
+            _einsetzen(pfad, neu)
+            return repariert(f"Mixxx-Bibliothek war beschädigt ({befund[8:80]}) → {wie}, {gerettet} Titel · "
                              f"Kopie: {os.path.basename(kopie)}")
         problem(f"Mixxx-Bibliothek {befund} – nicht zu retten, keine Sicherung mit Bibliothek. Kopie: "
                 f"{os.path.basename(kopie)}. Zentrale → 🛟 Sichern, oder Bibliothek neu einlesen lassen")
     finally:
-        for p in [neu] + _db_dateien(neu):
+        for p in [neu, aus_sich] + _db_dateien(neu) + _db_dateien(aus_sich):
             try:
                 os.remove(p)
             except OSError:
