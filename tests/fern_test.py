@@ -83,6 +83,29 @@ d = fern._laden()
 d["sitzungen"][k]["zuletzt"] -= fern.UNTAETIG_TAGE * 86400 + 5
 fern._speichern(d)
 pruef("nach 14 Tagen ohne Nutzung abgemeldet", fern.sitzung(t) is None)
+
+# ---- 1½ h ohne Eingabe → neu anmelden; Nachladen zählt nicht, Eingabe hält wach ----
+pruef("Standard: 90 min ohne Eingabe", fern.UNTAETIG_SEK == 90 * 60)
+t2 = fern.anmelden("gans@example.org", "Feuerinsel-2026!", "1.1.1.1")
+k2 = fern._schluessel(t2)
+
+
+def zurueckdrehen(sek):
+    d = fern._laden()
+    d["sitzungen"][k2]["eingabe"] -= sek
+    d["sitzungen"][k2]["seit"] -= sek
+    fern._speichern(d)
+    fern._eingabe[k2] -= sek
+
+
+zurueckdrehen(80 * 60)
+pruef("nach 80 min Nachladen: noch angemeldet", fern.sitzung(t2) is not None)
+pruef("Eingabe nach 80 min hält wach", fern.sitzung(t2, eingabe=True) is not None)
+zurueckdrehen(80 * 60)
+pruef("80 min nach der letzten Eingabe: noch angemeldet", fern.sitzung(t2) is not None)
+zurueckdrehen(11 * 60)
+pruef("91 min ohne Eingabe → abgemeldet (auch beim Nachladen)", fern.sitzung(t2) is None)
+pruef("…und bleibt abgemeldet", fern.sitzung(t2, eingabe=True) is None)
 pruef("Passwort ändern meldet überall ab", fern.sitzung(fern.anmelden("gans@example.org", "Feuerinsel-2026!", "1.1.1.1"))
       and (fern.konto_anlegen("gans@example.org", "Neues-Passwort-7") and fern.sitzungen() == []))
 

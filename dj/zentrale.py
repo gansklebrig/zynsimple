@@ -2801,7 +2801,8 @@ class AussenHandler(Handler):
             self.antwort(403, {"fehler": "Das geht nur im Heimnetz"})
             return False
         self._token = self.token()
-        self._sitz = fern.sitzung(self._token)
+        # Eingabe = der Mensch tut etwas: Änderung, Seite öffnen oder Meldung „lebt“ der Seite bei Tippen/Klicken
+        self._sitz = fern.sitzung(self._token, eingabe=aendert or not p.startswith("/api/"))
         if not self._sitz:
             if p.startswith("/api/") or aendert:
                 self.antwort(401, {"fehler": "anmelden"})
@@ -2829,6 +2830,12 @@ class AussenHandler(Handler):
 
     def do_POST(self):
         p = urlparse(self.path).path
+        if p == "/fern/lebt":                        # Tippen/Klicken auf der Seite hält die Anmeldung wach
+            self.close_connection = True
+            if self._fremd():
+                return self.antwort(403, {"fehler": "Fremde Seite – abgelehnt"})
+            s = fern.sitzung(self.token(), eingabe=True)
+            return self.antwort(200 if s else 401, {"ok": bool(s)} if s else {"fehler": "anmelden"})
         if p in ("/fern/anmelden", "/fern/abmelden", "/fern/bestaetigen"):
             if self._fremd():
                 self.close_connection = True

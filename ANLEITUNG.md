@@ -73,6 +73,12 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 8.6 – Fernzugriff: nach 1½ Stunden ohne Eingabe neu anmelden
+
+- Von unterwegs (Tailscale) bleibt man angemeldet, solange man etwas tut. Nach **1½ Stunden ohne Eingabe** (Tippen, Klicken, Tasten – das selbsttätige Nachladen der Seite zählt nicht) muss man das Passwort neu eingeben. Unten links steht das als Hinweis.
+- Behoben: Das Update auf 8.4/8.5 kam nicht im Kanal „Stabil“ an (ein Installationsschritt für den WLAN-Speicher brach in der Test-Umgebung ab, dadurch blieben die Tests rot).
+- Selbstheilung: Eine „gerettete“ DJ-Bibliothek wird nur genommen, wenn wirklich Titel drinstehen und nicht weniger als in der letzten Sicherung.
+
 ## Neu in Version 8.5 – Selbstheilung beim Start, Bandcamp-Playlists als Filter
 
 **🩺 Selbstheilung beim Start:** Vor dem Mischpult prüft das Gerät höchstens 15 s lang Einstellungen, mixxx.cfg und die Mixxx-Bibliothek; Kaputtes kommt aus der letzten guten Fassung (`.bak`) oder der Sicherung zurück. Was nicht zu retten ist, wird als „<name>.kaputt-<zeit>“ beiseitegelegt, das Programm startet mit Grundeinstellungen; liegen gebliebene Reste (alte Zwischendateien, Sperr-Merker, Mixxx-Locks) räumt sie mit weg. Wurde etwas repariert, steht es nach dem Start kurz oben im Mischpult und unter „🩺 Alles prüfen → Selbstheilung“. Sie hält den Start nie auf.

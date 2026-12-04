@@ -792,6 +792,16 @@ function gr(b) { b = +b || 0; const e = ["B", "kB", "MB", "GB", "TB"]; let i = 0
 function zeit(s) { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 function toast(t, fehler) { const el = $("#toast"); el.textContent = t; el.className = "da" + (fehler ? " fehler" : ""); clearTimeout(toast.t); toast.t = setTimeout(() => el.className = "", fehler ? 6000 : 3500); }
 
+// Unterwegs (Fernzugriff): Tippen, Klicken, Tasten melden „lebt“ (höchstens einmal je Minute) – ohne Eingabe endet
+// die Anmeldung nach 1½ Stunden; das selbsttätige Nachladen der Seite zählt nicht.
+let lebtZuletzt = 0;
+function lebt() {
+  if (!(typeof ICH !== "undefined" && ICH.aussen)) return;
+  const t = Date.now(); if (t - lebtZuletzt < 60000) return; lebtZuletzt = t;
+  fetch("/fern/lebt", { method: "POST" }).then(r => { if (r.status === 401) location.href = "/fern/anmelden"; }).catch(() => {});
+}
+["pointerdown", "keydown", "wheel", "touchstart"].forEach(e => addEventListener(e, lebt, { passive: true, capture: true }));
+
 async function api(pfad, daten, methode, nochmal) {
   const r = await fetch(pfad, daten === undefined && !methode ? { headers: kopf() } :
     { method: methode || "POST", headers: kopf({ "Content-Type": "application/json" }), body: JSON.stringify(daten || {}) });
@@ -1967,7 +1977,7 @@ let ICH = { aussen: false };
 fetch("/fern/ich").then(r => r.json()).then(j => {
   ICH = j;
   if (!j.aussen) return;
-  $("#fuss").innerHTML = `🌐 unterwegs · ${esc(j.email)}<br><a href="#" id="fe-ab">Abmelden</a>`;
+  $("#fuss").innerHTML = `🌐 unterwegs · ${esc(j.email)}<br><span class="klein">ohne Eingabe nach 1½ h abgemeldet</span><br><a href="#" id="fe-ab">Abmelden</a>`;
   $("#kopf").insertAdjacentHTML("afterend", `<div class="unter">🌐 von unterwegs</div>`);
   $("#fe-ab").onclick = async e => { e.preventDefault(); await fetch("/fern/abmelden", { method: "POST" }); location.href = "/fern/anmelden"; };
 }).catch(() => {});

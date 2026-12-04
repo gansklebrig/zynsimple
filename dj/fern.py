@@ -43,6 +43,9 @@ PORT_AUSSEN = int(os.environ.get("ZS_FERN_PORT", "8092"))
 ITERATIONEN = 240_000            # ~0,3 s auf dem Pi 5 je Prüfung – bremst Raten zusätzlich
 SITZUNG_TAGE = 30
 UNTAETIG_TAGE = 14
+# Ohne Eingabe (Tippen, Klicken, Tasten – nicht das selbsttätige Nachladen der Seite) so lange angemeldet bleiben:
+UNTAETIG_SEK = int(float(os.environ.get("ZS_FERN_UNTAETIG_MIN", "90")) * 60)
+_eingabe = {}                    # Sitzungs-Schlüssel → Zeit der letzten Eingabe (im Speicher, Karte nur alle 5 min)
 FRISCH_SEK = 15 * 60
 SPERRE_JE_ADRESSE = (5, 15 * 60, 15 * 60)        # Fehlversuche, Zeitfenster, Sperrdauer
 SPERRE_GESAMT = (20, 3600, 30 * 60)
@@ -218,28 +221,42 @@ def anmelden(email, pw, ip):
         # alte Sitzungen aufräumen
         d["sitzungen"] = {k: v for k, v in d["sitzungen"].items()
                           if jetzt - v.get("seit", 0) < SITZUNG_TAGE * 86400 and jetzt - v.get("zuletzt", 0) < UNTAETIG_TAGE * 86400}
-        d["sitzungen"][_schluessel(token)] = {"email": email, "seit": jetzt, "zuletzt": jetzt, "frisch": jetzt, "ip": ip}
+        d["sitzungen"][_schluessel(token)] = {"email": email, "seit": jetzt, "zuletzt": jetzt, "frisch": jetzt, "ip": ip,
+                                              "eingabe": jetzt}
+        _eingabe[_schluessel(token)] = jetzt
         _speichern(d)
     protokoll(f"Anmeldung ok · {ip} · {email}")
     return token
 
 
-def sitzung(token):
-    """→ {email, frisch: bool} oder None"""
+def sitzung(token, eingabe=False):
+    """→ {email, frisch: bool} oder None. eingabe=True: der Mensch hat gerade etwas getan (hält die Sitzung wach);
+    selbsttätiges Nachladen der Seite zählt nicht – nach UNTAETIG_SEK ohne Eingabe muss man sich neu anmelden."""
     if not token:
         return None
     with _lock:
         d = _laden()
-        s = d["sitzungen"].get(_schluessel(token))
+        k = _schluessel(token)
+        s = d["sitzungen"].get(k)
         if not s:
             return None
         jetzt = int(time.time())
+        zuletzt_eingabe = max(_eingabe.get(k, 0), s.get("eingabe", s.get("seit", 0)))
         if jetzt - s.get("seit", 0) > SITZUNG_TAGE * 86400 or jetzt - s.get("zuletzt", 0) > UNTAETIG_TAGE * 86400 \
-                or s.get("email") not in d["konten"]:
-            d["sitzungen"].pop(_schluessel(token), None)
+                or jetzt - zuletzt_eingabe > UNTAETIG_SEK or s.get("email") not in d["konten"]:
+            d["sitzungen"].pop(k, None)
+            _eingabe.pop(k, None)
             _speichern(d)
+            if jetzt - zuletzt_eingabe > UNTAETIG_SEK:
+                protokoll(f"Abgemeldet nach {UNTAETIG_SEK // 60} min ohne Eingabe · {s.get('email', '')}")
             return None
-        if jetzt - s.get("zuletzt", 0) > 3600:           # nicht bei jedem Aufruf auf die Karte schreiben
+        schreiben = jetzt - s.get("zuletzt", 0) > 3600           # nicht bei jedem Aufruf auf die Karte schreiben
+        if eingabe:
+            _eingabe[k] = jetzt
+            if jetzt - s.get("eingabe", 0) > 300:
+                s["eingabe"] = jetzt
+                schreiben = True
+        if schreiben:
             s["zuletzt"] = jetzt
             _speichern(d)
         return {"email": s["email"], "frisch": jetzt - s.get("frisch", 0) < FRISCH_SEK}
@@ -260,7 +277,8 @@ def bestaetigen(token, pw, ip):
             protokoll(f"Bestätigung FALSCH · {ip} · {s['email']}")
             time.sleep(0.8)
             raise Fehler("Passwort stimmt nicht")
-        s["frisch"] = s["zuletzt"] = int(time.time())
+        s["frisch"] = s["zuletzt"] = s["eingabe"] = int(time.time())
+        _eingabe[_schluessel(token)] = s["eingabe"]
         _speichern(d)
     return "✓ Bestätigt – 15 Minuten lang geht alles ohne neue Eingabe"
 
