@@ -113,5 +113,24 @@ except sqlite3.OperationalError:
 halter.rollback()
 halter.close()
 
+# umask lesen, ohne sie umzustellen (sonst gälte kurz umask 0 für alle Fäden des Prozesses)
+_alt = os.umask(0o027)
+_gesehen = []
+_echt_umask = os.umask
+
+
+def _zaehl_umask(m):
+    _gesehen.append(m)
+    return _echt_umask(m)
+
+
+os.umask = _zaehl_umask
+try:
+    soll(sicher._umask() == 0o027, "umask richtig gelesen")
+    soll(not _gesehen or os.path.exists("/proc/self/status") is False, "umask gelesen, ohne sie umzustellen")
+finally:
+    os.umask = _echt_umask
+    os.umask(_alt)
+
 print("ALLES GUT" if not probleme else f"{probleme} PROBLEM(E)")
 sys.exit(1 if probleme else 0)

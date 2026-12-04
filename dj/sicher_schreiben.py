@@ -64,7 +64,16 @@ def json_lesen(pfad, vorgabe=None):
 
 
 def _umask():
-    alt = os.umask(0)
+    """Die umask lesen, ohne sie umzustellen: os.umask(0) gälte kurz für den GANZEN Prozess – ein anderer Faden
+    (Zentrale, Mischpult) legte in dem Moment Dateien für alle beschreibbar an. Darum aus /proc (Linux ab 4.7)."""
+    try:
+        with open("/proc/self/status", encoding="ascii", errors="replace") as f:
+            for z in f:
+                if z.startswith("Umask:"):
+                    return int(z.split()[1], 8)
+    except (OSError, ValueError, IndexError):
+        pass
+    alt = os.umask(0o077)                             # Notweg: kurz die strengste Maske statt 0 (nie zu offen)
     os.umask(alt)
     return alt
 
