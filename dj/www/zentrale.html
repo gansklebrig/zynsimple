@@ -30,6 +30,17 @@
   nav { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px; gap: 4px; }
   nav .logo { color: var(--gold); font-weight: 800; font-size: 17px; padding: 2px 8px 2px; }
   nav .unter { color: var(--tx2); font-size: 12px; padding: 0 8px 12px; }
+  /* Dauertest läuft: unübersehbares Band oben auf jeder Seite (warm, kein Blau) */
+  #dt-band { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin: -4px 0 14px; padding: 10px 14px; border-radius: 10px; color: #1a0f04; font-size: 15px;
+    background: linear-gradient(90deg, rgb(255,144,0), rgb(242,163,58), rgb(255,144,0)); background-size: 200% 100%;
+    animation: dtBand 3s linear infinite; box-shadow: 0 0 18px rgba(255,144,0,.45); }
+  #dt-band[hidden] { display: none; }
+  #dt-band button { background: rgba(0,0,0,.18); color: #1a0f04; border-color: rgba(0,0,0,.3); }
+  #dt-band .dt-punkt { width: 12px; height: 12px; border-radius: 50%; background: rgb(229,72,77); animation: dtPunkt 1s ease-in-out infinite; }
+  @keyframes dtBand { from { background-position: 0 0; } to { background-position: 200% 0; } }
+  @keyframes dtPunkt { 50% { opacity: .25; transform: scale(.7); } }
+  nav button.dt-laeuft { background: rgb(255,144,0) !important; color: #1a0f04 !important; }
   nav button { text-align: left; border: 1px solid transparent; background: none; padding: 9px 10px; font-size: 15px; }
   nav button.an { background: var(--panel3); border-color: var(--line2); color: var(--gold2); }
   nav .rest { margin-top: auto; font-size: 12px; color: var(--tx2); padding: 8px; }
@@ -185,6 +196,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <div class="rest" id="fuss"></div>
   </nav>
   <main>
+    <div id="dt-band" hidden><span class="dt-punkt"></span><b>🧪 Dauertest läuft</b> <span id="dt-band-text"></span>
+      <span style="flex:1"></span><button data-geh="stabil">Ansehen</button><button class="gefahr" id="dt-band-stopp">■ Beenden</button></div>
     <!-- ÜBERSICHT -->
     <section class="seite an" id="s-uebersicht">
       <h1>Übersicht</h1>
@@ -863,6 +876,11 @@ async function statusLaden() {
     $("#weg").classList.remove("da");
   } catch (e) { if (e.message !== "PIN nötig") $("#weg").classList.add("da"); return; }
   const m = ST.modus;
+  const dtl = ST.dauertest && ST.dauertest.laeuft;
+  $("#dt-band").hidden = !dtl;
+  if (dtl) $("#dt-band-text").textContent = `gerade: ${ST.dauertest.jetzt || "…"}${ST.dauertest.bis ? " · bis " + wann(ST.dauertest.bis) : ""} – das Gerät wechselt von selbst die Programme`;
+  const stb = $('nav button[data-s="stabil"]'); if (stb) stb.classList.toggle("dt-laeuft", !!dtl);
+  document.title = (dtl ? "🧪 " : "") + document.title.replace(/^🧪 /, "");
   $("#modus").textContent = MODUS[m] || m; $("#modus").className = "modus " + m;
   $("#kopf").innerHTML = `${esc(ST.geraet?.name || "zynthian")} · <span class="modus ${m}">${esc(MODUS[m] || m)}</span>`;
   $("#fuss").textContent = "ZynSimple " + ST.version;
@@ -1926,6 +1944,8 @@ $("#gh-kopieren").onclick = async () => {
   else { $("#gh-roh").closest("details").open = true; toast("Kopieren ging hier nicht – Text unten markieren und kopieren", true); }
 };
 $("#dt-abend").onclick = async () => { await tu("/api/dauertest", { was: "abendprobe" }); setTimeout(stabilLaden, 1500); };
+$("#dt-band-stopp").onclick = e => doppelt(e.currentTarget, "Nochmal tippen = Dauertest beenden",
+  async () => { await tu("/api/dauertest", { was: "stopp" }); setTimeout(statusLaden, 1500); });
 $("#dt-stopp").onclick = async () => { await tu("/api/dauertest", { was: "stopp" }); setTimeout(stabilLaden, 1500); };
 
 // ---- Start

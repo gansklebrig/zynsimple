@@ -73,6 +73,10 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 8.8 – Dauertest unübersehbar
+
+- Läuft der Dauertest, steht in der Zentrale oben auf jeder Seite ein pulsierendes oranges Band „🧪 Dauertest läuft“ mit dem gerade getesteten Programm und dem Ende, dazu „Ansehen“ und „■ Beenden“ (zweimal tippen). Der Menüpunkt „Stabilität“ leuchtet orange, und der Browser-Reiter zeigt 🧪.
+
 ## Neu in Version 8.7 – „Zurück zu …“ bleibt eine echte Vorversion
 
 - Wird dieselbe Version nochmal installiert (z. B. weil ein Update hängen blieb), überschreibt das nicht mehr die gesicherte Vorversion. So führt „Zurück zu …“ immer wirklich auf eine ältere Version.

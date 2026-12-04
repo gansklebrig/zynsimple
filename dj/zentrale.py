@@ -209,11 +209,21 @@ def _strom_schwach():
         return None
 
 
+def _dauertest_kurz():
+    try:
+        st = extra.dauertest().stand_lesen()
+    except Exception:
+        return None
+    return {k: st.get(k) for k in ("laeuft", "jetzt", "bis", "beginn", "nr")} if st.get("laeuft") else {"laeuft": False}
+
+
 def status():
     _frisch("strom", _strom_schwach, alter=30.0, warten=0)          # alle Werkzeug-Fragen gleichzeitig anstoßen
     _mixxx_anzeige(warten=0)
     m = modus()
     d = {"version": version(), "modus": m, "zeit": int(time.time()), "geraet": geraet(), "auftritt": os.path.exists(AUFTRITT)}
+    # läuft der Dauertest? (für das Band oben auf jeder Seite – im Hintergrund gefragt, systemctl kann hängen)
+    d["dauertest"] = _frisch("dauertest", _dauertest_kurz, alter=5.0, warten=0.3, sonst=None)
     try:
         d["platte"] = speicher.platte()
     except Exception:
