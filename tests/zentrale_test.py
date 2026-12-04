@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import tempfile
 os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(tempfile.mkdtemp(), "stems-liste.json"))   # nie die echte Liste
+os.environ.setdefault("ZS_AUFTRITT", os.path.join(tempfile.mkdtemp(), "auftritt-modus"))       # nie die echte 🎤-Datei
 import threading
 import time
 import urllib.parse

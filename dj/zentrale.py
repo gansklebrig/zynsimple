@@ -1642,7 +1642,7 @@ def alle_aktualisieren(liste):
 
 def app_update(wer):
     """Programm von GitHub laden und installieren; läuft es gerade, wird es danach neu gestartet."""
-    if os.path.exists("/zynthian/zynthian-my-data/auftritt-modus"):
+    if os.path.exists(AUFTRITT):
         raise ValueError("Auftritts-Modus ist an – keine Updates. Ausschalten: am Zynthian in jedem Programm im Menü")
     import tempfile
     import zipfile
@@ -1767,7 +1767,7 @@ def updates(frisch=False):
     return _apps_stand(d)
 
 
-AUFTRITT = "/zynthian/zynthian-my-data/auftritt-modus"
+AUFTRITT = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus")   # 🎤 wie zynsimple/auftritt.py DATEI
 
 
 def _kein_auftritt():

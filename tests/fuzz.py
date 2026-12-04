@@ -22,6 +22,8 @@ SCHRITTE = int(sys.argv[1]) if len(sys.argv) > 1 else 3000
 SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 random.seed(SEED)
 os.environ["ZS_AUFTRITT"] = os.path.join(tempfile.mkdtemp(), "auftritt-modus")   # nie die echte Datei anfassen
+# Datenordner, den es nicht gibt: „⇄ Apps“ lädt dann nichts von GitHub und legt nichts unter /zynthian an
+os.environ["ZS_MEIN"] = os.path.join(tempfile.mkdtemp(), "kein-zynthian")
 os.environ.setdefault("HOME", tempfile.mkdtemp())
 # Hotkeys: Übungsdatei mit Kombinationen (2–3 Tasten, Tasten + Regler, einzelne Taste) – so läuft der Erkenner mit
 os.environ["ZS_KOMBIS"] = os.path.join(tempfile.mkdtemp(), "tasten-kombis.json")

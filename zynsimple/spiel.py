@@ -13,11 +13,12 @@ import time
 
 log = logging.getLogger("zynsimple")
 
+MEIN = os.environ.get("ZS_MEIN", "/zynthian/zynthian-my-data")       # in Tests umstellbar
 APPS = {
-    "bardhero": {"name": "Bard Hero", "befehl": "/usr/local/bin/bard-hero", "app": "/zynthian/zynthian-my-data/bard-hero",
+    "bardhero": {"name": "Bard Hero", "befehl": "/usr/local/bin/bard-hero", "app": os.path.join(MEIN, "bard-hero"),
                  "repo": "gansklebrig/Bard-Hero", "datei": "bardhero.py", "app_log": "/tmp/bardhero-app-install.log",
                  "install_log": "/tmp/bardhero-install.log", "zweige": ("stabil", "main")},
-    "tekk": {"name": "Tekk-Maschine", "befehl": "/usr/local/bin/tekk-maschine", "app": "/zynthian/zynthian-my-data/tekk-maschine",
+    "tekk": {"name": "Tekk-Maschine", "befehl": "/usr/local/bin/tekk-maschine", "app": os.path.join(MEIN, "tekk-maschine"),
              "repo": "gansklebrig/tekkkeee", "datei": "maschine.py", "app_log": "/tmp/tekk-app-install.log",
              "install_log": "/tmp/tekk-install.log", "zweige": ("stabil", "main"), "groesse": 115_000_000},
 }

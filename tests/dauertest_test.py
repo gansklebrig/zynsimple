@@ -12,7 +12,8 @@ HIER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 tmp = tempfile.mkdtemp()
 os.environ.update(ZS_DT_DATEN=os.path.join(tmp, "daten"), ZS_DIAG_ORDNER=os.path.join(tmp, "diag"),
                   ZS_DT_STOPP=os.path.join(tmp, "stopp"), ZS_DT_MARKE=os.path.join(tmp, "marke"),
-                  ZS_SPIELT=os.path.join(tmp, "spielt"))
+                  ZS_SPIELT=os.path.join(tmp, "spielt"),
+                  ZS_KOMBIS=os.path.join(tmp, "kombis-test-hotkeys.json"))   # nie unter /zynthian schreiben
 spec = importlib.util.spec_from_file_location("dauertest", os.path.join(HIER, "dj", "dauertest.py"))
 dt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dt)

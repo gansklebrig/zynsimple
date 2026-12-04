@@ -16,6 +16,7 @@ os.environ["ZS_DJ_DATEN"] = os.path.join(T, "dj")
 os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(T, "stems-liste.json"))
 os.environ["ZS_KOMBIS"] = os.path.join(T, "tasten-kombis.json")      # der Zufall tippt auch Hotkeys und Pads an
 os.environ["ZS_PADS"] = os.path.join(T, "pads.json")
+os.environ["ZS_AUFTRITT"] = os.path.join(T, "auftritt")             # 🎤 schaltet zynsimple/auftritt.py – nie die echte Datei
 os.makedirs(os.path.join(T, "dj", ".mixxx"))
 sys.path.insert(0, os.path.join(HIER, "dj"))
 sys.path.insert(0, os.path.join(HIER, "tests"))

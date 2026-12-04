@@ -52,9 +52,11 @@ FEHLER_LOG = os.path.join(DATEN, "dauertest-fehler.log")
 SICHERUNG = os.path.join(DATEN, ".dauertest-sicherung")
 # Was vor dem Test gesichert und danach zurückgespielt wird (nur was es gibt): Spuren und Klänge des Mischpults,
 # ZynSimple-Einstellungen/Szenen, Tastenbelegung, Einstellungen und Favoriten von Barden Beats
+# Hotkeys (dj/kombis.py) – derselbe Pfad, dieselbe Umgebungsvariable
+KOMBIS = os.environ.get("ZS_KOMBIS", "/zynthian/zynthian-my-data/tasten-kombis.json")
 SICHERN = ["/zynthian/zynthian-my-data/snapshots/last_state.zss",
            os.path.join(DATEN, "settings.json"), os.path.join(DATEN, "zynsimple_state.json"),
-           "/zynthian/zynthian-my-data/tasten.json", "/zynthian/zynthian-my-data/tasten-kombis.json",
+           "/zynthian/zynthian-my-data/tasten.json", KOMBIS,
            os.path.join(DATEN, "auftritt.zss"),
            "/zynthian/zynthian-my-data/imres/optionen.json",
            "/zynthian/zynthian-my-data/imres/profil/Default/Local Storage",
@@ -73,7 +75,6 @@ MIXXX_DB = os.environ.get("ZS_DT_MIXXX_DB", "/zynthian/zynthian-my-data/dj/.mixx
 DB_SPALTEN = ("rating", "timesplayed", "last_played_at", "played", "bpm", "beats", "beats_version", "beats_sub_version", "bpm_lock")
 # Damit die Hotkey-Erkennung (dj/kombis.py) mitgeprüft wird, auch wenn noch keine Hotkeys belegt sind: solange der Test
 # läuft, gelten diese harmlosen Test-Hotkeys (die echten werden vorher gesichert und danach zurückgespielt)
-KOMBIS = "/zynthian/zynthian-my-data/tasten-kombis.json"
 TEST_KOMBIS = {
     "mischer": [{"tasten": ["F2", "F1"], "aktion": "kanal_rechts"}, {"tasten": ["F3", "F4"], "aktion": "tap"},
                 {"tasten": ["F2", "F3", "F4"], "aktion": "stumm"}, {"tasten": ["F1", "DREH1"], "aktion": "d_laut"},
