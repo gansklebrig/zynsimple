@@ -185,7 +185,8 @@ soll(http("/api/analyse/pc/liste?wer=x&anzahl=0", basis=f"127.0.0.1:{aussen.serv
      "über den Fernzugriff: abgelehnt (nur Heimnetz)")
 soll(analyse_pc.heimnetz("192.168.1.20") and analyse_pc.heimnetz("10.0.0.5") and analyse_pc.heimnetz("::1")
      and analyse_pc.heimnetz("::ffff:192.168.178.3") and not analyse_pc.heimnetz("100.101.1.2")
-     and not analyse_pc.heimnetz("8.8.8.8"), "Heimnetz erkannt (privat ja, Tailscale/Internet nein)")
+     and not analyse_pc.heimnetz("8.8.8.8") and not analyse_pc.heimnetz("fd7a:115c:a1e0::5"),
+     "Heimnetz erkannt (privat ja, Tailscale/Internet nein)")
 hn = analyse_pc.heimnetz
 analyse_pc.heimnetz = lambda ip: False
 soll(http("/api/analyse/pc/liste?wer=x&anzahl=0")[0] == 403, "Anfrage von außerhalb des Heimnetzes: abgelehnt")

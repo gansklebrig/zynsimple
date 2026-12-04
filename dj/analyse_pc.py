@@ -459,6 +459,8 @@ def heimnetz(ip):
             a = a.ipv4_mapped
         if a in ipaddress.ip_network("100.64.0.0/10"):
             return False
+        if a.version == 6 and a in ipaddress.ip_network("fd7a:115c:a1e0::/48"):     # Tailscale über IPv6
+            return False
         return a.is_private or a.is_loopback or a.is_link_local
     except ValueError:
         return False
