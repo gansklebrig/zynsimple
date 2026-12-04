@@ -18,5 +18,20 @@ grep -q 'dt=""; for f in /run/zynsimple-dauertest.laeuft' "$HIER/dj/zynsimple-wa
   && echo "ok   Update-Prüfung im Dauertest gedrosselt" || { echo "FEHLER Drossel fehlt"; fehler=$((fehler + 1)); }
 bash -n "$HIER/dj/zynsimple-wache.sh" || fehler=$((fehler + 1))
 
+# Webconf im Dauer-Neustart erkennen: 4 PID-Wechsel in 3 min → anhalten; eine ruhige Webconf bleibt in Ruhe
+eval "$(sed -n '/^webconf_pruefen() {/,/^}/p' "$HIER/dj/zynsimple-wache.sh")"
+WC_PID=""; WC_WECHSEL=""
+r=""; for i in 1 2 3 4 5 6 7 8 9 10; do webconf_pruefen 100 $((1000 + i * 10)) && r=stopp; done
+pruef "ruhige Webconf bleibt" "${r:-weiter}" "weiter"
+WC_PID=""; WC_WECHSEL=""; r=""; n=0
+for i in 1 2 3 4 5; do n=$((n + 1)); if webconf_pruefen $((200 + i)) $((2000 + i * 15)); then r="stopp nach $n"; break; fi; done
+pruef "Dauer-Neustart wird erkannt" "$r" "stopp nach 5"
+WC_PID=""; WC_WECHSEL=""; r=""
+for i in 1 2 3 4 5 6; do webconf_pruefen $((300 + i)) $((3000 + i * 100)) && r=stopp; done
+pruef "seltene Neustarts (alle 100 s) lösen nichts aus" "${r:-weiter}" "weiter"
+WC_PID=""; WC_WECHSEL=""; r=""
+for i in 1 2 3; do webconf_pruefen "" $((4000 + i * 10)) && r=stopp; done
+pruef "keine Webconf: nichts" "${r:-weiter}" "weiter"
+
 [ "$fehler" -eq 0 ] && echo "Wache-Test: alles in Ordnung" || echo "$fehler Fehler"
 exit "$fehler"

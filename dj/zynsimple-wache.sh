@@ -75,6 +75,36 @@ geplant() {
   [ -f /run/zynsimple-dj.ziel-zuletzt ] && [ $(( $(date +%s) - $(stat -c %Y /run/zynsimple-dj.ziel-zuletzt 2>/dev/null || echo 0) )) -lt 60 ]
 }
 
+# Zynthian-Webconf (Port 80) im Dauer-Neustart? Seit dem 04.12. startete sie alle 10–20 s neu; jeder Start rechnet ~1 s
+# mit voller Kraft und ~220 MB – genau im Takt kamen Ton-Aussetzer (Tekk-Maschine, Barden Beats). Wechselt ihre PID
+# 4× in 3 Minuten, hält die Wache sie bis zum nächsten Einschalten an (der Zynthian-Code bleibt unverändert; ZynSimple
+# braucht sie nicht – dafür gibt es die Zentrale) und legt ihr Protokoll in den Diagnose-Ordner.
+WC_PID=""; WC_WECHSEL=""; WC_AUS=""
+WC_MUSTER="${ZS_WEBCONF_MUSTER:-zynthian_webconf\.py}"
+WC_DIENST="${ZS_WEBCONF_DIENST:-zynthian-webconf}"
+webconf_pruefen() {   # $1 = jetzige PID (leer = läuft nicht), $2 = Zeit in s → 0, wenn angehalten werden soll
+  local wp="$1" jetzt="$2" neu="" n=0 t
+  if [ -n "$wp" ] && [ -n "$WC_PID" ] && [ "$wp" != "$WC_PID" ]; then
+    WC_WECHSEL="$WC_WECHSEL $jetzt"
+  fi
+  [ -n "$wp" ] && WC_PID="$wp"
+  for t in $WC_WECHSEL; do [ $((jetzt - t)) -le 180 ] && { neu="$neu $t"; n=$((n + 1)); }; done
+  WC_WECHSEL="$neu"
+  [ "$n" -ge 4 ]
+}
+webconf_anhalten() {
+  mkdir -p "$AUSGABE" 2>/dev/null
+  {
+    echo "Zynthian-Webconf startet ständig neu: $(date '+%F %T') – von der ZynSimple-Wache bis zum nächsten Einschalten angehalten"
+    echo "--- Dienst ---"; systemctl show -p ActiveState,SubState,NRestarts,ExecMainStatus "$WC_DIENST" 2>/dev/null
+    echo "--- Protokoll (Ende) ---"; journalctl -u "$WC_DIENST" -n 120 --no-pager 2>/dev/null
+    echo "--- Port 80 ---"; ss -ltnp 2>/dev/null | grep -E ':80 ' 
+  } > "$AUSGABE/webconf-$(date +%F_%H%M%S).txt" 2>/dev/null
+  systemctl stop "$WC_DIENST" >/dev/null 2>&1
+  echo "$(date '+%F %T') WEBCONF startete ständig neu (4× in 3 min, kostet Ton-Aussetzer) – angehalten bis zum nächsten Einschalten; Protokoll im Diagnose-Ordner" >> "$LOG"
+  WC_AUS=1
+}
+
 wechsel_bericht() {
   mkdir -p "$AUSGABE" 2>/dev/null || return
   {
@@ -107,6 +137,7 @@ while true; do
     fi
     AUFTRITT_VORHER="$au"
   fi
+  if [ -z "$WC_AUS" ] && webconf_pruefen "$(pgrep -of "$WC_MUSTER" 2>/dev/null)" "$(date +%s)"; then webconf_anhalten; fi
   # Wer braucht am meisten Rechenzeit? – im Auftritts-Modus nur jede Minute (die Wache selbst soll kaum etwas kosten)
   if [ "$au" = 0 ] || [ $((N % 6)) -eq 1 ] || [ -z "$TOP" ]; then
     # mit Skriptname und Dienst, z. B. „python3(analyse-arbeiter.py)@zynsimple-analyse 90.1% 220MB“ – sonst bleibt

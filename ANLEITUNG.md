@@ -73,6 +73,11 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 9.8 – Ursache der Ton-Aussetzer gefunden
+
+- **Die Zynthian-Webconf (die Einstellungsseite auf Port 80) startete seit dem Einschalten am 4.12. alle 10–20 s neu.** Jeder Start rechnet etwa eine Sekunde mit voller Kraft und braucht bis zu 220 MB – genau in diesem Takt kamen die Aussetzer der Tekk-Maschine und die Ton-Ruckler in Barden Beats. Die Tekk-Maschine selbst war dabei kaum gefordert (Block ≤ 15 %, Einstieg immer pünktlich).
+- **Die Wache erkennt das jetzt:** Startet die Webconf 4× in 3 Minuten neu, hält sie sie bis zum nächsten Einschalten an und legt ihr Protokoll als `webconf-….txt` in den Diagnose-Ordner (geht mit den Berichten raus). Eine ruhig laufende Webconf bleibt unangetastet; der Zynthian-Code wird nicht verändert. Für ZynSimple wird sie nicht gebraucht – alles geht über die Zentrale (Port 8091).
+
 ## Neu in Version 9.7 – Ton-Aussetzer besser zuordnen
 
 - **Wache nennt Ross und Reiter:** Im Protokoll steht bei den drei rechenstärksten Prozessen jetzt auch das Skript und der Dienst (z. B. `python3(analyse-arbeiter.py)@zynsimple-analyse`), und bei jedem hörbaren Aussetzer, welche Programme in den 15 s davor frisch gestartet sind. Im Dauertest vom 4.12. startete alle 20 s ein kurzlebiges Python-Programm (≈ 220 MB) – genau im Takt der Aussetzer der Tekk-Maschine. Der nächste Test zeigt, wer es ist.
