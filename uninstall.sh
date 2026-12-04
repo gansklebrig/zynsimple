@@ -44,7 +44,7 @@ fi
 
 # Übrige Dienste und die Ergänzung an zynthian.service (schneller Stopp, Warten auf den Ton-Server) entfernen –
 # danach gilt wieder Zynthians eigenes Stopp-Skript
-for D in wache zentrale leistung knopf usbspeicher selbstheilung; do
+for D in wache zentrale leistung knopf usbspeicher selbstheilung bluetooth; do
     systemctl disable --now "zynsimple-$D.service" >/dev/null 2>&1
     rm -f "/etc/systemd/system/zynsimple-$D.service"
 done

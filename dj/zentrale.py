@@ -36,6 +36,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 import speicher  # noqa: E402
 import zentrale_extra as extra  # noqa: E402   Tasten, Sichern, Protokoll, Dauertest
+import bluetooth as bt  # noqa: E402   Musik zusätzlich über Bluetooth (alle Programme)
 import steuerung_bib  # noqa: E402   Belegungen (Hotkeys, Pads, Regler …) unter Namen speichern und laden
 import bandcamp as bc  # noqa: E402          Bandcamp-Abgleich (Netz-Befehle laufen als eigener Prozess)
 import wlan  # noqa: E402                    WLAN-Netze verwalten (nmcli)
@@ -2622,6 +2623,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"stems": stems_pc.stem_liste()})
             if p == "/api/stems/pc/datei":
                 return self.datei_senden(stems_pc.stem_pfad(q.get("name", [""])[0]))
+            if p == "/api/bluetooth":
+                return self.antwort(200, bluetooth_stand())
             if p == "/api/wlan":
                 return self.antwort(200, wlan_stand(q.get("suchen", [""])[0] == "1"))
             if p == "/api/duplikate":
@@ -2732,6 +2735,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ordner": stems_pc.ordner_fuer(d.get("namen") or [])})
             if p == "/api/stems/pc/abgeben":
                 return self.antwort(200, {"ok": True, "text": stems_pc.abgeben(str(d.get("auftrag", "")), str(d.get("grund", "")))})
+            if p == "/api/bluetooth":
+                return self.antwort(200, {"ok": True, "text": bluetooth_befehl(d)})
             if p == "/api/wlan":
                 return self.antwort(200, {"ok": True, "text": wlan_befehl(d)})
             if p == "/api/usb":
@@ -2986,6 +2991,35 @@ def _fern_ersatz():
             pass
     d["auftritt"] = os.path.exists(fern.AUFTRITT)
     return d
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Bluetooth (dj/bluetooth.py): Suchen, Verbinden, Einrichten dauern – sie laufen im Hintergrund, die Seite fragt nach
+# ---------------------------------------------------------------------------------------------------------------
+_bt = {"laeuft": "", "text": "", "fehler": False}
+
+
+def bluetooth_stand():
+    d = _frisch("bluetooth", bt.stand, alter=3.0, warten=2.0, sonst=None) or {"da": False, "geraete": [], "grund": "schaut …"}
+    return dict(d, job=dict(_bt))
+
+
+def bluetooth_befehl(d):
+    was = str(d.get("was", ""))
+    if was not in ("suchen", "verbinden", "trennen", "vergessen", "an", "aus", "einrichten"):
+        raise ValueError("Unbekannter Befehl")
+    if _bt["laeuft"]:
+        return "Läuft noch: " + _bt["laeuft"]
+    args = [was] + ([str(d.get("mac", ""))] if was in ("verbinden", "vergessen") else [])
+    _bt.update(laeuft={"suchen": "sucht Geräte …", "verbinden": "verbindet …", "einrichten": "richtet ein (kann ein paar Minuten dauern) …"}
+               .get(was, "…"), text="", fehler=False)
+
+    def lauf():
+        r = bt.befehl(args)
+        _frisch_stand.pop("bluetooth", None)
+        _bt.update(laeuft="", text=r.get("fehler") or r.get("text") or ("✓ fertig" if was == "suchen" else ""), fehler=bool(r.get("fehler")))
+    threading.Thread(target=lauf, daemon=True, name="zentrale-bluetooth").start()
+    return _bt["laeuft"]
 
 
 def wlan_stand(suchen=False):

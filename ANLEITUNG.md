@@ -73,6 +73,19 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.0 – Musik auch über Bluetooth
+
+- **Zentrale → 🎧 Bluetooth:** Lautsprecher oder Anlage in den Kopplungs-Modus bringen, „Geräte suchen“, Gerät antippen –
+  fertig. Alles, was der Zynthian spielt (Mischpult, DJ-Pult, Tekk-Maschine, Barden Beats, Bard Hero), geht dann
+  **zusätzlich** an das Bluetooth-Gerät; der Kabelausgang spielt weiter. „■ Trennen“ / „▶ Musik auch über Bluetooth“
+  schaltet um, ✕ vergisst ein Gerät. Reißt die Verbindung ab, verbindet der Zynthian von selbst neu (mit Pausen).
+- **Einmalig:** „⚙ Bluetooth-Ton einrichten“ holt zwei Pakete (bluez-alsa, zita-ajbridge; Internet nötig). Würden dabei
+  andere Pakete entfernt, bricht es lieber ab.
+- **Verzögerung:** Bluetooth hinkt etwa 0,2 s hinterher – zum Hören und für die Anlage gut, zum Live-Spielen über den
+  Bluetooth-Lautsprecher besser den Kabelausgang nehmen.
+- Am Gerät kommt „Bluetooth“ ins Menü jedes Programms (folgt in den nächsten Updates der Programme).
+- Per SSH: `python3 /zynthian/zynthian-my-data/zynsimple/dj/bluetooth.py stand | suchen | verbinden MAC | trennen`.
+
 ## Neu in Version 9.9 – Belegungen speichern, Änderungen im Dauertest bleiben
 
 - **📚 Belegungen** (Zentrale → Hotkeys, ganz unten): die komplette Steuerung unter einem Namen speichern – Hotkeys aller

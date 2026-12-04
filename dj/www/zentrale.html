@@ -223,6 +223,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <button data-s="stabil">📈 Stabilität</button>
     <button data-s="pruefen">🩺 Alles prüfen</button>
     <button data-s="wlan">📶 WLAN</button>
+    <button data-s="bluetooth">🎧 Bluetooth</button>
     <button data-s="fern">🌐 Fernzugriff</button>
     <button data-s="system">⚙ System &amp; Updates</button>
     <div class="rest" id="fuss"></div>
@@ -589,6 +590,34 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
           <div id="wl-lan"><p class="klein">schaut …</p></div>
           <p class="klein">Steckt ein Netzwerkkabel, verbindet sich der Zynthian von selbst. LAN hat dann Vorrang, das WLAN bleibt
             trotzdem verbunden. Die Adresse fürs Handy und den PC ist dann die LAN-Adresse.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- BLUETOOTH -->
+    <section class="seite" id="s-bluetooth">
+      <h1>🎧 Bluetooth – Musik auch an Anlage oder Lautsprecher</h1>
+      <div class="raster">
+        <div class="karte">
+          <h2>Jetzt</h2>
+          <div id="bt-stand"><p class="klein">schaut …</p></div>
+          <div class="reihe" style="margin-top:10px">
+            <button class="haupt" id="bt-suchen">🔍 Geräte suchen</button>
+            <button id="bt-an" hidden>▶ Musik auch über Bluetooth</button>
+            <button id="bt-trennen" hidden>■ Trennen</button>
+            <button id="bt-einrichten" hidden>⚙ Bluetooth-Ton einrichten</button>
+          </div>
+          <p class="klein" id="bt-job"></p>
+          <p class="klein">Alles, was der Zynthian spielt – Mischpult, DJ-Pult, Tekk-Maschine, Barden Beats, Bard Hero – geht zusätzlich an das
+            Bluetooth-Gerät; der Kabelausgang spielt weiter. Bluetooth hinkt etwa 0,2 s hinterher: gut zum Hören und für die Anlage,
+            zum Live-Spielen über den Lautsprecher besser den Kabelausgang nehmen. Reißt die Verbindung ab, verbindet der Zynthian
+            von selbst neu. Am Gerät: in jedem Programm im Menü unter „Bluetooth“.</p>
+        </div>
+        <div class="karte">
+          <h2>Geräte</h2>
+          <p class="klein">Lautsprecher oder Anlage in den Kopplungs-Modus bringen (meist die Bluetooth-Taste lange drücken), dann „Geräte suchen“
+            und das Gerät antippen. Vergessen: zweimal tippen.</p>
+          <div id="bt-geraete"></div>
         </div>
       </div>
     </section>
@@ -973,6 +1002,7 @@ function geh(s) {
   if (s === "pruefen") gesundheitLaden();
   if (s === "bandcamp") bcLaden(true);
   if (s === "wlan") wlanLaden(false);
+  if (s === "bluetooth") btLaden();
   if (s === "fern") fernLaden();
   if (s === "notfall") notfallLaden();
   $("#auswahl").classList.toggle("da", s === "musik" && WAHL.size > 0);
@@ -1863,6 +1893,41 @@ $("#bc-liste").onchange = e => {
 };
 
 // ---- WLAN
+// ---- Bluetooth (dj/bluetooth.py)
+let BT_UHR = null;
+async function btLaden() {
+  let d; try { d = await api("/api/bluetooth"); } catch (e) { return; }
+  const j = d.job || {}, z = (d.geraete || []).find(g => g.mac === d.ziel);
+  $("#bt-einrichten").hidden = !d.da || d.eingerichtet;
+  $("#bt-stand").innerHTML = !d.da ? `<p class="klein">${esc(d.grund || "Bluetooth ist an diesem Gerät nicht da")}</p>` :
+    !d.ziel ? '<p>Kein Gerät gewählt – Musik nur über den Kabelausgang.</p>' :
+    `<p><b>${esc(d.name || d.ziel)}</b> · ${d.verbunden ? "verbunden" : "nicht verbunden"} · Musik über Bluetooth: <b>${d.an ? (d.bruecke ? "läuft" : "an, startet …") : "aus"}</b></p>` +
+    (d.meldung ? `<p class="klein" style="color:var(--gold)">${esc(d.meldung)}</p>` : "") +
+    (!d.eingerichtet ? '<p class="klein" style="color:var(--gold)">Für den Ton fehlen noch zwei Pakete – einmal „Bluetooth-Ton einrichten“ tippen (Internet nötig).</p>' : "");
+  $("#bt-an").hidden = !d.ziel || d.an; $("#bt-trennen").hidden = !d.ziel || !d.an;
+  $("#bt-job").textContent = j.laeuft || j.text || "";
+  $("#bt-job").style.color = j.fehler ? "var(--rot)" : "";
+  $$("#bt-suchen, #bt-an, #bt-trennen, #bt-einrichten").forEach(b => b.disabled = !!j.laeuft || !d.da);
+  $("#bt-geraete").innerHTML = (d.geraete || []).length ? d.geraete.map(g =>
+    `<div class="reihe" style="align-items:center; border-top:1px solid var(--line); padding:6px 0">
+       <span style="flex:1; min-width:150px">${g.audio ? "🔊" : "•"} ${esc(g.name)}${g.mac === d.ziel ? " ✓" : ""}</span>
+       <span class="klein">${g.verbunden ? "verbunden" : g.gekoppelt ? "gekoppelt" : "gefunden"}</span>
+       <button data-btver="${esc(g.mac)}" ${j.laeuft ? "disabled" : ""}>${g.verbunden && g.mac === d.ziel ? "↻ Neu verbinden" : "Verbinden"}</button>
+       ${g.gekoppelt ? `<button class="gefahr" data-btweg="${esc(g.mac)}" ${j.laeuft ? "disabled" : ""}>✕</button>` : ""}
+     </div>`).join("") : '<p class="klein">Noch keine – „Geräte suchen“ tippen.</p>';
+  clearTimeout(BT_UHR);
+  if ($("#s-bluetooth").classList.contains("an")) BT_UHR = setTimeout(btLaden, j.laeuft ? 1500 : 5000);
+}
+async function btBefehl(daten) { await tu("/api/bluetooth", daten); setTimeout(btLaden, 400); }
+$("#bt-suchen").onclick = () => btBefehl({ was: "suchen" });
+$("#bt-an").onclick = () => btBefehl({ was: "an" });
+$("#bt-trennen").onclick = () => btBefehl({ was: "trennen" });
+$("#bt-einrichten").onclick = () => btBefehl({ was: "einrichten" });
+$("#bt-geraete").onclick = e => {
+  const v = e.target.closest("[data-btver]"), w = e.target.closest("[data-btweg]");
+  if (v) btBefehl({ was: "verbinden", mac: v.dataset.btver });
+  if (w) doppelt(w, "Nochmal tippen = vergessen", () => btBefehl({ was: "vergessen", mac: w.dataset.btweg }));
+};
 async function wlanLaden(suchen) {
   if (suchen) $("#wl-naehe").innerHTML = `<p class="klein">Suche … (ein paar Sekunden)</p>`;
   let d; try { d = await api("/api/wlan" + (suchen ? "?suchen=1" : "")); } catch (e) { return; }
