@@ -2195,6 +2195,13 @@ def diagnose_upload_stand():
         return {"an": False, "repo": ""}
 
 
+def diag_konf_schreiben(repo, token):
+    """Schlüssel fürs Hochladen speichern: atomar und immer nur für root lesbar (0600) – auch wenn eine ältere Datei
+    lockerere Rechte hatte. Ohne os.umask(): das gälte für den ganzen Prozess, also auch für die anderen Fäden."""
+    os.makedirs(os.path.dirname(DIAG_KONF), exist_ok=True)
+    sicher.json_schreiben(DIAG_KONF, {"repo": repo, "token": token}, rechte=0o600, sichern=False)
+
+
 def diagnose_upload(d):
     """Automatisches Hochladen der Berichte (ZynSimple, DJ-Pult, Tekk-Maschine) in ein privates GitHub-Repository einrichten / testen / ausschalten."""
     was = d.get("was", "")
@@ -2212,13 +2219,7 @@ def diagnose_upload(d):
             raise ValueError("Repository bitte als name/repository angeben, z. B. gansklebrig/tekkdiagnose")
         if not re.fullmatch(r"(github_pat_|ghp_)\w{20,}", token):
             raise ValueError("Das sieht nicht wie ein GitHub-Schlüssel aus (beginnt mit github_pat_)")
-        os.makedirs(os.path.dirname(DIAG_KONF), exist_ok=True)
-        alt = os.umask(0o077)
-        try:
-            with open(DIAG_KONF, "w", encoding="utf-8") as f:
-                json.dump({"repo": repo, "token": token}, f)
-        finally:
-            os.umask(alt)
+        diag_konf_schreiben(repo, token)
     elif not diagnose_upload_stand()["an"]:
         raise ValueError("Erst einrichten (Repository und Schlüssel)")
     r = subprocess.run([sys.executable, DIAG_SKRIPT, "--test" if was in ("einrichten", "test") else "--jetzt"], capture_output=True, text=True, timeout=120)

@@ -446,7 +446,11 @@ os.environ.update(ZS_DIAG_WURZEL=W, ZS_DIAG_KONF=z.DIAG_KONF, ZS_DIAG_ORDNER=z.D
                   ZS_DIAG_SPERRE=os.path.join(T, "diagnose.lock"), ZS_DIAG_API=f"http://127.0.0.1:{gh.server_port}")
 soll("fehler" in post("/api/diagnose/alles", {}), "Alles senden: ohne Einrichtung abgelehnt")
 with open(z.DIAG_KONF, "w") as f:
-    json.dump({"repo": "x/diagnose", "token": "github_pat_" + "a" * 30}, f)
+    json.dump({"repo": "x/alt", "token": "alt"}, f)
+os.chmod(z.DIAG_KONF, 0o644)                                     # ältere Fassung mit zu lockeren Rechten
+z.diag_konf_schreiben("x/diagnose", "github_pat_" + "a" * 30)
+soll(os.stat(z.DIAG_KONF).st_mode & 0o777 == 0o600 and json.load(open(z.DIAG_KONF))["repo"] == "x/diagnose",
+     "Diagnose-Schlüssel: immer nur für root lesbar (0600), auch wenn die alte Datei 0644 war")
 st = get("/api/diagnose")["alles"]
 soll(st["dateien"] == 5 and st["bytes"] > 900000, f"Alles senden: zählt, was gespeichert ist ({st['dateien']} Dateien)")
 r = post("/api/diagnose/alles", {})
