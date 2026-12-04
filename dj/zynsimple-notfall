@@ -6,6 +6,8 @@ DIR=/zynthian/zynthian-my-data/zynsimple
 WER="${1:-?}"
 echo mischpult > "$DIR/letztes-programm.tmp" 2>/dev/null && mv -f "$DIR/letztes-programm.tmp" "$DIR/letztes-programm" 2>/dev/null
 rm -f /run/zynsimple-startziel
+# gewollter Wechsel (dj/merker.py) – und ein hängender Dauertest bzw. sein Aufräumen hält den Notausgang nicht auf
+echo "$(( $(date +%s) + 60 )) notausgang" > /run/zynsimple-wechsel 2>/dev/null
 echo "$(date '+%F %T') NOTAUSGANG: BACK 10 s in $WER → Mischpult" >> "$DIR/wache.log" 2>/dev/null
 # Ziel-Dateien: die Apps sollen nach dem Ende nichts eigenes mehr starten – das Mischpult kommt von hier
 for z in zynsimple-dj tekkmaschine tekk-maschine bardhero bard-hero imres; do echo zynthian > "/run/$z.ziel" 2>/dev/null; done

@@ -47,6 +47,7 @@ import mixxx_korrektur  # noqa: E402         Mixxx 2.6 mit unseren Korrekturen a
 import fern  # noqa: E402                    Fernzugriff von unterwegs (Tailscale Funnel + Anmeldung)
 import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre; Mixxx-DB mit Zeitgrenze
 import auftritt_dienst  # noqa: E402         🎤 Auftritts-Modus (Schalter, Stand, Update-Rückfall-Meldung)
+import merker  # noqa: E402                  Merker mit Ablaufzeit: Dauertest räumt auf, Installation läuft, Wechsel
 
 WWW = os.path.join(HIER, "www")
 ZS_DIR = os.path.dirname(HIER)
@@ -1488,6 +1489,9 @@ def _apps_stand(d):
         e["vorher"] = _app_vorher(wer)
     _barden_stand(d.setdefault("barden", {}))
     z = d.get("zynsimple", {})
+    if isinstance(z, dict):
+        z["laeuft"] = _app_lauf.get("zynsimple") or ("Installation läuft …" if merker.installation_laeuft() else None)
+        z["fehler"] = _app_lauf.get("zynsimple/fehler", "")
     d["offen"] = ([w for w, e in d["apps"].items() if e["neu"] and e["installiert"]] + (["barden"] if d["barden"]["neu"] else [])
                   + (["zynsimple"] if z.get("neu") else []))
     d["alle_laeuft"] = bool(_app_lauf.get("alle"))
@@ -1822,21 +1826,87 @@ def app_entfernen(wer, systemctl=None):
     return f"✓ {a['name']} entfernt – deine Daten bleiben; „installieren“ holt es zurück"
 
 
+def _zynsimple_update_los():
+    """ZynSimple-Update anstoßen: im Mischpult direkt (es zeigt den Fortschritt), sonst ins Mischpult wechseln – dort startet
+    es von selbst (/run/zynsimple-start-aktion)."""
+    if modus() == "mischpult":
+        # die Mischpult-Oberfläche lädt und installiert selbst (mit Fortschrittsanzeige am Gerät)
+        req = urllib.request.Request(f"http://127.0.0.1:{einstellungen().get('web_port', 8090)}/api/update_github",
+                                     data=b"{}", method="POST", headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=5):
+                pass
+        except Exception:
+            pass                     # läuft weiter, auch wenn die Antwort erst nach dem Neustart käme
+        return "Update läuft – der Zynthian zeigt den Fortschritt und startet danach neu"
+    _befehl("update-zynsimple")
+    return "Der Zynthian wechselt ins Mischpult und installiert dort das Update"
+
+
+DT_WARTEN_S = 300
+
+
+def _nach_dauertest_updaten(warten=DT_WARTEN_S, schlaf=time.sleep, uhr=time.time):
+    """Erst warten, bis der Dauertest aufgeräumt hat und eine Oberfläche läuft – dann das Update anstoßen.
+    (Mittendrin ging es früher schief: der Test beendete das Mischpult, das gerade das Update holte.)"""
+    t0 = uhr()
+    try:
+        while uhr() - t0 < warten and merker.dauertest_zustand() != "aus":
+            _app_lauf["zynsimple"] = "wartet, bis der Dauertest aufgeräumt hat …"
+            schlaf(2)
+        if merker.dauertest_zustand() != "aus":
+            _app_lauf["zynsimple/fehler"] = "Der Dauertest ist noch nicht fertig – Update bitte gleich nochmal starten"
+            return
+        _app_lauf["zynsimple"] = "Dauertest fertig – das Mischpult startet …"
+        t1 = uhr()                                       # bis zu 60 s, bis das Mischpult (oder ein anderes Programm) läuft
+        while uhr() - t1 < 60 and modus() == "wechselt":
+            schlaf(2)
+        if modus() == "mischpult":
+            schlaf(8)                                    # die Handy-Seite des Mischpults kommt ein paar Sekunden später
+        _zynsimple_update_los()
+    finally:
+        _app_lauf.pop("zynsimple", None)
+
+
 def update_starten(was):
     _kein_auftritt()
     if was == "zynsimple":
-        if modus() == "mischpult":
-            # die Mischpult-Oberfläche lädt und installiert selbst (mit Fortschrittsanzeige am Gerät)
-            req = urllib.request.Request(f"http://127.0.0.1:{einstellungen().get('web_port', 8090)}/api/update_github",
-                                         data=b"{}", method="POST", headers={"Content-Type": "application/json"})
-            try:
-                with urllib.request.urlopen(req, timeout=5):
-                    pass
-            except Exception:
-                pass                     # läuft weiter, auch wenn die Antwort erst nach dem Neustart käme
-            return "Update läuft – der Zynthian zeigt den Fortschritt und startet danach neu"
-        _befehl("update-zynsimple")
-        return "Der Zynthian wechselt ins Mischpult und installiert dort das Update"
+        dz = merker.dauertest_zustand()
+        if dz == "laeuft":
+            raise ValueError("Der Dauertest läuft – erst beenden (Stabilität → Dauertest beenden), dann updaten")
+        if dz == "raeumt_auf":
+            if _app_lauf.get("zynsimple"):
+                return "Das Update wartet schon, bis der Dauertest aufgeräumt hat"
+            _app_lauf.pop("zynsimple/fehler", None)
+            _app_lauf["zynsimple"] = "wartet, bis der Dauertest aufgeräumt hat …"
+            threading.Thread(target=_nach_dauertest_updaten, daemon=True).start()
+            return "Das Update wartet, bis der Dauertest aufgeräumt hat – dann geht es von selbst los"
+        if merker.installation_laeuft():
+            return "Gerade läuft schon eine Installation – der Fortschritt steht am Zynthian"
+        return _zynsimple_update_los()
+    if was in APPS or was in ("barden", "alle"):
+        dz = merker.dauertest_zustand()
+        if dz == "laeuft":
+            raise ValueError("Der Dauertest läuft – erst beenden (Stabilität → Dauertest beenden), dann updaten")
+        if dz == "raeumt_auf":
+            if _app_lauf.get("dt-warten"):
+                return "Das Update wartet schon, bis der Dauertest aufgeräumt hat"
+            _app_lauf["dt-warten"] = "wartet, bis der Dauertest aufgeräumt hat …"
+            if was in APPS or was == "barden":
+                _app_lauf[was] = "wartet, bis der Dauertest aufgeräumt hat …"
+
+            def spaeter():
+                t0 = time.time()
+                while time.time() - t0 < DT_WARTEN_S and merker.dauertest_zustand() != "aus":
+                    time.sleep(2)
+                _app_lauf.pop("dt-warten", None)
+                _app_lauf.pop(was, None)
+                try:
+                    update_starten(was)
+                except Exception as e:
+                    _app_lauf[was + "/fehler"] = str(e)
+            threading.Thread(target=spaeter, daemon=True).start()
+            return "Das Update wartet, bis der Dauertest aufgeräumt hat – dann geht es von selbst los"
     if was in APPS:
         if not os.path.isdir(os.path.dirname(APPS[was]["app"])):
             raise ValueError(f"{APPS[was]['name']} läuft nur auf dem Zynthian")

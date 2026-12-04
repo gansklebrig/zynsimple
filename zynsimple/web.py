@@ -427,10 +427,17 @@ def make_handler(bridge, pin):
     return Handler
 
 
-def install_update(data):
-    """Entpackt eine neue zynsimple.zip und startet die Installation im Hintergrund."""
+def install_update(data, erlaube_gleich=True):
+    """Entpackt eine neue zynsimple.zip und startet die Installation im Hintergrund. Eine ältere Version als die laufende
+    wird abgelehnt (AeltereVersion) – zurück geht nur ausdrücklich über „Zurück zu …“ (updater.zurueck)."""
     from . import fortschritt as fs
     from .updater import UPDATE_SCHRITTE
+    try:
+        version_pruefen(zip_version(daten=data), erlaube_gleich)
+    except ValueError as e:
+        if fs.STAND.get("aktiv"):
+            fs.fehler(str(e))
+        raise
     if not fs.STAND.get("aktiv"):
         fs.start("ZynSimple-Update", UPDATE_SCHRITTE)
     fs.schritt(2, "Dateien werden ausgepackt")
@@ -481,62 +488,159 @@ def install_aus_ordner(src, tmp, neu):
         fs.start("ZynSimple-Update", UPDATE_SCHRITTE)
     script = os.path.join(src, "install.sh")
     logf = os.path.join(tempfile.gettempdir(), "zynsimple-update.log")
+    try:
+        os.remove(logf)                      # sonst sähe die Verfolgung kurz das „Fertig!“ vom letzten Mal
+    except OSError:
+        pass
     # Außerhalb des Zynthian-Dienstes starten, damit der Neustart das Update nicht abbricht
     cmd = f"sleep 1; bash '{script}' > '{logf}' 2>&1; rm -rf '{tmp}'"
+    einheit = None
     if shutil.which("systemd-run"):
-        subprocess.Popen(["systemd-run", "--no-block", "--collect", "--unit", f"zynsimple-update-{os.getpid()}-{int(__import__('time').time())}",
+        einheit = f"zynsimple-update-{os.getpid()}-{int(__import__('time').time())}"
+        subprocess.Popen(["systemd-run", "--no-block", "--collect", "--unit", einheit,
                           "/bin/bash", "-c", cmd],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        prozess = None
     else:
-        subprocess.Popen(["/bin/bash", "-c", cmd], start_new_session=True,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        prozess = subprocess.Popen(["/bin/bash", "-c", cmd], start_new_session=True,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     log.info("ZynSimple: Update wird installiert")
-    threading.Thread(target=_installation_verfolgen, args=(logf, neu), daemon=True).start()
+    threading.Thread(target=_installation_verfolgen, args=(logf, neu, einheit, prozess), daemon=True).start()
     return "Update wird installiert. Der Zynthian startet gleich neu."
 
 
-def _installation_verfolgen(logf, version):
-    """Liest das Protokoll von install.sh mit („SCHRITT n/m …“) – bis die Oberfläche neu startet."""
+HAENGT_S = float(os.environ.get("ZS_UPDATE_HAENGT_S", "600"))     # so lange ohne neue SCHRITT-Zeile = Update hängt
+
+
+def _laeuft_noch(einheit, prozess):
+    """Läuft die Installation noch? (None = weiß nicht)"""
+    if prozess is not None:
+        return prozess.poll() is None
+    if einheit:
+        try:
+            r = subprocess.run(["systemctl", "is-active", einheit], capture_output=True, text=True, timeout=5)
+            return r.stdout.strip() in ("active", "activating")
+        except Exception:
+            return None
+    return None
+
+
+def _abbrechen(einheit, prozess):
+    try:
+        if prozess is not None:
+            os.killpg(prozess.pid, 15)
+        elif einheit:
+            subprocess.run(["systemctl", "stop", einheit], capture_output=True, timeout=30)
+    except Exception as e:
+        log.warning(f"ZynSimple: Update abbrechen: {e}")
+    try:                                         # der Merker von install.sh (dj/merker.py) – sonst sperrte er bis zum Ablauf
+        os.remove(os.environ.get("ZS_INST_MERKER", "/run/zynsimple-installation"))
+    except OSError:
+        pass
+
+
+def _installation_verfolgen(logf, version, einheit=None, prozess=None, uhr=None, schlaf=None):
+    """Liest das Protokoll von install.sh mit („SCHRITT n/m …“) – bis die Oberfläche neu startet.
+    Bleibt der Fortschritt stehen (HAENGT_S ohne neue SCHRITT-Zeile) oder endet install.sh ohne „Fertig!“, bleibt der
+    Bildschirm nicht hängen: Update abbrechen, aufräumen, „Update abgebrochen – nochmal versuchen“ (antippen schließt)."""
     import re
     import time
     from . import fortschritt as fs
+    uhr = uhr or time.monotonic
+    schlaf = schlaf or time.sleep
     fs.schritt(3, "Installation startet …")
-    t0 = time.monotonic()
+    t0 = uhr()
+    letzter_schritt = t0
     gesehen = 0
-    while time.monotonic() - t0 < 300:
-        time.sleep(0.3)
+    schritte = 0
+    pruef_t = t0
+    letzte = ""
+    while True:
+        schlaf(0.3)
+        jetzt = uhr()
         try:
             with open(logf, encoding="utf-8", errors="replace") as f:
                 zeilen = [z.strip() for z in f if z.strip()]
         except OSError:
-            continue
-        if len(zeilen) == gesehen:
-            continue
-        gesehen = len(zeilen)
-        letzte = ""
-        for z in zeilen:
-            m = re.match(r"SCHRITT (\d+)/(\d+) (.*)", z)
-            if m:
-                n, von, text = int(m.group(1)), int(m.group(2)), m.group(3)
-                if n >= von:
-                    fs.schritt(4, text)
-                    fs.teil(anteil=0.5)
-                else:
-                    fs.teil(anteil=(n - 1) / max(1, von - 1), detail=text)
-            elif not z.startswith("=="):
-                letzte = z
-        if letzte:
-            fs.teil(zeile=letzte)
-        if any("Fertig!" in z for z in zeilen):
-            fs.fertig(f"Version {version} ist installiert")
-            return
+            zeilen = []
+        if len(zeilen) != gesehen:
+            gesehen = len(zeilen)
+            n_schritte = 0
+            for z in zeilen:
+                m = re.match(r"SCHRITT (\d+)/(\d+) (.*)", z)
+                if m:
+                    n_schritte += 1
+                    n, von, text = int(m.group(1)), int(m.group(2)), m.group(3)
+                    if n >= von:
+                        fs.schritt(4, text)
+                        fs.teil(anteil=0.5)
+                    else:
+                        fs.teil(anteil=(n - 1) / max(1, von - 1), detail=text)
+                elif not z.startswith("=="):
+                    letzte = z
+            if n_schritte != schritte:
+                schritte = n_schritte
+                letzter_schritt = jetzt
+            if letzte:
+                fs.teil(zeile=letzte)
+            if any("Fertig!" in z for z in zeilen):
+                fs.fertig(f"Version {version} ist installiert")
+                return "fertig"
+        if jetzt - letzter_schritt > HAENGT_S:
+            _abbrechen(einheit, prozess)
+            fs.fehler(f"Update abgebrochen – hing {int(HAENGT_S / 60)} min ohne Fortschritt. Nochmal versuchen: BACK 3 s → Update")
+            log.warning("ZynSimple: Update hing ohne Fortschritt – abgebrochen")
+            return "haengt"
+        if jetzt - pruef_t >= 5 and jetzt - t0 >= 5:
+            pruef_t = jetzt
+            if _laeuft_noch(einheit, prozess) is False:
+                schlaf(1)                          # das letzte Stück Protokoll noch lesen
+                try:
+                    with open(logf, encoding="utf-8", errors="replace") as f:
+                        rest = f.read()
+                except OSError:
+                    rest = ""
+                if "Fertig!" in rest:
+                    fs.fertig(f"Version {version} ist installiert")
+                    return "fertig"
+                fs.fehler("Update abgebrochen – nochmal versuchen" + (f" ({letzte[-120:]})" if letzte else ""))
+                log.warning(f"ZynSimple: install.sh endete ohne „Fertig!“: {letzte}")
+                return "abgebrochen"
 
 
 UPDATE_DIRS = ["/media/root", "/media", "/root", "/zynthian/zynthian-my-data"]
 
 
-def find_local_update():
-    """Sucht eine zynsimple*.zip auf USB-Stick oder im Zynthian (neueste zuerst)."""
+def _ver(v):
+    try:
+        return tuple(int(x) for x in str(v).strip().lstrip("v").split("."))
+    except Exception:
+        return (0,)
+
+
+def _installiert():
+    from . import VERSION
+    return str(VERSION)
+
+
+def zip_version(pfad=None, daten=None):
+    """VERSION in einer zynsimple-ZIP (oben oder im ersten Ordner) – oder None (keine/kaputte ZIP)."""
+    import io
+    try:
+        with zipfile.ZipFile(io.BytesIO(daten) if daten is not None else pfad) as z:
+            for n in z.namelist():
+                if n.count("/") <= 1 and n.rsplit("/", 1)[-1] == "VERSION":
+                    return z.read(n).decode("utf-8", "replace").strip() or None
+    except Exception:
+        pass
+    return None
+
+
+def find_local_update(alle=False):
+    """Sucht eine zynsimple*.zip auf USB-Stick oder im Zynthian. Genommen wird nur eine, die NEUER ist als die installierte
+    Version (die neueste davon) – eine alte ZIP, die irgendwo liegt (frühere Sicherung, alter Download), wird nie still
+    eingespielt, nur weil gerade kein Internet da ist. Zurück auf Älteres geht nur über „Zurück zu …“.
+    alle=True: alle gefundenen [(version, pfad)] (für die Anzeige)."""
     found = []
     for base in UPDATE_DIRS:
         if not os.path.isdir(base):
@@ -548,11 +652,28 @@ def find_local_update():
             for f in files:
                 if f.lower().startswith("zynsimple") and f.lower().endswith(".zip"):
                     p = os.path.join(root, f)
-                    try:
-                        found.append((os.path.getmtime(p), p))
-                    except OSError:
-                        pass
-    return max(found)[1] if found else None
+                    v = zip_version(p)
+                    if v:
+                        found.append((_ver(v), v, p))
+    if alle:
+        return [(v, p) for _, v, p in sorted(found, reverse=True)]
+    jetzt = _ver(_installiert())
+    neuer = [x for x in found if x[0] > jetzt]
+    return max(neuer)[2] if neuer else None
+
+
+class AeltereVersion(ValueError):
+    pass
+
+
+def version_pruefen(neu, erlaube_gleich=True):
+    """Nie eine ältere Version als die laufende installieren (außer „Zurück zu …“, das geht nicht hier durch)."""
+    jetzt = _installiert()
+    if neu in (None, "", "?"):
+        raise ValueError("In der ZIP fehlt die Datei VERSION – ist das wirklich ZynSimple?")
+    if _ver(neu) < _ver(jetzt) or (not erlaube_gleich and _ver(neu) == _ver(jetzt)):
+        raise AeltereVersion(f"Die ZIP enthält Version {neu} – installiert ist {jetzt}. Ältere Versionen werden nie von selbst "
+                             "eingespielt; zurück geht es über Einstellungen → System → „Zurück zu …“")
 
 
 def install_local_update():
@@ -560,6 +681,10 @@ def install_local_update():
     from .updater import UPDATE_SCHRITTE
     p = find_local_update()
     if not p:
+        alle = find_local_update(alle=True)
+        if alle:
+            raise ValueError(f"Nur ältere oder gleiche ZynSimple-ZIPs gefunden ({alle[0][0]}; installiert ist {_installiert()}) "
+                             "– die werden nie von selbst eingespielt")
         raise ValueError("Keine zynsimple-ZIP gefunden (USB-Stick eingesteckt?)")
     fs.start("ZynSimple-Update vom USB-Stick", UPDATE_SCHRITTE)
     fs.schritt(1, os.path.basename(p))

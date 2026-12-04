@@ -1226,9 +1226,11 @@ async function systemLaden(frisch) {
   try {
     const u = await api("/api/updates" + (frisch ? "?frisch=1" : ""));
     const z = u.zynsimple || {};
-    $("#upd").innerHTML = `<span>ZynSimple</span><b>${esc(z.installiert)}${z.online ? (z.neu ? ` → <span style="color:var(--gruen)">${esc(z.online)} ist da</span>` : " (aktuell)") : (u.internet === false ? " · kein Internet" : "")}</b>` +
+    $("#upd").innerHTML = `<span>ZynSimple</span><b>${esc(z.installiert)}${z.laeuft ? ` · <span style="color:var(--gold)">${esc(z.laeuft)}</span>` : z.gesperrt ? ` → ${esc(z.gesperrt)} ging zuletzt schief (zurückgenommen) – nochmal versuchen geht` : z.online ? (z.neu ? ` → <span style="color:var(--gruen)">${esc(z.online)} ist da</span>` : " (aktuell)") : (u.internet === false ? " · kein Internet" : "")}${z.fehler ? ` · <span style="color:var(--rot)">${esc(z.fehler)}</span>` : ""}</b>` +
       "";
-    $("#upd-zs").disabled = !z.neu; $("#upd-zs").textContent = z.neu ? `ZynSimple ${z.online} installieren` : "ZynSimple ist aktuell";
+    $("#upd-zs").disabled = !(z.neu || z.gesperrt) || !!z.laeuft;
+    $("#upd-zs").textContent = z.laeuft ? "ZynSimple-Update …" : z.neu ? `ZynSimple ${z.online} installieren` : z.gesperrt ? `ZynSimple ${z.gesperrt} nochmal versuchen` : "ZynSimple ist aktuell";
+    if (z.laeuft) { clearTimeout(window.zsUhr); window.zsUhr = setTimeout(() => systemLaden(false), 2000); }
     // Barden Beats: Version und Stand, ob es Neues gibt, Fortschritt des Updates
     const bb = u.barden || {};
     const bbText = bb.laeuft ? esc(bb.laeuft) : !bb.installiert ? "nicht installiert"

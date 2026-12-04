@@ -30,6 +30,12 @@ IMPORT_LOG=/tmp/zynsimple-dj-import.log
 IMRES_MODUS=/usr/local/bin/imres-modus
 
 imres_da() { [ -x "$IMRES_MODUS" ]; }
+# Gewollter Programmwechsel (Merker mit Ablaufzeit, dj/merker.py): die Wache rettet in der Zeit nicht dazwischen und
+# meldet keinen „ungeplanten Wechsel“; der Update-Rückfall zählt ihn nicht als Absturz.
+wechsel_merken() { echo "$(( $(date +%s) + ${2:-60} )) ${1:-wechsel}" > "${ZS_WECHSEL_MERKER:-/run/zynsimple-wechsel}" 2>/dev/null; return 0; }
+# Ziel nur schreiben, wenn das DJ-Pult läuft – sonst bliebe die Datei liegen (niemand liest sie beim Ende) und die Wache
+# hielte jeden späteren Absturz des DJ-Pults für bestellt
+ziel_setzen() { dj_aktiv && echo "$1" > "$ZIEL"; return 0; }
 mixxx_da() { command -v mixxx >/dev/null 2>&1; }
 dj_aktiv() { systemctl is-active -q zynsimple-dj.service; }
 
@@ -115,6 +121,7 @@ case "$1" in
       "$0" installieren || { echo "Mixxx fehlt und ließ sich nicht installieren (Internet?)."; exit 1; }
     fi
     rm -f "$ZIEL"
+    wechsel_merken dj
     # WLAN-Ordner noch eingetragen? (die Zynthian-Weboberfläche schreibt smb.conf manchmal neu)
     [ -f /etc/samba/smb.conf ] && ! grep -q "zynsimple-dj.conf" /etc/samba/smb.conf && samba_einrichten >/dev/null 2>&1
     # virtueller MIDI-Anschluss für die Zynthian-Tasten → Mixxx
@@ -123,14 +130,16 @@ case "$1" in
     systemctl start zynsimple-dj.service
     ;;
   zynthian)
-    echo zynthian > "$ZIEL"
+    wechsel_merken mischpult
+    ziel_setzen zynthian
     mixxx_beenden
     systemctl start jack2.service 2>/dev/null
     systemctl start zynthian.service
     ;;
   imres)
     imres_da || { echo "Barden Beats ist nicht installiert."; exit 1; }
-    echo imres > "$ZIEL"
+    wechsel_merken imres
+    ziel_setzen imres
     mixxx_beenden
     exec "$IMRES_MODUS" imres
     ;;
@@ -138,7 +147,8 @@ case "$1" in
     # andere App: ist sie fertig eingerichtet, direkt starten – sonst übers Mischpult (dort wird sie mit Anzeige geladen)
     B=/usr/local/bin/bard-hero; [ "$1" = tekk ] && B=/usr/local/bin/tekk-maschine
     if [ -x "$B" ] && "$B" bereit >/dev/null 2>&1; then
-      echo "$1" > "$ZIEL"
+      wechsel_merken "$1"
+      ziel_setzen "$1"
       mixxx_beenden
       exec "$B" start
     fi

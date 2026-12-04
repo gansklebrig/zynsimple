@@ -11,7 +11,38 @@ SYSD=/run/systemd/system
 
 echo "== ZynSimple wird installiert =="
 
-echo "SCHRITT 1/6 Suche die Python-Umgebung der Zynthian-Oberfläche"
+# Merker „Installation läuft“ (dj/merker.py): „<bis> <pid> zynsimple“. Jede SCHRITT-Zeile verlängert ihn um 10 min;
+# hängt die Installation länger ohne neuen Schritt, bricht die Wache sie ab (dj/rettung.py). Endet install.sh – egal wie –,
+# ist der Merker weg: ein liegengebliebener Merker kann so nie ein späteres Update sperren.
+INST_MERKER="${ZS_INST_MERKER:-/run/zynsimple-installation}"
+{ [ -n "$ZS_OHNE_SYSTEM" ] && [ -z "$ZS_INST_MERKER" ]; } && INST_MERKER=""
+merker() { [ -n "$INST_MERKER" ] && echo "$(( $(date +%s) + ${ZS_INST_FRIST:-600} )) $$ zynsimple" > "$INST_MERKER" 2>/dev/null; return 0; }
+schritt() { echo "SCHRITT $*"; merker; }
+trap '[ -n "$INST_MERKER" ] && rm -f "$INST_MERKER"' EXIT
+
+# Update und Dauertest schließen sich aus: räumt der Dauertest gerade auf (Stand zurückspielen, Mischpult starten),
+# wartet die Installation, statt mittendrin Dienste neu zu starten. Läuft ein Test ohne Stopp-Wunsch: lieber nicht.
+DT_MARKE="${ZS_DT_MARKE:-/run/zynsimple-dauertest.laeuft}"
+DT_STOPP="${ZS_DT_STOPP:-/run/zynsimple-dauertest.stopp}"
+DT_AUF="${ZS_DT_AUFRAEUMEN:-/run/zynsimple-dauertest.aufraeumen}"
+dt_zustand() {
+    local jetzt; jetzt=$(date +%s)
+    if [ -f "$DT_MARKE" ] && [ $(( jetzt - $(stat -c %Y "$DT_MARKE" 2>/dev/null || echo 0) )) -lt 90 ]; then
+        [ -f "$DT_STOPP" ] && echo raeumt_auf || echo laeuft; return
+    fi
+    local bis; bis=$(cut -d' ' -f1 "$DT_AUF" 2>/dev/null | tr -cd 0-9)
+    [ -n "$bis" ] && [ "$jetzt" -lt "$bis" ] && { echo raeumt_auf; return; }
+    echo aus
+}
+W=0
+while [ "$(dt_zustand)" != aus ] && [ "$W" -lt "${ZS_DT_WARTEN:-300}" ]; do
+    [ "$W" = 0 ] && echo "Warte, bis der Dauertest aufgeräumt hat …"
+    [ "$(dt_zustand)" = laeuft ] && [ "$W" -ge "${ZS_DT_LAEUFT_WARTEN:-20}" ] && { echo "Der Dauertest läuft noch – Update abgebrochen. Erst den Test beenden (BACK lange halten)."; exit 1; }
+    merker; sleep 2; W=$((W + 2))
+done
+merker
+
+schritt "1/6 Suche die Python-Umgebung der Zynthian-Oberfläche"
 # 1) Python finden, mit dem die Zynthian-Oberfläche läuft
 #    (Zynthian nutzt ein venv; dessen python3 ist nur ein Link aufs System-Python,
 #     darum zuerst das venv nehmen und den Link NICHT auflösen)
@@ -37,7 +68,7 @@ SITE=$("$PY" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
 echo "Python:        $PY"
 echo "site-packages: $SITE"
 
-echo "SCHRITT 2/6 Kopiere die neuen Dateien"
+schritt "2/6 Kopiere die neuen Dateien"
 # 2) Dateien kopieren (Einstellungen bleiben erhalten)
 mkdir -p "$DEST"
 # WLAN-Speicher: vor allem anderen die gespeicherten Netze sichern (Passwörter überstehen so jedes Update)
@@ -95,7 +126,7 @@ find "$DEST" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null ||
 # gleich übersetzen: sonst tut das die Oberfläche beim ersten Start nach jedem Update selbst (kostet dort Sekunden)
 "$PY" -m compileall -q -j 2 "$DEST/zynsimple" "$DEST/zynsimple_boot.py" >/dev/null 2>&1 || true
 
-echo "SCHRITT 3/6 Richte das DJ-Pult und den WLAN-Ordner ein"
+schritt "3/6 Richte das DJ-Pult und den WLAN-Ordner ein"
 # 2b) DJ-Pult (Mixxx) einrichten – Mixxx selbst wird erst beim ersten Start installiert
 if [ -f "$DEST/dj/zynsimple-dj" ] && [ -d "$SYSD" ]; then
     ZS_DIR="$DEST" bash "$DEST/dj/zynsimple-dj" einrichten || echo "DJ-Pult: Einrichtung übersprungen"
@@ -194,7 +225,7 @@ fi
 # 2f) Altlasten früherer Versionen wegräumen (siehe dj/altlasten.sh) – ändert nichts, wenn nichts da ist
 [ -f "$DEST/dj/altlasten.sh" ] && ZS_PTH="$SITE/zynsimple.pth" bash "$DEST/dj/altlasten.sh" "$DEST" 2>/dev/null
 
-echo "SCHRITT 4/6 Hänge ZynSimple in die Oberfläche ein"
+schritt "4/6 Hänge ZynSimple in die Oberfläche ein"
 # 3) Startdatei (.pth) anlegen – wird bei jedem Python-Start gelesen,
 #    hängt sich aber nur in die Zynthian-Oberfläche ein.
 #    Geht beim Einhängen etwas schief (z. B. Import-Fehler), startet die Zynthian-Oberfläche trotzdem; der Fehler
@@ -208,7 +239,7 @@ for ALT in /usr/local/lib/python3*/dist-packages/zynsimple.pth /usr/lib/python3/
     [ -f "$ALT" ] && [ "$ALT" != "$SITE/zynsimple.pth" ] && rm -f "$ALT" && echo "Alte Startdatei entfernt: $ALT"
 done
 
-echo "SCHRITT 5/6 Selbsttest"
+schritt "5/6 Selbsttest"
 # 4) Kurzer Selbsttest
 "$PY" -c "import zynsimple_boot, sys; assert any(type(f).__name__=='_Finder' for f in sys.meta_path); print('Selbsttest:    OK')"
 
@@ -217,7 +248,7 @@ VER=$(cat "$SRC/VERSION" 2>/dev/null || echo "?")
 echo "$VER" > "$DEST/.update_fertig"
 [ -f "$DEST/update-probe.json" ] && { ZS_DIR="$DEST" "$PY" "$DEST/dj/update_rueckfall.py" fertig || true; }
 echo "Fertig! Version $VER ist installiert."
-echo "SCHRITT 6/6 Die Oberfläche startet neu"
+schritt "6/6 Die Oberfläche startet neu"
 # 5) Oberfläche neu starten
 if [ -z "$ZS_NO_RESTART" ] && command -v systemctl >/dev/null && systemctl list-units --type=service 2>/dev/null | grep -q zynthian.service; then
     echo "Starte die Zynthian-Oberfläche neu ..."

@@ -18,6 +18,8 @@ HOME_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MARKE = os.environ.get("ZS_DT_MARKE", "/run/zynsimple-dauertest.laeuft")
 STOPP = os.environ.get("ZS_DT_STOPP", "/run/zynsimple-dauertest.stopp")
 FEHLER_LOG = os.path.join(HOME_DIR, "dauertest-fehler.log")
+# Nach dem Test: Stand zurückspielen, Mischpult starten – „<bis>“ (Merker mit Ablaufzeit, siehe dj/merker.py)
+AUFRAEUMEN = os.environ.get("ZS_DT_AUFRAEUMEN", "/run/zynsimple-dauertest.aufraeumen")
 # Nur in diesen Ansichten wird wahllos gedrückt. Alle anderen (Einstellungen, Speicher, USB-Stick, Tasten belegen,
 # ⇄ Apps, Playlists, Neue Spur …) verlässt der Test sofort wieder: dort könnte ein Zufallstipp etwas löschen,
 # umstellen oder ein anderes Programm starten.
@@ -33,6 +35,38 @@ def aktiv():
         return time.time() - os.path.getmtime(MARKE) < 90
     except OSError:
         return False
+
+
+def zustand(jetzt=None):
+    """„aus“ · „laeuft“ (Test läuft, niemand will ihn beenden) · „raeumt_auf“ (BACK gehalten oder Test vorbei: der Stand
+    wird zurückgespielt, danach startet das Mischpult). Gleiche Regeln wie dj/merker.dauertest_zustand()."""
+    jetzt = time.time() if jetzt is None else jetzt
+    try:
+        if jetzt - os.path.getmtime(MARKE) < 90:
+            return "raeumt_auf" if os.path.exists(STOPP) else "laeuft"
+    except OSError:
+        pass
+    try:
+        with open(AUFRAEUMEN, encoding="utf-8") as f:
+            bis = float(f.read(40).split()[0])
+        if jetzt < bis <= jetzt + 3600:
+            return "raeumt_auf"
+    except (OSError, ValueError, IndexError):
+        pass
+    return "aus"
+
+
+def warten_bis_aufgeraeumt(max_s=300, schlaf=time.sleep, uhr=time.time):
+    """Wartet, solange der Dauertest aufräumt. True = jetzt ist er aus; False = läuft noch / Zeit um."""
+    t0 = uhr()
+    while uhr() - t0 < max_s:
+        z = zustand(uhr())
+        if z == "aus":
+            return True
+        if z == "laeuft" and uhr() - t0 >= 20:      # niemand hat ihn beendet – nicht ewig warten
+            return False
+        schlaf(1)
+    return zustand(uhr()) == "aus"
 
 
 def gesperrt(was=""):

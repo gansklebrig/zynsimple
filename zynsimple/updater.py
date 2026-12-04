@@ -116,16 +116,37 @@ UPDATE_SCHRITTE = [("Prüfen", 3), ("Herunterladen", 45), ("Entpacken", 10), ("I
 GROESSE_DATEI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".update_groesse")
 
 
+DT_WARTEN_S = 300
+
+
+def dauertest_abwarten():
+    """Update und Dauertest schließen sich aus. Räumt der Dauertest gerade auf (BACK gehalten, Stand wird zurückgespielt),
+    wartet das Update mit Anzeige – statt mittendrin Dienste neu zu starten und schiefzugehen. Läuft ein Test, den niemand
+    beendet hat, gibt es eine klare Meldung statt eines stillen Nichts."""
+    from . import dauertest
+    from . import fortschritt as fs
+    z = dauertest.zustand()
+    if z == "aus":
+        return
+    if z == "laeuft":
+        raise RuntimeError("Dauertest läuft – erst beenden (BACK lange halten), dann updaten")
+    if not fs.STAND.get("aktiv"):
+        fs.start("ZynSimple-Update", UPDATE_SCHRITTE)
+    fs.schritt(0, "wartet, bis der Dauertest aufgeräumt hat …")
+    log.info("ZynSimple: Update wartet, bis der Dauertest aufgeräumt hat")
+    if not dauertest.warten_bis_aufgeraeumt(DT_WARTEN_S):
+        raise RuntimeError("Der Dauertest ist noch nicht fertig – Update bitte gleich nochmal starten")
+    fs.teil(anteil=1.0, detail="Dauertest ist fertig – das Update geht weiter")
+
+
 def install(settings=None, timeout=60):
     """Lädt den aktuellen Stand von GitHub und installiert ihn – mit echtem Fortschritt (Bytes, Tempo)."""
-    from . import dauertest
-    if dauertest.gesperrt("install"):
-        return "Dauertest läuft"
     from . import auftritt
     if auftritt.an():
         return "Auftritts-Modus ist an – keine Updates (ausschalten: ⇄ Apps → 🎤)"
     from . import fortschritt as fs
     from .web import install_update
+    dauertest_abwarten()
     repo, branch = _repo(settings)
     if branch != "main":
         try:                                   # gibt es den Zweig? sonst main

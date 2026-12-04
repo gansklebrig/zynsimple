@@ -31,6 +31,7 @@ KONF=/zynthian/zynthian-my-data/zynsimple/diagnose.json
 VORHER=""
 LETZT_PROG="$(cat "$DIR/letztes-programm" 2>/dev/null)"
 PROG_KANDIDAT=""; PROG_STABIL=0
+KEINE_SEIT=""
 AUFTRITT="${ZS_AUFTRITT:-/zynthian/zynthian-my-data/auftritt-modus}"
 AUFTRITT_VORHER=""
 # Update mit Rückfall: solange diese Datei da ist (install.sh legt sie an), prüft die Wache die neue Version
@@ -50,8 +51,17 @@ strom_text() {
   echo "${t:- alles gut}"
 }
 # Unerwarteter Wechsel (DJ-Pult plötzlich weg, ohne dass jemand im Menü gewechselt hat): Bericht schreiben
+# Merker mit Ablaufzeit (dj/merker.py): Datei beginnt mit „<bis> …“ (Sekunden seit 1970)
+merker_gilt() {
+  local bis; bis=$(cut -d' ' -f1 "$1" 2>/dev/null | tr -cd 0-9)
+  [ -n "$bis" ] && [ "$(date +%s)" -lt "$bis" ]
+}
 geplant() {
   [ -f /run/zynsimple-dj.ziel ] && return 0
+  # Dauertest (läuft oder räumt auf) und gewollte Wechsel (Merker mit Ablaufzeit, dj/merker.py) sind bestellt
+  [ -f /run/zynsimple-dauertest.laeuft ] && [ $(( $(date +%s) - $(stat -c %Y /run/zynsimple-dauertest.laeuft 2>/dev/null || echo 0) )) -lt 90 ] && return 0
+  merker_gilt /run/zynsimple-dauertest.aufraeumen && return 0
+  merker_gilt /run/zynsimple-wechsel && return 0
   [ -f /run/zynsimple-dj.ziel-zuletzt ] && [ $(( $(date +%s) - $(stat -c %Y /run/zynsimple-dj.ziel-zuletzt 2>/dev/null || echo 0) )) -lt 60 ]
 }
 
@@ -97,7 +107,7 @@ while true; do
     r=$(timeout 40 /usr/bin/python3 "$HIER/update_rueckfall.py" pruefen 2>&1 | tail -n 1)
     [ -n "$r" ] && echo "$(date '+%F %T') UPDATE $r" >> "$LOG"
   fi
-  dienste=$(for d in zynthian zynsimple-dj imres-buehne tekk-maschine bard-hero zynsimple-stems; do
+  dienste=$(for d in zynthian zynsimple-dj imres-buehne imres-hintergrund tekk-maschine bard-hero zynsimple-stems; do
       systemctl is-active --quiet "$d" 2>/dev/null && printf "%s " "$d"; done)
   aus=$(wc -l < "$AUSSETZER" 2>/dev/null); aus=${aus:-0}
   if [ "$aus" -gt 0 ]; then
@@ -129,6 +139,18 @@ while true; do
     echo "$jetzt_prog" > "$DIR/letztes-programm.tmp" 2>/dev/null && mv -f "$DIR/letztes-programm.tmp" "$DIR/letztes-programm" 2>/dev/null; LETZT_PROG="$jetzt_prog"
   fi
   VORHER="$dienste"
+  # „Nie ohne Oberfläche“ (dj/rettung.py): läuft keine Oberfläche, hängt ein Update oder liegen alte Merker herum?
+  # Python startet nur dann – sonst kostet das hier nichts.
+  case " $dienste " in
+    *" zynthian "*|*" zynsimple-dj "*|*" imres-buehne "*|*" imres-hintergrund "*|*" tekk-maschine "*|*" bard-hero "*) KEINE_SEIT="" ;;
+    *) [ -z "$KEINE_SEIT" ] && KEINE_SEIT=$(date +%s) ;;
+  esac
+  if [ -f "$HIER/rettung.py" ] && { [ -n "$KEINE_SEIT" ] || [ -e /run/zynsimple-installation ] || [ -e /run/zynsimple-rettung.json ] \
+       || { [ $((N % 6)) -eq 4 ] && ls /run/zynsimple-wechsel /run/zynsimple-dauertest.* /run/zynsimple-start-aktion /run/*.ziel >/dev/null 2>&1; }; }; then
+    seit="-"; [ -n "$KEINE_SEIT" ] && seit=$(( $(date +%s) - KEINE_SEIT ))
+    timeout 60 /usr/bin/python3 "$HIER/rettung.py" pruefen "$seit" $dienste 2>&1 | while IFS= read -r z; do
+      [ -n "$z" ] && echo "$(date '+%F %T') $z" >> "$LOG"; done
+  fi
   # Neue Diagnose-Dateien hochladen (falls eingerichtet) – jede Minute, im Hintergrund
   if [ $((N % 6)) -eq 1 ] && [ -s "$KONF" ] && [ -f "$HIER/diagnose-hochladen.py" ] && [ ! -e "$AUFTRITT" ]; then
     nice -n 15 timeout 300 /usr/bin/python3 "$HIER/diagnose-hochladen.py" >> /tmp/zynsimple-diagnose.log 2>&1 &

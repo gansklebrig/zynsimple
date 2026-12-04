@@ -43,12 +43,23 @@ import sys
 import time
 import urllib.request
 
+_HIER = os.path.dirname(os.path.abspath(__file__))
+if _HIER not in sys.path:
+    sys.path.append(_HIER)
+import merker  # noqa: E402   Merker mit Ablaufzeit (gewollter Wechsel, Dauertest räumt auf, Installation läuft)
+
 DATEN = os.environ.get("ZS_DT_DATEN", "/zynthian/zynthian-my-data/zynsimple")
 DIAG = os.environ.get("ZS_DIAG_ORDNER", "/zynthian/zynthian-my-data/dj/MUSIK gekauft/_Diagnose")
 STAND = os.path.join(DATEN, "dauertest.json")
 STOPP = os.environ.get("ZS_DT_STOPP", "/run/zynsimple-dauertest.stopp")
 MARKE = os.environ.get("ZS_DT_MARKE", "/run/zynsimple-dauertest.laeuft")
 FEHLER_LOG = os.path.join(DATEN, "dauertest-fehler.log")
+AUFRAEUMEN = os.environ.get("ZS_DT_AUFRAEUMEN", merker.DT_AUFRAEUMEN)   # „<bis>“: Test vorbei, Stand zurück, Mischpult kommt
+RUN = os.environ.get("ZS_DT_RUN", merker.RUN)
+# Ziel-Dateien der Programme („was nach dem Ende kommt“). „aus“ = nichts starten: so startet beim Beenden durch den Test
+# nicht jedes Programm von sich aus das Mischpult (das kämpfte früher mit dem Test und mit dem Zurückspielen).
+ZIEL_DATEIEN = ("zynsimple-dj", "tekk-maschine", "tekkmaschine", "bard-hero", "bardhero", "imres")
+WECHSEL_S = 90                 # so lange gilt ein Wechsel des Tests als gewollt (Merker für Wache und Update-Rückfall)
 SICHERUNG = os.path.join(DATEN, ".dauertest-sicherung")
 # Was vor dem Test gesichert und danach zurückgespielt wird (nur was es gibt): Spuren und Klänge des Mischpults,
 # ZynSimple-Einstellungen/Szenen, Tastenbelegung, Einstellungen und Favoriten von Barden Beats
@@ -183,7 +194,47 @@ def vorhanden():
     return erg
 
 
+def wechsel_merken(sekunden=WECHSEL_S, wer="dauertest"):
+    """Für Wache, Selbstrettung und Update-Rückfall: der folgende Wechsel ist gewollt (kein Absturz, nicht retten)."""
+    merker.setzen(merker.WECHSEL, sekunden, wer)
+
+
+def ziele_setzen(wert="aus"):
+    """Ziel-Dateien aller Programme setzen (siehe ZIEL_DATEIEN) → Liste der geschriebenen Pfade."""
+    erg = []
+    for n in ZIEL_DATEIEN:
+        p = os.path.join(RUN, f"{n}.ziel")
+        try:
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(wert + "\n")
+            erg.append(p)
+        except OSError:
+            pass
+    return erg
+
+
+def ziele_weg(pfade, wert="aus"):
+    """Die selbst gesetzten Ziel-Dateien wieder weg – nur, wenn noch unser Wert drinsteht (sonst gehört sie jemand anderem)."""
+    for p in pfade:
+        try:
+            with open(p, encoding="utf-8") as f:
+                if f.read().strip() != wert:
+                    continue
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def jetzt_vorne():
+    """Welches Programm ist gerade vorne? → Schlüssel aus PROGRAMME oder ""."""
+    for key, dienst, _n in PROGRAMME:
+        if aktiv(dienst):
+            return key
+    return ""
+
+
 def wechseln(ziel):
+    wechsel_merken()
     cmd = [BEFEHL, ziel]
     if shutil.which("systemd-run"):
         cmd = ["systemd-run", "--no-block", "--collect", "--quiet"] + cmd
@@ -1324,6 +1375,7 @@ def lauf(stunden, minuten, nur=None):
     beginn = time.time()
     schluss = beginn + stunden * 3600
     liste, grund = [], "Zeit um"
+    vorher = jetzt_vorne() or "zynthian"        # dorthin geht es nach dem Test zurück
     basis = {"laeuft": True, "beginn": beginn, "bis": schluss, "runde": [p[2] for p in runde], "nur": bool(nur)}
     stand_schreiben(dict(basis, jetzt="Stand sichern", nr=0, bisher=""))
     # 1) Mischpult ordentlich beenden (es speichert dabei), dann den Stand sichern – erst danach beginnt der Test
@@ -1354,11 +1406,21 @@ def lauf(stunden, minuten, nur=None):
                 grund = e.get("meldung") or "gestoppt (BACK gehalten)"
                 break
             if len(runde) == 1 and time.time() < schluss:
-                # nur ein Programm: zwischendurch ganz beenden und neu starten – prüft auch Start und Ende
+                # nur ein Programm: zwischendurch ganz beenden und neu starten – prüft auch Start und Ende. Ohne dass das
+                # Programm beim Ende von selbst das Mischpult startet (das wäre sofort wieder weg – nur Unruhe)
+                wechsel_merken()
+                gesetzt = ziele_setzen() if prog[0] != "zynthian" else []
                 _lauf(["systemctl", "restart" if prog[0] == "zynthian" else "stop", prog[1]], 90)
+                warten_bis_aus([prog[1]] if prog[0] != "zynthian" else [], 15)
+                ziele_weg(gesetzt)
     finally:
         ende = time.time()
-        # 2) alles anhalten, Stand von vorher zurückspielen, Sperre aufheben, zurück ins Mischpult
+        # 2) alles anhalten, Stand von vorher zurückspielen, Sperre aufheben, zurück ins Mischpult.
+        #    Merker „räumt auf“ (mit Ablaufzeit): ein Update wartet so lange, die Wache rettet nicht dazwischen, und die
+        #    Programme starten beim Beenden NICHT von selbst das Mischpult (Ziel „aus“) – das lief früher mitten ins
+        #    Zurückspielen hinein (Mischpult lief schon wieder, während seine Einstellungen überschrieben wurden).
+        merker.setzen(AUFRAEUMEN, 300)
+        gesetzt = ziele_setzen()
         for _, dienst, _n in PROGRAMME:
             if aktiv(dienst):
                 _lauf(["systemctl", "stop", dienst], 60)
@@ -1367,6 +1429,7 @@ def lauf(stunden, minuten, nur=None):
             zurueckspielen()
         except Exception as x:
             print("Zurückspielen:", x)
+        merker.setzen(AUFRAEUMEN, 180)
         for pfad in (MARKE, STOPP):
             try:
                 os.remove(pfad)
@@ -1394,13 +1457,48 @@ def lauf(stunden, minuten, nur=None):
             datei = ""
         stand_schreiben({"laeuft": False, "beginn": beginn, "ende": ende, "ergebnis": kurz, "grund": grund,
                          "datei": os.path.basename(datei)})
-        wechseln("zynthian")
+        zurueck_nach_test(vorher, gesetzt)
         print(kurz)
+
+
+def zurueck_nach_test(vorher, gesetzt, versuche=45):
+    """Nach dem Test immer sauber in eine Oberfläche: dorthin, wo man vorher war (sonst Mischpult). Kommt sie nicht
+    (nicht eingerichtet, startet nicht), direkt das Mischpult starten. Erst danach Ziel-Dateien und Merker weg."""
+    ziel = vorher if vorher in {p[0] for p in PROGRAMME} else "zynthian"
+    try:
+        with open(merker.START_AKTION, encoding="utf-8") as f:
+            if f.read().strip():
+                ziel = "zynthian"                 # ein Auftrag fürs Mischpult wartet (z. B. ein Update)
+    except OSError:
+        pass
+    dienst = {p[0]: p[1] for p in PROGRAMME}[ziel]
+    ziele_weg(gesetzt)
+    wechseln(ziel)
+    da = False
+    for _ in range(versuche):                     # ≈ 90 s
+        if aktiv(dienst) or (ziel != "zynthian" and aktiv("zynthian")):
+            da = True
+            break
+        time.sleep(2)
+    if not da and ziel != "zynthian":
+        wechseln("zynthian")
+        for _ in range(versuche):
+            if aktiv("zynthian"):
+                da = True
+                break
+            time.sleep(2)
+    if not da:
+        _lauf(["systemctl", "start", "--no-block", "zynthian"], 15)
+    merker.loeschen(AUFRAEUMEN)
 
 
 def start(stunden, minuten, nur=None):
     if aktiv(EINHEIT):
         return "Der Dauertest läuft schon"
+    if merker.installation_laeuft():
+        return "Gerade läuft ein Update – den Dauertest danach starten"
+    if merker.dauertest_zustand() == "raeumt_auf":
+        return "Der letzte Dauertest räumt noch auf – gleich nochmal starten"
     nur = [k for k in (nur or []) if k in {p[0] for p in PROGRAMME}]
     if nur and not runde_fuer(nur):
         return "Dieses Programm ist nicht eingerichtet – erst einmal starten, dann testen"
@@ -1421,6 +1519,60 @@ def stopp():
     except OSError:
         pass
     return "Dauertest wird beendet – der Bericht kommt gleich"
+
+
+SICHERUNG_MAX_ALTER_S = 2 * 86400
+
+
+def _meldung(text):
+    """Kurz im Mischpult zeigen, was zurückgespielt wurde (dieselbe Stelle wie die Selbstheilung)."""
+    try:
+        p = os.path.join(DATEN, ".selbstheilung-meldung")
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"text": text, "zeit": time.time()}, f, ensure_ascii=False)
+        os.replace(p + ".tmp", p)
+    except OSError:
+        pass
+
+
+def wiederherstellen(jetzt=None):
+    """Der Test wurde hart unterbrochen (Strom weg, Wachhund): den Stand von vor dem Test zurückholen – aber NUR, wenn das
+    wirklich ein unterbrochener Test ist (Stand sagt „läuft“, Sicherung jünger als 2 Tage). Eine alte, liegengebliebene
+    Sicherung wird nie still über den jetzigen Stand gespielt, sondern beiseitegelegt. Was passiert, wird angezeigt."""
+    jetzt = time.time() if jetzt is None else jetzt
+    try:
+        if jetzt - os.path.getmtime(MARKE) < 90:
+            return "Dauertest läuft – nichts zu tun"
+    except OSError:
+        pass
+    if not os.path.isdir(SICHERUNG):
+        return "keine Sicherung"
+    try:
+        alter = jetzt - os.path.getmtime(SICHERUNG)
+    except OSError:
+        alter = SICHERUNG_MAX_ALTER_S + 1
+    try:                                     # roh lesen: nach einem Neustart läuft der Test-Dienst ja nicht mehr
+        with open(STAND, encoding="utf-8") as f:
+            lief = bool(json.load(f).get("laeuft"))
+    except Exception:
+        lief = False
+    if not lief or alter > SICHERUNG_MAX_ALTER_S:
+        ziel = f"{SICHERUNG}.alt-{time.strftime('%Y-%m-%d_%H%M%S', time.localtime(jetzt))}"
+        try:
+            os.replace(SICHERUNG, ziel)
+        except OSError:
+            shutil.rmtree(SICHERUNG, ignore_errors=True)
+            ziel = ""
+        text = ("Alte Dauertest-Sicherung gefunden – NICHT zurückgespielt (dein jetziger Stand bleibt)"
+                + (f", beiseitegelegt als {os.path.basename(ziel)}" if ziel else ""))
+        _meldung(text)
+        return text
+    if zurueckspielen():
+        stand_schreiben({"laeuft": False, "ergebnis": "⚠ unterbrochen (Gerät ging aus oder startete neu) – "
+                         "Stand von vor dem Test wiederhergestellt", "grund": "unterbrochen"})
+        _meldung("Dauertest war unterbrochen – Spuren und Einstellungen von vor dem Test wiederhergestellt")
+        return "Dauertest war unterbrochen – Stand von vorher wiederhergestellt"
+    return "nichts zurückgespielt"
 
 
 def _zahl(name, vorgabe):
@@ -1451,13 +1603,6 @@ if __name__ == "__main__":
     elif was == "wiederherstellen":
         # Der Test wurde hart unterbrochen (Strom weg, Wachhund): beim nächsten Start des Mischpults den Stand
         # von vor dem Test zurückholen (ruft dj/zynthian-start-vor.sh auf, wenn kein Test läuft)
-        try:
-            frisch = time.time() - os.path.getmtime(MARKE) < 90
-        except OSError:
-            frisch = False
-        if not frisch and zurueckspielen():
-            stand_schreiben({"laeuft": False, "ergebnis": "⚠ unterbrochen (Gerät ging aus oder startete neu) – "
-                             "Stand von vorher wiederhergestellt", "grund": "unterbrochen"})
-            print("Dauertest war unterbrochen – Stand von vorher wiederhergestellt")
+        print(wiederherstellen())
     else:
         print(json.dumps(stand_lesen(), ensure_ascii=False))

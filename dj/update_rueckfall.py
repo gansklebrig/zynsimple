@@ -8,11 +8,12 @@ Nach einem Update prüft das Gerät in den ersten Minuten, ob die neue Version g
 nicht hochkommt. Gesund heißt:
   • die Mischpult-Oberfläche schlägt ihren Herzschlag (zynsimple/waechter.py schreibt /run/zynsimple-herzschlag mit
     Version und PID) – mit der NEUEN Version, mindestens GESUND_S lang,
-  • die Zentrale antwortet (http://127.0.0.1:8091/fern/ich),
+  • die Zentrale antwortet (nur über localhost: http://127.0.0.1:8091/fern/ich) – antwortet sie nicht, zählt das nur, wenn ihr
+    Dienst nachweislich kaputt ist (systemd „failed“ oder Neustart-Kreislauf), nie wegen fehlendem WLAN/Netz,
   • kein Fehler beim Einhängen (zynsimple_boot.py bzw. die .pth-Zeile schreiben boot-fehler.json),
   • kein Absturz-Neustart-Kreislauf (höchstens 1 Neustart der Oberfläche in 5 Minuten).
-Schlägt etwas fehl (Boot-Fehler · 2 Neustarts in 5 min · kein Herzschlag 3 min nach der Installation · Zentrale
-antwortet 3 min lang nicht), geht es automatisch auf die Fassung in .vorher zurück (losgelöst per systemd-run, damit
+Schlägt etwas fehl (Boot-Fehler · 2 Neustarts in 5 min · kein Herzschlag 3 min nach der Installation · Dienst der
+Zentrale gescheitert bzw. im Neustart-Kreislauf), geht es automatisch auf die Fassung in .vorher zurück (losgelöst per systemd-run, damit
 der Neustart der Wache den Rückfall nicht abbricht): Bericht (Grund + Protokolle) in den Diagnose-Ordner, .vorher
 kopieren, dessen install.sh ohne Neustart ausführen, Meldung für die Oberfläche (update-rueckfall.json und
 .update_fertig), Oberfläche neu starten. Die schiefgegangene Version wird gemerkt (update-gesperrt.json) und nicht
@@ -36,9 +37,13 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 HIER = os.path.dirname(os.path.abspath(__file__))
+if HIER not in sys.path:
+    sys.path.append(HIER)
+import merker  # noqa: E402   Dauertest / gewollter Wechsel (Merker mit Ablaufzeit)
 DEST = os.environ.get("ZS_DIR", "/zynthian/zynthian-my-data/zynsimple")
 PROBE = os.path.join(DEST, "update-probe.json")
 ERGEBNIS = os.path.join(DEST, "update-rueckfall.json")
@@ -49,6 +54,8 @@ DIAG = os.environ.get("ZS_DIAG_ORDNER", "/zynthian/zynthian-my-data/dj/MUSIK gek
 PROTOKOLL = os.path.join(DEST, "update-rueckfall.log")
 HAENGER_NEUSTART = os.path.join(DEST, "haenger-neustart.json")
 ZENTRALE = os.environ.get("ZS_RF_ZENTRALE", "http://127.0.0.1:8091/fern/ich")
+if ZENTRALE and urllib.parse.urlparse(ZENTRALE).hostname not in ("127.0.0.1", "localhost", "::1"):
+    ZENTRALE = "http://127.0.0.1:8091/fern/ich"            # nur über localhost – das WLAN darf nie mitentscheiden
 OHNE_SYSTEM = bool(os.environ.get("ZS_RF_OHNE_SYSTEM"))      # Tests: kein systemctl, kein journalctl, kein Neustart
 DIREKT = bool(os.environ.get("ZS_RF_DIREKT"))                # Tests: Rückfall gleich hier statt per systemd-run
 
@@ -59,6 +66,9 @@ ZENTRALE_FRIST_S = 180      # Zentrale antwortet so lange nicht → zurück
 NEUSTART_FENSTER_S = 300    # 2 Neustarts in 5 min → zurück
 NEUSTART_MAX = 2
 WARTE_MAX_S = 30 * 60       # länger als das ohne Urteil (anderes Programm vorne) → aufgeben, nichts ändern
+SPERRE_S = 12 * 3600        # eine zurückgenommene Version wird so lange nicht von selbst angeboten (von Hand geht immer)
+WECHSEL_NACHLAUF_S = 60     # so lange nach einem gewollten Wechsel / Dauertest zählt eine neue Oberfläche nicht als Absturz
+RUECKFALL_VERWAIST_S = 15 * 60   # „Rückfall läuft“ ohne Ergebnis so lange → Prüfung verwaist, wegräumen
 ANDERE = ("zynsimple-dj", "imres-buehne", "tekk-maschine", "bard-hero")
 
 
@@ -113,9 +123,33 @@ def notiz(text):
 # ---------------------------------------------------------------------------------------------------------
 # Gesperrte Versionen (gingen schief – nicht nochmal automatisch)
 # ---------------------------------------------------------------------------------------------------------
-def gesperrt_liste():
+def _sperre_bis(d, v):
+    """Bis wann gilt die Sperre einer Version? Ältere Einträge ohne „bis“: ab ihrer Zeit SPERRE_S lang."""
+    g = (d.get("gruende") or {}).get(v) if isinstance(d.get("gruende"), dict) else None
+    if isinstance(g, dict):
+        try:
+            return float(g["bis"])
+        except (KeyError, TypeError, ValueError):
+            pass
+        try:
+            return time.mktime(time.strptime(str(g.get("zeit")), "%Y-%m-%d %H:%M:%S")) + SPERRE_S
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return float("inf")
+
+
+def gesperrt_liste(jetzt=None):
+    """Versionen, die gerade gesperrt sind (die Sperre läuft nach SPERRE_S ab – kein Merker sperrt für immer)."""
+    jetzt = time.time() if jetzt is None else jetzt
     d = _lesen(GESPERRT, {})
-    return [str(v) for v in (d.get("versionen") if isinstance(d, dict) else []) or []]
+    if not isinstance(d, dict):
+        return []
+    return [str(v) for v in (d.get("versionen") or []) if _sperre_bis(d, str(v)) > jetzt]
+
+
+def gesperrt_bis(version):
+    d = _lesen(GESPERRT, {})
+    return _sperre_bis(d, str(version)) if isinstance(d, dict) and str(version) in [str(v) for v in d.get("versionen") or []] else None
 
 
 def gesperrt(version):
@@ -128,7 +162,8 @@ def sperren(version, grund):
         d = {}
     liste = [v for v in d.get("versionen", []) if v != version] + [version]
     d["versionen"] = liste[-20:]
-    d.setdefault("gruende", {})[version] = {"grund": grund, "zeit": time.strftime("%Y-%m-%d %H:%M:%S")}
+    d.setdefault("gruende", {})[version] = {"grund": grund, "zeit": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                            "bis": time.time() + SPERRE_S}
     _schreiben(GESPERRT, d)
 
 
@@ -185,6 +220,19 @@ def dienst(name="zynthian"):
     return {"aktiv": zustand in ("active", "activating", "reloading"), "zustand": zustand, "pid": pid, "neustarts": n}
 
 
+def dauertest_oder_wechsel(jetzt=None):
+    """→ Grund (Text) oder "": Dauertest läuft/räumt auf oder ein gewollter Programmwechsel ist im Gang."""
+    try:
+        z = merker.dauertest_zustand(jetzt)
+        if z != "aus":
+            return "Dauertest" + (" räumt auf" if z == "raeumt_auf" else "")
+        if merker.gueltig(merker.WECHSEL, jetzt):
+            return "gewollter Wechsel"
+    except Exception:
+        pass
+    return ""
+
+
 def anderes_programm():
     if OHNE_SYSTEM:
         return ""
@@ -212,7 +260,8 @@ def zentrale_antwortet():
     if not ZENTRALE:
         return True
     try:
-        with urllib.request.urlopen(ZENTRALE, timeout=3) as r:
+        ohne_proxy = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # localhost nie über einen Proxy
+        with ohne_proxy.open(ZENTRALE, timeout=3) as r:
             return r.status < 500
     except urllib.error.HTTPError as e:
         return e.code < 500
@@ -235,6 +284,14 @@ def pruefen(jetzt=None):
     if not isinstance(p, dict) or not p.get("neu"):
         return "keine"
     if p.get("rueckfall"):                      # Rückfall läuft schon
+        try:
+            seit = jetzt - float(p["rueckfall"].get("zeit", jetzt))
+        except (AttributeError, TypeError, ValueError):
+            seit = RUECKFALL_VERWAIST_S + 1
+        if seit > RUECKFALL_VERWAIST_S and not os.path.exists(os.path.join(DEST, ".rueckfall-laeuft")):
+            notiz(f"VERWAIST Update {p.get('alt')} → {p.get('neu')}: Rückfall seit {int(seit / 60)} min ohne Ergebnis – Prüfung beendet")
+            _loeschen(PROBE)
+            return "aufgegeben"
         return "wartet"
     p["pruefungen"] = int(p.get("pruefungen", 0)) + 1
     start = float(p.get("start") or jetzt)
@@ -250,7 +307,15 @@ def pruefen(jetzt=None):
     # 2) Absturz-Neustart-Kreislauf der Oberfläche
     d = dienst("zynthian")
     anders = anderes_programm()
-    if anders:
+    # Dauertest (läuft oder räumt auf) und gewollte Wechsel beenden und starten die Oberfläche absichtlich – kein Absturz.
+    # Die Wache misst nur alle 10 s: darum zählt auch die Minute danach noch als gewollt.
+    gewollt = dauertest_oder_wechsel(jetzt)
+    if gewollt:
+        p["gewollt_zuletzt"] = jetzt
+        p["gewollt_grund"] = gewollt
+    elif p.get("gewollt_zuletzt") and jetzt - float(p["gewollt_zuletzt"]) <= WECHSEL_NACHLAUF_S:
+        gewollt = p.get("gewollt_grund") or "gewollter Wechsel"
+    if anders or gewollt:
         p["anders_gesehen"] = True             # Programmwechsel ist kein Absturz
     if p.get("n0") is None:
         p["n0"] = d["neustarts"]
@@ -273,16 +338,28 @@ def pruefen(jetzt=None):
     if grund is None and neustarts >= NEUSTART_MAX and jetzt - start <= NEUSTART_FENSTER_S + 120:
         grund = f"die Oberfläche startete {neustarts}× neu in den ersten 5 Minuten (Absturz-Kreislauf)"
 
-    # 3) Zentrale
+    # 3) Zentrale – nur über localhost gefragt, und eine fehlende Antwort allein ist KEIN Grund für einen Rückfall
+    #    (WLAN weg, Netz langsam, Zentrale startet noch). Zurück geht es nur, wenn ihr Dienst nachweislich kaputt ist:
+    #    systemd meldet „failed“ oder sie startet immer wieder neu (Absturz-Kreislauf der neuen Fassung).
     if zentrale_antwortet():
         p["zentrale_ok"] = jetzt
-    elif grund is None and not p.get("zentrale_ok") and jetzt - basis > ZENTRALE_FRIST_S:
-        grund = f"die Zentrale antwortet seit {int(jetzt - basis)} s nicht"
+    else:
+        zd = dienst("zynsimple-zentrale")
+        if p.get("zn0") is None:
+            p["zn0"] = zd["neustarts"]
+        z_neu = max(zd["neustarts"] - int(p.get("zn0") or 0), 0)
+        if grund is None and not p.get("zentrale_ok") and jetzt - basis > ZENTRALE_FRIST_S and \
+                (zd["zustand"] == "failed" or z_neu >= NEUSTART_MAX):
+            grund = (f"die Zentrale startet nicht ({'Dienst gescheitert' if zd['zustand'] == 'failed' else f'{z_neu}× neu gestartet'}, "
+                     f"seit {int(jetzt - basis)} s keine Antwort)")
+        elif jetzt - basis > ZENTRALE_FRIST_S and not p.get("zentrale_hinweis"):
+            p["zentrale_hinweis"] = jetzt
+            notiz(f"HINWEIS Update {p.get('alt')} → {p.get('neu')}: Zentrale antwortet nicht, ihr Dienst läuft aber – kein Rückfall")
 
     # 4) Herzschlag
     if grund is None and not p.get("herz_erst") and jetzt - basis > HERZ_FRIST_S:
-        if anders:
-            p["wartet_auf"] = anders            # ein anderes Programm ist vorne – kein Urteil möglich
+        if anders or gewollt:
+            p["wartet_auf"] = anders or gewollt  # ein anderes Programm ist vorne / Dauertest – kein Urteil möglich
         else:
             grund = f"die Oberfläche meldet sich {int(jetzt - basis)} s nach der Installation nicht (kein Herzschlag)"
 
@@ -293,7 +370,8 @@ def pruefen(jetzt=None):
         rueckfall_starten(grund)
         return "rueckfall:" + grund
 
-    if p.get("herz_erst") and frisch and jetzt - float(p["herz_erst"]) >= GESUND_S and p.get("zentrale_ok"):
+    if p.get("herz_erst") and frisch and jetzt - float(p["herz_erst"]) >= GESUND_S and \
+            (p.get("zentrale_ok") or p.get("zentrale_hinweis")):
         notiz(f"GESUND Update {p['alt']} → {p['neu']}: Oberfläche schlägt seit {int(jetzt - float(p['herz_erst']))} s, "
               f"Zentrale antwortet, {neustarts} Neustart(s)")
         _loeschen(PROBE)

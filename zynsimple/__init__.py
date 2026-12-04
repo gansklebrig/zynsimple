@@ -736,9 +736,22 @@ def start_update(zyngui, *a, **k):
             _scr._flash("Auftritts-Modus ist an – keine Updates. Ausschalten: ⇄ Apps → 🎤")
         return
     from . import dauertest as _dt
-    if _dt.gesperrt("Update"):
-        return
+    dt_zustand = _dt.zustand()
     scr = zyngui.screens.get(SCREEN_NAME)
+    if dt_zustand == "laeuft":
+        # Während des Tests drückt er selbst wahllos Tasten – nie ein Update; aber nie still: kurz sagen, warum
+        _dt.gesperrt("Update")
+        if scr is not None and hasattr(scr, "_flash"):
+            scr._flash("Dauertest läuft – erst beenden (BACK lange halten), dann updaten")
+        return
+    if dt_zustand == "raeumt_auf":
+        # Der Test räumt gerade auf und beendet dabei womöglich auch das Mischpult: den Auftrag merken, damit das Update
+        # nach dem Neustart des Mischpults von selbst weiterläuft (die Wache räumt den Auftrag nach 10 min weg)
+        try:
+            with open(START_AKTION, "w", encoding="utf-8") as f:
+                f.write("zynsimple-update\n")
+        except OSError:
+            pass
 
     def show(text, sub="", done=False, error=False):
         if scr is not None:
@@ -750,18 +763,36 @@ def start_update(zyngui, *a, **k):
         from . import updater, web
         from . import fortschritt as fs
         fs.start("ZynSimple-Update", updater.UPDATE_SCHRITTE)
+        try:
+            if _dt.zustand() != "aus":
+                show("Update wartet …", "wartet, bis der Dauertest aufgeräumt hat …")
+            updater.dauertest_abwarten()
+        except Exception as e:
+            fs.fehler(f"{e}")
+            show("Update ging nicht", f"{e} · Antippen zum Schließen", error=True)
+            return
+        finally:
+            try:
+                os.remove(START_AKTION)
+            except OSError:
+                pass
         fs.schritt(0, "GitHub wird gefragt")
         show("Suche nach Updates …", "GitHub wird gefragt")
         st = updater.check(zyngui._zs_settings)
-        if st.get("available"):
+        grund = ""
+        # Von Hand gewählt: auch eine Version, die beim letzten Mal zurückgenommen wurde (der Rückfall schützt weiter)
+        neu = st.get("latest") if (st.get("available") or st.get("gesperrt")) else None
+        if neu:
             try:
-                fs.teil(anteil=1.0, detail=f"Version {st['latest']} gefunden (du hast {st.get('current')})")
-                fs.STAND["titel"] = f"Update {st.get('current')} → {st['latest']}"
-                show(f"Update {st['latest']} wird geladen …", "von GitHub · bitte nicht ausschalten")
+                fs.teil(anteil=1.0, detail=f"Version {neu} gefunden (du hast {st.get('current')})"
+                        + (" · ging zuletzt schief – neuer Versuch" if st.get("gesperrt") else ""))
+                fs.STAND["titel"] = f"Update {st.get('current')} → {neu}"
+                show(f"Update {neu} wird geladen …", "von GitHub · bitte nicht ausschalten")
                 updater.install(zyngui._zs_settings)
-                show(f"Update {st['latest']} wird installiert …", "Die Oberfläche startet gleich neu")
+                show(f"Update {neu} wird installiert …", "Die Oberfläche startet gleich neu")
                 return
             except Exception as e:
+                grund = str(e)
                 log.warning(f"ZynSimple: GitHub-Update: {e}")
         try:
             local = web.find_local_update()
@@ -772,6 +803,10 @@ def start_update(zyngui, *a, **k):
                 return
             raise FileNotFoundError
         except Exception:
+            if grund:
+                fs.fehler(f"Update abgebrochen – nochmal versuchen ({grund})")
+                show("Update abgebrochen – nochmal versuchen", f"{grund} · Antippen zum Schließen", error=True)
+                return
             fs.ende()
             if st.get("error"):
                 show("Kein Update gefunden", f"{st['error']} – und kein USB-Stick mit Update. Antippen zum Schließen.",

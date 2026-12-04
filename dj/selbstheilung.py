@@ -328,14 +328,14 @@ def db_pruefen(pfad, nur_lesen=False):
                 return "kaputt: keine Tabelle library"
         finally:
             con.close()
-    except sqlite3.OperationalError as e:
-        if "interrupt" in str(e).lower():
-            return "zeit"
-        if "locked" in str(e).lower() or "busy" in str(e).lower():
-            return "zeit"
-        return f"kaputt: {e}"
     except sqlite3.DatabaseError as e:
-        return f"kaputt: {e}"
+        # Nur was nachweislich KAPUTT heißt, löst eine Reparatur (und damit evtl. das Einspielen einer Sicherung) aus.
+        # Gesperrt, beschäftigt, Zeitgrenze, nicht zu öffnen (Rechte, Laufwerk weg), Ein-/Ausgabefehler: kein Urteil –
+        # beim nächsten Start wieder. Nie eine Sicherung zurück, nur weil etwas kurz gesperrt oder langsam war.
+        t = str(e).lower()
+        if any(w in t for w in ("malformed", "not a database", "corrupt", "file is encrypted")):
+            return f"kaputt: {e}"
+        return "zeit"
     text = "; ".join(str(r[0]) for r in zeilen[:3])
     return "ok" if text == "ok" else f"kaputt: {text[:200]}"
 
@@ -467,7 +467,7 @@ def pruefe_mixxx_db():
         return hinweis("Bibliothek nicht geprüft – Mixxx läuft")
     befund = db_pruefen(pfad, nur_lesen=NUR_PRUEFEN)
     if befund == "zeit":
-        return hinweis("Bibliothek: Prüfung nicht fertig geworden (Zeitgrenze) – beim nächsten Start wieder")
+        return hinweis("Bibliothek: keine sichere Aussage (gesperrt, Zeitgrenze oder nicht lesbar) – nichts geändert, beim nächsten Start wieder")
     if befund == "ok":
         return _wal_aufraeumen(pfad)
     if NUR_PRUEFEN:

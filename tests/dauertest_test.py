@@ -10,9 +10,10 @@ import time
 
 HIER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 tmp = tempfile.mkdtemp()
+os.makedirs(os.path.join(tmp, "run"))
 os.environ.update(ZS_DT_DATEN=os.path.join(tmp, "daten"), ZS_DIAG_ORDNER=os.path.join(tmp, "diag"),
                   ZS_DT_STOPP=os.path.join(tmp, "stopp"), ZS_DT_MARKE=os.path.join(tmp, "marke"),
-                  ZS_SPIELT=os.path.join(tmp, "spielt"),
+                  ZS_SPIELT=os.path.join(tmp, "spielt"), ZS_RUN=os.path.join(tmp, "run"),
                   ZS_KOMBIS=os.path.join(tmp, "kombis-test-hotkeys.json"))   # nie unter /zynthian schreiben
 spec = importlib.util.spec_from_file_location("dauertest", os.path.join(HIER, "dj", "dauertest.py"))
 dt = importlib.util.module_from_spec(spec)
@@ -237,7 +238,7 @@ with open(dt.FEHLER_LOG, "w") as f:
     pass
 pruef("Reihenfolge: DJ-Pult, Bühne, Mischpult, dann von vorn", reihenfolge == ["DJ-Pult", "Barden Beats", "Mischpult", "DJ-Pult"])
 pruef("zuerst Mischpult beendet (Stand sichern)", w.befehle[0] == "systemctl stop zynthian")
-pruef("am Ende zurück ins Mischpult", w.befehle[-1] == "zynthian")
+pruef("am Ende zurück ins Mischpult", "zynthian" in w.befehle[-2:])
 pruef("Marke und Stopp-Datei weg", not os.path.exists(dt.MARKE) and not os.path.exists(dt.STOPP))
 st = json.load(open(dt.STAND, encoding="utf-8"))
 ber = open(os.path.join(dt.DIAG, st["datei"]), encoding="utf-8").read()
