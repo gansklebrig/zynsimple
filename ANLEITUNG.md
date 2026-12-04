@@ -73,6 +73,12 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 9.7 – Ton-Aussetzer besser zuordnen
+
+- **Wache nennt Ross und Reiter:** Im Protokoll steht bei den drei rechenstärksten Prozessen jetzt auch das Skript und der Dienst (z. B. `python3(analyse-arbeiter.py)@zynsimple-analyse`), und bei jedem hörbaren Aussetzer, welche Programme in den 15 s davor frisch gestartet sind. Im Dauertest vom 4.12. startete alle 20 s ein kurzlebiges Python-Programm (≈ 220 MB) – genau im Takt der Aussetzer der Tekk-Maschine. Der nächste Test zeigt, wer es ist.
+- **Dauertest-Bericht:** nennt oben die Fassungen aller Programme (ZynSimple, Tekk-Maschine, Barden Beats, Bard Hero) – so ist klar, ob ein Update schon drauf war. Bei Barden Beats (ab 1.6) zählen nur echte Ruckler; dahinter steht die Zählung je Art.
+- **Weniger Last nach einem Update:** Während ein Dauertest läuft, prüft die Wache das frische Update nur noch jede Minute statt alle 10 s.
+
 ## Neu in Version 9.6 – Ergebnisse des Nacht-Dauertests
 
 - **Spur-Eingang umschalten konnte das Mischpult 20 s einfrieren** (Zynthian-Sperre blieb nach einem Fehler belegt). Jetzt: nur vorhandene Eingänge, Sperre nie länger als ¼ s im Bild abwarten, Umbau im Hintergrund, liegengebliebene Sperre wird freigegeben – sonst kurz „Audio-Wege gerade belegt – gleich nochmal“. Dasselbe beim Entfernen/Ausprobieren von Effekten und beim Handpan-Rückfall.

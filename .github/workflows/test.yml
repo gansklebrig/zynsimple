@@ -41,6 +41,7 @@ jobs:
           python3 tests/kombis_test.py
           python3 tests/start_test.py
           bash tests/dienst_test.sh
+          bash tests/wache_top_test.sh
           bash tests/altlasten_test.sh
           bash tests/mixxx26_test.sh
           bash tests/mixxx_fehlersuche_test.sh

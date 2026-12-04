@@ -617,5 +617,21 @@ e = dt.abschnitt(dt.PROGRAMME[0], 20, schlaf=w.schlaf, uhr=w.uhr)
 pruef("Bericht im Mischpult: Ziel der Töne und Grund", "an „Streichfett“ (Kanal 4)" in e["aktion"]
       and ("Ton kam an: ja" in e["aktion"] or "war bereit" in e["aktion"]), e["aktion"])
 
+# Fassungen oben im Bericht und Ruckler-Arten von Barden Beats (ab 1.6)
+with tempfile.TemporaryDirectory() as tv:
+    for n, v in (("zs", "9.7\n"), ("tekk", "1.0\n")):
+        with open(os.path.join(tv, n), "w") as f:
+            f.write(v)
+    liste_v = (("ZynSimple", os.path.join(tv, "zs")), ("Tekk-Maschine", os.path.join(tv, "tekk")),
+               ("Bard Hero", os.path.join(tv, "fehlt")))
+    pruef("Fassungen: nur Installiertes", dt.versionen(liste_v) == "ZynSimple 9.7 · Tekk-Maschine 1.0", dt.versionen(liste_v))
+    alt_v = dt.VERSIONEN
+    dt.VERSIONEN = liste_v
+    b = dt.bericht([{"name": "Barden Beats", "beginn": time.time(), "wechsel": 8.0, "ruckler": 3,
+                     "ruckler_arten": {"ui": 2, "kern": 40}}], time.time() - 60, time.time(), "fertig")
+    dt.VERSIONEN = alt_v
+    pruef("Bericht nennt die Fassungen", b.splitlines()[1] == "Fassungen: ZynSimple 9.7 · Tekk-Maschine 1.0", b[:300])
+    pruef("Bericht nennt Ruckler je Art", "3 Ruckler (von der Bühne gemeldet) (gesamt seit Start je Art: kern 40, ui 2)" in b, b)
+
 print("Dauertest-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

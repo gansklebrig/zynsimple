@@ -43,6 +43,13 @@ LAN_SYS=/sys/class/net/eth0; [ -d "$LAN_SYS" ] || LAN_SYS=/sys/class/net/end0
 LAN_K=""; LAN_IP=""; LAN_SEIT=0; LAN_EINRICHTEN=""
 THR_VORHER=""
 # vcgencmd get_throttled in Worte: Bit 0/2 = jetzt, Bit 16/18 = seit dem Einschalten schon einmal
+# ps-Zeilen „pcpu rss unit comm args…“ → „comm(skript)@dienst cpu% MB | …“ (Skript: erstes Argument auf .py/.sh/.js)
+top_text() {
+  awk '{ s = ""; for (i = 5; i <= NF; i++) if ($i ~ /\.(py|sh|js)$/) { s = $i; sub(".*/", "", s); break }
+         u = $3; sub(/\.service$/, "", u); if (u == "-" || u ~ /\.(scope|slice)$/) u = ""
+         printf "%s%s%s %s%% %dMB | ", $4, (s != "" ? "(" s ")" : ""), (u != "" ? "@" u : ""), $1, $2 / 1024 }'
+}
+
 strom_text() {
   local w=$(( ${1:-0} )) t=""
   (( w & 0x1 )) && t="$t JETZT Unterspannung (Netzteil zu schwach – Ton-Aussetzer und Abstürze möglich);"
@@ -102,11 +109,16 @@ while true; do
   fi
   # Wer braucht am meisten Rechenzeit? – im Auftritts-Modus nur jede Minute (die Wache selbst soll kaum etwas kosten)
   if [ "$au" = 0 ] || [ $((N % 6)) -eq 1 ] || [ -z "$TOP" ]; then
-    TOP=$(ps -eo pcpu,rss,comm --sort=-pcpu --no-headers 2>/dev/null | head -3 | awk '{printf "%s %s%% %dMB | ", $3, $1, $2/1024}')
+    # mit Skriptname und Dienst, z. B. „python3(analyse-arbeiter.py)@zynsimple-analyse 90.1% 220MB“ – sonst bleibt
+    # ein kurzlebiges „python3 90% 220MB“ alle 20 s ein Rätsel (Dauertest 04.12.: wer war das?)
+    TOP=$(ps -eo pcpu=,rss=,unit=,comm=,args= --sort=-pcpu 2>/dev/null | head -3 | top_text)
+    [ -n "$TOP" ] || TOP=$(ps -eo pcpu,rss,comm --sort=-pcpu --no-headers 2>/dev/null | head -3 | awk '{printf "%s %s%% %dMB | ", $3, $1, $2/1024}')
   fi
   top="$TOP"
   # Update mit Rückfall: gesund? sonst zurück auf .vorher (dj/update_rueckfall.py, nur solange geprüft wird)
-  if [ -f "$PROBE" ] && [ -f "$HIER/update_rueckfall.py" ]; then
+  # (während eines Dauertests kann ohnehin nicht geurteilt werden – dann nur jede Minute, statt alle 10 s Python zu starten)
+  dt=""; for f in /run/zynsimple-dauertest.laeuft; do [ -e "$f" ] && dt=1; done
+  if [ -f "$PROBE" ] && [ -f "$HIER/update_rueckfall.py" ] && { [ -z "$dt" ] || [ $((N % 6)) -eq 2 ]; }; then
     r=$(timeout 40 /usr/bin/python3 "$HIER/update_rueckfall.py" pruefen 2>&1 | tail -n 1)
     [ -n "$r" ] && echo "$(date '+%F %T') UPDATE $r" >> "$LOG"
   fi
@@ -115,7 +127,10 @@ while true; do
   aus=$(wc -l < "$AUSSETZER" 2>/dev/null); aus=${aus:-0}
   if [ "$aus" -gt 0 ]; then
     AUS_SUMME=$((AUS_SUMME + aus))
-    echo "$(date '+%F %T') AUSSETZER $aus (seit Start $AUS_SUMME) · $(tail -n 1 "$AUSSETZER" | cut -c1-120)" >> "$LOG"
+    # wer ist gerade frisch gestartet und rechnet viel? (kurzlebige Helfer sind sonst nie zu fassen)
+    frisch=$(ps -eo etimes=,pcpu=,rss=,unit=,comm=,args= --sort=-pcpu 2>/dev/null | awk '$1 <= 15 && $2 >= 15' | cut -c1-400 \
+             | awk '{ $1 = ""; print }' | head -3 | top_text)
+    echo "$(date '+%F %T') AUSSETZER $aus (seit Start $AUS_SUMME) · $(tail -n 1 "$AUSSETZER" | cut -c1-120)${frisch:+ · frisch gestartet: ${frisch% | }}" >> "$LOG"
     : > "$AUSSETZER"
   fi
   # DJ-Pult beendet, ohne dass ein Wechsel bestellt war (/run/zynsimple-dj.ziel schreibt das Menü; nach dem Ende

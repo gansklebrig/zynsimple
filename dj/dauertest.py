@@ -1243,6 +1243,9 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
         e["ruckler"] = sum(1 for h in (j.get("liste") or [])
                            if isinstance(h, dict) and isinstance(h.get("t"), (int, float))
                            and (h["t"] if h["t"] < 1e11 else h["t"] / 1000) >= e["beginn"])
+        # ab Barden Beats 1.6: „liste“ enthält nur echte Ruckler (Bild/Ton/JACK), Hinweise stehen gezählt in „arten“
+        if isinstance(j.get("arten"), dict):
+            e["ruckler_arten"] = {str(k): v for k, v in j["arten"].items() if isinstance(v, int) and v > 0}
     e["last"] = round(max(lasten), 2) if lasten else 0
     e["last_mittel"] = round(sum(lasten) / len(lasten), 2) if lasten else 0
     e["temp"] = round(max(temps), 1) if temps else 0
@@ -1315,10 +1318,32 @@ def kurzfassung(liste, beginn, ende):
     return ("✓ " if not fehler and not kern else "⚠ ") + text
 
 
+# Welche Fassungen liefen? (Steht oben im Bericht – sonst ist hinterher nicht klar, ob ein Update schon drauf war.)
+VERSIONEN = (("ZynSimple", os.path.join(DATEN, "VERSION")),
+             ("Tekk-Maschine", "/zynthian/zynthian-my-data/tekk-maschine/VERSION"),
+             ("Barden Beats", "/zynthian/zynthian-my-data/imres/seite/zynthian/VERSION"),
+             ("Bard Hero", "/zynthian/zynthian-my-data/bard-hero/VERSION"))
+
+
+def versionen(liste_=None):
+    """→ „ZynSimple 9.7 · Tekk-Maschine 1.0 · …“ (nur, was installiert ist)"""
+    teile = []
+    for name, pfad in (liste_ or VERSIONEN):
+        try:
+            with open(pfad, encoding="utf-8") as f:
+                v = f.read().strip().splitlines()[0][:20]
+        except (OSError, IndexError):
+            continue
+        if v:
+            teile.append(f"{name} {v}")
+    return " · ".join(teile)
+
+
 def bericht(liste, beginn, ende, grund, nur=None):
+    v = versionen()
     z = [f"ZynSimple Dauertest{' · nur ' + ', '.join(nur) if nur else ''} · {time.strftime('%F %H:%M', time.localtime(beginn))} bis "
-         f"{time.strftime('%F %H:%M', time.localtime(ende))} · beendet: {grund}",
-         kurzfassung(liste, beginn, ende), ""]
+         f"{time.strftime('%F %H:%M', time.localtime(ende))} · beendet: {grund}"] + ([f"Fassungen: {v}"] if v else []) + \
+        [kurzfassung(liste, beginn, ende), ""]
     # je Programm zusammengefasst
     z.append("Je Programm:")
     for _, _, name in PROGRAMME:
@@ -1338,6 +1363,8 @@ def bericht(liste, beginn, ende, grund, nur=None):
                  f"{x.get('temp', 0):4.1f} °C  frei {x.get('frei', 0)} MB  {x.get('aktion', '')}"
                  + (f" · {x['tasten']} Zufalls-Eingaben" if x.get("tasten") else "")
                  + (f" · {x['ruckler']} Ruckler (von der Bühne gemeldet)" if x.get("ruckler") else "")
+                 + (" (gesamt seit Start je Art: " + ", ".join(f"{k} {v}" for k, v in sorted(x["ruckler_arten"].items())) + ")"
+                    if x.get("ruckler_arten") else "")
                  + (f"  ← {x['meldung']}" if x.get("meldung") else ""))
         for k in x.get("kernel") or []:
             z.append(f"            {k}")
