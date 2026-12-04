@@ -73,6 +73,11 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 9.0 – Mischpult aufgeräumt, „🔒 Sperre“
+
+- Der Knopf unten rechts im Mischpult heißt jetzt **„🔒 Sperre“** (vorher „Auftritt“): Er sperrt wie bisher alles außer Fader, Mute, Szenen und Panik; lang drücken hebt die Sperre auf. Der 🎤 Auftritts-Modus fürs ganze Gerät ist etwas anderes und bleibt unter ⇄ Apps.
+- Intern ist das Mischpult in übersichtliche Teile zerlegt (`zynsimple/AUFBAU.md`) – die Bedienung ist unverändert. Sollte trotzdem etwas haken, holt „Update mit Rückfall“ von selbst die vorige Version zurück.
+
 ## Neu in Version 8.9 – Bandcamp-Playlists: Titel werden zuverlässiger erkannt
 
 - Die Titel einer Bandcamp-Playlist werden jetzt auch gefunden, wenn Bandcamp den Aufbau der Playlist-Seite ändert (vorher kam dann eine leere Titelliste an – „0 von 0 Titeln“).
