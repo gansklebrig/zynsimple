@@ -73,6 +73,15 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 9.6 – Ergebnisse des Nacht-Dauertests
+
+- **Spur-Eingang umschalten konnte das Mischpult 20 s einfrieren** (Zynthian-Sperre blieb nach einem Fehler belegt). Jetzt: nur vorhandene Eingänge, Sperre nie länger als ¼ s im Bild abwarten, Umbau im Hintergrund, liegengebliebene Sperre wird freigegeben – sonst kurz „Audio-Wege gerade belegt – gleich nochmal“. Dasselbe beim Entfernen/Ausprobieren von Effekten und beim Handpan-Rückfall.
+- **Hänger-Wächter:** Programmwechsel und Ausschalten gelten nicht mehr als Hänger (kein Eintrag, kein Neustart); Hänger-Berichte gehen nur noch mit neuen Einträgen und höchstens alle 30 min ins Diagnose-Repository.
+- **Weniger Last:** Das Mischpult zeichnet Fader und Pegel nur noch neu, wenn sich etwas bewegt (vorher ~1200 Zeichenbefehle je Sekunde im Stillstand).
+- **WLAN:** Solange eine Verbindung besteht (WLAN oder LAN), sucht und verbindet ZynSimple nichts von selbst – nur mit ↻ Suchen oder Netz antippen; die Signalstärke kommt ohne Suche aus dem System. (Ständiges Suchen kann auf dem Pi Ton-Aussetzer verursachen.)
+- **Dauertest:** macht vor den Tönen eine Spur mit Synth klangbereit und schreibt, warum kein Ton ankam.
+- **Bandcamp-Playlists:** Titel werden auch in verschachtelt abgelegten Seitendaten gefunden; fehlen sie trotzdem, zeigt der Bericht den Aufbau der Seite.
+
 ## Neu in Version 9.5 – auftrittssicherer, PIN, keine Rückfragen mehr
 
 - **Auftritt:** Hängt das Bild, startet das Mischpult erst nach 90 s neu (einstellbar unter Einstellungen → Erweitert „Hänger im Auftritt: neu starten nach“), beim Laden eines Snapshots gar nicht – der Ton läuft weiter. Außerhalb des Auftritts bleibt es bei 20 s.
