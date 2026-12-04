@@ -453,6 +453,19 @@ try:
 except urllib.error.HTTPError:
     soll(False, "PIN: vom Gerät selbst erlaubt")
 
+
+
+class PinSchein:                                       # erlaubt() ohne Server, von einer anderen Adresse im Heimnetz
+    def __init__(self, kopf="", pfad="/api/status"):
+        self.client_address, self.headers, self.path = ("192.168.1.20", 1), {"X-Zynsimple-Pin": kopf} if kopf else {}, pfad
+
+
+soll(z.Handler.erlaubt(PinSchein("1234")) and z.Handler.erlaubt(PinSchein(pfad="/api/status?pin=1234"))
+     and not z.Handler.erlaubt(PinSchein("1235")) and not z.Handler.erlaubt(PinSchein("123")) and not z.Handler.erlaubt(PinSchein()),
+     "PIN: richtig (Kopf oder ?pin=) ja, falsch/kürzer/fehlend nein")
+soll("hmac.compare_digest" in open(z.__file__, encoding="utf-8").read().split("def erlaubt(self):")[1].split("def daten")[0],
+     "PIN: Vergleich in fester Zeit (hmac.compare_digest)")
+
 # ---- „Alle gespeicherten Meldungen senden“: alte und schon gesendete Protokolle gebündelt an ein nachgestelltes GitHub ----
 import base64  # noqa: E402
 import time  # noqa: E402

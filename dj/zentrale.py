@@ -17,6 +17,7 @@ Im Browser „Als App installieren“ (Chrome/Edge) macht daraus ein eigenes Pro
 Geschützt mit derselben PIN wie die Handy-Seite (Einstellungen → PIN), falls eine gesetzt ist.
 """
 import glob
+import hmac
 import json
 import os
 import re
@@ -2512,7 +2513,10 @@ class Handler(BaseHTTPRequestHandler):
         if not pin or self.client_address[0] in ("127.0.0.1", "::1"):
             return True
         q = parse_qs(urlparse(self.path).query)
-        return self.headers.get("X-Zynsimple-Pin", "") == pin or q.get("pin", [""])[0] == pin
+        soll = pin.encode()                     # Vergleich in fester Zeit (verrät nicht, wie viele Zeichen stimmen)
+        kopf = hmac.compare_digest(str(self.headers.get("X-Zynsimple-Pin", "")).encode(), soll)
+        adresse = hmac.compare_digest(str(q.get("pin", [""])[0]).encode(), soll)
+        return kopf or adresse
 
     def daten(self):
         n = int(self.headers.get("Content-Length") or 0)
