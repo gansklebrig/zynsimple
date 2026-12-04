@@ -73,6 +73,14 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 8.5 – Selbstheilung beim Start, Bandcamp-Playlists als Filter
+
+**🩺 Selbstheilung beim Start:** Vor dem Mischpult prüft das Gerät höchstens 15 s lang Einstellungen, mixxx.cfg und die Mixxx-Bibliothek; Kaputtes kommt aus der letzten guten Fassung (`.bak`) oder der Sicherung zurück. Was nicht zu retten ist, wird als „<name>.kaputt-<zeit>“ beiseitegelegt, das Programm startet mit Grundeinstellungen; liegen gebliebene Reste (alte Zwischendateien, Sperr-Merker, Mixxx-Locks) räumt sie mit weg. Wurde etwas repariert, steht es nach dem Start kurz oben im Mischpult und unter „🩺 Alles prüfen → Selbstheilung“. Sie hält den Start nie auf.
+
+**Mischpult speichert sicher:** Einstellungen werden atomar mit `.bak` geschrieben – eine halb geschriebene Datei (z. B. Strom weg) kostet keine Einstellungen mehr.
+
+**Bandcamp – Filter „♫ Playlists“:** In der Titel-/Album-Liste der Zentrale gibt es neben „fehlt auf dem Zynthian“, „alle Käufe“ usw. den Filter „♫ Playlists“. Darunter wählst du eine deiner Bandcamp-Playlists und siehst nur ihre Titel, mit „✓ auf dem Zynthian“ oder „fehlt“. Gewählte Titel lädst du wie gewohnt; sie kommen im DJ-Pult in die gleichnamige Playlist. „⬇ Ganze Playlist holen + als Playlist anlegen“ nimmt alle auf einmal. Die Playlists verschwinden nach einem Klick nicht mehr und bleiben auch nach einem Neustart; Filter und gewählte Playlist merkt sich die Seite.
+
 ## Neu in Version 8.4 – WLAN bleibt gespeichert, Auftritts-Modus, Update mit Rückfall, „Alles prüfen“
 
 **WLAN-Speicher – Passwörter überstehen jedes Update.** Alle gespeicherten WLAN-Netze werden im ZynSimple-Datenordner gesichert – aber nur, wenn sich daran etwas ändert (ein systemd-Wächter merkt das, es wird nichts ständig abgefragt). Fehlt beim Hochfahren oder nach einem Update ein gesichertes Netz, trägt der Zynthian es von selbst wieder ein. Nur ein Netz, das du in der Zentrale bewusst löschst, verschwindet auch aus dem Speicher. Zentrale → WLAN zeigt, wie viele Netze gesichert sind.
