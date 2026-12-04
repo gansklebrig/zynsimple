@@ -681,6 +681,9 @@ def heimnetz(ip):
 # Nur Endungen, die es im Internet nicht gibt (sonst könnte eine fremde Seite per DNS-Rebinding hinein) – „.box“ ist eine
 # echte Internet-Endung, darum nur „.fritz.box“ (der Name, den die FRITZ!Box im Heimnetz vergibt).
 HEIM_ENDUNGEN = (".local", ".lan", ".home", ".home.arpa", ".internal", ".fritz.box", ".localdomain")
+# Tailscale: „zynthian.<tailnet>.ts.net“ (MagicDNS im eigenen Tailnet; die Zentrale-App öffnet die Seite so). Namen unter
+# ts.net vergibt nur Tailscale selbst – eine fremde Seite kann sie nicht auf eine Adresse im Heimnetz umbiegen.
+TAILNET_ENDUNG = ".ts.net"
 
 
 def host_heimisch(host):
@@ -697,7 +700,7 @@ def host_heimisch(host):
         return True
     except ValueError:
         pass
-    if h == "localhost" or "." not in h or h.endswith(HEIM_ENDUNGEN):
+    if h == "localhost" or "." not in h or h.endswith(HEIM_ENDUNGEN) or h.endswith(TAILNET_ENDUNG):
         return bool(re.fullmatch(r"[a-z0-9.-]+", h))
     return h in (socket.gethostname().lower(), socket.getfqdn().lower())
 

@@ -3033,6 +3033,52 @@ extra.einhaengen(Handler)         # /api/gesundheit („🩺 Alles prüfen“) u
 analyse_pc.einhaengen(Handler)    # Analyse am PC: /api/analyse/pc/…, /pc/zynanalyse.py, /pc/zs-analyse.exe (nur Heimnetz)
 notfall.einhaengen(Handler)       # 🛟 Notfall: /api/notfall… (Knöpfe; Terminal nur Heimnetz + PIN, unterwegs nur mit Einstellung + frisch)
 
+# GET, die etwas ändern (Sicherung anlegen, Stem-Auftrag abholen) – bekommen denselben Schutz wie POST/PUT
+GET_AENDERT = ("/api/sicherung/neu", "/api/stems/pc/naechster")
+
+
+def heim_schutz(klasse):
+    """Gegen DNS-Rebinding und fremde Seiten: JEDE ändernde Anfrage im Heimnetz-Eingang (POST, PUT, DELETE und die GET aus
+    GET_AENDERT) braucht einen Host-Namen aus dem eigenen Netz (IP-Adresse, *.local, Name ohne Punkt, *.fritz.box,
+    *.ts.net …, siehe notfall.host_heimisch) und darf nicht von einer fremden Seite kommen (Origin ≠ Host).
+    Wird als letztes eingehängt, liegt also außen um alles (auch Notfall, Analyse am PC). Der Eingang für draußen
+    (AUSSEN) prüft das selbst (Anmeldung, Origin) und wird hier nicht noch einmal geprüft."""
+    if klasse.__dict__.get("_heim_schutz"):
+        return klasse
+
+    def abgelehnt(self):
+        if self.AUSSEN:
+            return False
+        if not notfall.host_heimisch(self.headers.get("Host")):
+            grund = "Unbekannter Host-Name – bitte die Zentrale über ihre IP-Adresse öffnen"
+        elif notfall.fremd(self):
+            grund = "Fremde Seite – abgelehnt"
+        else:
+            return False
+        self.close_connection = True              # ungelesenen Inhalt nie als nächste Anfrage deuten
+        self.antwort(403, {"fehler": grund})
+        return True
+
+    def huelle(vorher, nur_get=False):
+        def tu(self):
+            if nur_get and urlparse(self.path).path not in GET_AENDERT:
+                return vorher(self)
+            if abgelehnt(self):
+                return None
+            return vorher(self)
+        tu.__name__ = vorher.__name__
+        return tu
+
+    klasse.do_GET = huelle(klasse.do_GET, nur_get=True)
+    for name in ("do_POST", "do_PUT", "do_DELETE", "do_PATCH"):
+        if hasattr(klasse, name):
+            setattr(klasse, name, huelle(getattr(klasse, name)))
+    klasse._heim_schutz = True
+    return klasse
+
+
+heim_schutz(Handler)              # zuletzt: Host/Origin-Prüfung für alle ändernden Anfragen im Heimnetz
+
 # Nur im Heimnetz, nie von draußen: das Programm „Stems am PC“ und seine Schnittstelle, Starter-Dateien
 NUR_HEIMNETZ_PFADE = ("/pc/", "/starter/", "/api/stems/pc/", "/api/analyse/pc/", "/api/klangpack/")
 # GET, die draußen trotzdem frisch bestätigt sein müssen (ganze Sicherung = alles auf einmal)

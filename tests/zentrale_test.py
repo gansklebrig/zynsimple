@@ -394,6 +394,45 @@ online(tekk="1.0")
 z._update["daten"]["barden"]["online"] = z._git_barden("rev-parse", "HEAD") if hat_git else None
 soll("aktuell" in post("/api/update", {"was": "alle"}).get("text", ""), "Alles aktualisieren: nichts offen")
 z.subprocess.call = lambda *a, **k: 0
+# ---- DNS-Rebinding / fremde Seiten: jede ändernde Anfrage braucht einen Host aus dem eigenen Netz ----
+import http.client  # noqa: E402
+
+
+def roh_anfrage(methode, pfad, kopf, daten=b"{}"):
+    c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=10)
+    c.putrequest(methode, pfad, skip_host=True)
+    for k, v in dict({"Content-Type": "application/json", "Content-Length": str(len(daten))}, **kopf).items():
+        c.putheader(k, v)
+    c.endheaders()
+    c.send(daten)
+    r = c.getresponse()
+    try:
+        j = json.loads(r.read() or b"{}")
+    except ValueError:
+        j = {}
+    c.close()
+    return r.status, j
+
+
+for methode in ("POST", "PUT"):
+    st, j = roh_anfrage(methode, "/api/pin", {"Host": "boese.example:8091"}, b'{"pin": "1"}')
+    soll(st == 403 and "Host" in j.get("fehler", ""), f"Rebinding: {methode} mit fremdem Host → 403")
+st, j = roh_anfrage("GET", "/api/sicherung/neu", {"Host": "zynthian.boese.example"}, b"")
+soll(st == 403, "Rebinding: ändernder GET (Sicherung anlegen) mit fremdem Host → 403")
+st, j = roh_anfrage("GET", "/api/status", {"Host": "zynthian.boese.example"}, b"")
+soll(st == 200, "Rebinding: reines Lesen ist davon nicht betroffen")
+st, j = roh_anfrage("POST", "/api/pin", {"Host": "192.168.1.5:8091", "Origin": "http://boese.example"}, b'{"pin": "1"}')
+soll(st == 403 and "Fremde" in j.get("fehler", ""), "Rebinding: fremde Seite (Origin) → 403")
+erlaubt = ["192.168.1.5:8091", "[fe80::1]:8091", "zynthian.local:8091", "zynthian", "zynthian:8091", "zynthian.fritz.box",
+           "zynthian.tail1234.ts.net", "100.101.2.3:8091"]
+ok = True
+for h in erlaubt:                                      # die Zentrale-App (android/) lädt über IP oder *.ts.net
+    st, j = roh_anfrage("POST", "/api/pin", {"Host": h, "Origin": "http://" + h}, b'{"pin": "1"}')
+    ok = ok and st == 400 and "4 bis 12" in j.get("fehler", "")
+soll(ok, "Rebinding: IP, *.local, Name ohne Punkt, *.fritz.box, *.ts.net und gleiche Origin gehen durch")
+st, j = roh_anfrage("POST", "/api/pin", {"Host": "zynthian.boese.box"}, b'{"pin": "1"}')
+soll(st == 403, "Rebinding: „.box“ allein zählt nicht")
+
 # ---- PIN der Zentrale setzen (System & Updates → „Einstellungen: PIN“) ----
 with open(z.ZS_JSON, "w") as f:
     json.dump({"lautstaerke": 7}, f)
