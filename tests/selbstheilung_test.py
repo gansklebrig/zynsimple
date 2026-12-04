@@ -210,7 +210,9 @@ schreib(db, bytes(roh))
 schreib(db + "-journal", b"rest")
 rc, dauer, stand = lauf(u)
 pruef("kaputte Bibliothek: Rückgabe 0", rc == 0)
-pruef("kaputte Bibliothek → aus der Sicherung zurück", titel_zahl(db) == 400 and any("Sicherung" in t for t in stand["repariert"]), stand)
+# mit sqlite3-Werkzeug (z. B. auf GitHub) rettet .recover alle Titel, ohne Werkzeug kommt die Sicherung zurück
+pruef("kaputte Bibliothek → gerettet oder aus der Sicherung zurück, alle Titel da",
+      titel_zahl(db) == 400 and any("Sicherung" in t or "gerettet" in t for t in stand["repariert"]), stand)
 pruef("kaputte Bibliothek: Kopie beiseitegelegt", len(glob.glob(db + ".kaputt-*")) >= 1)
 pruef("Begleitdateien der kaputten Fassung weg", not os.path.exists(db + "-journal"))
 pruef("keine Zwischendateien übrig", not glob.glob(db + ".heil*"))
