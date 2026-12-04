@@ -622,10 +622,21 @@ def _mixxx_laeuft():
     return rc == 0
 
 
-def _rep(e):
-    """Ergebnis mit Knopf „Bibliothek reparieren“ (die Seite startet damit den Notfall-Ablauf „bibliothek“)."""
-    e["knopf"] = "bibliothek"
+def _rep(e, knopf="bibliothek"):
+    """Ergebnis mit Knopf: „bibliothek“ = Bibliothek reparieren, „uebernehmen“ = alte Bibliothek retten und übernehmen
+    (die Seite startet damit den gleichnamigen Notfall-Ablauf)."""
+    e["knopf"] = knopf
     return e
+
+
+def _alte_fassungen():
+    """Weggelegte kaputte Bibliotheken (selbstheilung.py), die noch nicht übernommen sind – neueste zuerst."""
+    return [p for p in sorted(glob.glob(glob.escape(MIXXX_DB) + ".kaputt-*[0-9]"), reverse=True)
+            if not os.path.exists(p + ".uebernommen")]
+
+
+UEBERNEHMEN = ("Knopf „Alte Bibliothek retten und übernehmen“ (DJ-Pult vorher beenden): holt Titel, Sterne, BPM, Tonart, "
+               "Hotcues, Kisten und Playlists aus der weggelegten Fassung dazu – nichts Vorhandenes wird überschrieben.")
 
 
 def pruef_mixxx_db():
@@ -652,6 +663,11 @@ def pruef_mixxx_db():
     finally:
         con.close()
     if zeilen == ["ok"]:
+        alte = _alte_fassungen()
+        if alte:
+            return _rep(_erg("gelb", f"unversehrt ({_gb(os.path.getsize(MIXXX_DB))}) · weggelegte alte Fassung "
+                                     f"{os.path.basename(alte[0])} ({_gb(os.path.getsize(alte[0]))}) noch nicht übernommen",
+                             UEBERNEHMEN), "uebernehmen")
         return _erg("gruen", f"unversehrt ({_gb(os.path.getsize(MIXXX_DB))})")
     return _rep(_erg("rot", "beschädigt: " + " ".join("; ".join(zeilen).replace("*** in database main ***", "").split())[:200],
                      REPARIEREN))
@@ -691,11 +707,14 @@ def pruef_selbstheilung():
     except (OSError, ValueError):
         return _erg("grau", "Ergebnis nicht lesbar")
     wann = _zeit(d.get("zeit", 0))
-    wo = "beim Reparieren" if d.get("art") == "bibliothek" else "beim Start"
+    wo = {"bibliothek": "beim Reparieren", "vor-mixxx": "vor dem Mixxx-Start"}.get(d.get("art"), "beim Start")
     if d.get("probleme"):
         e = _erg("rot", f"{wo} ({wann}): " + "; ".join(d["probleme"][:2])[:300],
                  "Nicht von selbst zu reparieren – Protokoll selbstheilung.log ansehen; unter 🛟 Sichern eine Sicherung zurückspielen.")
-        if any("Bibliothek" in str(t) for t in d["probleme"]):
+        if any("kleiner" in str(t) or "fehlt" in str(t) for t in d["probleme"]) and _alte_fassungen():
+            e["tun"] = UEBERNEHMEN
+            _rep(e, "uebernehmen")
+        elif any("Bibliothek" in str(t) for t in d["probleme"]):
             e["tun"] = REPARIEREN
             _rep(e)
         return e

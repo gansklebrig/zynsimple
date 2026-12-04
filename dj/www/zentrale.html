@@ -2047,7 +2047,7 @@ function ghZeigen() {
     html += `<div class="gh-zeile ${e.stufe}" title="${esc(GH_NAME[e.stufe])} · ${e.dauer ?? "?"} s"><span class="ampel ${e.stufe}"></span>
       <span class="name">${esc(e.name)}</span><span class="wert">${esc(e.wert)}</span>
       ${e.tun && e.stufe !== "gruen" ? `<span class="tun">→ ${esc(e.tun)}</span>` : ""}
-      ${e.knopf === "bibliothek" ? `<span class="tun"><button class="haupt" data-gh-rep="bibliothek">🔧 Bibliothek reparieren</button></span>` : ""}</div>`;
+      ${GH_KNOPF[e.knopf] ? `<span class="tun"><button class="haupt" data-gh-rep="${esc(e.knopf)}">${GH_KNOPF[e.knopf]}</button></span>` : ""}</div>`;
   }
   $("#gh-liste").innerHTML = html + (gruppe === null ? "" : "</div>");
   $("#gh-roh").textContent = d.text || "";
@@ -2066,22 +2066,24 @@ async function inAblage(text) {
 $("#gh-los").onclick = gesundheitLaden;
 // „🔧 Bibliothek reparieren“: startet den festen Notfall-Ablauf „bibliothek“ (selbstheilung.py --bibliothek) und zeigt
 // seine Ausgabe live hier; danach wird neu geprüft. Läuft nur, wenn Mixxx aus ist – das prüft der Ablauf selbst.
-const GR = { ab: 0, kennung: "", takt: null, start: 0 };
+const GR = { ab: 0, kennung: "", takt: null, start: 0, knopf: "" };
+const GH_KNOPF = { bibliothek: "🔧 Bibliothek reparieren", uebernehmen: "♻ Alte Bibliothek retten und übernehmen" };
 async function grAbfragen() {
   clearTimeout(GR.takt);
   let j;
   try { j = await api("/api/notfall/lauf?ab=" + GR.ab); }
   catch (e) { GR.takt = setTimeout(grAbfragen, 1500); return; }
   const l = j.lauf;
-  if (!l || l.knopf !== "bibliothek" || (l.start || 0) < GR.start - 5) { GR.takt = setTimeout(grAbfragen, 700); return; }
+  if (!l || l.knopf !== GR.knopf || (l.start || 0) < GR.start - 5) { GR.takt = setTimeout(grAbfragen, 700); return; }
   if (l.kennung !== GR.kennung) { GR.kennung = l.kennung; GR.ab = 0; $("#gh-rep-aus").textContent = ""; return grAbfragen(); }
   const pre = $("#gh-rep-aus");
   if (l.text) { pre.textContent += l.text; pre.scrollTop = pre.scrollHeight; }
   GR.ab = l.ab;
   const st = $("#gh-rep-status");
-  st.textContent = l.laeuft ? "⏳ Bibliothek wird repariert … (die kaputte Fassung bleibt als Kopie liegen)"
+  st.textContent = l.laeuft ? (GR.knopf === "uebernehmen" ? "⏳ Alte Bibliothek wird gerettet und übernommen …"
+      : "⏳ Bibliothek wird repariert … (die kaputte Fassung bleibt als Kopie liegen)")
     : l.ergebnis === "ok" ? "✓ Fertig – Ergebnis unten, die Ampel wird neu geprüft"
-    : "✗ Nicht repariert – Grund steht unten (läuft Mixxx? Erst ins Mischpult wechseln)";
+    : "✗ Nicht geklappt – Grund steht unten (läuft Mixxx? Erst ins Mischpult wechseln)";
   st.className = l.laeuft ? "laeuft" : l.ergebnis === "ok" ? "ok" : "fehler";
   $$("[data-gh-rep]").forEach(b => { b.disabled = !!l.laeuft; });
   if (l.laeuft) GR.takt = setTimeout(grAbfragen, 700);
@@ -2091,7 +2093,7 @@ $("#gh-liste").addEventListener("click", async e => {
   const b = e.target.closest("[data-gh-rep]"); if (!b) return;
   b.disabled = true;
   try {
-    GR.start = Date.now() / 1000; GR.kennung = ""; GR.ab = 0;
+    GR.start = Date.now() / 1000; GR.kennung = ""; GR.ab = 0; GR.knopf = b.dataset.ghRep;
     const j = await api("/api/notfall/los", { knopf: b.dataset.ghRep });
     toast(j.text || "✓ läuft");
     $("#gh-rep").hidden = false; $("#gh-rep-aus").textContent = ""; $("#gh-rep-status").textContent = "⏳ startet …";

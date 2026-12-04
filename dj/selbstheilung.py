@@ -61,8 +61,17 @@ TMP = os.environ.get("ZS_SH_TMP", "/tmp")
 DIAG = os.environ.get("ZS_DIAG_ORDNER", os.path.join(DJ, "MUSIK gekauft", "_Diagnose"))
 WACHE = os.environ.get("ZS_GH_WACHE", os.path.join(DATEN, "wache.log"))
 BIBLIOTHEK = "--bibliothek" in sys.argv          # nur die Bibliothek, mit viel Zeit (aus der Zentrale)
-ZEITGRENZE = float(os.environ.get("ZS_SH_ZEITGRENZE_BIBLIOTHEK" if BIBLIOTHEK else "ZS_SH_ZEITGRENZE",
-                                  "900" if BIBLIOTHEK else "12"))
+UEBERNEHMEN = "--uebernehmen" in sys.argv        # alte (weggelegte) Bibliothek retten und in die jetzige übernehmen
+VOR_MIXXX = "--vor-mixxx" in sys.argv            # vor jedem Mixxx-Start (dj-einrichten): nie still eine leere Bibliothek
+NUR_BIB = BIBLIOTHEK or UEBERNEHMEN or VOR_MIXXX
+if VOR_MIXXX:
+    ZEITGRENZE = float(os.environ.get("ZS_SH_ZEITGRENZE_VOR_MIXXX", "20"))
+elif BIBLIOTHEK or UEBERNEHMEN:
+    ZEITGRENZE = float(os.environ.get("ZS_SH_ZEITGRENZE_BIBLIOTHEK", "900"))
+else:
+    ZEITGRENZE = float(os.environ.get("ZS_SH_ZEITGRENZE", "12"))
+# zuletzt gezählte Titel einer heilen Bibliothek – daran merkt die Selbstheilung, wenn sie plötzlich leer/klein ist
+BIB_STAND = os.environ.get("ZS_BIB_STAND", os.path.join(DJ, ".bibliothek-stand.json"))
 PROTOKOLL = os.path.join(DATEN, "selbstheilung.log")
 STAND = os.path.join(DATEN, "selbstheilung.json")
 MELDUNG = os.path.join(DATEN, ".selbstheilung-meldung")       # liest das Mischpult einmal und löscht ihn
@@ -94,8 +103,10 @@ def repariert(text):
     _ergebnis["repariert"].append(text)
 
 
-def problem(text):
+def problem(text, laut=False):
     _ergebnis["probleme"].append(text)
+    if laut:                                   # auch als Meldung im Mischpult, nicht nur in „Alles prüfen“
+        _ergebnis.setdefault("laut", []).append(text)
 
 
 def hinweis(text):
@@ -843,17 +854,215 @@ def _genug(gerettet, erwartet):
     return gerettet > 0 and (erwartet <= 0 or gerettet * 2 >= erwartet)
 
 
-def pruefe_mixxx_db():
-    _knapp(0.5)
-    pfad = os.path.join(MIXXX, "mixxxdb.sqlite")
-    if not os.path.isfile(pfad):
+# ---------------------------------------------------------------------------------------------------- leer / kleiner
+def _stand_lesen():
+    try:
+        with open(BIB_STAND, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _kaputte_kopien(pfad, alle=False):
+    """Beiseitegelegte kaputte Fassungen, neueste zuerst – ohne alle=True nur die noch nicht übernommenen."""
+    erg = sorted(glob.glob(glob.escape(pfad) + ".kaputt-*[0-9]"), reverse=True)
+    return erg if alle else [p for p in erg if not os.path.exists(p + ".uebernommen")]
+
+
+def _kennung(pfad):
+    """Größe + Änderungszeit der Bibliothek (samt WAL): gleich = seit der letzten heilen Prüfung nicht angefasst."""
+    try:
+        return [[os.stat(p).st_size, os.stat(p).st_mtime_ns] for p in [pfad] + _db_dateien(pfad) if os.path.exists(p)]
+    except OSError:
+        return None
+
+
+def _stand_pruefen(pfad):
+    """Titel zählen und mit dem letzten Stand vergleichen: ist die Bibliothek plötzlich leer oder viel kleiner (Mixxx hat
+    eine neue angelegt, eine kaputte wurde ersetzt), wird das deutlich gemeldet – nie still hingenommen."""
+    n = _titel_zahl(pfad)
+    if n < 0:
+        return
+    st = _stand_lesen()
+    vorher = int(st.get("titel", 0) or 0)
+    if vorher >= 20 and n * 2 < vorher:
+        kopien = _kaputte_kopien(pfad)
+        problem(f"Mixxx-Bibliothek ist viel kleiner als zuletzt: {n} statt {vorher} Titel (gezählt "
+                f"{time.strftime('%d.%m. %H:%M', time.localtime(st.get('zeit', 0)))})"
+                + (f" – die weggelegte Fassung {os.path.basename(kopien[0])} lässt sich übernehmen: Zentrale → "
+                   "🩺 Alles prüfen → „Alte Bibliothek retten und übernehmen“" if kopien else
+                   " – keine weggelegte Fassung da; Zentrale → 🛟 Sichern → Sicherung zurückspielen"), laut=True)
+        if kopien:
+            return                                         # Stand bleibt, bis übernommen ist – die Meldung bleibt sichtbar
+    kennung = _kennung(pfad)
+    if n == vorher and st.get("zeit") and st.get("kennung") == kennung:
+        return                                             # unverändert: nichts schreiben
+    try:
+        sicher.json_schreiben(BIB_STAND, {"titel": n, "zeit": int(time.time()), "kennung": kennung}, sichern=False)
+    except OSError:
+        pass
+
+
+def _fehlt(pfad):
+    """Die Bibliothek fehlt. Gab es vorher eine mit Titeln, nie still eine leere entstehen lassen: aus der weggelegten
+    kaputten Fassung retten oder aus einer Sicherung zurückholen (was mehr Titel hat) – sonst deutlich melden."""
+    vorher = int(_stand_lesen().get("titel", 0) or 0)
+    kopien = _kaputte_kopien(pfad)
+    if vorher <= 0 and not kopien:
         if BIBLIOTHEK:
             hinweis("Mixxx-Bibliothek: gibt es noch nicht – entsteht beim ersten Start des DJ-Pults")
         return
+    fortschritt(f"Mixxx-Bibliothek fehlt (zuletzt {vorher} Titel) – suche, was sich zurückholen lässt …")
+    neu, aus_sich = pfad + ".heil.neu", pfad + ".sicherung.neu"
+    try:
+        gerettet, quelle_k = -1, ""
+        for k in kopien[:1]:
+            ok, text = _versuch_python(k, neu)
+            if ok:
+                gerettet, quelle_k = _titel_zahl(neu), os.path.basename(k)
+        sstat = {}
+        quelle = _versuch_sicherung(aus_sich, sstat)
+        n_sich = _titel_zahl(aus_sich) if quelle else -1
+        if mixxx_laeuft():
+            return problem("Mixxx-Bibliothek fehlt – Mixxx wurde inzwischen gestartet, nichts zurückgeholt", laut=True)
+        if quelle and n_sich > max(gerettet, 0):
+            _einsetzen(pfad, aus_sich)
+            return _laut_repariert(f"Mixxx-Bibliothek fehlte (zuletzt {vorher} Titel) → aus der Sicherung {quelle} "
+                                   f"zurückgeholt, {n_sich} Titel")
+        if gerettet > 0:
+            _einsetzen(pfad, neu)
+            return _laut_repariert(f"Mixxx-Bibliothek fehlte (zuletzt {vorher} Titel) → aus der weggelegten Fassung "
+                                   f"{quelle_k} gerettet, {gerettet} Titel")
+        problem(f"Mixxx-Bibliothek fehlt (zuletzt {vorher} Titel) und nichts ließ sich zurückholen "
+                f"({_sicherungs_text(sstat)}) – Mixxx legt eine neue, leere an und liest die Musik neu ein; Sterne, "
+                "Playlists, Kisten und Hotcues fehlen dann. Zentrale → 🛟 Sichern", laut=True)
+    finally:
+        for p in [neu, aus_sich] + _db_dateien(neu) + _db_dateien(aus_sich):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
+def _laut_repariert(text):
+    repariert(text)
+    _ergebnis.setdefault("laut", []).append(text)
+
+
+# ---------------------------------------------------------------------------------------------------- übernehmen
+def uebernahme(pfad):
+    """„Alte Bibliothek retten und übernehmen“: die neueste weggelegte kaputte Fassung (oder die als Argument genannte)
+    retten und Titel, Werte, Hotcues, Kisten und Playlists in die jetzige Bibliothek übernehmen (bibliothek_uebernahme)."""
+    if mixxx_laeuft():
+        return problem("Mixxx-Bibliothek: nichts übernommen – Mixxx läuft. Erst ins Mischpult wechseln, dann nochmal")
+    argument = [a for a in sys.argv[sys.argv.index("--uebernehmen") + 1:] if not a.startswith("--")]
+    if argument:
+        kopie = os.path.join(MIXXX, os.path.basename(argument[0]))       # nur aus dem Bibliotheks-Ordner
+    else:
+        kopien = _kaputte_kopien(pfad)
+        kopie = kopien[0] if kopien else ""
+    if not kopie or not os.path.isfile(kopie):
+        return problem("Mixxx-Bibliothek: keine weggelegte alte Fassung (mixxxdb.sqlite.kaputt-…) zum Übernehmen da")
+    fortschritt(f"SCHRITT 1/4 Rette die alte Fassung {os.path.basename(kopie)} …")
+    alt = pfad + ".alt.neu"
+    arbeit = pfad + ".uebernahme.neu"
+    try:
+        if db_pruefen(kopie, nur_lesen=True) == "ok":
+            _neu_weg(alt)
+            shutil.copyfile(kopie, alt)
+        else:
+            ok, text = _versuch_python(kopie, alt)
+            fortschritt(f"  {text}")
+            if not ok:
+                return problem(f"Mixxx-Bibliothek: die alte Fassung {os.path.basename(kopie)} ließ sich nicht retten ({text})")
+        n_alt = _titel_zahl(alt)
+        fortschritt(f"  gerettet: {n_alt} Titel")
+        if not os.path.isfile(pfad):
+            fortschritt("SCHRITT 4/4 Keine jetzige Bibliothek – die gerettete wird eingesetzt …")
+            _einsetzen(pfad, alt)
+            _markieren(kopie)
+            return repariert(f"Mixxx-Bibliothek: alte Fassung {os.path.basename(kopie)} gerettet und eingesetzt, {n_alt} Titel")
+        fortschritt("SCHRITT 2/4 Prüfe die jetzige Bibliothek …")
+        befund = db_pruefen(pfad)
+        if befund != "ok":
+            return problem(f"Mixxx-Bibliothek: die jetzige ist selbst beschädigt ({befund[:80]}) – erst „Bibliothek reparieren“")
+        n_vorher = _titel_zahl(pfad)
+        fortschritt(f"  jetzt: {n_vorher} Titel")
+        fortschritt("SCHRITT 3/4 Übernehme Titel, Sterne, BPM, Tonart, Hotcues, Kisten und Playlists …")
+        _neu_weg(arbeit)
+        q = sqlite3.connect(f"file:{pfad}?mode=ro", uri=True, timeout=5)
+        z_ = sqlite3.connect(arbeit)
+        try:
+            q.backup(z_)
+        finally:
+            z_.close()
+            q.close()
+        import bibliothek_uebernahme
+        a = sqlite3.connect(f"file:{alt}?mode=ro", uri=True, timeout=5)
+        n = sqlite3.connect(arbeit, timeout=5)
+        try:
+            zahl = bibliothek_uebernahme.uebernehmen(a, n, fortschritt=fortschritt)
+            n.commit()
+        except (sqlite3.Error, ValueError) as e:
+            n.rollback()
+            return problem(f"Mixxx-Bibliothek: Übernehmen ging nicht ({e}) – nichts geändert")
+        finally:
+            a.close()
+            n.close()
+        fortschritt("SCHRITT 4/4 Prüfe das Ergebnis und setze es ein …")
+        if db_pruefen(arbeit) != "ok":
+            return problem("Mixxx-Bibliothek: das Ergebnis war nicht heil – nichts geändert")
+        if mixxx_laeuft():
+            return problem("Mixxx-Bibliothek: Mixxx wurde inzwischen gestartet – nichts geändert")
+        vorher = f"{pfad}.vor-uebernahme-{_zeitstempel()}"
+        shutil.copyfile(pfad, vorher)                     # Rückweg: die jetzige Fassung bleibt liegen
+        for alte in sorted(glob.glob(glob.escape(pfad) + ".vor-uebernahme-*"), reverse=True)[KAPUTT_BEHALTEN:]:
+            try:
+                os.remove(alte)
+            except OSError:
+                pass
+        _einsetzen(pfad, arbeit)
+        _markieren(kopie)
+        n_nach = _titel_zahl(pfad)
+        try:
+            sicher.json_schreiben(BIB_STAND, {"titel": n_nach, "zeit": int(time.time())}, sichern=False)
+        except OSError:
+            pass
+        repariert(f"Mixxx-Bibliothek: alte Fassung {os.path.basename(kopie)} übernommen – {n_vorher} → {n_nach} Titel, "
+                  f"Werte bei {zahl['werte']} Titeln ergänzt, {zahl['cues']} Cues, {zahl['kisten_titel']} Kisten-Einträge, "
+                  f"{zahl['playlists']} Playlists · vorher: {os.path.basename(vorher)}")
+    finally:
+        for p in [alt, arbeit] + _db_dateien(alt) + _db_dateien(arbeit):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
+def _markieren(kopie):
+    try:
+        with open(kopie + ".uebernommen", "w", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S\n"))
+    except OSError:
+        pass
+
+
+def pruefe_mixxx_db():
+    _knapp(0.5)
+    pfad = os.path.join(MIXXX, "mixxxdb.sqlite")
+    if UEBERNEHMEN:
+        return uebernahme(pfad)
     if mixxx_laeuft():
         if BIBLIOTHEK:
             return problem("Mixxx-Bibliothek nicht repariert – Mixxx läuft. Erst ins Mischpult wechseln, dann nochmal")
         return hinweis("Bibliothek nicht geprüft – Mixxx läuft")
+    if not os.path.isfile(pfad):
+        if not NUR_PRUEFEN:
+            return _fehlt(pfad)
+        return
+    if VOR_MIXXX and _kennung(pfad) and _stand_lesen().get("kennung") == _kennung(pfad):
+        return _stand_pruefen(pfad)                        # seit der letzten heilen Prüfung unverändert: Mixxx startet gleich
     fortschritt("SCHRITT 1/6 Prüfe die Bibliothek (quick_check) …")
     befund = db_pruefen(pfad, nur_lesen=NUR_PRUEFEN)
     if befund == "zeit":
@@ -861,7 +1070,10 @@ def pruefe_mixxx_db():
     if befund == "ok":
         if BIBLIOTHEK:
             hinweis(f"Mixxx-Bibliothek ist unversehrt ({max(_titel_zahl(pfad), 0)} Titel) – nichts zu tun")
-        return _wal_aufraeumen(pfad)
+        _wal_aufraeumen(pfad)
+        if not NUR_PRUEFEN:
+            _stand_pruefen(pfad)
+        return
     if NUR_PRUEFEN:
         return problem(f"Mixxx-Bibliothek {befund}")
     fortschritt(f"  Befund: {befund[8:300]}")
@@ -939,7 +1151,7 @@ def pruefe_mixxx_db():
                              f"Kopie: {os.path.basename(kopie)}")
         problem(f"Mixxx-Bibliothek {befund} – nicht zu retten ({', '.join(versucht)} reichten nicht; "
                 f"{_sicherungs_text(sstat)}). Bibliothek unverändert, Kopie: {os.path.basename(kopie)}. "
-                "Zentrale → 🛟 Sichern, oder die Bibliothek wegräumen und neu einlesen lassen")
+                "Zentrale → 🛟 Sichern → Sicherung zurückspielen")
     except Zeitgrenze:
         if not BIBLIOTHEK:
             problem(f"Mixxx-Bibliothek {befund[:80]} – Reparatur braucht länger als beim Start erlaubt, nichts geändert. "
@@ -997,7 +1209,9 @@ def _anhaengen(pfad, text):
 
 def melden(erg):
     jetzt = time.strftime("%Y-%m-%d %H:%M:%S")
-    zeilen = [f"{jetzt} Selbstheilung{' (Bibliothek reparieren)' if BIBLIOTHEK else ''} ({erg['dauer']:.1f} s): " +
+    art = (" (Bibliothek reparieren)" if BIBLIOTHEK else " (alte Bibliothek übernehmen)" if UEBERNEHMEN else
+           " (vor dem Mixxx-Start)" if VOR_MIXXX else "")
+    zeilen = [f"{jetzt} Selbstheilung{art} ({erg['dauer']:.1f} s): " +
               ("alles heil" if not (erg["repariert"] or erg["probleme"] or erg["zeitgrenze"]) else
                f"{len(erg['repariert'])} repariert, {len(erg['probleme'])} Probleme" +
                (" · ZEITGRENZE erreicht" if erg["zeitgrenze"] else ""))]
@@ -1015,7 +1229,7 @@ def melden(erg):
         print(text, end="")
         return
     stand = erg
-    if BIBLIOTHEK:                                         # nur den Bibliotheks-Teil des letzten Ergebnisses ersetzen
+    if NUR_BIB:                                            # nur den Bibliotheks-Teil des letzten Ergebnisses ersetzen
         print(text, end="", flush=True)
         try:
             with open(STAND, encoding="utf-8") as f:
@@ -1024,7 +1238,8 @@ def melden(erg):
                 alt = {}
         except (OSError, ValueError):
             alt = {}
-        stand = dict(alt, zeit=erg["zeit"], art="bibliothek", zeitgrenze=bool(alt.get("zeitgrenze")) and not erg["repariert"])
+        stand = dict(alt, zeit=erg["zeit"], art="vor-mixxx" if VOR_MIXXX else "bibliothek", zeitgrenze=bool(alt.get("zeitgrenze")) and not erg["repariert"])
+        stand["laut"] = erg.get("laut", [])
         for k in ("repariert", "probleme", "hinweise"):
             stand[k] = [t for t in alt.get(k, []) if not str(t).startswith(("Mixxx-Bibliothek", "Bibliothek"))] + erg[k]
     try:
@@ -1046,7 +1261,12 @@ def melden(erg):
                 f.write(text)
     except OSError:
         pass
-    if erg["repariert"] and not BIBLIOTHEK:
+    if erg.get("laut"):                                    # Bibliothek leer/kleiner/zurückgeholt: deutlich im Mischpult
+        try:
+            sicher.json_schreiben(MELDUNG, {"t": int(time.time()), "text": "⚠ " + erg["laut"][0][:160]}, sichern=False)
+        except OSError:
+            pass
+    elif erg["repariert"] and not (BIBLIOTHEK or UEBERNEHMEN):
         n = len(erg["repariert"])
         try:
             sicher.json_schreiben(MELDUNG, {"t": int(time.time()), "text": f"🩺 Beim Start repariert: {erg['repariert'][0][:90]}"
@@ -1067,7 +1287,7 @@ def main():
     try:
         warten = float(os.environ.get("ZS_SH_TEST_HAENGEN", "0") or 0)   # nur für den Test: eine hängende Prüfung
         for name, schritt in SCHRITTE:
-            if BIBLIOTHEK and name != "Mixxx-Bibliothek":
+            if NUR_BIB and name != "Mixxx-Bibliothek":
                 continue
             if warten and name == "Mixxx-Bibliothek":
                 time.sleep(warten)
@@ -1099,6 +1319,6 @@ if __name__ == "__main__":
         erg = main()
     except BaseException:
         erg = None
-    if BIBLIOTHEK:                                                   # Zentrale: ✓ nur, wenn die Bibliothek jetzt heil ist
+    if BIBLIOTHEK or UEBERNEHMEN:                                    # Zentrale: ✓ nur, wenn die Bibliothek jetzt heil ist
         sys.exit(0 if erg and not erg["probleme"] and not erg["zeitgrenze"] and not erg.get("fehler") else 1)
     sys.exit(0)                                                      # nie den Start verhindern

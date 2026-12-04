@@ -181,6 +181,11 @@ def _ablaeufe():
                                 "sonst Zeile für Zeile alles Lesbare in eine neue Bibliothek retten, sonst die heile Sicherung. "
                                 "Nur wenn das DJ-Pult aus ist; die kaputte Fassung bleibt als Kopie liegen.",
                            skript=_py("selbstheilung.py", "--bibliothek")),
+        "uebernehmen": dict(gruppe="Aufräumen & prüfen", titel="Alte Bibliothek retten und übernehmen", zeit=1200,
+                            text="Rettet die beiseitegelegte kaputte Bibliothek (mixxxdb.sqlite.kaputt-…) und holt daraus "
+                                 "Titel, Sterne, BPM, Tonart, Hotcues, Kisten und Playlists in die jetzige – Titel über den "
+                                 "Dateipfad abgeglichen, nichts Vorhandenes wird überschrieben. Nur wenn das DJ-Pult aus ist.",
+                            skript=_py("selbstheilung.py", "--uebernehmen")),
         "senden": dict(gruppe="Aufräumen & prüfen", titel="Fehlermeldungen jetzt senden", zeit=300,
                        text="Schickt die gesammelten Fehlerberichte sofort ins Diagnose-Repository.",
                        skript=_py("diagnose-hochladen.py", "--jetzt")),

@@ -109,7 +109,7 @@ def abbild(u):
     erg = {}
     for p in glob.glob(os.path.join(u["T"], "**"), recursive=True) + glob.glob(os.path.join(u["T"], "**", ".*"), recursive=True):
         n = os.path.basename(p)
-        if os.path.isfile(p) and n not in ("selbstheilung.log", "selbstheilung.json"):
+        if os.path.isfile(p) and n not in ("selbstheilung.log", "selbstheilung.json", ".bibliothek-stand.json"):
             erg[os.path.relpath(p, u["T"])] = hashlib.sha1(lies(p)).hexdigest()
     return erg
 
@@ -425,6 +425,207 @@ schreib(db, b"x" * 5000)
 r, st_ = reparieren()
 pruef("--bibliothek: nicht zu retten → Rückgabe 1, Datei bleibt", r.returncode == 1 and lies(db) == b"x" * 5000
       and st_["probleme"], r.stdout[-300:])
+
+# ---------------------------------------------------------------------------------------------------------------
+# 3c. Bibliothek plötzlich klein/leer (Mixxx legte eine neue an) → deutlich melden, alte Fassung übernehmen,
+#     vor dem Mixxx-Start nie still eine leere Bibliothek
+# ---------------------------------------------------------------------------------------------------------------
+MUSIK = None
+
+
+def mixxx_echt(pfad, nummern, musik):
+    """Bibliothek mit den Mixxx-Tabellen (Pfade, Titel, Cues, Kisten, Playlists, Ordner); Titel i liegt in musik/i.mp3"""
+    for p in [pfad] + glob.glob(pfad + "-*"):
+        if os.path.exists(p):
+            os.remove(p)
+    con = sqlite3.connect(pfad)
+    con.executescript("""
+      CREATE TABLE track_locations (id INTEGER PRIMARY KEY AUTOINCREMENT, location VARCHAR(512) UNIQUE, filename VARCHAR(512),
+        directory VARCHAR(512), filesize INTEGER, fs_deleted INTEGER, needs_verification INTEGER);
+      CREATE TABLE library (id INTEGER PRIMARY KEY AUTOINCREMENT, artist TEXT, title TEXT, location INTEGER, rating INTEGER DEFAULT 0,
+        bpm FLOAT, key TEXT, timesplayed INTEGER DEFAULT 0, last_played_at DATETIME, datetime_added DATETIME, mixxx_deleted INTEGER);
+      CREATE TABLE cues (id INTEGER PRIMARY KEY AUTOINCREMENT, track_id INTEGER NOT NULL, type INTEGER, position INTEGER,
+        length INTEGER, hotcue INTEGER, label TEXT, color INTEGER);
+      CREATE TABLE crates (id INTEGER PRIMARY KEY AUTOINCREMENT, name VARCHAR(48) UNIQUE NOT NULL, count INTEGER DEFAULT 0,
+        show INTEGER DEFAULT 1);
+      CREATE TABLE crate_tracks (crate_id INTEGER NOT NULL, track_id INTEGER NOT NULL, UNIQUE (crate_id, track_id));
+      CREATE TABLE Playlists (id INTEGER PRIMARY KEY, name VARCHAR(48), position INTEGER, hidden INTEGER DEFAULT 0,
+        date_created DATETIME, date_modified DATETIME);
+      CREATE TABLE PlaylistTracks (id INTEGER PRIMARY KEY, playlist_id INTEGER, track_id INTEGER, position INTEGER,
+        pl_datetime_added DATETIME);
+      CREATE TABLE directories (directory TEXT UNIQUE);
+      CREATE TABLE settings (name TEXT UNIQUE NOT NULL, value TEXT);
+    """)
+    for i in nummern:
+        ort = os.path.join(musik, f"{i}.mp3")
+        tl = con.execute("INSERT INTO track_locations (location, filename, directory, filesize, fs_deleted, needs_verification) "
+                         "VALUES (?, ?, ?, 1000, 0, 0)", (ort, f"{i}.mp3", musik)).lastrowid
+        con.execute("INSERT INTO library (artist, title, location, rating, bpm, key, timesplayed, last_played_at, datetime_added, "
+                    "mixxx_deleted) VALUES (?, ?, ?, 0, 0, '', 0, NULL, '2026-12-04', 0)", (f"Künstler {i}", f"Titel {i} " + "y" * 200, tl))
+    con.execute("INSERT INTO directories (directory) VALUES (?)", (musik,))
+    con.commit()
+    con.close()
+
+
+def tid(con, i):
+    return con.execute("SELECT l.id FROM library l JOIN track_locations t ON l.location = t.id WHERE t.filename = ?",
+                       (f"{i}.mp3",)).fetchone()[0]
+
+
+u = neue_umgebung()
+gesund(u)
+db = os.path.join(u["MIXXX"], "mixxxdb.sqlite")
+MUSIK = os.path.join(u["DJ"], "MUSIK gekauft")
+for i in range(61):
+    schreib(os.path.join(MUSIK, f"{i}.mp3"), b"ID3")
+# die alte, volle Bibliothek: 60 Titel mit Sternen, BPM, Tonart, Hotcues, einer Kiste und zwei Playlists
+mixxx_echt(db, range(60), MUSIK)
+con = sqlite3.connect(db)
+for i in range(60):
+    t = tid(con, i)
+    con.execute("UPDATE library SET rating = 1 + ? % 4, bpm = 120 + ?, key = 'Am', timesplayed = 3, last_played_at = '2026-12-01' "
+                "WHERE id = ?", (i, i, t))
+    con.execute("INSERT INTO cues (track_id, type, position, length, hotcue, label, color) VALUES (?, 1, 1000, 0, 0, 'Drop', 1)", (t,))
+kiste = con.execute("INSERT INTO crates (name) VALUES ('Lieblinge')").lastrowid
+for i in range(10):
+    con.execute("INSERT INTO crate_tracks VALUES (?, ?)", (kiste, tid(con, i)))
+set_ = con.execute("INSERT INTO Playlists (name, position, hidden) VALUES ('Set Freitag', 1, 0)").lastrowid
+autodj = con.execute("INSERT INTO Playlists (name, position, hidden) VALUES ('Auto DJ', 0, 1)").lastrowid
+for n_, i in enumerate((50, 51, 52, 53, 54)):
+    con.execute("INSERT INTO PlaylistTracks (playlist_id, track_id, position) VALUES (?, ?, ?)", (set_, tid(con, i), n_ + 1))
+for n_, i in enumerate((40, 41, 42)):
+    con.execute("INSERT INTO PlaylistTracks (playlist_id, track_id, position) VALUES (?, ?, ?)", (autodj, tid(con, i), n_ + 1))
+con.commit()
+con.close()
+rc, dauer, stand = lauf(u, **OHNE)
+pruef("Stand: heile Bibliothek → 60 Titel gemerkt", json.loads(lies(os.path.join(u["DJ"], ".bibliothek-stand.json")))["titel"] == 60
+      and not stand["probleme"], stand)
+
+# kaputt beiseitegelegt (wie am 4.12.), danach hat Mixxx eine neue, kleine Bibliothek: 20 alte Titel + 1 neuer
+kopie = db + ".kaputt-20261204-013706"
+os.replace(db, kopie)
+blaetter, gr = seiten_von(kopie, "library")
+with open(kopie, "r+b") as f:
+    o = (blaetter[2] - 1) * gr + 8
+    f.seek(o)
+    a_, b_ = f.read(2), f.read(2)
+    f.seek(o)
+    f.write(b_ + a_)
+mixxx_echt(db, list(range(20)) + [60], MUSIK)
+con = sqlite3.connect(db)
+con.execute("UPDATE library SET rating = 5 WHERE id = ?", (tid(con, 0),))          # seitdem neu bewertet – bleibt so
+neues_set = con.execute("INSERT INTO Playlists (name, position, hidden) VALUES ('Set Freitag', 1, 0)").lastrowid
+con.execute("INSERT INTO PlaylistTracks (playlist_id, track_id, position) VALUES (?, ?, 1)", (neues_set, tid(con, 60)))
+con.commit()
+con.close()
+os.remove(os.path.join(MUSIK, "58.mp3"))                                           # zwei Dateien gibt es nicht mehr
+os.remove(os.path.join(MUSIK, "59.mp3"))
+for p in glob.glob(os.path.join(u["DATEN"], ".selbstheilung-meldung")):
+    os.remove(p)
+rc, dauer, stand = lauf(u, **OHNE)
+pruef("viel kleiner: deutlich gemeldet (21 statt 60 Titel, nennt die weggelegte Fassung)",
+      any("viel kleiner" in t and "21 statt 60" in t and "kaputt-20261204-013706" in t for t in stand["probleme"]), stand)
+meldung = json.loads(lies(os.path.join(u["DATEN"], ".selbstheilung-meldung")))
+pruef("viel kleiner: Meldung im Mischpult (⚠)", meldung["text"].startswith("⚠") and "kleiner" in meldung["text"], meldung)
+g_ = None
+sys.path.insert(0, os.path.join(HIER, "dj"))
+import gesundheit as g_  # noqa: E402
+g_.MIXXX_DB, g_.SELBSTHEILUNG = db, os.path.join(u["DATEN"], "selbstheilung.json")
+g_._mixxx_laeuft = lambda: False
+e = g_.pruef_mixxx_db()
+pruef("Alles prüfen: nicht übernommene alte Fassung → gelb, Knopf „Alte Bibliothek retten und übernehmen“",
+      e["stufe"] == "gelb" and e.get("knopf") == "uebernehmen", e)
+pruef("Alles prüfen: Selbstheilungs-Zeile bietet ebenfalls „übernehmen“", g_.pruef_selbstheilung().get("knopf") == "uebernehmen",
+      g_.pruef_selbstheilung())
+
+UE_ENV = dict(os.environ, ZS_MEIN=u["MEIN"], ZS_SH_RUN=os.path.join(u["T"], "run"), ZS_SH_TMP=os.path.join(u["T"], "tmp"),
+              ZS_DIAG_ORDNER=u["DIAG"], ZS_GH_WACHE=os.path.join(u["DATEN"], "wache.log"), ZS_SICHERUNGEN=u["SICH"],
+              ZS_SH_MIXXX_LAEUFT="0", ZS_SH_SQLITE3="")
+
+
+def sh(*args, **mehr):
+    r = subprocess.run([sys.executable, SKRIPT, *args], env=dict(UE_ENV, **mehr), capture_output=True, text=True, timeout=120)
+    with open(os.path.join(u["DATEN"], "selbstheilung.json")) as f:
+        return r, json.load(f)
+
+
+vorher_db = lies(db)
+r, st_ = sh("--uebernehmen", ZS_SH_MIXXX_LAEUFT="1")
+pruef("übernehmen, Mixxx läuft: Rückgabe 1, nichts geändert", r.returncode == 1 and lies(db) == vorher_db, r.stdout[-300:])
+r, st_ = sh("--uebernehmen")
+pruef("übernehmen: Rückgabe 0, Fortschritt", r.returncode == 0 and "SCHRITT 3/4" in r.stdout, r.stdout[-800:])
+con = sqlite3.connect(db)
+pruef("übernehmen: Ergebnis heil", con.execute("PRAGMA quick_check").fetchone()[0] == "ok")
+pruef("übernehmen: 59 Titel (20 gleich + 1 neuer + 38 wieder angelegt, 2 ohne Datei übersprungen)",
+      con.execute("SELECT count(*) FROM library").fetchone()[0] == 59, con.execute("SELECT count(*) FROM library").fetchone())
+pruef("übernehmen: Titel über den Pfad abgeglichen, keine doppelten Pfade",
+      con.execute("SELECT count(*) - count(DISTINCT location) FROM track_locations").fetchone()[0] == 0)
+pruef("übernehmen: neuere Bewertung bleibt (5), leere Werte gefüllt (Sterne, BPM, Tonart)",
+      con.execute("SELECT rating FROM library WHERE id = ?", (tid(con, 0),)).fetchone()[0] == 5
+      and con.execute("SELECT rating, bpm, key FROM library WHERE id = ?", (tid(con, 7),)).fetchone() == (4, 127.0, "Am")
+      and con.execute("SELECT bpm FROM library WHERE id = ?", (tid(con, 30),)).fetchone()[0] == 150.0)
+pruef("übernehmen: Gespielt-Zähler übernommen (größerer Wert)",
+      con.execute("SELECT timesplayed, last_played_at FROM library WHERE id = ?", (tid(con, 3),)).fetchone() == (3, "2026-12-01"))
+pruef("übernehmen: Hotcues für alle 58 alten Titel mit Datei, keiner doppelt",
+      con.execute("SELECT count(*) FROM cues WHERE hotcue = 0").fetchone()[0] == 58
+      and con.execute("SELECT max(n) FROM (SELECT count(*) n FROM cues GROUP BY track_id, type, hotcue)").fetchone()[0] == 1)
+k = con.execute("SELECT id FROM crates WHERE name = 'Lieblinge'").fetchone()
+pruef("übernehmen: Kiste „Lieblinge“ angelegt, 10 Titel", k and con.execute(
+    "SELECT count(*) FROM crate_tracks WHERE crate_id = ?", (k[0],)).fetchone()[0] == 10)
+pruef("übernehmen: gefüllte Playlist bleibt wie sie ist, Auto-DJ kommt zurück (in Reihenfolge)",
+      con.execute("SELECT count(*) FROM PlaylistTracks WHERE playlist_id = ?", (neues_set,)).fetchone()[0] == 1
+      and [r_[0] for r_ in con.execute("SELECT t.filename FROM PlaylistTracks p JOIN Playlists l ON p.playlist_id = l.id "
+                                        "JOIN library b ON p.track_id = b.id JOIN track_locations t ON b.location = t.id "
+                                        "WHERE l.name = 'Auto DJ' ORDER BY p.position")] == ["40.mp3", "41.mp3", "42.mp3"])
+pruef("übernehmen: Musik-Ordner nicht doppelt", con.execute("SELECT count(*) FROM directories").fetchone()[0] == 1)
+con.close()
+pruef("übernehmen: alte Fassung als übernommen markiert, jetzige Fassung liegt als vor-uebernahme-… bereit",
+      os.path.exists(kopie + ".uebernommen") and glob.glob(db + ".vor-uebernahme-*") and os.path.exists(kopie))
+pruef("übernehmen: Ergebnis vermerkt", any("übernommen" in t for t in st_["repariert"]) and not st_["probleme"], st_)
+pruef("Alles prüfen: danach grün", g_.pruef_mixxx_db()["stufe"] == "gruen", g_.pruef_mixxx_db())
+r, st_ = sh("--uebernehmen")
+pruef("übernehmen: nichts mehr da → Rückgabe 1 mit klarem Grund", r.returncode == 1 and "keine weggelegte" in r.stdout, r.stdout[-300:])
+rc, dauer, stand = lauf(u, **OHNE)
+pruef("danach beim Start: keine Meldung mehr, Stand 59", not stand["probleme"]
+      and json.loads(lies(os.path.join(u["DJ"], ".bibliothek-stand.json")))["titel"] == 59, stand)
+
+r, st_ = sh("--vor-mixxx")
+pruef("vor Mixxx: unveränderte heile Bibliothek wird nicht nochmal ganz geprüft (Mixxx startet schneller)",
+      r.returncode == 0 and "SCHRITT 1/6" not in r.stdout and not st_["probleme"], r.stdout[-300:])
+con = sqlite3.connect(db)
+con.execute("UPDATE library SET rating = 2 WHERE id = 1")
+con.commit()
+con.close()
+r, st_ = sh("--vor-mixxx")
+pruef("vor Mixxx: geänderte Bibliothek wird geprüft", "SCHRITT 1/6" in r.stdout and not st_["probleme"], r.stdout[-300:])
+
+# vor dem Mixxx-Start: Bibliothek fehlt, obwohl es vorher Titel gab → aus der Bibliotheks-Sicherung zurück, laut
+bib_sich = os.path.join(u["DJ"], ".bibliothek-sicherungen")
+os.makedirs(bib_sich, exist_ok=True)
+shutil.copyfile(db, os.path.join(bib_sich, "mixxxdb-2026-12-04.sqlite"))
+os.remove(db)
+for p in glob.glob(os.path.join(u["DATEN"], ".selbstheilung-meldung")):
+    os.remove(p)
+r, st_ = sh("--vor-mixxx")
+pruef("vor Mixxx: fehlende Bibliothek aus der Sicherung zurückgeholt, Rückgabe 0", r.returncode == 0 and os.path.isfile(db)
+      and titel_zahl(db) == 59 and any("fehlte" in t for t in st_["repariert"]), r.stdout[-400:])
+pruef("vor Mixxx: deutlich gemeldet (Mischpult)", "fehlte" in json.loads(lies(os.path.join(u["DATEN"], ".selbstheilung-meldung")))["text"])
+# nichts zum Zurückholen → keine leere Bibliothek von uns, aber laut gemeldet
+shutil.rmtree(bib_sich)
+for p in glob.glob(db + "*"):
+    os.remove(p)
+r, st_ = sh("--vor-mixxx")
+pruef("vor Mixxx: nichts zurückzuholen → deutlich gemeldet (Mixxx legt eine leere an), keine Datei von uns",
+      r.returncode == 0 and not os.path.exists(db) and any("fehlt" in t and "leere" in t for t in st_["probleme"]), st_)
+# erstes Einrichten (nie Titel gehabt): still
+os.remove(os.path.join(u["DJ"], ".bibliothek-stand.json"))
+r, st_ = sh("--vor-mixxx")
+pruef("vor Mixxx: allererster Start ohne Bibliothek → keine Meldung", not st_["probleme"] or
+      all("fehlt" not in t for t in st_["probleme"]), st_)
+quelle_e = open(os.path.join(HIER, "dj", "dj-einrichten.py"), encoding="utf-8").read()
+pruef("dj-einrichten: ruft vor jedem Mixxx-Start die Selbstheilung (--vor-mixxx) auf, als Erstes in main()",
+      "--vor-mixxx" in quelle_e and quelle_e.index("bibliothek_waechter()", quelle_e.index("def main():")) <
+      quelle_e.index("ton_einrichten(s)", quelle_e.index("def main():")))
 
 # ---------------------------------------------------------------------------------------------------------------
 # 4. hängende Prüfung → Zeitgrenze

@@ -995,9 +995,25 @@ def stick_status():
         pass
 
 
+def bibliothek_waechter():
+    """Vor jedem Mixxx-Start: Bibliothek prüfen (selbstheilung.py --vor-mixxx, höchstens ~25 s). Kaputt → reparieren;
+    fehlt sie, obwohl es vorher Titel gab → aus der weggelegten Fassung oder einer Sicherung zurückholen, sonst deutlich
+    melden; viel kleiner als zuletzt → deutlich melden. Mixxx legt so nie still eine leere Bibliothek an."""
+    try:
+        r = subprocess.run([sys.executable, os.path.join(HIER, "selbstheilung.py"), "--vor-mixxx"], capture_output=True,
+                           text=True, timeout=30, stdin=subprocess.DEVNULL,
+                           env=dict(os.environ, ZS_SH_DJ=DATEN, ZS_SH_MIXXX=MIXXX))   # dieselbe Bibliothek wie hier
+        for z in (r.stdout or "").splitlines():
+            if z.strip().startswith(("✓", "✗")):
+                log("Bibliothek:", z.strip())
+    except Exception as e:
+        log("Bibliothek prüfen:", e)
+
+
 def main():
     os.makedirs(MIXXX, exist_ok=True)
     os.makedirs(MUSIK, exist_ok=True)
+    bibliothek_waechter()                  # zuerst: nie still eine leere oder kaputte Bibliothek an Mixxx geben
     s = einstellungen()
     ver = mixxx_version()
     try:
