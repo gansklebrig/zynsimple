@@ -40,6 +40,8 @@ echo "site-packages: $SITE"
 echo "SCHRITT 2/6 Kopiere die neuen Dateien"
 # 2) Dateien kopieren (Einstellungen bleiben erhalten)
 mkdir -p "$DEST"
+# WLAN-Speicher: vor allem anderen die gespeicherten Netze sichern (Passwörter überstehen so jedes Update)
+[ -f "$SRC/dj/wlan_speicher.py" ] && ZS_DATEN="$DEST" python3 "$SRC/dj/wlan_speicher.py" sichern 2>/dev/null || true
 if [ "$SRC" != "$DEST" ]; then
     # die bisherige Version aufheben – „Vorherige Version wiederherstellen“ (Einstellungen → System)
     if [ -d "$DEST/zynsimple" ] && [ "$SRC" != "$DEST/.vorher" ]; then
@@ -158,6 +160,15 @@ if [ -d "$SYSD" ]; then
         zynsimple-leistung.service >/dev/null 2>&1
     echo "Dienste: Wache, Zentrale (http://$(hostname).local:8091), Titel-Analyse, Leistung"
 fi
+# WLAN-Speicher: Netze sichern, sobald sie sich ändern (kein ständiges Nachsehen), beim Hochfahren fehlende zurückspielen
+if [ -d /run/systemd/system ] && [ -f "$DEST/dj/zynsimple-wlan-speicher.path" ]; then
+    cp "$DEST/dj/zynsimple-wlan-speicher.path" "$DEST/dj/zynsimple-wlan-speicher.service" \
+       "$DEST/dj/zynsimple-wlan-zurueck.service" /etc/systemd/system/ 2>/dev/null
+    systemctl daemon-reload
+    systemctl enable zynsimple-wlan-speicher.path zynsimple-wlan-zurueck.service >/dev/null 2>&1
+    systemctl restart --no-block zynsimple-wlan-speicher.path >/dev/null 2>&1
+fi
+[ -f "$DEST/dj/wlan_speicher.py" ] && ZS_DATEN="$DEST" python3 "$DEST/dj/wlan_speicher.py" zurueckspielen 2>/dev/null || true
 # NetworkManager: WLAN-Stromsparen dauerhaft aus (falls NetworkManager benutzt wird)
 if [ -d /etc/NetworkManager/conf.d ] && [ -z "$ZS_OHNE_SYSTEM" ] && [ ! -f /etc/NetworkManager/conf.d/zynsimple-wlan.conf ]; then
     printf '[connection]\nwifi.powersave = 2\n' > /etc/NetworkManager/conf.d/zynsimple-wlan.conf 2>/dev/null

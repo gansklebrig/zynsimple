@@ -1,0 +1,9 @@
+[Unit]
+Description=ZynSimple WLAN-Speicher: gespeicherte Netze sichern
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 2
+ExecStart=/usr/bin/python3 /zynthian/zynthian-my-data/zynsimple/dj/wlan_speicher.py sichern
+TimeoutStartSec=30
+Nice=10

@@ -12,6 +12,8 @@ import os
 import shutil
 import subprocess
 
+import wlan_speicher
+
 NMCLI = os.environ.get("ZS_NMCLI", "nmcli")
 PRIO_MAX = 90
 
@@ -112,6 +114,10 @@ def stand(suchen=False):
             d["naehe"] = in_der_naehe()
         except Fehler as e:
             d["suche_fehler"] = str(e)
+    try:
+        d["gesichert"] = wlan_speicher.stand()["anzahl"]
+    except OSError:
+        d["gesichert"] = 0
     bekannt = {n["ssid"] for n in d["netze"]}
     for e in d["naehe"]:
         e["bekannt"] = e["ssid"] in bekannt
@@ -186,6 +192,10 @@ def loeschen(uuid):
     rc, aus = _nm("con", "delete", uuid)
     if rc != 0:
         raise Fehler(aus.strip()[-200:])
+    try:
+        wlan_speicher.vergessen(uuid, n["ssid"])         # bewusst gelöscht → kommt nach dem Neustart nicht zurück
+    except OSError:
+        pass
     return f"„{n['name']}“ gelöscht"
 
 

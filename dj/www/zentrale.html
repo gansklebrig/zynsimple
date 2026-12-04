@@ -505,6 +505,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
           <div class="reihe" style="margin-top:10px"><button id="wl-hart" title="Nach Fehlversuchen nicht aufgeben, sondern immer wieder versuchen">∞ Hartnäckig verbinden</button></div>
           <p class="klein">„Hartnäckig“: Verliert der Zynthian das WLAN, gibt er nicht nach ein paar Versuchen auf, sondern versucht es immer wieder.
             Neu eingetragene Netze sind es von selbst.</p>
+          <p class="klein" id="wl-speicher"></p>
         </div>
         <div class="karte">
           <h2>Netz eintragen</h2>
@@ -1630,6 +1631,7 @@ async function wlanLaden(suchen) {
       ${n.aktiv ? "" : `<button data-wl="verbinden" data-netz="${esc(n.uuid)}" data-frage="Nochmal tippen = wechseln">Verbinden</button>
       <button class="gefahr" data-wl="loeschen" data-netz="${esc(n.uuid)}" data-frage="Nochmal tippen = löschen">🗑</button>`}
     </div>`).join("") || `<p class="klein">Noch kein Netz gespeichert.</p>`;
+  $("#wl-speicher").textContent = d.gesichert ? `🔒 WLAN-Speicher: ${d.gesichert} Netz(e) gesichert – übersteht Updates und Neustarts, fehlende werden beim Hochfahren wieder eingetragen.` : "";
   if (suchen) $("#wl-naehe").innerHTML = d.suche_fehler ? `<p class="klein" style="color:#ffb3bf">${esc(d.suche_fehler)}</p>` :
     (d.naehe.map(e => `<div class="reihe" style="padding:4px 0"><span style="flex:1"><b>${esc(e.ssid)}</b> <span class="klein">${e.staerke} %${e.offen ? " · offen" : ""}${e.verbunden ? " · verbunden" : e.bekannt ? " · gespeichert" : ""}</span></span>
       ${e.bekannt ? "" : `<button data-wlname="${esc(e.ssid)}">Übernehmen</button>`}</div>`).join("") || `<p class="klein">Kein Netz gefunden.</p>`);

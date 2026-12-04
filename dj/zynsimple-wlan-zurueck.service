@@ -1,0 +1,13 @@
+[Unit]
+Description=ZynSimple WLAN-Speicher: fehlende Netze nach Update oder Neustart wieder eintragen
+After=NetworkManager.service local-fs.target
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 /zynthian/zynthian-my-data/zynsimple/dj/wlan_speicher.py zurueckspielen
+TimeoutStartSec=30
+
+[Install]
+WantedBy=multi-user.target

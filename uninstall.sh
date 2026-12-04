@@ -19,6 +19,8 @@ if [ -f /etc/systemd/system/zynsimple-analyse.service ]; then
 fi
 if [ -f /etc/systemd/system/zynsimple-stems.service ]; then
     systemctl disable --now zynsimple-stems 2>/dev/null
+    systemctl disable --now zynsimple-wlan-speicher.path zynsimple-wlan-zurueck.service 2>/dev/null
+    rm -f /etc/systemd/system/zynsimple-wlan-speicher.path /etc/systemd/system/zynsimple-wlan-speicher.service /etc/systemd/system/zynsimple-wlan-zurueck.service
     rm -f /etc/systemd/system/zynsimple-stems.service
 fi
 
