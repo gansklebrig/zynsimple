@@ -24,7 +24,6 @@ import os
 import sys
 import re
 import sqlite3
-import subprocess
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

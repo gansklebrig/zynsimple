@@ -124,7 +124,6 @@ class EinstellungenBaustein:
                                 None, True, False)
                     st = dj.mixxx26_stand()
                     if st["laeuft"]:
-                        from . import fortschritt as fs_
                         g = [w for _, w in st["schritte"]]
                         p = 100 * (sum(g[:st["schritt"]]) + g[st["schritt"]] * st["teil"]) / sum(g)
                         return ("Mixxx 2.6 wird eingebaut", f"{int(p)} % · {st['schritte'][st['schritt']][0]} · {st['detail']}",

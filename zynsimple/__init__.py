@@ -5,7 +5,6 @@ ZynSimple – einfache Mischer-Ansicht für Zynthian (Oram & Vangelis).
 Wird über zynsimple_boot.py beim Start der Zynthian-Oberfläche eingehängt.
 """
 
-import json
 import logging
 import os
 import threading

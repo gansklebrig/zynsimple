@@ -14,7 +14,6 @@ Genutzt vom Zynthian-Display (⋯ → 💾 Speicher) und von der Handy-Seite (/s
 import glob
 import os
 import shutil
-import sqlite3
 import subprocess
 import sys
 import threading

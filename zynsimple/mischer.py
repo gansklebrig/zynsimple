@@ -462,7 +462,7 @@ class MischerBaustein:
             self._anchor(cx0, fx_y, cx1, fy, "Effekt antippen = an/aus · lang drücken = Regler")
         if add_btn:
             more = len(s["fx"]) - len(fx_list)
-            self._button(cx0, fy, cx1 - cx0, fx_h, f"＋ Effekt" + (f"  (+{more})" if more > 0 else ""), True,
+            self._button(cx0, fy, cx1 - cx0, fx_h, "＋ Effekt" + (f"  (+{more})" if more > 0 else ""), True,
                          "browse", cid, None, fill=P["bg"], fg=P["gold"], font=self.f_small, outline=P["gold_dim"], r=6)
 
         # Mute / Solo / Freeze

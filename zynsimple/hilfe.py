@@ -59,7 +59,7 @@ class HilfeBaustein:
                     bx, by = cx - bw / 2, (y0 + y1) / 2 - bh / 2
                 bx = max(4, min(W - bw - 4, bx))
                 by = max(4, min(H - bh - 4, by))
-                box = self.rrect(bx, by, bx + bw, by + bh, 8, fill="#2a2014", outline=P["gold"])
+                self.rrect(bx, by, bx + bw, by + bh, 8, fill="#2a2014", outline=P["gold"])
                 cv.coords(t, bx + 8, by + 6)
                 cv.tag_raise(t)
             titel = "Willkommen im Mischpult!" if getattr(self, "help_welcome", False) else "So funktioniert das Mischpult"
