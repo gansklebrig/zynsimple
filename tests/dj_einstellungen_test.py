@@ -289,6 +289,84 @@ menue.tasten()
 pruef("Regler später gedrückt = „Fertig“: Belegung bleibt", kombis.belegung("dj", ziel) == gesetzt and menue.seite == "hotkeys")
 menue.sock = None
 
+# --- ☰ → SYSTEM → 📶 WLAN: Liste, Bildschirm-Tastatur mit Regler/SEL, Verbinden im Hintergrund (Mixxx wird nicht angefasst)
+import time  # noqa: E402
+import wlan  # noqa: E402
+from nmcli_attrappe import NmAttrappe  # noqa: E402
+NM = NmAttrappe()
+wlan._nm = NM
+wlan.da = lambda: True
+m.wlan_dj.DAUERTEST = os.path.join(T, "dauertest")
+
+
+def warten(v):
+    for _ in range(200):
+        if not v.beschaeftigt() and not v.vorgemerkt():
+            return
+        time.sleep(0.02)
+
+
+menue.seite = "start"
+menue.zeichnen()
+pruef("Startseite: Kachel „📶 WLAN“ unter SYSTEM", any(k == "wlan" for *_, k in menue.hits))
+menue.ausloesen("wlan")
+warten(menue.wlan_v())
+menue.wlan_takt()
+bild("wlan-liste")
+pruef("WLAN: Liste offen, Netze da, alles im Bild", menue.seite == "wlan" and any(k.startswith("wn:") for *_, k in menue.hits) and im_bild())
+pruef("WLAN: IP groß, Netz und Signal oben", menue.wlan_v().stand["wlan"]["ssid"] == "Heim" and "192.168.178.42" in menue.cv.svg())
+i = next(i for i, n in enumerate(menue.wlan_v().naehe) if n["ssid"] == "Proberaum")
+menue.ausloesen(f"wn:{i}")
+pruef("WLAN: Netz mit Passwort → Bildschirm-Tastatur", menue.seite == "wlanpw" and any(k == "wt:q" for *_, k in menue.hits) and im_bild())
+bild("wlan-tastatur")
+gesendet.clear()
+befohlen.clear()
+
+
+def taste(ev):
+    menue.sock = type("S", (), {"recv": staticmethod(lambda n, q=[ev.encode()]: q.pop() if q else (_ for _ in ()).throw(BlockingIOError())),
+                                "close": lambda self_: None})()
+    menue.tasten()
+    menue.sock = None
+
+
+t_ = menue.wl_tast
+for z in "probe":                                     # Buchstaben per Touch
+    menue.ausloesen("wt:" + z)
+menue.ausloesen("wt:ebene:123")
+for z in "1234":                                      # Zahlen per Drehregler + SEL (wie vom DJ-Helfer)
+    while t_.fokus_id() != z:
+        taste("DREH:1")
+    taste("SEL")
+pruef("Tastatur: Touch und Regler/SEL tippen dasselbe Passwort", t_.pw.text() == "probe1234")
+taste("DOWN")
+taste("BACK")
+pruef("Tastatur: BACK → zurück zur Liste, Passwort vergessen", menue.seite == "wlan" and t_.pw.text() == "")
+menue.ausloesen(f"wn:{i}")
+for z in "probe":
+    menue.ausloesen("wt:" + z)
+menue.ausloesen("wt:ebene:123")
+for z in "1234":
+    menue.ausloesen("wt:" + z)
+NM.langsam = 0.3
+t0_ = time.monotonic()
+menue.ausloesen("wt:verbinden")
+pruef("Verbinden: das Menü wartet nicht", time.monotonic() - t0_ < 0.15 and menue.wl_tast.pw.wartet)
+menue.t0 -= 1000
+menue.zeit()
+pruef("Verbinden: Menü schließt sich währenddessen nicht von selbst", not getattr(menue.root, "zu", False))
+warten(menue.wlan_v())
+NM.langsam = 0
+menue.wlan_takt()
+pruef("Verbunden: zurück in der Liste, neues Netz aktiv", menue.seite == "wlan" and NM.profile[NM.aktiv]["ssid"] == "Proberaum")
+pruef("Mixxx und Befehle unberührt", not gesendet and not befohlen)
+menue.zeichnen()
+bild("wlan-verbunden")
+pruef("Liste zeigt „verbunden“", "verbunden" in menue.cv.svg())
+menue.ausloesen("wlan-zurueck")
+pruef("WLAN → Zurück → Startseite", menue.seite == "start")
+menue.t0 = time.monotonic()
+
 # --- Zufällige Bedienung: nichts darf abstürzen, Fokus und Treffer bleiben im Bild
 rnd = random.Random(7)
 menue.seite = "einstellungen"

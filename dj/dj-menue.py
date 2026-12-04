@@ -8,7 +8,7 @@ Oben steht, was gerade los ist (USB-Stick, Anzahl Titel, Mixxx-Version), darunte
 Bedienung auch mit den Zynthian-Tasten: Drehregler/Pfeile wählen, SEL oder Regler drücken löst aus, BACK geht zurück.
   Musik:     Auflegen · USB-Stick neu einlesen · Musik übernehmen
   Wechseln:  Zum Mischpult · So geht's
-  System:    Updates · Neu starten · Ausschalten
+  System:    📶 WLAN · Updates · Neu starten · Ausschalten (WLAN: dj/wlan_dj.py – Mixxx spielt dabei weiter)
 Farben: Gold, Glut, Rot, Grün – kein Blau.
 """
 import json
@@ -25,6 +25,7 @@ import tastenbelegung as tb  # noqa: E402
 import kombis  # noqa: E402
 import dj_einstellungen as dje  # noqa: E402
 import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
+import wlan_dj  # noqa: E402   ☰ → SYSTEM → 📶 WLAN (Liste, Bildschirm-Tastatur)
 
 BEFEHL = "/usr/local/bin/zynsimple-dj"
 IMRES = "/usr/local/bin/imres-modus"
@@ -242,7 +243,7 @@ def mixxx_version():
         os.path.join(DATEN, ".mixxx26-aus")) else "2.4"
 
 
-class Menue:
+class Menue(wlan_dj.WlanSeite):
     def __init__(self, grund=""):
         self.root = tkinter.Tk()
         self.root.overrideredirect(True)
@@ -306,6 +307,9 @@ class Menue:
             self.t0 = time.monotonic()
             self.rollen_stopp()                         # ▲ ▼ losgelassen oder jede andere Taste: Rollen hält an
             if ev.startswith("LOS:"):
+                continue
+            if self.seite == "wlanpw":                  # Bildschirm-Tastatur: Regler/Pfeile wählen, SEL tippt, BACK = Liste
+                self.wlan_pw_taste(ev)
                 continue
             if ev in ("UP", "DOWN"):
                 self.rollen_start(ev)                   # gedrückt halten = immer schneller weiter
@@ -453,7 +457,7 @@ class Menue:
 
     def zeit(self):
         sucht = self.seite == "doppelte" and (dup_stand() or {}).get("laeuft")
-        if time.monotonic() - self.t0 > SCHLIESSEN_NACH and not self.import_laeuft and not sucht:
+        if time.monotonic() - self.t0 > SCHLIESSEN_NACH and not self.import_laeuft and not sucht and not self.wlan_beschaeftigt():
             self.schliessen()
             return
         if self.import_laeuft or sucht or getattr(self, "dup_lief", False):
@@ -483,6 +487,8 @@ class Menue:
     # ------------------------------------------------------------------
     def zeichnen(self):
         self._zeichnen()
+        if self.seite == "wlanpw":                      # die Tastatur zeigt ihre gewählte Taste selbst
+            return
         if self.seite == "einstellungen":
             self.cv.create_text(self.W - 18, self.H - 6, anchor="se", font=(SCHRIFT, 8), fill=TX2,
                                 text="Regler/↑↓ wählen · ◀ ▶ Wert · SEL ändern/öffnen · BACK zurück")
@@ -526,6 +532,10 @@ class Menue:
             return self.zeichnen_einstellungen()
         if self.seite == "doppelte":
             return self.zeichnen_doppelte()
+        if self.seite == "wlan":
+            return self.zeichnen_wlan()
+        if self.seite == "wlanpw":
+            return self.zeichnen_wlanpw()
         # Kopf mit Status
         cv.create_text(18, 24, anchor="w", text="♪ DJ-Pult", font=(SCHRIFT, 18, "bold"), fill=GOLD)
         n = anzahl_titel()
@@ -584,6 +594,7 @@ class Menue:
                         ("handpan", "◎  Handpan: " + ("AN" if handpan_an() else "aus"),
                          "Eingang 1+2 im Mix" if handpan_an() else "einschalten, wenn sie dran ist",
                          GRUEN if handpan_an() else None, False),
+                        ("wlan", "📶  WLAN", self.wlan_kurz(), GOLD, False),
                         ("hotkeys", "⌨  Hotkeys", "eigene Tasten-Kombinationen", GOLD, False),
                         ("neustart", "↻  Neu starten", "speichert vorher", None, False),
                         ("aus", "⏻  Ausschalten", "speichert vorher", ROT, False)]),
@@ -983,7 +994,10 @@ class Menue:
     # ⚙ Einstellungen: eine flache, blätterbare Liste mit Überschriften (Inhalt: dj_einstellungen.ZEILEN)
     def zurueck(self):
         """Eine Ebene zurück: aus einer Unterseite der Einstellungen in die Einstellungen, sonst zur Startseite."""
-        if self.seite in UNTERSEITEN and getattr(self, "aus_einst", False):
+        if self.seite == "wlanpw":
+            self.wl_tast = None
+            self.seite = "wlan"
+        elif self.seite in UNTERSEITEN and getattr(self, "aus_einst", False):
             self.seite = "einstellungen"
         else:
             self.seite = "start"
@@ -1193,6 +1207,8 @@ class Menue:
                 return
 
     def ausloesen(self, key):
+        if self.wlan_ausloesen(key):
+            return
         if key == "auflegen":
             self.schliessen()
         elif key == "einstellungen":

@@ -294,6 +294,12 @@ class BM:
 
 
 dj_.bibliothek_modul = lambda: BM()
+# 📶 WLAN: nachgestellter NetworkManager (nie das echte nmcli), Verbinden dauert kurz (die Oberfläche wartet nie)
+from nmcli_attrappe import NmAttrappe  # noqa: E402
+_wl = dj_.wlan_modul()
+NM = NmAttrappe()
+_wl._nm = NM
+_wl.da = lambda: True
 _tb = dj_.tasten_modul()
 _tb.DATEI = os.path.join(tempfile.mkdtemp(), "tasten.json")   # nie die echte Datei anfassen
 o.data = Bridge().snapshot()
@@ -393,7 +399,7 @@ def schritt():
         # direkt in einen Modus springen (damit alle Seiten oft genug drankommen)
         ziel = random.choice(["track", "newtrack", "settings", "tool_autogain", "tool_tuner", "tool_looper", "xy", "fxview",
                               "help", "more", "tasten", "hotkeys", "hklernen", "editor", "lernen", "geraetneu", "speicher", "speicher_musik",
-                              "playlists"])
+                              "playlists", "wlan", "wlanpw"])
         VERLAUF.append(("springe", ziel))
         if ziel == "track": o.open_track(1)
         elif ziel == "newtrack": o.open_newtrack()
@@ -413,6 +419,8 @@ def schritt():
         elif ziel == "geraetneu": o.mode = "mix"; o.neues_geraet(random.choice(["Keytar", "Arturia BeatStep Pro"]))
         elif ziel == "speicher": speicher_fuellen(); o.open_speicher()
         elif ziel == "playlists": o.open_playlists()
+        elif ziel == "wlan": o.open_wlan()
+        elif ziel == "wlanpw": o.open_wlan(suchen=False); o.open_wlanpw({"ssid": "Proberaum", "sicherheit": "WPA2"})
         elif ziel == "speicher_musik": o.open_stick(None, bereich=random.choice(["musik", "aufnahmen"]))
 
 
@@ -712,6 +720,77 @@ try:
     o.mode, o.sig = "mix", None
 except Exception:
     FEHLER.setdefault("Rollen: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+
+# 📶 WLAN: Einstellungen → System → WLAN → Netz mit Passwort → Tastatur mit Regler/SEL bedienen → verbunden;
+# das Tastenlicht zeigt nur, was dort etwas tut; BACK führt zurück in die Einstellungen
+try:
+    o.mode, o.sig = "mix", None
+    NM.aktiv, NM.langsam = "u-heim", 0
+    o.set_page = "system"
+    o.open_settings()
+    if not any(h[4] == "s_wlan" for h in o.trk_hits):
+        raise AssertionError("Einstellungen → System: keine Zeile „📶 WLAN“")
+    _h = next(h for h in o.trk_hits if h[4] == "s_wlan")
+    o.settings_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
+    if o.mode != "wlan":
+        raise AssertionError(f"WLAN-Zeile öffnet die Liste nicht ({o.mode})")
+    v_ = o._wlan_v()
+    for _ in range(100):
+        if not v_.beschaeftigt():
+            break
+        time.sleep(0.02)
+    o.tick_wlan()
+    _netz = [h for h in o.trk_hits if h[4] == "w_netz"]
+    _i = next(i for i, n in enumerate(v_.naehe) if n["ssid"] == "Proberaum")
+    _h = next(h for h in _netz if h[5] == _i)
+    o.wlan_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
+    if o.mode != "wlanpw":
+        raise AssertionError(f"Netz mit Passwort öffnet die Tastatur nicht ({o.mode})")
+    if os.environ.get("ZS_FUZZ_BILDER"):                # zum Anschauen: ZS_FUZZ_BILDER=ordner python3 tests/fuzz.py
+        o.draw_wlanpw()
+        open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "mischpult-wlan-tastatur.svg"), "w").write(o.canvas.svg())
+    _ws = type("WS", (), {"wsleds": [9] * 20, "num_leds": 20, "create_color": staticmethod(lambda r, g, b: (r, g, b))})()
+    o.paint_leds(_ws)
+    if _ws.wsleds[13] == (0, 0, 0) or _ws.wsleds[15] != (160, 10, 10) or _ws.wsleds[o._led("F1")] != (0, 0, 0) \
+            or any(c[2] > c[0] for c in _ws.wsleds):
+        raise AssertionError(f"Tastenlicht in der Tastatur falsch: {_ws.wsleds}")
+    _t = o.wl["tast"]
+    for z in "probe1234":                              # mit Regler 1 zur Taste drehen, SEL tippt sie
+        if z.isdigit() and _t.ebene != "123":
+            while _t.fokus_id() != "ebene:123":
+                o.zynpot_cb(0, 1)
+            o.switch_select("S")
+        while _t.fokus_id() != z:
+            o.zynpot_cb(0, 1)
+        o.switch_select("S")
+    if _t.pw.text() != "probe1234":
+        raise AssertionError(f"Tastatur per Regler: {_t.pw.laenge} Zeichen statt 9")
+    while _t.fokus_id() != "verbinden":
+        o.zynpot_cb(0, -1)
+    o.cuia_v5_zynpot_switch([3, "S"])                # Regler drücken = tippen
+    for _ in range(100):
+        o.tick_wlan()
+        if o.mode == "wlan":
+            break
+        time.sleep(0.02)
+    if o.mode != "wlan" or NM.profile[NM.aktiv]["ssid"] != "Proberaum":
+        raise AssertionError(f"Verbinden über die Tastatur klappt nicht ({o.mode}, {NM.profile.get(NM.aktiv)})")
+    if os.environ.get("ZS_FUZZ_BILDER"):
+        o.draw_wlan()
+        open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "mischpult-wlan-liste.svg"), "w").write(o.canvas.svg())
+        o.set_page = "system"; o.open_settings()
+        open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "mischpult-einstellungen-system.svg"), "w").write(o.canvas.svg())
+        o.open_wlan(suchen=False)
+    o.paint_leds(_ws)
+    if _ws.wsleds[13] != (0, 140, 40):
+        raise AssertionError("Tastenlicht in der WLAN-Liste: SEL nicht grün")
+    o.switch(16, "P"); o.switch(16, "S")              # BACK
+    if o.mode != "settings":
+        raise AssertionError(f"BACK aus der WLAN-Liste führt nicht in die Einstellungen ({o.mode})")
+    print("WLAN: Liste → Passwort per Regler/SEL → verbunden mit „Proberaum“ → BACK in die Einstellungen ✓")
+    o.mode, o.sig = "mix", None
+except Exception:
+    FEHLER.setdefault("WLAN: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
 
 print("Modi besucht:", dict(MODI))
 print("Hotkeys ausgelöst:", dict(HOTKEYS))

@@ -72,6 +72,9 @@ class TastenEingabeBaustein:
             except Exception as e:
                 log.debug(f"Regler: {e}")
             return True
+        if self.mode == "wlanpw":
+            self.wlanpw_taste("dreh", 1 if dval > 0 else -1)
+            return True
         if self.mode in self.FOKUS_MODES:
             self.fokus_linear(1 if dval > 0 else -1)
             return True
@@ -344,6 +347,11 @@ class TastenEingabeBaustein:
                 self._touch()
                 self.stop_idle()
             return True
+        if self.mode == "wlanpw":
+            # Bildschirm-Tastatur: Pfeile wählen die Taste, alles andere tut hier nichts (der Ton läuft weiter)
+            if role in ("UP", "DOWN", "LEFT", "RIGHT") and t == "P":
+                self.wlanpw_taste("pfeil", role)
+            return True
         if self.mode in self.FOKUS_MODES and role in ("UP", "DOWN", "LEFT", "RIGHT"):
             if t == "P":
                 self.fokus_richtung(role)
@@ -518,6 +526,8 @@ class TastenEingabeBaustein:
             self.stop_splash()
         elif self.mode == "idle":
             self.stop_idle()
+        elif self.mode == "wlanpw":
+            self.wlanpw_taste("tippen")                   # Regler drücken = die gewählte Taste tippen
         elif self.mode in self.FOKUS_MODES:
             self.fokus_ausloesen()                        # wie SEL: das Ausgewählte antippen
         elif self.mode in ("edit", "help", "update", "browse", "xy", "fxview"):
@@ -574,6 +584,12 @@ class TastenEingabeBaustein:
                 self.on_press(type("E", (), {"x": 0, "y": 0})())
             else:
                 self.close_help()
+            return True
+        if self.mode == "wlanpw":
+            if t in ("S", "B"):
+                self.wlanpw_taste("tippen")
+            else:
+                self.wlanpw_taste("zurueck")
             return True
         if self.mode in self.FOKUS_MODES:
             if t == "S":
@@ -646,6 +662,10 @@ class TastenEingabeBaustein:
             self.mode, self.sig = "mix", None
         elif self.mode == "lernen":
             self.lern_ab()
+        elif self.mode == "wlanpw":
+            self.wlanpw_taste("zurueck")
+        elif self.mode == "wlan":
+            self.wlan_zurueck()
         elif self.mode == "hklernen":
             self._hk_ende()
             self.mode = "hotkeys"

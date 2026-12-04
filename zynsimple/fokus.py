@@ -25,7 +25,7 @@ class FokusBaustein:
     # Bedienung mit den Zynthian-Tasten: Drehregler/Pfeile wählen, SEL löst aus, BACK zurück
     # ------------------------------------------------------------------
     FOKUS_MODES = ("more", "settings", "track", "newtrack", "autogain", "tuner", "looper", "stick", "lernen", "tasten", "hotkeys",
-                   "speicher", "playlists")
+                   "speicher", "playlists", "wlan")
 
     def _fokus_ziele(self):
         roh = [(h[0], h[1], h[2], h[3], h[4], None) for h in getattr(self, "more_hits", [])] if self.mode == "more" \
@@ -71,6 +71,8 @@ class FokusBaustein:
                     self.draw_stick()
                     if st["seite"] != alt:
                         return True
+            elif self.mode == "wlan":
+                return self._wlan_blaettern(schritt)
             elif self.mode == "tasten" and not self.tst.get("wahl"):
                 alt = self.tst["seite"]
                 self.tst["seite"] = max(0, alt + schritt)

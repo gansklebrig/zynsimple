@@ -24,6 +24,7 @@ Methode gleichen Namens haben.
 | `spuren.py` | Spur-Seite, „＋ Neue Spur“, Umbenennen, `_run_track` |
 | `werkzeuge.py` | Auto-Gain, Stimmgerät, Looper |
 | `mehr.py` | ⋯-Seite, „⇄ Apps“ (Programmwechsel, Auftritts-Modus, Dauertest), „Neues Instrument eingesteckt“ |
+| `wlan_seite.py` | 📶 WLAN (Einstellungen → System): Liste der Netze, Bildschirm-Tastatur fürs Passwort, Tastenlicht dort; die Logik liegt in `dj/wlan.py` (Verwalter im Hintergrund-Faden), die Tastatur in `dj/bildtastatur.py` (gemeinsam mit dem DJ-Pult, `dj/wlan_dj.py`) |
 | `einstellungen.py` | Einstellungs-Seiten (`SET_PAGES`, `_set_action`, Auswahl-Liste), `_hinten` |
 | `stick.py` | Stick-Browser (USB-Stick/SD-Karte) und 💾 Speicher-Seite |
 | `playlists.py` | ♫ Playlist abspielen: Übergabe ans DJ-Pult (Auto-DJ) |

@@ -133,6 +133,8 @@ class TastenlichtBaustein:
                 f = max(0.03, min(0.6, f))
                 ws.wsleds[i] = col(int(c[0] * f), int(c[1] * f), int(c[2] * f))
             return
+        if self.mode in ("wlan", "wlanpw"):
+            return self._wlan_leds(ws, col)
         dim = col(28, 12, 2)
         try:
             alt = bool(self.zyngui.get_alt_mode())

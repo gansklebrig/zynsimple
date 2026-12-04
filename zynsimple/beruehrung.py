@@ -81,6 +81,10 @@ class BeruehrungBaustein:
             return self.playlists_press(ev)
         if self.mode == "lernen":
             return self.lern_press(ev)
+        if self.mode == "wlan":
+            return self.wlan_press(ev)
+        if self.mode == "wlanpw":
+            return self.wlanpw_press(ev)
         if self.mode == "tasten":
             return self.tasten_press(ev)
         if self.mode in ("hotkeys", "hklernen"):

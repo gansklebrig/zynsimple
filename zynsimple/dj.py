@@ -237,6 +237,37 @@ def tasten_modul():
     return mod
 
 
+def _dj_modul(name):
+    """Ein Modul aus dem Ordner dj/ unter seinem eigenen Namen laden (damit seine eigenen Importe wie
+    „import wlan_speicher“ klappen) – ohne den Ordner in sys.path zu legen."""
+    import importlib.util
+    import sys
+    mod = sys.modules.get(name)
+    if mod is None:
+        pfad = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dj", name + ".py")
+        spec = importlib.util.spec_from_file_location(name, pfad)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(name, None)
+            raise
+    return mod
+
+
+def wlan_modul():
+    """dj/wlan.py – WLAN: Stand, Netze suchen, verbinden mit Rückfall (gemeinsam mit DJ-Pult und Zentrale)."""
+    _dj_modul("wlan_speicher")
+    return _dj_modul("wlan")
+
+
+def bildtastatur_modul():
+    """dj/bildtastatur.py – Bildschirm-Tastatur (QWERTZ) fürs WLAN-Passwort, gemeinsam mit dem DJ-Pult."""
+    wlan_modul()
+    return _dj_modul("bildtastatur")
+
+
 def kombis_modul():
     """dj/kombis.py – eigene Tasten-Kombinationen (Hotkeys) aller Programme."""
     import importlib.util
