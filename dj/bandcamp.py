@@ -278,6 +278,9 @@ def playlist_einreihen(pid, fmt, ganze_alben=False, nur=None):
     p = next((x for x in _lesen(PLAYLISTS, {}).get("playlists", []) if str(x["id"]) == str(pid)), None)
     if not p:
         raise Fehler("Diese Playlist gibt es nicht (mehr) – Sammlung neu holen")
+    if not p.get("titel"):
+        raise Fehler(f"Von „{p.get('name', 'Playlist')}“ kennt der Zynthian noch keine Titel – „↻ Playlists holen“ tippen "
+                     "(klappt es dann immer noch nicht, steht ein Bericht im Diagnose-Ordner)")
     if nur is not None:
         wahl = _lesen(PL_WAHL, {})
         alle = set(str(x) for x in wahl.get(str(p["id"]), [])) | {str(x) for x in nur}
@@ -498,14 +501,63 @@ class Netz:
 
 def _blob(seite, kennung):
     """Die Daten, die Bandcamp in <div id="…" data-blob="…"> in die Seite legt."""
-    m = re.search(r'<div[^>]*\bid="' + re.escape(kennung) + r'"[^>]*\bdata-blob="([^"]*)"', seite) or \
-        re.search(r'<div[^>]*\bdata-blob="([^"]*)"[^>]*\bid="' + re.escape(kennung) + r'"', seite)
-    if not m:
-        return None
+    # jedes Element (div, section, script …), Anführungszeichen " oder ' – Bandcamp wechselt das je nach Seite
+    k = re.escape(kennung)
+    for muster in (r'<[A-Za-z][\w-]*\b[^>]*?\bid=(["\'])' + k + r'\1[^>]*?\bdata-blob=(["\'])(.*?)\2',
+                   r'<[A-Za-z][\w-]*\b[^>]*?\bdata-blob=(["\'])(.*?)\1[^>]*?\bid=(["\'])' + k + r'\3'):
+        m = re.search(muster, seite, re.S)
+        if not m:
+            continue
+        roh = m.group(3) if m.re.groups == 3 and m.group(3) and m.group(3) not in ('"', "'") else m.group(2)
+        try:
+            return json.loads(html.unescape(roh))
+        except ValueError:
+            continue
+    return None
+
+
+def _bericht(art, text):
+    """Kurzer Fehlerbericht in den Diagnose-Ordner (geht mit dem Diagnose-Upload mit) – ohne Keks, ohne Seiteninhalt."""
     try:
-        return json.loads(html.unescape(m.group(1)))
-    except ValueError:
-        return None
+        ordner = os.environ.get("ZS_BC_DIAG", os.path.join(MUSIK, "_Diagnose"))
+        os.makedirs(ordner, exist_ok=True)
+        with open(os.path.join(ordner, f"bandcamp-{art}-{time.strftime('%Y-%m-%d_%H%M%S')}.txt"), "w", encoding="utf-8") as f:
+            f.write(f"Bandcamp {art} · {time.strftime('%Y-%m-%d %H:%M:%S')}\n{text}\n")
+    except OSError:
+        pass
+
+
+def _alle_blobs(seite):
+    """Alle data-blob-Daten einer Seite (für Seiten, deren Aufbau Bandcamp geändert hat)."""
+    erg = []
+    for m in re.finditer(r'\bdata-blob=(["\'])(.*?)\1', seite, re.S):
+        try:
+            erg.append(json.loads(html.unescape(m.group(2))))
+        except ValueError:
+            pass
+    return erg
+
+
+def _playlist_daten(seite):
+    """Die Playlist-Daten (appData mit tracks/additionalTrackIds) aus einer Playlist-Seite – erst am bekannten Platz
+    (#PlaylistPage), sonst in jedem data-blob der Seite suchen."""
+    b = _blob(seite, "PlaylistPage")
+    if b and isinstance(b.get("appData"), dict):
+        return b["appData"]
+    for b in _alle_blobs(seite):
+        for kandidat in (b.get("appData") if isinstance(b, dict) else None, b):
+            if isinstance(kandidat, dict) and ("tracks" in kandidat or "additionalTrackIds" in kandidat):
+                return kandidat
+    return {}
+
+
+def _seitenbild(seite):
+    """Kurze Beschreibung einer Seite für den Fehlerbericht (ohne Inhalte): Titel, Elemente mit id und data-blob."""
+    titel = re.search(r"<title>(.*?)</title>", seite, re.S)
+    ids = re.findall(r'<([A-Za-z][\w-]*)[^>]*\bid=["\']([^"\']+)["\'][^>]*\bdata-blob', seite)[:10]
+    return (f"Seite „{(titel.group(1).strip() if titel else '?')[:80]}“, {len(seite)} Zeichen, "
+            f"data-blob an: {', '.join(f'<{t} id={i}>' for t, i in ids) or 'keinem Element mit id'}, "
+            f"data-blob gesamt: {len(re.findall('data-blob=', seite))}")
 
 
 def _netz():
@@ -609,20 +661,25 @@ def playlists_holen():
             break
         time.sleep(PAUSE_ZWISCHEN)
     vorher = {str(p.get("id")): p for p in _lesen(PLAYLISTS, {}).get("playlists", [])}
-    erg = []
+    erg, probleme = [], []
     for n, it in enumerate(liste, 1):
         melden(text=f"Playlists werden geholt … {n} von {len(liste)}")
         seite = it.get("itemUrl") or ""
+        html_seite = ""
         try:
-            b = _blob(netz.hol(seite), "PlaylistPage") if seite else None
+            html_seite = netz.hol(seite) if seite else ""
         except Abgewiesen:
             raise
         except Fehler:
             if str(it.get("itemId")) not in vorher:
                 raise
-            b = None                                     # eine Seite klemmt: die zuletzt geholte Fassung behalten (unten)
-        app = (b or {}).get("appData") or {}
+                                                         # eine Seite klemmt: die zuletzt geholte Fassung behalten (unten)
+        app = _playlist_daten(html_seite) if html_seite else {}
         titel = list(app.get("tracks") or [])
+        soll = (it.get("tracksSummary") or {}).get("totalCount") or 0
+        if html_seite and soll and not titel and not app.get("additionalTrackIds"):
+            probleme.append(f"„{it.get('title') or '?'}“: {soll} Titel laut Bandcamp, aber keine Titeldaten auf der Seite "
+                            f"({_seitenbild(html_seite)})")
         mehr = [i for i in (app.get("additionalTrackIds") or []) if i not in {t.get("id") for t in titel}]
         for a in range(0, len(mehr), 50):                # lange Playlists kommen in Stücken
             time.sleep(PAUSE_ZWISCHEN)
@@ -647,6 +704,9 @@ def playlists_holen():
     hinweis = "" if erg else ("Bandcamp meldet für dieses Konto keine Playlists. Sie entstehen in der Bandcamp-App und brauchen "
                               "eigene Käufe; sind sie privat, sieht sie nur dein angemeldetes Konto." if not gesamt else
                               f"Bandcamp nennt {gesamt} Playlists, gab aber keine heraus – bitte „Playlists holen“ nochmal tippen.")
+    if probleme:
+        hinweis = (hinweis + " " if hinweis else "") + "Bei manchen Playlists fehlen die Titel – Bericht gespeichert."
+        _bericht("playlists", "\n".join(probleme))
     _schreiben(PLAYLISTS, {"geholt": int(time.time()), "playlists": erg, "fehler": "", "hinweis": hinweis})
     return len(erg)
 

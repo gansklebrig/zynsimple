@@ -73,6 +73,12 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 8.9 – Bandcamp-Playlists: Titel werden zuverlässiger erkannt
+
+- Die Titel einer Bandcamp-Playlist werden jetzt auch gefunden, wenn Bandcamp den Aufbau der Playlist-Seite ändert (vorher kam dann eine leere Titelliste an – „0 von 0 Titeln“).
+- Bitte einmal **„↻ Playlists holen“** tippen. Fehlen danach bei einer Playlist immer noch die Titel, steht das als Hinweis da und ein kurzer Bericht `bandcamp-playlists-….txt` geht mit den Fehlermeldungen mit.
+- Eine Playlist ohne bekannte Titel wird nicht mehr als „0 von 0“ ins DJ-Pult übernommen, sondern meldet klar, was zu tun ist.
+
 ## Neu in Version 8.8 – Dauertest unübersehbar
 
 - Läuft der Dauertest, steht in der Zentrale oben auf jeder Seite ein pulsierendes oranges Band „🧪 Dauertest läuft“ mit dem gerade getesteten Programm und dem Ende, dazu „Ansehen“ und „■ Beenden“ (zweimal tippen). Der Menüpunkt „Stabilität“ leuchtet orange, und der Browser-Reiter zeigt 🧪.

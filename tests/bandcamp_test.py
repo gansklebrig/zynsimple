@@ -129,7 +129,7 @@ srv = ThreadingHTTPServer(("127.0.0.1", 0), Bandcamp)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASIS = f"http://127.0.0.1:{srv.server_port}"
 MUSIK = os.path.join(T, "MUSIK gekauft")
-os.environ.update(ZS_MEIN=T, ZS_BANDCAMP=os.path.join(T, "bc"), ZS_BC_MUSIK=MUSIK, ZS_BC_BASIS=BASIS, ZS_BC_PAUSE="0",
+os.environ.update(ZS_MEIN=T, ZS_BANDCAMP=os.path.join(T, "bc"), ZS_BC_MUSIK=MUSIK, ZS_BC_DIAG=os.path.join(T, "diag"), ZS_BC_BASIS=BASIS, ZS_BC_PAUSE="0",
                   ZS_AUFTRITT=os.path.join(T, "auftritt"), ZS_SPIELT=os.path.join(T, "spielt"), ZS_BC_VENV=os.path.join(T, "kein-venv"))
 sys.path.insert(0, os.path.join(HIER, "..", "dj"))
 import bandcamp as bc  # noqa: E402
@@ -322,6 +322,26 @@ pruef("Befehlszeile: Abweisung wird gemeldet", r.returncode == 1 and a["ok"] is 
 # ---- Abmelden ----
 bc.abmelden()
 pruef("Abmelden: Keks und Liste weg, Musik bleibt", not os.path.exists(bc.KONTO) and not bc.konto()["angemeldet"] and os.path.isdir(album))
+
+# ---- Playlist-Seiten in anderer Form (Bandcamp ändert den Aufbau) ----
+_daten = {"appData": {"playlistId": 7, "tracks": [{"id": 1, "title": "Eins"}], "additionalTrackIds": [2]}}
+_j = html.escape(json.dumps(_daten), quote=True)
+pruef("Playlist-Daten: div mit id zuerst", bc._playlist_daten(f'<div id="PlaylistPage" data-blob="{_j}"></div>').get("playlistId") == 7)
+pruef("Playlist-Daten: section, einfache Anführungszeichen",
+      bc._playlist_daten(f"<section class='x' id='PlaylistPage' data-blob='{_j}'></section>").get("playlistId") == 7)
+pruef("Playlist-Daten: anderes Element ohne bekannte id → trotzdem gefunden",
+      bc._playlist_daten(f'<div id="pagedata" data-blob="{html.escape(json.dumps({"x": 1}))}"></div>'
+                         f'<script type="application/json" data-blob="{_j}"></script>').get("playlistId") == 7)
+pruef("Playlist-Daten: nichts da → leer statt Absturz", bc._playlist_daten("<html></html>") == {})
+_pl = bc._lesen(bc.PLAYLISTS, {})
+_pl.setdefault("playlists", []).append({"id": 999, "name": "Leer", "titel": []})
+bc._schreiben(bc.PLAYLISTS, _pl)
+try:
+    bc.playlist_einreihen(999, "mp3-320")
+    pruef("Playlist ohne Titel: klare Meldung statt „0 von 0“", False)
+except bc.Fehler as e:
+    pruef("Playlist ohne Titel: klare Meldung statt „0 von 0“", "Playlists holen" in str(e))
+pruef("…und nichts als offene DJ-Playlist vorgemerkt", all(str(o["id"]) != "999" for o in bc._lesen(bc.PL_OFFEN, [])))
 
 print("Bandcamp-Test: " + ("alles in Ordnung" if not fehler else f"{fehler} Fehler"))
 sys.exit(1 if fehler else 0)
