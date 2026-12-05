@@ -189,6 +189,12 @@ class Geraete:
                     self.zuletzt[k] = time.monotonic()
                 else:
                     d.pop(note, None)
+            kl = getattr(self.b, "klang", None)
+            if kl is not None and not self.lernen_cb:
+                try:
+                    kl.midi(geraet, kanal, st, note, vel)          # nur einreihen – ausgewertet im Faden des Klangteppichs
+                except Exception:
+                    pass
             if an and not self.lernen_cb:
                 self._kanal_folgen(geraet, kanal)
             if an and self.lernen_cb:

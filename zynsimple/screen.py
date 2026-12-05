@@ -39,6 +39,7 @@ from .hilfe import HilfeBaustein
 from .ruhebild import RuhebildBaustein
 from .wlan_seite import WlanBaustein
 from .bluetooth_seite import BluetoothBaustein
+from .klang_seite import KlangSeiteBaustein
 
 log = logging.getLogger("zynsimple")
 
@@ -46,7 +47,7 @@ log = logging.getLogger("zynsimple")
 class zynsimple_screen(TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaustein, EinstellungenBaustein,
                        SpurenBaustein, EffekteBaustein, MehrBaustein, BeruehrungBaustein, MischerBaustein,
                        WerkzeugBaustein, HilfeBaustein, TastenSeitenBaustein, StickBaustein, PlaylistBaustein, WlanBaustein, BluetoothBaustein,
-                       FokusBaustein, ZeichenBaustein, zynthian_gui_base):
+                       KlangSeiteBaustein, FokusBaustein, ZeichenBaustein, zynthian_gui_base):
     """Die Mischpult-Oberfläche. Hier: Aufbau, Lebenszyklus und der Takt (tick); alles Weitere erben die Bausteine."""
 
     buttonbar_config = []  # Oram erwartet dieses Attribut
@@ -227,6 +228,8 @@ class zynsimple_screen(TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaust
             self.draw_hklernen()
         elif self.mode in ("autogain", "tuner", "looper"):
             self.draw_tool()
+        elif self.mode == "klang":
+            self.draw_klang()
 
     # ------------------------------------------------------------------
     # Lebenszyklus
@@ -307,6 +310,11 @@ class zynsimple_screen(TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaust
             if g_ is not None and getattr(g_, "hinweis", None):
                 txt_, g_.hinweis = g_.hinweis, None
                 self._flash(txt_)
+            k_ = getattr(self.bridge, "klang", None)            # Klangteppich: Gesten, Klangkern (aus seinem Faden)
+            if k_ is not None and getattr(k_, "hinweis", None):
+                txt_, k_.hinweis = k_.hinweis, None
+                self._flash(txt_)
+                self.kl_sig = None
             if self.edit_tick2 % 15 == 1:
                 try:
                     from . import helfer
@@ -370,6 +378,10 @@ class zynsimple_screen(TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaust
                     self.tick_settings()
             elif self.mode == "lernen":
                 self.tick_lernen()
+            elif self.mode == "klang":
+                self.edit_tick += 1
+                if self.edit_tick % 2 == 1:
+                    self.tick_klang()
             elif self.mode in ("wlan", "wlanpw"):
                 self.edit_tick += 1
                 if self.edit_tick % 4 == 1:

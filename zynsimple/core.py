@@ -310,6 +310,9 @@ class Bridge:
                     c = None
             return pf.tap(c)
         if op == "panic":
+            kl = getattr(self, "klang", None)
+            if kl is not None:
+                kl.panik()
             return pf.panic()
         if op == "scene_save":
             return pf.scene_save(int(value))

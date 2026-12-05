@@ -75,6 +75,8 @@ class TastenEingabeBaustein:
         if self.mode == "wlanpw":
             self.wlanpw_taste("dreh", 1 if dval > 0 else -1)
             return True
+        if self.mode == "klang":
+            return self.klang_dreh(role, dval)
         if self.mode in self.FOKUS_MODES:
             self.fokus_linear(1 if dval > 0 else -1)
             return True
@@ -240,6 +242,13 @@ class TastenEingabeBaustein:
             return self.open_fxview()
         if aid == "apps":
             return self.open_apps()
+        if aid == "klangteppich":
+            return self.open_klang()
+        if aid in ("klang_wuerfeln", "klang_an"):
+            kl_ = self.kl
+            if kl_ is not None:
+                self._flash(kl_.ausfuehren("wuerfeln" if aid == "klang_wuerfeln" else "stumm"))
+            return
         if aid == "menue":
             self.mode = "more"
             self.fokus_i = 0
@@ -361,6 +370,8 @@ class TastenEingabeBaustein:
         if self.mode == "help" and t == "P":
             self.on_press(type("E", (), {"x": 0, "y": 0})())
             return True
+        if self.mode == "klang":
+            return self.klang_taste(role, i, t)
         if self.mode != "mix":
             # In den Unterseiten bleiben die Pfeile normale Navigation
             if role in ("LEFT", "RIGHT") and self.mode == "browse" and t == "P":
@@ -465,9 +476,20 @@ class TastenEingabeBaustein:
             # CTRL wechselt nie selbst das Programm (auch nicht gehalten) – nur beim Loslassen auswerten
             if t != "S":
                 return True
+        try:
+            from . import dj as dj_
+            kname = dj_.kombis_modul().NUMMER.get(i - 3)
+        except Exception:
+            kname = None
+        if kname in ("ZS3", "PAD") and self.mode == "klang":
+            self._touch()
+            return self.klang_fremd(kname, t)
         if t != "S":
             return True
         self._touch()
+        if kname == "ZS3" and self.mode in ("mix", "more", "fxview"):
+            self.open_klang()                             # ZS3 = Klangteppich (Hintergrundklänge zur Handpan)
+            return True
         if re.search(r"(^|\s)MENU(\s|$)", txt):
             if self.mode == "more":
                 self.mode = "mix"
@@ -528,6 +550,8 @@ class TastenEingabeBaustein:
             self.stop_idle()
         elif self.mode == "wlanpw":
             self.wlanpw_taste("tippen")                   # Regler drücken = die gewählte Taste tippen
+        elif self.mode == "klang":
+            self.klang_regler_druck(i, t)
         elif self.mode in self.FOKUS_MODES:
             self.fokus_ausloesen()                        # wie SEL: das Ausgewählte antippen
         elif self.mode in ("edit", "help", "update", "browse", "xy", "fxview"):
@@ -591,6 +615,8 @@ class TastenEingabeBaustein:
             else:
                 self.wlanpw_taste("zurueck")
             return True
+        if self.mode == "klang":
+            return self.klang_sel(t)
         if self.mode in self.FOKUS_MODES:
             if t == "S":
                 self.fokus_ausloesen()
@@ -662,6 +688,8 @@ class TastenEingabeBaustein:
             self.mode, self.sig = "mix", None
         elif self.mode == "lernen":
             self.lern_ab()
+        elif self.mode == "klang":
+            self.klang_zurueck()
         elif self.mode == "wlanpw":
             self.wlanpw_taste("zurueck")
         elif self.mode == "wlan":

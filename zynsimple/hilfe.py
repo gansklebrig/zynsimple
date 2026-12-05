@@ -83,7 +83,7 @@ class HilfeBaustein:
         "MENU": ("⋯ Menü", "", ""),
         "MIXER": ("alle Effekte auf einen Blick · in Menüs: zurück zum Mischer", "", ""),
         "CTRL": ("⇄ Apps (Programme wählen)", "", ""),
-        "ZS3": ("–", "", ""), "PAD": ("–", "", ""),
+        "ZS3": ("🌌 Klangteppich (Hintergrundklänge)", "", ""), "PAD": ("–", "", ""),
         "ALT": ("halten: F1–F4 = Szenen", "", ""),
         "BACK": ("eine Ebene zurück", "", "3 s: System-Menü"),
         "SEL": ("Kanal stumm · doppelt tippen: Solo", "", ""),

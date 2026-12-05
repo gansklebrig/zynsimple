@@ -25,6 +25,11 @@ SCHRITTE = int(sys.argv[1]) if len(sys.argv) > 1 else 3000
 SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 random.seed(SEED)
 os.environ["ZS_AUFTRITT"] = os.path.join(tempfile.mkdtemp(), "auftritt-modus")   # nie die echte Datei anfassen
+# Klangteppich: Übungsordner, nie bauen oder starten (der Klangkern hat eigene Tests: tests/klangteppich_test.py)
+_kl_tmp = tempfile.mkdtemp()
+os.environ.update(ZS_KLANG_DATEI=os.path.join(_kl_tmp, "klangteppich.json"), ZS_KLANG_KEIN_KERN="1",
+                  ZS_KLANG_KERN_ORDNER=os.path.join(_kl_tmp, "kern"), ZS_KLANG_SOCK=os.path.join(_kl_tmp, "k.sock"),
+                  ZS_KLANG_ANTWORT=os.path.join(_kl_tmp, "a.sock"))
 # Datenordner, den es nicht gibt: „⇄ Apps“ lädt dann nichts von GitHub und legt nichts unter /zynthian an
 os.environ["ZS_MEIN"] = os.path.join(tempfile.mkdtemp(), "kein-zynthian")
 os.environ.setdefault("HOME", tempfile.mkdtemp())
@@ -412,7 +417,7 @@ def schritt():
         # direkt in einen Modus springen (damit alle Seiten oft genug drankommen)
         ziel = random.choice(["track", "newtrack", "settings", "tool_autogain", "tool_tuner", "tool_looper", "xy", "fxview",
                               "help", "more", "tasten", "hotkeys", "hklernen", "editor", "lernen", "geraetneu", "speicher", "speicher_musik",
-                              "playlists", "wlan", "wlanpw", "bluetooth"])
+                              "playlists", "wlan", "wlanpw", "bluetooth", "klang", "klang_morph", "klang_gesten"])
         VERLAUF.append(("springe", ziel))
         if ziel == "track": o.open_track(1)
         elif ziel == "newtrack": o.open_newtrack()
@@ -432,6 +437,9 @@ def schritt():
         elif ziel == "geraetneu": o.mode = "mix"; o.neues_geraet(random.choice(["Keytar", "Arturia BeatStep Pro"]))
         elif ziel == "speicher": speicher_fuellen(); o.open_speicher()
         elif ziel == "playlists": o.open_playlists()
+        elif ziel == "klang": o.open_klang(random.choice(["auswahl", "wuerfel"]))
+        elif ziel == "klang_morph": o.open_klang("morph")
+        elif ziel == "klang_gesten": o.open_klang("steuerung")
         elif ziel == "wlan": o.open_wlan()
         elif ziel == "bluetooth": o.open_bluetooth()
         elif ziel == "wlanpw": o.open_wlan(suchen=False); o.open_wlanpw({"ssid": "Proberaum", "sicherheit": "WPA2"})
@@ -906,6 +914,51 @@ try:
     o.mode, o.sig = "mix", None
 except Exception:
     FEHLER.setdefault("Bluetooth: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+
+# Klangteppich: alle vier Seiten mit Inhalt, ZS3 schaltet weiter, BACK führt zurück, die Lern-Tafel geht mit BACK zu
+try:
+    o.mode = "mix"
+    o.switch(4 + 3, "S")                                  # ZS3 im Mischer → Klangteppich (Fuzz-Belegung: Hotkey kanal_links)
+    o.open_klang("auswahl")
+    kl_ = o.kl
+    kl_.waehlen(0, 7)
+    for _n in (50, 57, 58, 60, 62, 64, 65, 67, 69) * 2:
+        kl_.st["noten"][str(_n)] = kl_.st["noten"].get(str(_n), 0) + 1
+    o.kl_sig = None; o.draw_klang()
+    _svg = o.canvas.svg()
+    if "Nebelwald" not in _svg or "Streicher" not in _svg or "Natur" not in _svg:
+        raise AssertionError("Auswahl zeigt die Richtungen/Einträge nicht")
+    _bilder = {"klang-auswahl": None}
+    o.switch(4 + 3, "S")                                  # ZS3 = nächste Seite
+    if kl_.st["seite"] != "wuerfel":
+        raise AssertionError(f"ZS3 in der Klangteppich-Seite schaltet nicht weiter ({kl_.st['seite']})")
+    kl_.wuerfeln(); kl_.wuerfeln(); o.kl_sig = None; o.draw_klang()
+    _bilder["klang-wuerfel"] = o.canvas.svg()
+    o._kl_weiter(1); kl_.morph_um(True); kl_.lenker.note(0.9, 120, time.monotonic()); kl_.lenker.schritt(2.0, "lenken", 1.0, 0.3, time.monotonic())
+    o.kl_sig = None; o.draw_klang()
+    _bilder["klang-morph"] = o.canvas.svg()
+    if "Morph AN" not in _bilder["klang-morph"]:
+        raise AssertionError("Morph-Seite zeigt „Morph AN“ nicht")
+    o._kl_weiter(1); o.kl_sig = None; o.draw_klang()
+    _bilder["klang-gesten"] = o.canvas.svg()
+    kl_.geste_lernen("wuerfeln"); o.kl_sig = None; o.draw_klang()
+    _bilder["klang-gesten-lernen"] = o.canvas.svg()
+    o.switch(16, "P"); o.switch(16, "S")                  # BACK: erst die Lern-Tafel zu
+    if o.mode != "klang" or kl_.lern_aktion:
+        raise AssertionError("BACK beim Anlernen bricht nicht nur das Anlernen ab")
+    o.kl_sig = None; o.draw_klang()
+    o.switch(16, "P"); o.switch(16, "S")
+    if o.mode != "mix":
+        raise AssertionError(f"BACK aus dem Klangteppich führt nicht ins Mischpult ({o.mode})")
+    kl_.seite("auswahl"); kl_.morph_um(False)
+    o.open_klang(); _bilder["klang-auswahl"] = o.canvas.svg()
+    o.mode, o.sig = "mix", None
+    if os.environ.get("ZS_FUZZ_BILDER"):
+        for _k, _v in _bilder.items():
+            open(os.path.join(os.environ["ZS_FUZZ_BILDER"], f"{_k}.svg"), "w").write(_v)
+    print("Klangteppich: Auswahl → ZS3 Würfel → Morph → Gesten (Anlernen, BACK) → Mischpult ✓")
+except Exception:
+    FEHLER.setdefault("Klangteppich: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
 
 print("Modi besucht:", dict(MODI))
 print("Hotkeys ausgelöst:", dict(HOTKEYS))

@@ -100,6 +100,8 @@ class BeruehrungBaustein:
             return
         if self.mode in ("autogain", "tuner", "looper"):
             return self.tool_press(ev)
+        if self.mode == "klang":
+            return self.klang_press(ev)
         h = self._hit(self.hits, ev.x, ev.y)
         if not h:
             return
@@ -260,6 +262,8 @@ class BeruehrungBaustein:
         self.sig = None
 
     def on_release(self, ev):
+        if self.mode == "klang":
+            return self.klang_release(ev)
         if self.mode == "xy":
             self.xy_release()
         if self.mode == "fxview" and self.press and self.press[0] == "vfx":
@@ -356,6 +360,8 @@ class BeruehrungBaustein:
             return self.editor_motion(ev)
         if self.mode == "xy":
             return self.xy_motion(ev)
+        if self.mode == "klang":
+            return self.klang_motion(ev)
         if self.drag:
             self._drag_to(ev.x, ev.y)
 

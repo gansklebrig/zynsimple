@@ -163,6 +163,21 @@ rm -f "$DEST/zynsimple.disabled"
 find "$DEST" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null || true
 # gleich übersetzen: sonst tut das die Oberfläche beim ersten Start nach jedem Update selbst (kostet dort Sekunden)
 "$PY" -m compileall -q -j 2 "$DEST/zynsimple" "$DEST/zynsimple_boot.py" >/dev/null 2>&1 || true
+# Klangkern des Klangteppichs gleich mit übersetzen (wenige Sekunden) – sonst beim ersten Einschalten. Fehlen gcc oder die
+# JACK-Kopfdateien, holt der Klangteppich sie beim ersten Gebrauch selbst (nicht im Auftritts-Modus).
+KK_SRC="$DEST/zynsimple/klang/klangkern.c"
+if [ -f "$KK_SRC" ] && command -v gcc >/dev/null 2>&1 && [ -f /usr/include/jack/jack.h ]; then
+    KK_ZIEL="$DEST/.klangkern/klangkern-$(sha1sum "$KK_SRC" | cut -c1-10)"
+    if [ ! -x "$KK_ZIEL" ]; then
+        mkdir -p "$DEST/.klangkern"
+        if timeout 180 nice -n 10 gcc -O2 -o "$KK_ZIEL.teil" "$KK_SRC" -ljack -lm -lpthread >/dev/null 2>&1; then
+            mv -f "$KK_ZIEL.teil" "$KK_ZIEL"
+            find "$DEST/.klangkern" -maxdepth 1 -name 'klangkern-*' ! -path "$KK_ZIEL" -delete 2>/dev/null || true
+        else
+            rm -f "$KK_ZIEL.teil"; echo "Klangkern: übersetzen ging nicht – wird beim ersten Gebrauch nachgeholt"
+        fi
+    fi
+fi
 
 # 2a) Gemeinsame Bibliothek „zyngemeinsam“ für alle Apps (ZynSimple, Tekk-Maschine, Bard Hero, Barden Beats, neue):
 #     systemweit nach /usr/local/lib/zyngemeinsam, eine .pth-Datei in System-Python UND Zynthian-venv → überall

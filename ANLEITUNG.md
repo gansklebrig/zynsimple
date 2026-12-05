@@ -73,6 +73,44 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.82 – Klangteppich: Hintergrundklänge zur Handpan
+
+Mehr Klangvielfalt auf der Bühne, nur mit der Handpan gespielt. **ZS3** im Mischpult öffnet den Klangteppich
+(auch ⋯ → „🌌 Klangteppich“). Er spielt in eine eigene Spur „Klangteppich“ im Mischpult (Fader, Mute, Effekte wie
+jede Spur; sie wird beim ersten Einschalten angelegt). Die Handpan hört er direkt – angelernt unter Einstellungen →
+Geräte → „Handpan (MIDI) anlernen“, sonst die DIN-Buchse. Der Streichfett kann wie bisher daneben mitspielen.
+
+Vier Seiten, unten je ein Knopf, **ZS3** schaltet weiter, **BACK** oder **MIXER** führt ins Mischpult:
+
+- **Auswahl** – das feste Sortiment, auf einen Blick lesbar: links 8 Richtungen in ihrer Farbe (Streicher, Stimmen,
+  Glanz, Erde, Luft, Tasten, Tiefe, Natur), rechts ihre 8 Klänge groß. Instrumente (♪, z. B. Cello, Kalimba, Tanpura,
+  Bansuri, Rhodes), Vibes (≈, z. B. Nebelwald, Tempel, Sternenstaub, Gewitter) und Geräusche (∿, Regen, Meer, Wind,
+  Feuer, Höhlentropfen, Donner). Antippen oder **F1–F4** / **ALT + F1–F4** spielt sofort, weich überblendet.
+  ▲ ▼ = Richtung, ◀ ▶ = Klang, **SEL** = spielen. Gemerktes steht unter „Eigene“ (✕ legt es in den Papierkorb).
+- **Würfel** – **F1** (oder **PAD**, auf jeder Seite) baut einen neuen Vibe aus Fläche, Stütze und Funke, oft mit
+  Atmosphäre, und gibt ihm einen Namen. Die Schichten stehen da (was spielt, wie es auf deine Töne reagiert).
+  **F2** zurück, **F3** Richtung fürs Würfeln, **F4** merken. Regler 1 = Wildheit.
+- **Morph** – vier Ecken (Instrumente oder Vibes). Die Handpan lenkt: hohe Töne ziehen nach oben, tiefe nach unten,
+  kräftige Schläge nach rechts, leise nach links – gemessen an deinem eigenen Spiel, die Tonhöhe an den Tönen deiner
+  Handpan. Der Punkt gleitet mit der **Trägheit** (Regler 1) hinterher. **Treiben** wandert zusätzlich von selbst
+  (Drift, Regler 2), **Fest** bleibt, wo du ihn hinsetzt (Finger, Pfeile). **F1–F4** würfeln eine Ecke neu,
+  **ALT + F1–F4** legen den jetzigen Klang hinein, eine Ecke antippen = ihr nächster Klang. **SEL** = Morph an/aus.
+- **Gesten** – steuern nur mit der Handpan: einen Ton **halten**, **2×** oder **3× tippen** oder **zwei Töne
+  zusammen**. Zeile antippen (oder **SEL**) und die Geste vorspielen – fertig. Ab Werk: tiefsten Ton halten = nächster
+  Klang, höchsten Ton halten = würfeln. Der Zynthian misst, wie lange deine Handpan Töne „gedrückt“ meldet, und
+  verlangt fürs Halten deutlich länger – normales Spielen löst nichts aus. Meldet sie das Loslassen gar nicht, steht
+  das da (dann Tippen oder Zusammen nehmen). Regler 2 = Haltezeit. Gesten wirken auch, wenn die Seite nicht offen ist.
+
+Überall: **PLAY** = Klangteppich an/aus, **REC** = Halten (alles klingt weiter), **STOP** = Panik (auch hier),
+Regler 3 = Lautstärke, Regler 4 = Hall. Die Tasten leuchten in der Farbe der Richtung; was gerade spielt, hell.
+Grundton und Tonleiter (für Bordun, Akkorde, Tropfen) nimmt er von den Tönen deiner Handpan, sonst von der Band-Tonart.
+
+Technik: Der Ton entsteht im kleinen Klangkern (`zynsimple/klang/klangkern.c`, eigenes JACK-Programm). Er wird beim
+Update übersetzt (sonst beim ersten Einschalten; fehlen gcc/JACK-Kopfdateien, werden sie geholt – nicht im
+Auftritts-Modus). Wird es eng, spielt er mit weniger Stimmen statt auszusetzen; ohne Lebenszeichen der Oberfläche
+blendet er nach 30 s aus und beendet sich. Zustand in `klangteppich.json` (übersteht Neustart und Dauertest).
+Lautstärken der Einträge sind gemessen und angeglichen (`klang/lautheit_messen.py`).
+
 ## Neu in Version 10.81 – Bluetooth besser (für zuhause und unterwegs)
 
 **Wichtig vorweg: Bluetooth ist nur für zuhause und unterwegs – nie für die Bühne.** Es hinkt immer hinterher; auf der Bühne

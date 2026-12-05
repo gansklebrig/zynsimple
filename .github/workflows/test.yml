@@ -18,6 +18,10 @@ jobs:
           python-version: "3.11"
       - run: pip install pyflakes numpy
       - run: sudo apt-get install -y -q --no-install-recommends ffmpeg g++ >/dev/null || true
+      - name: JACK für den Klangkern-Test (Dummy-Treiber)
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends jackd2 libjack-jackd2-dev >/dev/null || true
+          pip install JACK-Client || true
       - name: Code-Prüfung
         run: bash tests/statisch.sh
       - name: Tasten-Test (3 × 3000 zufällige Eingaben)
@@ -47,6 +51,8 @@ jobs:
           python3 tests/update_weg_test.py
           python3 tests/pads_test.py
           python3 tests/kombis_test.py
+          python3 tests/klangteppich_test.py
+          python3 tests/klangkern_jack_test.py
           python3 tests/start_test.py
           bash tests/dienst_test.sh
           bash tests/wache_top_test.sh

@@ -70,6 +70,7 @@ class MehrBaustein:
                  ("speicher", "💾 Speicher", f"{_frei} · Musik, Aufnahmen, alte Versionen löschen"),
                  ("playlists", "♫ Playlist abspielen", "im DJ-Pult mit Auto-DJ · Playlists macht die Zentrale am PC"),
                  ("help", "? Hilfe", "erklärt Bildschirm und Tasten · am Computer: " + self._zentrale_adresse()),
+                 ("klang", "🌌 Klangteppich", "Hintergrundklänge zur Handpan · auch ZS3"),
                  ("newtrack", "＋ Neue Spur", "Eingang, Handpan, Gesang, Synth …"),
                  ("fxview", "Alle Effekte", "auch mit der MIXER-Taste"),
                  ("idle", "Bühnenbild", "Animation jetzt zeigen"),
@@ -271,6 +272,8 @@ class MehrBaustein:
                 elif art == "tekk":
                     from . import start_spiel
                     return start_spiel(self.zyngui, wer="tekk")
+                elif art == "klang":
+                    return self.open_klang()
                 elif art == "newtrack":
                     self.open_newtrack()
                 elif art == "idle":

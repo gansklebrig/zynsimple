@@ -135,6 +135,8 @@ class TastenlichtBaustein:
             return
         if self.mode in ("wlan", "wlanpw", "bluetooth"):          # 🎧 Bluetooth: dieselbe Listen-Beleuchtung wie WLAN
             return self._wlan_leds(ws, col)
+        if self.mode == "klang":                                   # Klangteppich: eigene Karte (klang_seite.py)
+            return self.klang_leds(ws, col)
         dim = col(28, 12, 2)
         try:
             alt = bool(self.zyngui.get_alt_mode())

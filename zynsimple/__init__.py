@@ -149,6 +149,12 @@ def setup(zyngui):
     except Exception as e:
         bridge.geraete = None
         log.warning(f"ZynSimple: MIDI-Geräte nicht verfügbar ({e})")
+    try:
+        from . import klangteppich                  # war er schon einmal in Gebrauch: Zustand und Gesten wieder aufnehmen
+        if klangteppich.schon_benutzt():
+            klangteppich.holen(bridge, settings)
+    except Exception as e:
+        log.warning(f"ZynSimple: Klangteppich: {e}")
     _buehne(zyngui, bridge, settings)
     _waechter(zyngui, settings)
     try:
@@ -706,6 +712,12 @@ def _hook_exit(zyngui, extras):
                 g.stop()
         except Exception as e:
             log.debug(f"ZynSimple: MIDI-Mithören beim Beenden: {e}")
+        try:
+            k = getattr(getattr(zyngui, "_zs_bridge", None), "klang", None)
+            if k is not None:
+                k.stoppen()                         # Klangkern sofort beenden (nicht erst nach 30 s ohne Lebenszeichen)
+        except Exception as e:
+            log.debug(f"ZynSimple: Klangteppich beim Beenden: {e}")
         code = args[0] if args else kwargs.get("code", 0)
         _notbremse(code)
         return orig(*args, **kwargs)

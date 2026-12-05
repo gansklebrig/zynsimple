@@ -1,0 +1,958 @@
+/*
+ * ZynSimple – Klangkern des Klangteppichs
+ *
+ * Ein kleines JACK-Programm: hört die Handpan (MIDI) direkt und spielt dazu bis zu vier „Plätze“ (Klänge/Vibes) mit je
+ * drei Schichten und einer Atmosphäre, gemischt nach Gewichten (Überblenden, Morph-Feld). Dazu Hall und Echo.
+ * Die Oberfläche (zynsimple/klangteppich.py) schickt nur Befehle als Text-Datagramme; der Ton entsteht allein hier.
+ *
+ * Grundsätze (Auftritt): im Ton-Faden kein Dateizugriff, kein Netz, kein Speicher anfordern, keine Sperre.
+ * Befehle kommen über einen Ring (ein Schreiber, ein Leser). Wird es zu eng, spielt der Kern mit weniger Stimmen.
+ * Kommt 30 s lang kein Lebenszeichen von der Oberfläche, blendet er aus und beendet sich.
+ *
+ * Bauen:  gcc -O2 -o klangkern klangkern.c -ljack -lm -lpthread
+ * Probe ohne JACK (Tests):  gcc -O2 -DOHNE_JACK -o klangkern-probe klangkern.c -lm
+ *                           klangkern-probe --probe befehle.txt aus.wav 12
+ *
+ * Befehle (ein Datagramm = ein Befehl):
+ *   L c s p0..p24   Schicht s (0–2) auf Platz c (0–3): 25 Werte (siehe P_… unten)
+ *   A c typ pegel farbe bewegung reaktion   Atmosphäre auf Platz c (typ 0 = aus)
+ *   W w0 w1 w2 w3 zeit                      Ziel-Gewichte der Plätze, erreicht nach „zeit“ Sekunden
+ *   F hall groesse daempfung echo echozeit echorueck breite
+ *   V lautstaerke   R grundton maske   K kanal (-1 = alle)   N note vel   O note
+ *   H (Lebenszeichen)   X (Panik)   Z 0|1 (Halten)   S 0|1 (stumm)   Q (beenden)
+ * Antwort alle 0,5 s an den Antwort-Socket:  STAT last stimmen spitzeL spitzeR noten grenze
+ */
+#define _GNU_SOURCE
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <stdint.h>
+#include <stdatomic.h>
+#ifndef OHNE_JACK
+#include <jack/jack.h>
+#include <jack/midiport.h>
+#include <pthread.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#include <signal.h>
+#include <errno.h>
+#endif
+
+#define PLAETZE 4
+#define SCHICHTEN 3
+#define NP 25
+#define MAXV 64
+#define KSLEN 4096
+#define TAB 4096
+#define TWO_PI 6.283185307179586f
+
+/* Werte einer Schicht */
+enum {
+    P_TYP, P_PEGEL, P_OKT, P_ART, P_A, P_D, P_S, P_R, P_CUT, P_RES, P_FENV, P_VERST, P_VIB, P_VIBRATE,
+    P_TA, P_TB, P_HAUCH, P_VEL, P_BREITE, P_ARTWERT, P_LFO, P_LFORATE, P_HALT, P_HALL, P_ECHO
+};
+/* Klang-Arten */
+enum { T_SAEGE, T_PULS, T_ORGEL, T_FM, T_ZUPF, T_PFEIF, T_CHOR, T_GLOCKE };
+/* Verhalten */
+enum { V_FOLGEN, V_BORDUN, V_FUNKEN, V_AKKORD, V_SCHWEBEN, V_ECHO, V_TIEF, V_HOCH };
+/* Atmosphären */
+enum { A_AUS, A_WIND, A_REGEN, A_MEER, A_KNISTERN, A_GROLLEN, A_TROPFEN };
+
+typedef struct { float p[NP]; } Schicht;
+
+typedef struct {
+    int typ; float pegel, farbe, bew, reakt;
+    /* Zustand */
+    float n1[2], n2[2], b1[2], b2[2], lfo, lfo2, schub, welle;
+    float tropf_ph, tropf_f, tropf_env;
+    uint32_t rnd;
+} Atmo;
+
+typedef struct {
+    Schicht s[SCHICHTEN];
+    Atmo a;
+    float w, wziel, wtau;
+    int bordun_v[SCHICHTEN][2];
+    float bordun_note[SCHICHTEN];
+} Platz;
+
+typedef struct {
+    int aktiv, platz, schicht, notenr, gehalten, bordun;
+    float p[NP];
+    float note, freq, amp, env, fenv, alter, t, halt_bis, rel_t;
+    int stufe;               /* 0 Anschlag, 1 Abfall, 2 Halten, 3 Ausklang */
+    long warte;              /* Samples bis zum Einsatz (Funken, Echo) */
+    float ph[5], phm, lfo, vib;
+    float ic1, ic2;          /* Filter */
+    float f1[3], f2[3];      /* Formanten */
+    int kspos; float kslen, kslp;
+    float glocke[6];
+    float panl, panr;
+    uint32_t rnd;
+} Stimme;
+
+/* ----------------------------------------------------------------------------------------------------------------- */
+static float SR = 48000.f;
+static float sinus_tab[TAB + 1];
+static Platz plaetze[PLAETZE];
+static Stimme stimmen[MAXV];
+static float ksbuf[MAXV][KSLEN];
+static int grenze = MAXV;
+static float grundton = 50.f;   /* D3 */
+static int maske = 0;
+static int kanal = -1;
+static int halten = 0;
+static float stumm_ziel = 1.f, stumm = 1.f;
+static float laut_ziel = 0.8f, laut = 0.8f;
+static double jetzt = 0.0;      /* Sekunden seit Start */
+static long noten_gesamt = 0;
+static float spitze[2];
+static float last_mittel = 0.f;
+static atomic_int sterben;      /* 1 = ausblenden und beenden */
+static float sterbe_pegel = 1.f;
+
+/* Hall (FDN, 8 Leitungen) und Echo */
+#define HL 8
+static float *hall_buf[HL]; static int hall_len[HL], hall_pos[HL]; static float hall_lp[HL], hall_g[HL];
+static float hall_mix = 0.35f, hall_groesse = 0.6f, hall_daempf = 0.4f;
+static float *vorhall; static int vorhall_len, vorhall_pos;
+static float *echo_buf[2]; static int echo_len, echo_pos; static float echo_lp[2];
+static float echo_mix = 0.f, echo_zeit = 0.45f, echo_rueck = 0.35f, breite = 1.f;
+
+/* ----------------------------------------------------------------------------------------------------------------- */
+static inline uint32_t zufall(uint32_t *s) { *s ^= *s << 13; *s ^= *s >> 17; *s ^= *s << 5; return *s; }
+static inline float zufall_f(uint32_t *s) { return (zufall(s) & 0xFFFFFF) / 16777216.f; }        /* 0..1 */
+static inline float rausch(uint32_t *s) { return zufall_f(s) * 2.f - 1.f; }
+static uint32_t global_rnd = 0x9E3779B9u;
+
+static inline float sinus(float ph) {      /* ph in Umdrehungen */
+    ph -= floorf(ph);
+    float x = ph * TAB; int i = (int)x; float f = x - i;
+    return sinus_tab[i] + (sinus_tab[i + 1] - sinus_tab[i]) * f;
+}
+static inline float blep(float t, float dt) {
+    if (t < dt) { t /= dt; return t + t - t * t - 1.f; }
+    if (t > 1.f - dt) { t = (t - 1.f) / dt; return t * t + t + t + 1.f; }
+    return 0.f;
+}
+static inline float saege(float *ph, float dt) {
+    float y = 2.f * *ph - 1.f - blep(*ph, dt);
+    *ph += dt; if (*ph >= 1.f) *ph -= 1.f;
+    return y;
+}
+static inline float mtof(float n) { return 440.f * powf(2.f, (n - 69.f) / 12.f); }
+static inline float klemme(float x, float a, float b) { return x < a ? a : (x > b ? b : x); }
+static inline float weich(float x) {       /* sanfte Begrenzung */
+    if (x > 3.f) return 1.f;
+    if (x < -3.f) return -1.f;
+    return x * (27.f + x * x) / (27.f + 9.f * x * x);
+}
+
+/* Formanten der Vokale a e i o u (Hz) */
+static const float VOKAL[5][3] = {{800, 1150, 2900}, {400, 1600, 2700}, {350, 2300, 3000}, {450, 800, 2830}, {325, 700, 2530}};
+/* Teiltöne der Glocken: Glocke, Glas, Klangschale */
+static const float GLOCKE_R[3][6] = {{1.f, 2.0f, 2.76f, 5.40f, 8.93f, 13.3f}, {1.f, 2.32f, 4.25f, 6.63f, 9.38f, 12.6f},
+                                     {1.f, 1.006f, 2.71f, 2.725f, 5.15f, 8.5f}};
+
+/* ----------------------------------------------------------------------------------------------------------------- */
+static void hall_bauen(void) {
+    static const int basis[HL] = {1557, 1617, 1491, 1422, 1277, 1356, 1188, 1116};
+    for (int i = 0; i < HL; i++) {
+        int n = (int)(basis[i] * SR / 44100.f * 1.6f) + 8;
+        hall_buf[i] = calloc((size_t)n, sizeof(float));
+        hall_len[i] = n; hall_pos[i] = 0; hall_lp[i] = 0.f;
+    }
+    vorhall_len = (int)(0.03f * SR) + 1; vorhall = calloc((size_t)vorhall_len, sizeof(float)); vorhall_pos = 0;
+    echo_len = (int)(2.1f * SR); echo_pos = 0;
+    echo_buf[0] = calloc((size_t)echo_len, sizeof(float)); echo_buf[1] = calloc((size_t)echo_len, sizeof(float));
+}
+static int hall_aktiv_len[HL];
+static void hall_stellen(void) {
+    static const int basis[HL] = {1557, 1617, 1491, 1422, 1277, 1356, 1188, 1116};
+    float f = 0.5f + 1.1f * klemme(hall_groesse, 0.f, 1.f);
+    float t60 = 1.2f + 9.f * hall_groesse * hall_groesse;
+    for (int i = 0; i < HL; i++) {
+        int n = (int)(basis[i] * SR / 44100.f * f);
+        if (n > hall_len[i] - 2) n = hall_len[i] - 2;
+        if (n < 16) n = 16;
+        hall_aktiv_len[i] = n;
+        hall_g[i] = powf(10.f, -3.f * n / (t60 * SR));
+    }
+}
+
+static void stimme_aus(Stimme *v) { v->aktiv = 0; }
+
+static int stimme_frei(void) {
+    int aktive = 0, beste = -1; float bwert = -1.f;
+    for (int i = 0; i < MAXV; i++) {
+        if (!stimmen[i].aktiv) { if (aktive < grenze) return i; continue; }
+        aktive++;
+    }
+    /* stehlen: am liebsten eine ausklingende, leise, alte Stimme – nie den Bordun */
+    for (int i = 0; i < MAXV; i++) {
+        Stimme *v = &stimmen[i];
+        if (!v->aktiv || v->bordun) continue;
+        float w = v->alter + (v->stufe == 3 ? 100.f : 0.f) + (1.f - v->env) * 10.f;
+        if (w > bwert) { bwert = w; beste = i; }
+    }
+    if (beste < 0) {
+        for (int i = 0; i < MAXV; i++) if (!stimmen[i].aktiv) return i;
+    }
+    return beste;
+}
+
+static int stimme_start(int platz, int schicht, float note, float vel, int notenr, long warte, int bordun) {
+    Schicht *s = &plaetze[platz].s[schicht];
+    int i = stimme_frei();
+    if (i < 0) return -1;
+    Stimme *v = &stimmen[i];
+    memset(v, 0, sizeof(*v));
+    memcpy(v->p, s->p, sizeof(v->p));
+    v->aktiv = 1; v->platz = platz; v->schicht = schicht; v->notenr = notenr; v->gehalten = notenr >= 0 || bordun;
+    v->bordun = bordun;
+    v->note = note; v->freq = mtof(note);
+    float sens = klemme(v->p[P_VEL], 0.f, 1.f);
+    v->amp = v->p[P_PEGEL] * (1.f - sens + sens * klemme(vel / 127.f, 0.f, 1.f));
+    v->warte = warte;
+    v->halt_bis = (float)(jetzt + (warte / SR)) + fmaxf(0.05f, v->p[P_HALT]);
+    if (bordun) v->halt_bis = 1e9f;
+    v->rnd = zufall(&global_rnd) | 1u;
+    for (int k = 0; k < 5; k++) v->ph[k] = zufall_f(&v->rnd);
+    v->vib = zufall_f(&v->rnd); v->lfo = zufall_f(&v->rnd);
+    float br = klemme(v->p[P_BREITE], 0.f, 1.f);
+    float pan = 0.5f + (zufall_f(&v->rnd) - 0.5f) * br;
+    v->panl = cosf(pan * 1.5707963f) * 1.41421f; v->panr = sinf(pan * 1.5707963f) * 1.41421f;
+    if ((int)v->p[P_TYP] == T_ZUPF) {
+        float len = SR / v->freq;
+        if (len > KSLEN - 4) len = KSLEN - 4;
+        if (len < 4) len = 4;
+        v->kslen = len; v->kspos = 0;
+        float hell = klemme(v->p[P_TB], 0.f, 1.f), lp = 0.f;
+        for (int k = 0; k < KSLEN; k++) {
+            float r = rausch(&v->rnd);
+            lp += (r - lp) * (0.15f + 0.85f * hell);
+            ksbuf[i][k] = lp;
+        }
+    }
+    if ((int)v->p[P_TYP] == T_GLOCKE) for (int k = 0; k < 6; k++) v->glocke[k] = 1.f / (1.f + k * 0.9f);
+    noten_gesamt++;
+    return i;
+}
+
+/* Tonleiter: nächster Ton der Maske über n (Halbtöne Abstand), sonst Vorgabe */
+static int leiter_schritt(int n, int von, int bis, int vorgabe) {
+    if (!maske) return vorgabe;
+    int g = ((int)grundton) % 12;
+    for (int d = von; d <= bis; d++) {
+        int st = ((n + d - g) % 12 + 12) % 12;
+        if (maske & (1 << st)) return d;
+    }
+    return vorgabe;
+}
+
+static void note_an(int n, int vel) {
+    for (int c = 0; c < PLAETZE; c++) {
+        Platz *pl = &plaetze[c];
+        if (pl->wziel < 0.01f && pl->w < 0.05f) continue;
+        /* Atmosphäre reagiert auf kräftige Schläge */
+        if (pl->a.typ && vel > 20) pl->a.schub = fminf(1.5f, pl->a.schub + pl->a.reakt * (vel / 127.f));
+        for (int s = 0; s < SCHICHTEN; s++) {
+            float *p = pl->s[s].p;
+            if (p[P_PEGEL] <= 0.001f) continue;
+            float okt = 12.f * roundf(p[P_OKT]);
+            int art = (int)p[P_ART];
+            float nn = n + okt;
+            switch (art) {
+            case V_FOLGEN: stimme_start(c, s, nn, vel, n, 0, 0); break;
+            case V_SCHWEBEN: stimme_start(c, s, nn, vel, -1, 0, 0); break;
+            case V_TIEF: if (n <= p[P_ARTWERT]) stimme_start(c, s, nn, vel, n, 0, 0); break;
+            case V_HOCH: if (n >= p[P_ARTWERT]) stimme_start(c, s, nn, vel, n, 0, 0); break;
+            case V_FUNKEN:
+                if (zufall_f(&global_rnd) < klemme(p[P_ARTWERT], 0.f, 1.f)) {
+                    float extra = zufall_f(&global_rnd) < 0.45f ? 12.f : 0.f;
+                    long w = (long)(zufall_f(&global_rnd) * 0.35f * SR);
+                    stimme_start(c, s, nn + extra, vel, -1, w, 0);
+                }
+                break;
+            case V_AKKORD: {
+                stimme_start(c, s, nn, vel, n, 0, 0);
+                int q = leiter_schritt(n, 6, 8, 7);
+                stimme_start(c, s, nn + q, vel * 0.8f, n, 0, 0);
+                if (p[P_ARTWERT] >= 0.5f) {
+                    int t = leiter_schritt(n, 3, 4, 4);
+                    stimme_start(c, s, nn + t, vel * 0.7f, n, 0, 0);
+                }
+                break;
+            }
+            case V_ECHO: {
+                float z = fmaxf(0.1f, p[P_ARTWERT]);
+                stimme_start(c, s, nn, vel, -1, 0, 0);
+                stimme_start(c, s, nn, vel * 0.6f, -1, (long)(z * SR), 0);
+                stimme_start(c, s, nn + 12.f, vel * 0.35f, -1, (long)(2.f * z * SR), 0);
+                break;
+            }
+            case V_BORDUN: {
+                float soll = grundton + okt;
+                while (soll > n + okt + 12.f) soll -= 12.f;
+                int v0 = pl->bordun_v[s][0];
+                int laeuft = v0 >= 0 && stimmen[v0].aktiv && stimmen[v0].bordun && stimmen[v0].platz == c
+                             && stimmen[v0].schicht == s && stimmen[v0].stufe != 3;
+                if (!(laeuft && fabsf(pl->bordun_note[s] - soll) < 0.1f)) {
+                    for (int k = 0; k < 2; k++) {
+                        int vi = pl->bordun_v[s][k];
+                        if (vi >= 0 && stimmen[vi].aktiv && stimmen[vi].bordun && stimmen[vi].platz == c) stimmen[vi].gehalten = 0;
+                        pl->bordun_v[s][k] = -1;
+                    }
+                    pl->bordun_v[s][0] = stimme_start(c, s, soll, 100.f, -2, 0, 1);
+                    if (p[P_ARTWERT] >= 0.5f) pl->bordun_v[s][1] = stimme_start(c, s, soll + 7.f, 90.f, -2, 0, 1);
+                    pl->bordun_note[s] = soll;
+                }
+                /* Bordun lebt, solange gespielt wird: Ausklang erst nach „Haltezeit“ ohne Ton */
+                for (int k = 0; k < 2; k++) {
+                    int vi = pl->bordun_v[s][k];
+                    if (vi >= 0 && stimmen[vi].aktiv) stimmen[vi].rel_t = (float)jetzt + fmaxf(2.f, p[P_HALT]);
+                }
+                break;
+            }
+            default: stimme_start(c, s, nn, vel, n, 0, 0);
+            }
+        }
+    }
+}
+
+static void note_aus(int n) {
+    for (int i = 0; i < MAXV; i++) {
+        Stimme *v = &stimmen[i];
+        if (v->aktiv && v->notenr == n && !v->bordun) v->gehalten = 0;
+    }
+}
+
+static void panik(void) {
+    for (int i = 0; i < MAXV; i++) if (stimmen[i].aktiv) { stimmen[i].gehalten = 0; stimmen[i].halt_bis = 0; stimmen[i].bordun = 0; stimmen[i].p[P_R] = fminf(stimmen[i].p[P_R], 0.3f); }
+    halten = 0;
+    for (int c = 0; c < PLAETZE; c++) plaetze[c].a.schub = 0;
+}
+
+/* ----------------------------------------------------------------------------------------------------------------- */
+/* Eine Stimme für n Samples rechnen, in die Busse mischen */
+static void stimme_rechnen(int vi, int n, float *dl, float *dr, float *hl, float *hr, float *el, float *er) {
+    Stimme *v = &stimmen[vi];
+    float *p = v->p;
+    Platz *pl = &plaetze[v->platz];
+    int typ = (int)p[P_TYP];
+    float a = fmaxf(0.002f, p[P_A]), d = fmaxf(0.01f, p[P_D]), sus = klemme(p[P_S], 0.f, 1.f), r = fmaxf(0.01f, p[P_R]);
+    float dt1 = 1.f / SR;
+    float vib_tiefe = p[P_VIB] / 1200.f, vib_rate = p[P_VIBRATE];
+    float lfo_tiefe = p[P_LFO], lfo_rate = p[P_LFORATE];
+    float send_h = p[P_HALL], send_e = p[P_ECHO];
+    float res = klemme(p[P_RES], 0.f, 0.97f);
+    float k_res = 2.f - 2.f * res;
+    float hauch = p[P_HAUCH];
+    float d_coef = expf(-1.f / (d * SR)), r_coef = expf(-1.f / (r * SR));
+    int bloecke = (n + 31) / 32;
+    int idx = 0;
+    for (int b = 0; b < bloecke && v->aktiv; b++) {
+        int m = n - idx < 32 ? n - idx : 32;
+        /* Gewicht des Platzes (Morph, Überblenden) und Stummschalten */
+        float g = pl->w;
+        /* Tonhöhe mit Vibrato (sanft einsetzend) */
+        float vein = klemme(v->t / 1.2f, 0.f, 1.f);
+        float vibf = powf(2.f, vib_tiefe * vein * sinus(v->vib));
+        v->vib += vib_rate * m * dt1;
+        float f = v->freq * vibf;
+        /* Filter: Grenze mit Hüllkurve, LFO, Anschlag */
+        float lfo = sinus(v->lfo); v->lfo += lfo_rate * m * dt1;
+        float cut = p[P_CUT] * powf(2.f, p[P_FENV] * v->env + lfo_tiefe * lfo);
+        cut = klemme(cut, 30.f, SR * 0.45f);
+        float gk = tanf(3.14159265f * cut / SR);
+        float a1 = 1.f / (1.f + gk * (gk + k_res)), a2 = gk * a1, a3 = gk * a2;
+        float dph = f / SR;
+        for (int j = 0; j < m; j++, idx++) {
+            if (v->warte > 0) { v->warte--; continue; }
+            /* Hüllkurve */
+            switch (v->stufe) {
+            case 0: v->env += dt1 / a; if (v->env >= 1.f) { v->env = 1.f; v->stufe = 1; } break;
+            case 1: v->env = sus + (v->env - sus) * d_coef; if (v->env - sus < 0.001f) v->stufe = 2; break;
+            case 2: break;
+            default: v->env *= r_coef; break;
+            }
+            v->t += dt1;
+            float x = 0.f;
+            switch (typ) {
+            case T_SAEGE: {
+                int nz = (int)klemme(roundf(p[P_TB]), 1.f, 5.f);
+                float sp = p[P_VERST] / 1200.f;
+                for (int k = 0; k < nz; k++) {
+                    float off = nz > 1 ? ((float)k / (nz - 1) - 0.5f) * 2.f * sp : 0.f;
+                    float dk = dph * (1.f + off * 0.693f);
+                    x += saege(&v->ph[k], dk);
+                }
+                x *= 0.7f / sqrtf((float)nz);
+                break;
+            }
+            case T_PULS: {
+                float pw = klemme(p[P_TA], 0.05f, 0.5f);
+                float p2 = v->ph[0] + pw; if (p2 >= 1.f) p2 -= 1.f;
+                float s1 = 2.f * v->ph[0] - 1.f - blep(v->ph[0], dph);
+                float s2 = 2.f * p2 - 1.f - blep(p2, dph);
+                x = 0.5f * (s1 - s2);
+                v->ph[0] += dph; if (v->ph[0] >= 1.f) v->ph[0] -= 1.f;
+                break;
+            }
+            case T_ORGEL: {
+                float hell = klemme(p[P_TA], 0.f, 0.95f), amp = 1.f, sum = 0.f;
+                int ungerade = p[P_TB] >= 0.5f;
+                for (int k = 1; k <= 8; k++) {
+                    if (ungerade && !(k & 1)) continue;
+                    if (f * k > SR * 0.45f) break;
+                    x += amp * sinus(v->ph[0] * k); sum += amp; amp *= hell;
+                }
+                v->ph[0] += dph; if (v->ph[0] >= 1.f) v->ph[0] -= 1.f;
+                x /= fmaxf(1.f, sum * 0.7f);
+                break;
+            }
+            case T_FM: {
+                float idx_fm = p[P_TB] * (0.25f + 0.75f * v->fenv);
+                v->fenv = v->stufe == 0 ? 1.f : v->fenv * d_coef;
+                if (v->stufe == 0) v->fenv = 1.f;
+                float mod = sinus(v->phm) * idx_fm;
+                x = sinus(v->ph[0] + mod);
+                v->ph[0] += dph; if (v->ph[0] >= 1.f) v->ph[0] -= 1.f;
+                v->phm += dph * p[P_TA]; if (v->phm >= 1.f) v->phm -= floorf(v->phm);
+                break;
+            }
+            case T_ZUPF: {
+                float len = v->kslen;
+                float pos = (float)v->kspos;
+                float lese = pos - len; while (lese < 0) lese += KSLEN;
+                int i0 = (int)lese; float fr = lese - i0;
+                float y = ksbuf[vi][i0 % KSLEN] * (1.f - fr) + ksbuf[vi][(i0 + 1) % KSLEN] * fr;
+                float verlust = klemme(p[P_TA], 0.9f, 0.99995f);
+                v->kslp += (y - v->kslp) * (0.3f + 0.7f * klemme(p[P_TB], 0.f, 1.f));
+                float neu = v->kslp * verlust;
+                if (hauch > 0.f) neu += hauch * 0.02f * (tanhf(4.f * neu) - neu);     /* Jawari-Schnarren */
+                ksbuf[vi][v->kspos] = neu;
+                v->kspos = (v->kspos + 1) % KSLEN;
+                x = y * 3.f;
+                break;
+            }
+            case T_PFEIF: {
+                float rr = rausch(&v->rnd);
+                float q = 0.004f + 0.05f * (1.f - klemme(p[P_TA], 0.f, 1.f));
+                float gq = tanf(3.14159265f * klemme(f, 20.f, SR * 0.45f) / SR);
+                float b1 = 1.f / (1.f + gq * (gq + q)), b2 = gq * b1, b3 = gq * b2;
+                float v3 = rr - v->f2[0];
+                float v1 = b1 * v->f1[0] + b2 * v3;
+                float v2 = v->f2[0] + b2 * v->f1[0] + b3 * v3;
+                v->f1[0] = 2.f * v1 - v->f1[0]; v->f2[0] = 2.f * v2 - v->f2[0];
+                x = v1 * (2.f + 30.f * (1.f - q * 18.f)) * 0.03f + sinus(v->ph[0]) * 0.12f * p[P_TB];
+                v->ph[0] += dph; if (v->ph[0] >= 1.f) v->ph[0] -= 1.f;
+                break;
+            }
+            case T_CHOR: {
+                float sp = p[P_VERST] / 1200.f, roh = 0.f;
+                for (int k = 0; k < 3; k++) {
+                    float dk = dph * (1.f + (k - 1) * sp * 0.693f);
+                    roh += saege(&v->ph[k], dk);
+                }
+                roh *= 0.4f;
+                float vk = klemme(p[P_TA], 0.f, 4.f);
+                int v0 = (int)vk; int v1i = v0 < 4 ? v0 + 1 : 4; float vf = vk - v0;
+                for (int k = 0; k < 3; k++) {
+                    float fo = VOKAL[v0][k] * (1.f - vf) + VOKAL[v1i][k] * vf;
+                    float gq = tanf(3.14159265f * klemme(fo, 50.f, SR * 0.45f) / SR);
+                    float q = 0.12f;
+                    float b1 = 1.f / (1.f + gq * (gq + q)), b2 = gq * b1, b3 = gq * b2;
+                    float v3 = roh - v->f2[k];
+                    float y1 = b1 * v->f1[k] + b2 * v3;
+                    float y2 = v->f2[k] + b2 * v->f1[k] + b3 * v3;
+                    v->f1[k] = 2.f * y1 - v->f1[k]; v->f2[k] = 2.f * y2 - v->f2[k];
+                    x += y1 * (k == 0 ? 0.9f : k == 1 ? 0.6f : 0.35f);
+                }
+                x *= 0.9f;
+                break;
+            }
+            case T_GLOCKE: {
+                int satz = (int)klemme(roundf(p[P_TA]), 0.f, 2.f);
+                float dauer = fmaxf(0.2f, p[P_D]);
+                for (int k = 0; k < 6; k++) {
+                    float fk = f * GLOCKE_R[satz][k];
+                    if (fk > SR * 0.45f) continue;
+                    x += v->glocke[k] * sinus(v->ph[k < 5 ? k : 4] * GLOCKE_R[satz][k] / GLOCKE_R[satz][k < 5 ? k : 4]);
+                    v->glocke[k] *= expf(-(1.f + k * 0.8f * klemme(p[P_TB], 0.f, 2.f)) / (dauer * SR));
+                }
+                for (int k = 0; k < 5; k++) { v->ph[k] += dph * GLOCKE_R[satz][k]; if (v->ph[k] >= 1.f) v->ph[k] -= floorf(v->ph[k]); }
+                x *= 0.45f;
+                break;
+            }
+            default: break;
+            }
+            if (hauch > 0.f && typ != T_ZUPF) x += rausch(&v->rnd) * hauch * 0.3f * (0.4f + 0.6f * v->env);
+            /* Tiefpass (TPT-SVF) */
+            if (p[P_CUT] < 17000.f) {
+                float v3 = x - v->ic2;
+                float y1 = a1 * v->ic1 + a2 * v3;
+                float y2 = v->ic2 + a2 * v->ic1 + a3 * v3;
+                v->ic1 = 2.f * y1 - v->ic1; v->ic2 = 2.f * y2 - v->ic2;
+                x = y2;
+            }
+            float y = x * v->env * v->amp * g * 0.22f;
+            float l = y * v->panl, rr2 = y * v->panr;
+            dl[idx] += l; dr[idx] += rr2;
+            hl[idx] += l * send_h; hr[idx] += rr2 * send_h;
+            el[idx] += l * send_e; er[idx] += rr2 * send_e;
+        }
+        /* Ausklang auslösen */
+        if (v->stufe != 3) {
+            int los = 0;
+            if (v->bordun) los = (v->rel_t > 0.f && jetzt > v->rel_t && !halten) || !v->gehalten;
+            else if (!halten && !v->gehalten && jetzt >= v->halt_bis) los = 1;
+            if (los) v->stufe = 3;
+        }
+        if (v->stufe == 3 && v->env < 0.0004f) stimme_aus(v);
+        if (typ == T_GLOCKE && v->t > 0.5f && v->glocke[0] < 0.0005f) stimme_aus(v);
+        if (typ == T_ZUPF && v->t > 0.5f && v->stufe >= 1 && v->env < 0.0004f) stimme_aus(v);
+        if (!isfinite(v->ic1) || !isfinite(v->ic2) || !isfinite(v->env)) stimme_aus(v);
+    }
+    v->alter += n / SR;
+}
+
+/* Atmosphäre eines Platzes */
+static void atmo_rechnen(Atmo *at, float g, int n, float *dl, float *dr, float *hl, float *hr) {
+    if (!at->typ || g < 0.0005f || at->pegel <= 0.f) return;
+    if (!at->rnd) at->rnd = 0x1234567u;
+    float bew = klemme(at->bew, 0.f, 1.f), farbe = klemme(at->farbe, 0.f, 1.f);
+    float pegel = at->pegel * g;
+    for (int j = 0; j < n; j++) {
+        float l = 0.f, r = 0.f;
+        float nl = rausch(&at->rnd), nr = rausch(&at->rnd);
+        at->schub *= 0.99998f;
+        switch (at->typ) {
+        case A_WIND: {
+            at->lfo += (0.02f + 0.15f * bew) / SR; if (at->lfo > 1.f) at->lfo -= 1.f;
+            at->lfo2 += (0.031f + 0.11f * bew) / SR; if (at->lfo2 > 1.f) at->lfo2 -= 1.f;
+            float m = 0.5f + 0.5f * sinus(at->lfo) * sinus(at->lfo2 + 0.3f);
+            float fz = (200.f + 1600.f * farbe) * (0.5f + m);
+            float gq = tanf(3.14159265f * fz / SR), q = 0.25f;
+            for (int k = 0; k < 2; k++) {
+                float in = k ? nr : nl;
+                float b1 = 1.f / (1.f + gq * (gq + q)), b2 = gq * b1, b3 = gq * b2;
+                float v3 = in - at->n2[k];
+                float y1 = b1 * at->n1[k] + b2 * v3, y2 = at->n2[k] + b2 * at->n1[k] + b3 * v3;
+                at->n1[k] = 2.f * y1 - at->n1[k]; at->n2[k] = 2.f * y2 - at->n2[k];
+                if (k) r = y1; else l = y1;
+            }
+            float amp = (0.25f + 0.75f * m) * (1.f + at->schub);
+            l *= amp * 0.9f; r *= amp * 0.9f;
+            break;
+        }
+        case A_REGEN: {
+            float hp = 0.02f + 0.1f * farbe;
+            at->n1[0] += (nl - at->n1[0]) * hp; at->n1[1] += (nr - at->n1[1]) * hp;
+            l = (nl - at->n1[0]) * 0.18f; r = (nr - at->n1[1]) * 0.18f;
+            if (zufall_f(&at->rnd) < (0.0006f + 0.003f * bew) * (1.f + at->schub)) at->b1[0] = 0.6f * zufall_f(&at->rnd);
+            if (zufall_f(&at->rnd) < (0.0006f + 0.003f * bew) * (1.f + at->schub)) at->b1[1] = 0.6f * zufall_f(&at->rnd);
+            l += at->b1[0] * nl; r += at->b1[1] * nr;
+            at->b1[0] *= 0.993f; at->b1[1] *= 0.993f;
+            break;
+        }
+        case A_MEER: {
+            at->welle += (0.06f + 0.08f * bew) / SR; if (at->welle > 1.f) at->welle -= 1.f;
+            float w = 0.5f - 0.5f * sinus(at->welle + 0.25f);
+            w = w * w * (1.f + 0.6f * at->schub);
+            float lp = 0.01f + 0.05f * farbe * (0.3f + w);
+            at->n1[0] += (nl - at->n1[0]) * lp; at->n1[1] += (nr - at->n1[1]) * lp;
+            l = at->n1[0] * w * 3.f; r = at->n1[1] * (0.3f + 0.7f * w) * 3.f;
+            break;
+        }
+        case A_KNISTERN: {
+            at->n1[0] += (nl - at->n1[0]) * 0.02f;
+            l = r = at->n1[0] * 0.15f;
+            if (zufall_f(&at->rnd) < (0.0002f + 0.0012f * bew) * (1.f + at->schub)) {
+                at->b1[0] = (0.3f + 0.7f * zufall_f(&at->rnd)); at->b2[0] = zufall_f(&at->rnd);
+            }
+            float k = at->b1[0] * nl; at->b1[0] *= 0.9f + 0.08f * farbe;
+            l += k * (1.f - at->b2[0]); r += k * at->b2[0];
+            break;
+        }
+        case A_GROLLEN: {
+            float lp = 0.0015f + 0.004f * farbe;
+            at->n1[0] += (nl - at->n1[0]) * lp; at->n2[0] += (at->n1[0] - at->n2[0]) * lp;
+            at->n1[1] += (nr - at->n1[1]) * lp; at->n2[1] += (at->n1[1] - at->n2[1]) * lp;
+            at->lfo += (0.03f + 0.07f * bew) / SR; if (at->lfo > 1.f) at->lfo -= 1.f;
+            float sw = 0.35f + 0.65f * (0.5f + 0.5f * sinus(at->lfo));
+            sw = sw * (0.4f + at->schub);
+            l = at->n2[0] * 14.f * sw; r = at->n2[1] * 14.f * sw;
+            break;
+        }
+        case A_TROPFEN: {
+            if (at->tropf_env < 0.001f && zufall_f(&at->rnd) < (0.00005f + 0.0003f * bew) * (1.f + at->schub)) {
+                int st[7] = {0, 2, 3, 5, 7, 8, 10}, z = st[zufall(&at->rnd) % 7];
+                if (maske) { for (int t = 0; t < 12; t++) { int q = (z + t) % 12; if (maske & (1 << q)) { z = q; break; } } }
+                at->tropf_f = mtof(grundton + 24.f + 12.f * (zufall_f(&at->rnd) < 0.4f) + z);
+                at->tropf_env = 1.f; at->b2[0] = zufall_f(&at->rnd);
+            }
+            float s = sinus(at->tropf_ph) * at->tropf_env;
+            at->tropf_ph += at->tropf_f * (1.f + 0.3f * at->tropf_env) / SR; if (at->tropf_ph > 1.f) at->tropf_ph -= 1.f;
+            at->tropf_env *= 0.99965f - 0.0003f * farbe;
+            l = s * (1.f - at->b2[0]) * 0.5f; r = s * at->b2[0] * 0.5f;
+            break;
+        }
+        default: break;
+        }
+        dl[j] += l * pegel; dr[j] += r * pegel;
+        hl[j] += l * pegel * 0.5f; hr[j] += r * pegel * 0.5f;
+    }
+}
+
+/* Hall und Echo auf die Sende-Busse, Ergebnis in die trockenen Busse */
+static void effekte(int n, float *dl, float *dr, float *hl, float *hr, float *el, float *er) {
+    int el_len = (int)klemme(echo_zeit * SR, 64.f, echo_len - 2);
+    for (int j = 0; j < n; j++) {
+        /* Echo (Ping-Pong) – sein Ausgang geht auch in den Hall */
+        int rp = echo_pos - el_len; if (rp < 0) rp += echo_len;
+        float yl = echo_buf[0][rp], yr = echo_buf[1][rp];
+        echo_lp[0] += (yl - echo_lp[0]) * 0.35f; echo_lp[1] += (yr - echo_lp[1]) * 0.35f;
+        echo_buf[0][echo_pos] = el[j] + echo_lp[1] * echo_rueck;
+        echo_buf[1][echo_pos] = er[j] + echo_lp[0] * echo_rueck;
+        echo_pos = (echo_pos + 1) % echo_len;
+        float eol = yl * echo_mix, eor = yr * echo_mix;
+        /* Hall (FDN) */
+        float ein = (hl[j] + hr[j] + 0.3f * (eol + eor)) * 0.35f;
+        float vh = vorhall[vorhall_pos]; vorhall[vorhall_pos] = ein; vorhall_pos = (vorhall_pos + 1) % vorhall_len;
+        float o[HL];
+        for (int i = 0; i < HL; i++) {
+            int rp2 = hall_pos[i] - hall_aktiv_len[i]; if (rp2 < 0) rp2 += hall_len[i];
+            float y = hall_buf[i][rp2];
+            hall_lp[i] += (y - hall_lp[i]) * (1.f - 0.85f * hall_daempf);
+            o[i] = hall_lp[i] * hall_g[i];
+        }
+        /* Hadamard 8 */
+        float h[HL];
+        for (int i = 0; i < HL; i++) h[i] = o[i];
+        for (int s = 1; s < HL; s <<= 1)
+            for (int i = 0; i < HL; i += 2 * s)
+                for (int k = i; k < i + s; k++) { float a = h[k], b = h[k + s]; h[k] = a + b; h[k + s] = a - b; }
+        for (int i = 0; i < HL; i++) {
+            float zu = h[i] * 0.35355339f + vh * ((i & 1) ? -1.f : 1.f);
+            if (!isfinite(zu)) zu = 0.f;
+            hall_buf[i][hall_pos[i]] = zu;
+            hall_pos[i] = (hall_pos[i] + 1) % hall_len[i];
+        }
+        float wl = (o[0] + o[2] + o[4] + o[6]) * 0.5f, wr = (o[1] + o[3] + o[5] + o[7]) * 0.5f;
+        float mitte = 0.5f * (wl + wr), seite = 0.5f * (wl - wr) * breite;
+        dl[j] += (mitte + seite) * hall_mix + eol;
+        dr[j] += (mitte - seite) * hall_mix + eor;
+    }
+}
+
+/* ----------------------------------------------------------------------------------------------------------------- */
+/* Befehle */
+static void befehl(const char *z) {
+    char c0 = z[0];
+    const char *q = z + 1;
+    char *e;
+    float w[NP + 2];
+    int nw = 0;
+    while (nw < NP + 2) {
+        float x = strtof(q, &e);
+        if (e == q) break;
+        if (!isfinite(x)) x = 0.f;
+        w[nw++] = x; q = e;
+    }
+    switch (c0) {
+    case 'L': {
+        if (nw < 2 + NP) return;
+        int c = (int)w[0], s = (int)w[1];
+        if (c < 0 || c >= PLAETZE || s < 0 || s >= SCHICHTEN) return;
+        /* Bordun der Schicht auslaufen lassen, wenn sie sich ändert */
+        for (int k = 0; k < 2; k++) {
+            int vi = plaetze[c].bordun_v[s][k];
+            if (vi >= 0 && stimmen[vi].aktiv && stimmen[vi].bordun && stimmen[vi].platz == c) { stimmen[vi].gehalten = 0; }
+            plaetze[c].bordun_v[s][k] = -1;
+        }
+        memcpy(plaetze[c].s[s].p, w + 2, sizeof(float) * NP);
+        break;
+    }
+    case 'A': {
+        if (nw < 6) return;
+        int c = (int)w[0];
+        if (c < 0 || c >= PLAETZE) return;
+        Atmo *a = &plaetze[c].a;
+        a->typ = (int)w[1]; a->pegel = klemme(w[2], 0.f, 1.5f); a->farbe = w[3]; a->bew = w[4]; a->reakt = w[5];
+        break;
+    }
+    case 'W': {
+        if (nw < 5) return;
+        float tau = fmaxf(0.02f, w[4]);
+        for (int c = 0; c < PLAETZE; c++) { plaetze[c].wziel = klemme(w[c], 0.f, 1.f); plaetze[c].wtau = tau; }
+        break;
+    }
+    case 'F':
+        if (nw < 7) return;
+        hall_mix = klemme(w[0], 0.f, 1.5f); hall_groesse = klemme(w[1], 0.f, 1.f); hall_daempf = klemme(w[2], 0.f, 1.f);
+        echo_mix = klemme(w[3], 0.f, 1.f); echo_zeit = klemme(w[4], 0.05f, 2.f); echo_rueck = klemme(w[5], 0.f, 0.9f);
+        breite = klemme(w[6], 0.f, 1.5f);
+        hall_stellen();
+        break;
+    case 'V': if (nw >= 1) laut_ziel = klemme(w[0], 0.f, 1.5f); break;
+    case 'R': if (nw >= 2) { grundton = klemme(w[0], 24.f, 84.f); maske = (int)w[1] & 0xFFF; } break;
+    case 'K': if (nw >= 1) kanal = (int)w[0]; break;
+    case 'N': if (nw >= 2) note_an((int)w[0], (int)w[1]); break;
+    case 'O': if (nw >= 1) note_aus((int)w[0]); break;
+    case 'X': panik(); break;
+    case 'Z':
+        if (nw >= 1) {
+            int alt = halten; halten = w[0] > 0.5f;
+            if (alt && !halten) for (int i = 0; i < MAXV; i++) if (stimmen[i].aktiv && !stimmen[i].bordun) stimmen[i].halt_bis = (float)jetzt;
+        }
+        break;
+    case 'S': if (nw >= 1) stumm_ziel = w[0] > 0.5f ? 0.f : 1.f; break;
+    default: break;
+    }
+}
+
+#define ZEILE 512
+#ifndef OHNE_JACK
+/* Ring für Befehle (ein Schreiber: Socket-Faden · ein Leser: Ton-Faden) */
+#define RING 256
+static char ring[RING][ZEILE];
+static atomic_uint ring_kopf, ring_schwanz;
+static int ring_rein(const char *z, size_t n) {
+    unsigned k = atomic_load_explicit(&ring_kopf, memory_order_relaxed);
+    unsigned s = atomic_load_explicit(&ring_schwanz, memory_order_acquire);
+    if (k - s >= RING) return 0;
+    if (n >= ZEILE) n = ZEILE - 1;
+    memcpy(ring[k % RING], z, n); ring[k % RING][n] = 0;
+    atomic_store_explicit(&ring_kopf, k + 1, memory_order_release);
+    return 1;
+}
+static void ring_abarbeiten(int max) {
+    for (int i = 0; i < max; i++) {
+        unsigned s = atomic_load_explicit(&ring_schwanz, memory_order_relaxed);
+        unsigned k = atomic_load_explicit(&ring_kopf, memory_order_acquire);
+        if (s == k) return;
+        befehl(ring[s % RING]);
+        atomic_store_explicit(&ring_schwanz, s + 1, memory_order_release);
+    }
+}
+#endif
+
+/* ----------------------------------------------------------------------------------------------------------------- */
+/* Ein Block Ton */
+#define BLOCK_MAX 8192
+static float bus[6][BLOCK_MAX];
+
+static void block(int n, float *outl, float *outr, double *dauer) {
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    for (int k = 0; k < 6; k++) memset(bus[k], 0, sizeof(float) * (size_t)n);
+    /* Gewichte nachführen */
+    for (int c = 0; c < PLAETZE; c++) {
+        Platz *pl = &plaetze[c];
+        float k = 1.f - expf(-(float)n / (fmaxf(0.02f, pl->wtau) * SR * 0.35f));
+        pl->w += (pl->wziel - pl->w) * k;
+        if (fabsf(pl->w - pl->wziel) < 0.0005f) pl->w = pl->wziel;
+    }
+    for (int i = 0; i < MAXV; i++)
+        if (stimmen[i].aktiv) stimme_rechnen(i, n, bus[0], bus[1], bus[2], bus[3], bus[4], bus[5]);
+    for (int c = 0; c < PLAETZE; c++) atmo_rechnen(&plaetze[c].a, plaetze[c].w, n, bus[0], bus[1], bus[2], bus[3]);
+    effekte(n, bus[0], bus[1], bus[2], bus[3], bus[4], bus[5]);
+    float sl = 0.f, sr = 0.f;
+    for (int j = 0; j < n; j++) {
+        laut += (laut_ziel - laut) * 0.0005f;
+        stumm += (stumm_ziel - stumm) * 0.0004f;
+        if (atomic_load_explicit(&sterben, memory_order_relaxed)) sterbe_pegel *= 0.99985f;
+        float g = laut * stumm * sterbe_pegel;
+        float l = weich(bus[0][j] * g), r = weich(bus[1][j] * g);
+        if (!isfinite(l)) l = 0.f;
+        if (!isfinite(r)) r = 0.f;
+        outl[j] = l; outr[j] = r;
+        if (fabsf(l) > sl) sl = fabsf(l);
+        if (fabsf(r) > sr) sr = fabsf(r);
+    }
+    if (sl > spitze[0]) spitze[0] = sl;
+    if (sr > spitze[1]) spitze[1] = sr;
+    jetzt += n / SR;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    double d = (t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) * 1e-9;
+    if (dauer) *dauer = d;
+    /* Leistung: wird es eng, weniger Stimmen (nie unter 12) – wird es wieder locker, langsam mehr */
+    float anteil = (float)(d / (n / SR));
+    last_mittel += (anteil - last_mittel) * 0.05f;
+    if (last_mittel > 0.60f && grenze > 12) { grenze -= 4; last_mittel = 0.5f; }
+    else if (last_mittel < 0.30f && grenze < MAXV) grenze++;
+}
+
+static void grundstellung(void) {
+    for (int i = 0; i <= TAB; i++) sinus_tab[i] = sinf(TWO_PI * i / TAB);
+    memset(plaetze, 0, sizeof(plaetze));
+    for (int c = 0; c < PLAETZE; c++) {
+        plaetze[c].wtau = 1.f;
+        for (int s = 0; s < SCHICHTEN; s++) { plaetze[c].bordun_v[s][0] = plaetze[c].bordun_v[s][1] = -1; }
+        plaetze[c].a.rnd = 0x51ED27u + (uint32_t)c * 977u;
+    }
+    hall_bauen();
+    hall_stellen();
+}
+
+/* ----------------------------------------------------------------------------------------------------------------- */
+/* Probe ohne JACK: Befehle mit Zeitstempel abspielen, WAV schreiben, Messwerte ausgeben */
+static int probe(const char *befehle, const char *wav, float sek) {
+    FILE *f = fopen(befehle, "r");
+    if (!f) { fprintf(stderr, "Befehle fehlen\n"); return 2; }
+    static float zeiten[4096]; static char zeilen[4096][ZEILE]; int nz = 0;
+    char z[ZEILE + 32];
+    while (nz < 4096 && fgets(z, sizeof z, f)) {
+        char *e; float t = strtof(z, &e);
+        if (e == z) continue;
+        while (*e == ' ') e++;
+        size_t l = strlen(e); while (l && (e[l - 1] == '\n' || e[l - 1] == '\r')) e[--l] = 0;
+        if (!l) continue;
+        zeiten[nz] = t; snprintf(zeilen[nz], ZEILE, "%s", e); nz++;
+    }
+    fclose(f);
+    FILE *w = fopen(wav, "wb");
+    if (!w) return 2;
+    long frames = (long)(sek * SR);
+    uint32_t daten = (uint32_t)(frames * 4), u32; uint16_t u16;
+    fwrite("RIFF", 1, 4, w); u32 = 36 + daten; fwrite(&u32, 4, 1, w); fwrite("WAVEfmt ", 1, 8, w);
+    u32 = 16; fwrite(&u32, 4, 1, w); u16 = 1; fwrite(&u16, 2, 1, w); u16 = 2; fwrite(&u16, 2, 1, w);
+    u32 = (uint32_t)SR; fwrite(&u32, 4, 1, w); u32 = (uint32_t)SR * 4; fwrite(&u32, 4, 1, w);
+    u16 = 4; fwrite(&u16, 2, 1, w); u16 = 16; fwrite(&u16, 2, 1, w); fwrite("data", 1, 4, w); fwrite(&daten, 4, 1, w);
+    static float l[256], r[256];
+    int naechste = 0; double summe = 0.0, quad = 0.0, maxd = 0.0; float pk = 0.f; long nan = 0;
+    int max_stimmen = 0;
+    for (long pos = 0; pos < frames; pos += 256) {
+        int n = (int)(frames - pos < 256 ? frames - pos : 256);
+        double t = pos / SR;
+        while (naechste < nz && zeiten[naechste] <= t) befehl(zeilen[naechste++]);
+        double d;
+        block(n, l, r, &d);
+        summe += d; if (d > maxd) maxd = d;
+        int akt = 0; for (int i = 0; i < MAXV; i++) akt += stimmen[i].aktiv;
+        if (akt > max_stimmen) max_stimmen = akt;
+        for (int j = 0; j < n; j++) {
+            if (!isfinite(l[j]) || !isfinite(r[j])) nan++;
+            float a = fmaxf(fabsf(l[j]), fabsf(r[j])); if (a > pk) pk = a;
+            quad += 0.5 * (l[j] * l[j] + r[j] * r[j]);
+            int16_t s[2] = {(int16_t)(klemme(l[j], -1.f, 1.f) * 32000.f), (int16_t)(klemme(r[j], -1.f, 1.f) * 32000.f)};
+            fwrite(s, 2, 2, w);
+        }
+    }
+    fclose(w);
+    printf("SPITZE %.4f RMS %.4f NAN %ld ANTEIL %.4f MAXBLOCK %.4f STIMMEN %d NOTEN %ld\n", pk, sqrt(quad / frames), nan,
+           summe / (frames / SR), maxd / (256.0 / SR), max_stimmen, noten_gesamt);
+    return 0;
+}
+
+/* ----------------------------------------------------------------------------------------------------------------- */
+#ifndef OHNE_JACK
+static jack_client_t *jc;
+static jack_port_t *p_midi, *p_l, *p_r;
+static atomic_long lebenszeichen;     /* Sekunden (monoton) des letzten „H“ */
+static atomic_int laeuft = 1;
+static float last_anzeige;
+
+static long mono_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (long)t.tv_sec; }
+
+static int ton(jack_nframes_t n, void *arg) {
+    (void)arg;
+    float *l = jack_port_get_buffer(p_l, n), *r = jack_port_get_buffer(p_r, n);
+    void *mb = jack_port_get_buffer(p_midi, n);
+    ring_abarbeiten(24);
+    jack_nframes_t ne = jack_midi_get_event_count(mb);
+    for (jack_nframes_t i = 0; i < ne; i++) {
+        jack_midi_event_t ev;
+        if (jack_midi_event_get(&ev, mb, i)) continue;
+        if (ev.size < 2) continue;
+        int st = ev.buffer[0] & 0xF0, ch = ev.buffer[0] & 0x0F;
+        if (kanal >= 0 && ch != kanal) continue;
+        if (st == 0x90 && ev.size >= 3 && ev.buffer[2] > 0) note_an(ev.buffer[1], ev.buffer[2]);
+        else if (st == 0x80 || (st == 0x90 && ev.size >= 3)) note_aus(ev.buffer[1]);
+        else if (st == 0xB0 && ev.size >= 3 && (ev.buffer[1] == 123 || ev.buffer[1] == 120)) panik();
+    }
+    if (n > BLOCK_MAX) { memset(l, 0, n * sizeof(float)); memset(r, 0, n * sizeof(float)); return 0; }
+    double d;
+    block((int)n, l, r, &d);
+    last_anzeige = last_mittel;
+    return 0;
+}
+
+static void beenden(int sig) { (void)sig; atomic_store(&laeuft, 0); }
+
+static void *hoeren(void *arg) {
+    int fd = *(int *)arg;
+    char z[ZEILE];
+    while (atomic_load(&laeuft)) {
+        ssize_t n = recv(fd, z, sizeof z - 1, 0);
+        if (n <= 0) { if (n < 0 && errno != EINTR && errno != EAGAIN) usleep(20000); continue; }
+        z[n] = 0;
+        if (z[0] == 'H') { atomic_store(&lebenszeichen, mono_s()); continue; }
+        if (z[0] == 'Q') { atomic_store(&laeuft, 0); continue; }
+        atomic_store(&lebenszeichen, mono_s());
+        if (!ring_rein(z, (size_t)n)) { /* voll: lieber verwerfen als warten */ }
+    }
+    return NULL;
+}
+
+int main(int argc, char **argv) {
+    if (argc >= 5 && !strcmp(argv[1], "--probe")) { grundstellung(); return probe(argv[2], argv[3], strtof(argv[4], NULL)); }
+    const char *sock = "/tmp/zs-klang.sock", *antwort = "/tmp/zs-klang-antwort.sock", *name = "klangkern";
+    for (int i = 1; i + 1 < argc; i++) {
+        if (!strcmp(argv[i], "--sock")) sock = argv[++i];
+        else if (!strcmp(argv[i], "--antwort")) antwort = argv[++i];
+        else if (!strcmp(argv[i], "--name")) name = argv[++i];
+    }
+    signal(SIGTERM, beenden); signal(SIGINT, beenden); signal(SIGPIPE, SIG_IGN);
+    int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    struct sockaddr_un a; memset(&a, 0, sizeof a); a.sun_family = AF_UNIX;
+    snprintf(a.sun_path, sizeof a.sun_path, "%s", sock);
+    unlink(sock);
+    if (fd < 0 || bind(fd, (struct sockaddr *)&a, sizeof a) < 0) { fprintf(stderr, "Socket %s geht nicht\n", sock); return 3; }
+    struct timeval tv = {0, 200000}; setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    jack_status_t js;
+    jc = jack_client_open(name, JackNoStartServer, &js);
+    if (!jc) { fprintf(stderr, "JACK nicht erreichbar\n"); unlink(sock); return 4; }
+    SR = (float)jack_get_sample_rate(jc);
+    grundstellung();
+    p_midi = jack_port_register(jc, "midi_in", JACK_DEFAULT_MIDI_TYPE, JackPortIsInput, 0);
+    p_l = jack_port_register(jc, "out_1", JACK_DEFAULT_AUDIO_TYPE, JackPortIsOutput, 0);
+    p_r = jack_port_register(jc, "out_2", JACK_DEFAULT_AUDIO_TYPE, JackPortIsOutput, 0);
+    jack_set_process_callback(jc, ton, NULL);
+    atomic_store(&lebenszeichen, mono_s());
+    if (jack_activate(jc)) { fprintf(stderr, "JACK-Start ging nicht\n"); unlink(sock); return 4; }
+    pthread_t th; pthread_create(&th, NULL, hoeren, &fd);
+    int afd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    struct sockaddr_un b; memset(&b, 0, sizeof b); b.sun_family = AF_UNIX;
+    snprintf(b.sun_path, sizeof b.sun_path, "%s", antwort);
+    fprintf(stderr, "Klangkern läuft (%.0f Hz)\n", SR);
+    int sterbe_takte = 0;
+    while (atomic_load(&laeuft)) {
+        usleep(500000);
+        int akt = 0; for (int i = 0; i < MAXV; i++) akt += stimmen[i].aktiv;
+        char z[160];
+        int n = snprintf(z, sizeof z, "STAT %.1f %d %.3f %.3f %ld %d", last_anzeige * 100.f, akt, spitze[0], spitze[1], noten_gesamt, grenze);
+        spitze[0] = spitze[1] = 0.f;
+        if (afd >= 0) sendto(afd, z, (size_t)n, MSG_DONTWAIT, (struct sockaddr *)&b, sizeof b);
+        if (mono_s() - atomic_load(&lebenszeichen) > 30) atomic_store(&sterben, 1);
+        if (atomic_load(&sterben) && ++sterbe_takte > 8) break;
+    }
+    atomic_store(&laeuft, 0);
+    jack_deactivate(jc);
+    jack_client_close(jc);
+    pthread_join(th, NULL);
+    close(fd); if (afd >= 0) close(afd);
+    unlink(sock);
+    return 0;
+}
+#else
+int main(int argc, char **argv) {
+    if (argc >= 5 && !strcmp(argv[1], "--probe")) { grundstellung(); return probe(argv[2], argv[3], strtof(argv[4], NULL)); }
+    fprintf(stderr, "Diese Fassung kann nur --probe (ohne JACK gebaut)\n");
+    return 1;
+}
+#endif

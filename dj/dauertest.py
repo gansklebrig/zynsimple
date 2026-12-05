@@ -77,6 +77,8 @@ SICHERN = ["/zynthian/zynthian-my-data/snapshots/last_state.zss",
            "/zynthian/zynthian-my-data/tekkmaschine/setliste.json",
            # DJ-Pult (ab 7.1): Einstellungen (☰ → ⚙), Mixxx-Einstellungen, Regler-, Pad- und Übergangs-Belegung
            "/zynthian/zynthian-my-data/zynsimple/zynsimple.json",
+           # Klangteppich (ab 10.8): Auswahl, Morph-Ecken, Gesten, gemerkte Vibes
+           "/zynthian/zynthian-my-data/zynsimple/klangteppich.json",
            # Auftritts-Modus (die Datei selbst): war er vorher aus, ist er danach wieder aus – und umgekehrt
            os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus"), "/zynthian/zynthian-my-data/dj/.mixxx/mixxx.cfg",
            "/zynthian/zynthian-my-data/dj/regler.json", "/zynthian/zynthian-my-data/dj/uebergang.json",
