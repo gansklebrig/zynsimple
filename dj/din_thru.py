@@ -1,0 +1,121 @@
+# -*- coding: utf-8 -*-
+"""
+MIDI-Thru an der DIN-Buchse, solange die Zynthian-Oberfläche (und damit ttymidi) nicht läuft – im DJ-Pult.
+Was am DIN-Eingang ankommt (Handpan, Keytar), geht sofort an den DIN-Ausgang (z. B. Streichfett):
+nur Kanal-Nachrichten (Note an/aus, Aftertouch, CC, Programmwechsel, Pitchbend) – keine Clock, kein SysEx.
+
+Die Buchse ist beim Zynthian V5 die serielle Schnittstelle /dev/ttyAMA0 (Overlay midi-uart: 38400 = 31250 Baud).
+"""
+import os
+import select
+import subprocess
+import threading
+import time
+
+# Datenbytes je Statusbyte (obere 4 Bit)
+_LAENGE = {0x80: 2, 0x90: 2, 0xA0: 2, 0xB0: 2, 0xC0: 1, 0xD0: 1, 0xE0: 2}
+
+
+class Zerleger:
+    """MIDI-Bytes → vollständige Kanal-Nachrichten (mit Statusbyte, auch bei Running Status).
+    Realtime-Bytes (0xF8–0xFF) dürfen mitten in einer Nachricht stehen und werden übergangen; SysEx wird übersprungen."""
+
+    def __init__(self):
+        self.status = None
+        self.daten = []
+        self.sysex = False
+
+    def futter(self, roh):
+        aus = []
+        for b in roh:
+            if b >= 0xF8:                       # Realtime: Clock, Start, Stop … – nicht weitergeben, Nachricht läuft weiter
+                continue
+            if b == 0xF0:
+                self.sysex, self.status, self.daten = True, None, []
+                continue
+            if b == 0xF7:
+                self.sysex = False
+                continue
+            if b >= 0xF1:                       # System Common (Songposition …) beendet Running Status
+                self.sysex, self.status, self.daten = False, None, []
+                continue
+            if b & 0x80:
+                self.sysex, self.status, self.daten = False, b, []
+                continue
+            if self.sysex or self.status is None:
+                continue
+            self.daten.append(b)
+            if len(self.daten) == _LAENGE[self.status & 0xF0]:
+                aus.append(bytes([self.status] + self.daten))
+                self.daten = []                 # Status bleibt (Running Status)
+        return aus
+
+
+def baud():
+    try:
+        with open("/boot/firmware/config.txt", encoding="utf-8", errors="replace") as f:
+            return "38400" if "midi-uart" in f.read() else "31250"
+    except OSError:
+        return "38400"
+
+
+def ttymidi_laeuft():
+    try:
+        return subprocess.run(["pgrep", "-x", "ttymidi"], capture_output=True, timeout=3).returncode == 0
+    except Exception:
+        return False
+
+
+class DinThru(threading.Thread):
+    """Liest den DIN-Eingang und schreibt die Kanal-Nachrichten gleich wieder an den DIN-Ausgang."""
+
+    def __init__(self, pfad="/dev/ttyAMA0", melden=None):
+        super().__init__(daemon=True, name="din-thru")
+        self.pfad = pfad
+        self.melden = melden or (lambda *a: None)
+        self.lauf = True
+        self.zahl = 0
+        self.zuletzt = 0.0
+        self.fd = None
+
+    def oeffnen(self):
+        if self.pfad.startswith("/dev/"):
+            subprocess.call(["stty", "-F", self.pfad, baud(), "raw", "-echo"], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+        self.fd = os.open(self.pfad, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+
+    def run(self):
+        try:
+            self.oeffnen()
+        except OSError as e:
+            self.melden(f"DIN-Thru: Buchse nicht offen ({e})")
+            return
+        self.melden(f"DIN-Thru an: {self.pfad} → DIN-Ausgang")
+        z = Zerleger()
+        while self.lauf:
+            try:
+                r, _, _ = select.select([self.fd], [], [], 0.5)
+                if not r:
+                    continue
+                roh = os.read(self.fd, 256)
+            except BlockingIOError:
+                continue
+            except OSError as e:
+                self.melden(f"DIN-Thru: Lesen geht nicht mehr ({e})")
+                time.sleep(2)
+                continue
+            for n in z.futter(roh):
+                try:
+                    os.write(self.fd, n)
+                    self.zahl += 1
+                    self.zuletzt = time.monotonic()
+                except OSError:
+                    pass
+
+    def stop(self):
+        self.lauf = False
+        try:
+            if self.fd is not None:
+                os.close(self.fd)
+        except OSError:
+            pass

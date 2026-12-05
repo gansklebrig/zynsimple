@@ -71,6 +71,7 @@ DEFAULTS = {
     "handpan_geraet": None,
     "handpan_kanal": None,
     "thru_ziel": "",
+    "din_thru": True,                # MIDI-Thru an der DIN-Buchse: was am DIN-Eingang ankommt (Handpan, Keytar), geht an den DIN-Ausgang
     "dj_ansicht": "pult",             # DJ-Pult: „pult“ = große Decks (Variante C) · „liste“ = schmale Decks, mehr Titel (B)
     "dj_handpan_fx": False,          # Handpan-Eingang im DJ-Pult: aus spart Rechenzeit (seit 6.61 Standard aus)
     "dj_stems": True,
@@ -132,7 +133,7 @@ def setup(zyngui):
         from .geraete import Geraete
         bridge.geraete = Geraete(bridge, settings)
         if settings.get("keytar_geraet") or settings.get("bsp_an") or settings.get("ton_anzeige") == "alle" \
-                or settings.get("thru_ziel") or settings.get("handpan_geraet"):
+                or settings.get("thru_ziel") or settings.get("handpan_geraet") or settings.get("din_thru", True):
             bridge.geraete.start()
     except Exception as e:
         bridge.geraete = None

@@ -73,6 +73,17 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.5 – MIDI-Thru an der DIN-Buchse
+
+- **Was am DIN-Eingang ankommt (Handpan, Keytar), geht jetzt von selbst an den DIN-Ausgang** – z. B. an den Streichfett.
+  Bisher ging das nur, wenn man unter Einstellungen → Geräte eine Handpan angelernt und ein Ziel gewählt hatte; ohne das kam
+  am Streichfett nichts an.
+- Gilt im **Mischpult** und im **DJ-Pult**. Die Tekk-Maschine und Barden Beats haben ihr eigenes MIDI-Thru bekommen
+  (Tekk-Maschine 1.04, Barden Beats 1.8).
+- Weitergegeben werden nur Noten, Regler, Programmwechsel, Pitchbend und Aftertouch – keine Clock, kein SysEx.
+- Abschalten: Einstellungen → Geräte → „⇄ MIDI-Thru an der DIN-Buchse“. Ist dort „Handpan-Töne weitergeben an“ eingestellt,
+  gilt das eigene Ziel.
+
 ## Neu in Version 10.4 – Updates leise
 
 - Ein Update installiert sich jetzt mit der niedrigsten Priorität beim Schreiben auf die Karte und bei der Rechenzeit.

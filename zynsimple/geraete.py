@@ -20,6 +20,7 @@ log = logging.getLogger("zynsimple")
 
 RX_BSP = re.compile(r"beat\s*step\s*pro|beatsteppro|\bBSP\b", re.I)
 RX_DDJ = re.compile(r"DDJ-?(FLX\d+|[A-Z]{0,3}\d+)", re.I)     # Pioneer DDJ-200, -400, -FLX4 …
+RX_DIN = re.compile(r"ttymidi|\bDIN\b|serial|uart", re.I)      # die DIN-Buchse des Zynthian (ttymidi)
 RX_NICHT = re.compile(r"zynsimple|ZynMidiRouter|VirMIDI|Virtual Raw|Midi Through|zynseq|zynmidi", re.I)
 
 # BeatStep Pro ab Werk: SEQ 1 = Kanal 1, SEQ 2 = Kanal 2, Drums = Kanal 10
@@ -198,8 +199,40 @@ class Geraete:
         except Exception:
             return []
 
+    def _din_thru(self):
+        """MIDI-Thru an der DIN-Buchse (Standard an): Quelle = DIN-Eingang, Ziel = DIN-Ausgang. → (quelle, [ziel-ports]) oder None"""
+        if not self.settings.get("din_thru", True):
+            return None
+        try:
+            import zynautoconnect as za
+            quelle = next((a for a in self.ports if RX_DIN.search(a)), None)
+            if quelle is None:
+                for p in list(za.devices_in):
+                    if p is not None and RX_DIN.search(_text(p)):
+                        quelle = _name(p) if _name(p) in self.ports else None
+                        break
+            ziele = [p.name for p in list(za.devices_out) if p is not None and RX_DIN.search(_text(p))]
+        except Exception:
+            return None
+        return (quelle, ziele) if quelle and ziele else None
+
     def _thru_pflegen(self):
         ziel, hp = self.settings.get("thru_ziel") or "", self.settings.get("handpan_geraet")
+        din = None if (ziel and hp) else self._din_thru()
+        if din is not None:                 # nichts Eigenes eingestellt: DIN-Eingang → DIN-Ausgang
+            if self.thru is None:
+                self.thru = self.jc.midi_outports.register("thru_out")
+            hp, soll = din
+            ist = [c.name for c in self.jc.get_all_connections(self.thru)]
+            for n in ist:
+                if n not in soll:
+                    self.jc.disconnect(self.thru, n)
+            for n in soll:
+                if n not in ist:
+                    self.jc.connect(self.thru, n)
+                    log.info(f"ZynSimple: MIDI-Thru DIN-Eingang „{hp}“ → DIN-Ausgang")
+            self._hp = hp
+            return
         if not ziel or not hp:
             self._hp = None
             if self.thru is not None:

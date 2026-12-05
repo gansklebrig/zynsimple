@@ -33,6 +33,8 @@ jobs:
           python3 tests/dauertest_test.py
           python3 tests/steuerung_bib_test.py
           python3 tests/bluetooth_test.py
+          python3 tests/din_thru_test.py
+          python3 tests/geraete_thru_test.py
           python3 tests/bluetooth_geraet_test.py
           python3 tests/auftritt_test.py
           python3 tests/rueckfall_test.py

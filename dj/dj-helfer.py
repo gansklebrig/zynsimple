@@ -721,6 +721,14 @@ def main():
     s = einstellungen()
     v = Virtuell()
     clock = Clock(s["takt"] == "senden")
+    # MIDI-Thru an der DIN-Buchse (Handpan/Keytar → Streichfett): die Zynthian-Oberfläche (ttymidi) läuft hier nicht
+    if s.get("din_thru", True) and os.path.exists(os.environ.get("DJ_DIN", "/dev/ttyAMA0")):
+        try:
+            import din_thru
+            if not din_thru.ttymidi_laeuft():
+                din_thru.DinThru(os.environ.get("DJ_DIN", "/dev/ttyAMA0"), melden=log).start()
+        except Exception as e:
+            log("DIN-Thru:", e)
     if s["takt"] == "folgen":
         ClockEin(v)
     leds = Leds()
