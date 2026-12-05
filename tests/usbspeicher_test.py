@@ -8,7 +8,8 @@ import tempfile
 import threading
 
 TMP = tempfile.mkdtemp(prefix="usbspeicher-")
-os.environ.update(ZS_MEIN=os.path.join(TMP, "mein"), ZS_USB_ZIEL=os.path.join(TMP, "ziel"),
+os.environ.update(ZS_MEIN=os.path.join(TMP, "mein"), ZS_USB_ZIEL=os.path.join(TMP, "ziel"), ZS_USB_ZIEL_NEU=os.path.join(TMP, "ziel-neu"),
+                  ZS_USB_QUELLE=os.path.join(TMP, "quelle"), ZS_AUFTRITT=os.path.join(TMP, "auftritt-modus"),
                   ZS_HAND_PAUSE=os.path.join(TMP, "mein", "dj", ".hintergrund-pause"))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dj"))
 import usbspeicher as U  # noqa: E402
@@ -23,7 +24,8 @@ def pruef(text, ok):
     fehler += 0 if ok else 1
 
 
-MEIN, ZIEL = U.MEIN, U.ZIEL
+MEIN, ZIEL, ZIEL_NEU = U.MEIN, U.ZIEL, U.ZIEL_NEU
+SYMLINK_ZIELE = {os.path.realpath(ZIEL): ZIEL, os.path.realpath(ZIEL_NEU): ZIEL_NEU}
 # ---- nachgestellte Welt: Laufwerke, Einhängepunkte, Einbindungen ----
 welt = {"disks": [], "eingehaengt": set(), "aufrufe": []}
 geraet_inhalt = {}                     # Teil-Pfad → Ordner, der „auf dem Laufwerk“ liegt
@@ -43,9 +45,13 @@ def lsblk():
         kinder = [{"name": os.path.basename(t["pfad"]), "path": t["pfad"], "type": "part", "fstype": t["format"] or None,
                    "label": t.get("name"), "uuid": t.get("uuid"), "size": t["groesse"], "mountpoint": t.get("mp")}
                   for t in d["teile"]]
-        out.append({"name": os.path.basename(d["pfad"]), "path": d["pfad"], "type": "disk", "tran": "usb", "size": d["groesse"],
+        out.append({"name": os.path.basename(d["pfad"]), "path": d["pfad"], "type": "disk", "tran": d.get("tran", "usb"), "size": d["groesse"],
                     "vendor": d.get("vendor", "SanDisk"), "model": d.get("model", "Ultra"), "fstype": None, "children": kinder or None})
     out.append({"name": "mmcblk0", "path": "/dev/mmcblk0", "type": "disk", "tran": None, "size": 32 << 30})
+    if welt.get("system_ssd"):                     # startet der Zynthian von einer SSD, darf die nie auftauchen
+        out.append({"name": "nvme9n1", "path": "/dev/nvme9n1", "type": "disk", "tran": "nvme", "size": 256 << 30,
+                    "children": [{"name": "nvme9n1p2", "path": "/dev/nvme9n1p2", "type": "part", "fstype": "ext4", "mountpoint": "/",
+                                  "uuid": "system", "size": 250 << 30}]})
     return json.dumps({"blockdevices": out})
 
 
@@ -73,14 +79,15 @@ def lauf(befehl, timeout=60, eingabe=None):
         welt["eingehaengt"].add(os.path.realpath(mp))
         welt["eingehaengt"].add(os.path.abspath(mp))
         t["mp"] = mp
-        # Inhalt des „Laufwerks“ sichtbar machen: ZIEL zeigt auf den Ordner des Teils
-        if os.path.realpath(mp) == os.path.realpath(ZIEL):
-            if os.path.islink(ZIEL) or os.path.isdir(ZIEL):
-                if os.path.islink(ZIEL):
-                    os.remove(ZIEL)
-                else:
-                    os.rmdir(ZIEL)
-            os.symlink(geraet_inhalt[dev], ZIEL)
+        # Inhalt des „Laufwerks“ sichtbar machen: ZIEL (oder ZIEL_NEU, QUELLE/…) zeigt auf den Ordner des Teils
+        ziel_ = SYMLINK_ZIELE.get(os.path.realpath(mp)) or (mp if mp.startswith(U.QUELLE) else None)
+        if ziel_:
+            if os.path.islink(ziel_):
+                os.remove(ziel_)
+            elif os.path.isdir(ziel_):
+                os.rmdir(ziel_)
+            os.symlink(geraet_inhalt[dev], ziel_)
+            welt["eingehaengt"].add(os.path.realpath(ziel_))
         return 0, ""
     if b[0] == "umount":
         mp = os.path.realpath(b[-1]) if not os.path.islink(b[-1]) else os.path.realpath(ZIEL)
@@ -91,7 +98,8 @@ def lauf(befehl, timeout=60, eingabe=None):
             os.makedirs(b[-1], exist_ok=True)
             for d in welt["disks"]:
                 for t in d["teile"]:
-                    t["mp"] = None
+                    if t.get("mp") and os.path.abspath(t["mp"]) == os.path.abspath(b[-1]):
+                        t["mp"] = None
             return 0, ""
         welt["eingehaengt"].discard(mp)
         for d in welt["disks"]:
@@ -105,7 +113,8 @@ def lauf(befehl, timeout=60, eingabe=None):
         return 0, ""
     if b[0] == "mkfs.ext4":
         t = teil_von(b[-1])
-        t.update(format="ext4", uuid="neu-uuid-1", name="ZYNTHIAN")
+        welt["mkfs"] = welt.get("mkfs", 0) + 1
+        t.update(format="ext4", uuid=f"neu-uuid-{welt['mkfs']}", name="ZYNTHIAN")
         geraet_inhalt[t["pfad"]] = tempfile.mkdtemp(prefix="geraet-", dir=TMP)
         return 0, ""
     return 0, ""
@@ -140,8 +149,9 @@ voll = {"pfad": "/dev/sdc", "groesse": 16 << 30, "teile": [{"pfad": "/dev/sdc1",
 welt["disks"] = [mac, voll]
 st = U.status()
 r = {lw["pfad"]: lw for lw in st["laufwerke"]}
-pruef("Mac-Stick: nicht anfassen", r["/dev/sdb"]["rolle"] == "mac" and r["/dev/sdb"]["kann"] == [])
-pruef("Stick mit Daten: nur „so nutzen“, nie formatieren", r["/dev/sdc"]["rolle"] == "daten" and r["/dev/sdc"]["kann"] == ["einrichten_so"])
+pruef("Mac-Stick: nur ausdrücklich formatieren", r["/dev/sdb"]["rolle"] == "mac" and r["/dev/sdb"]["kann"] == ["formatieren"])
+pruef("Stick mit Daten: „so nutzen“, übernehmen, ausdrücklich formatieren",
+      r["/dev/sdc"]["rolle"] == "daten" and r["/dev/sdc"]["kann"] == ["einrichten_so", "uebernehmen", "formatieren"])
 try:
     U.einrichten("/dev/sdb", warten=True)
     pruef("Mac-Stick einrichten wird abgelehnt", False)
@@ -153,7 +163,7 @@ neu = {"pfad": "/dev/sda", "groesse": 32 << 30, "teile": []}
 welt["disks"] = [neu]
 st = U.status()
 pruef("frischer Stick ohne Format wird angezeigt", st["laufwerke"] and st["laufwerke"][0]["rolle"] == "unlesbar"
-      and st["laufwerke"][0]["kann"] == ["einrichten"])
+      and st["laufwerke"][0]["kann"] == ["einrichten", "formatieren"])
 U.einrichten("/dev/sda", warten=True)
 st = U.status()
 pruef("Einrichten ohne Fehler: " + (st["arbeit"]["fehler"] or "–"), not st["arbeit"]["fehler"] and st["arbeit"]["fertig"])
@@ -291,6 +301,116 @@ pruef("Einstecken setzt den Umzug von selbst fort: " + (st["arbeit"]["fehler"] o
 pruef("halb kopierte große Datei ist danach vollständig und richtig",
       open(ziel_gross, "rb").read() == "".join(chr(65 + i % 26) for i in range(300000)).encode())
 pruef("fertig kopierte Dateien wurden nicht nochmal kopiert", len(gezaehlt) == 1)
+
+# ---- 9) neue SSD wird Hauptspeicher: alles vom bisherigen Stick (sdc) zieht um
+U.arbeit_quittieren()
+welt["system_ssd"] = True
+ssd = {"pfad": "/dev/nvme0n1", "groesse": 1000 << 30, "teile": [], "tran": "nvme", "vendor": "", "model": "Samsung 990"}
+welt["disks"] = [voll, ssd]
+st = U.status()
+r = {lw["pfad"]: lw for lw in st["laufwerke"]}
+pruef("Laufwerk, von dem das System startet, taucht nie auf", "/dev/nvme9n1" not in r)
+pruef("neue SSD (NVMe) wird erkannt", "/dev/nvme0n1" in r and r["/dev/nvme0n1"]["art"] == "SSD")
+pruef("mit Hauptspeicher: neue SSD kann Hauptspeicher werden", r["/dev/nvme0n1"]["kann"] == ["wechsel", "formatieren"])
+pruef("der Hauptspeicher selbst hat keine Knöpfe", r["/dev/sdc"]["rolle"] == "speicher" and r["/dev/sdc"]["kann"] == [])
+try:
+    U.formatieren("/dev/sdc", warten=True)
+    pruef("Hauptspeicher wird nie formatiert", False)
+except RuntimeError:
+    pruef("Hauptspeicher wird nie formatiert", True)
+datei(U.AUFTRITT, "")
+try:
+    U.wechsel("/dev/nvme0n1", warten=True)
+    pruef("im Auftritts-Modus kein Umzug", False)
+except RuntimeError as e:
+    pruef("im Auftritts-Modus kein Umzug", "Auftritts-Modus" in str(e))
+os.remove(U.AUFTRITT)
+alt_uuid = U.konf()["uuid"]
+U.wechsel("/dev/nvme0n1", warten=True)
+st = U.status()
+pruef("Wechsel ohne Fehler: " + (st["arbeit"]["fehler"] or "–"), not st["arbeit"]["fehler"] and st["arbeit"]["fertig"])
+ssd_teil = ssd["teile"][0]["pfad"]
+ssd_basis = os.path.join(geraet_inhalt[ssd_teil], "Zynthian")
+pruef("neue SSD ist Hauptspeicher", U.konf().get("uuid") == ssd["teile"][0]["uuid"] != alt_uuid and not U.konf().get("umzug"))
+pruef("Musik, Stems und Aufnahmen liegen auf der SSD",
+      os.path.getsize(os.path.join(ssd_basis, "dj", "MUSIK gekauft", "Stems", "Gross [Stems].stem.mp4")) == 300000
+      and os.path.isfile(os.path.join(ssd_basis, "capture", "auftritt.wav")))
+pruef("SSD ist eingehängt, Ordner eingebunden", os.path.realpath(ZIEL) == os.path.realpath(geraet_inhalt[ssd_teil])
+      and all(os.path.realpath(os.path.join(MEIN, r_)) in welt["eingehaengt"] for r_, _ in U.ORDNER))
+pruef("alter Stick behält die Kopie, ohne Marke", os.path.isfile(os.path.join(voll_ord, "Zynthian", "capture", "auftritt.wav"))
+      and not os.path.exists(os.path.join(voll_ord, U.MARKE)) and os.path.isfile(os.path.join(voll_ord, "Urlaub.jpg")))
+pruef("Hilfseinhängepunkt wieder frei", not ismount(ZIEL_NEU))
+for t_ in voll["teile"]:
+    t_["mp"] = voll_ord                                     # devmon hängt den alten Stick wieder ein
+st = U.status()
+r = {lw["pfad"]: lw for lw in st["laufwerke"]}
+pruef("alter Stick: früherer Speicher, kann übernommen oder formatiert werden",
+      r["/dev/sdc"]["frueher"] and r["/dev/sdc"]["kann"] == ["wechsel_so", "uebernehmen", "formatieren"])
+
+# ---- 10) Inhalt eines Sticks übernehmen
+datei(os.path.join(voll_ord, "Zynthian", "dj", "MUSIK gekauft", "Extra", "Neu.flac"), "e" * 900)
+datei(os.path.join(voll_ord, "Lose", "Album", "01 Lied.mp3"), "m" * 800)
+datei(os.path.join(voll_ord, "Lose", "Album", "cover.jpg"), "c" * 50)
+datei(os.path.join(voll_ord, "Brief.pdf"), "p" * 30)
+U.uebernehmen("/dev/sdc", warten=True)
+st = U.status()
+pruef("Übernehmen ohne Fehler: " + (st["arbeit"]["fehler"] or "–"), not st["arbeit"]["fehler"] and "übernommen" in st["arbeit"]["fertig"])
+pruef("Zynthian-Ordner des Sticks an ihre Stelle", os.path.getsize(os.path.join(musik, "Extra", "Neu.flac")) == 900)
+pruef("lose Musik samt Cover in die Musik", os.path.isfile(os.path.join(musik, "Lose", "Album", "01 Lied.mp3"))
+      and os.path.isfile(os.path.join(musik, "Lose", "Album", "cover.jpg")))
+pruef("Nicht-Musik bleibt auf dem Stick und wird gemeldet", not os.path.exists(os.path.join(musik, "Brief.pdf"))
+      and "andere Dateien" in st["arbeit"]["fertig"] and os.path.isfile(os.path.join(voll_ord, "Brief.pdf")))
+pruef("Stick bleibt unverändert", os.path.isfile(os.path.join(voll_ord, "Lose", "Album", "01 Lied.mp3")))
+U.arbeit_quittieren()
+U.uebernehmen("/dev/sdc", warten=True)
+pruef("nochmal übernehmen kopiert nichts doppelt", "liegt schon" in U.status()["arbeit"]["fertig"]
+      and not os.path.exists(os.path.join(musik, "Extra", "Neu (Stick).flac")))
+
+# ---- 11) Stick ausdrücklich formatieren
+U.arbeit_quittieren()
+vorher_mkfs = welt["mkfs"]
+U.formatieren("/dev/sdc", warten=True)
+st = U.status()
+pruef("Formatieren ohne Fehler: " + (st["arbeit"]["fehler"] or "–"), not st["arbeit"]["fehler"] and "formatiert" in st["arbeit"]["fertig"])
+pruef("Stick ist jetzt Zynthian-Format", welt["mkfs"] == vorher_mkfs + 1 and voll["teile"][0]["format"] == "ext4")
+
+# ---- 12) Wechsel bricht ab: alter Speicher arbeitet weiter; Abbrechen oder Weitermachen
+U.arbeit_quittieren()
+geraet_inhalt[voll["teile"][0]["pfad"]] = tempfile.mkdtemp(prefix="leer-", dir=TMP)
+voll["teile"][0]["mp"] = geraet_inhalt[voll["teile"][0]["pfad"]]
+gezaehlt.clear()
+U._datei_kopieren = bricht_ab_nach(1)
+U.wechsel("/dev/sdc", warten=True)
+st = U.status()
+pruef("Abbruch beim Wechsel wird gemeldet", bool(st["arbeit"]["fehler"]) and U.konf().get("umzug") == "wechsel")
+pruef("bis dahin bleibt die SSD Hauptspeicher und eingebunden", U.konf()["uuid"] == ssd["teile"][0]["uuid"]
+      and os.path.realpath(ZIEL) == os.path.realpath(geraet_inhalt[ssd_teil])
+      and all(os.path.realpath(os.path.join(MEIN, r_)) in welt["eingehaengt"] for r_, _ in U.ORDNER)
+      and not ismount(ZIEL_NEU))
+r = {lw["pfad"]: lw for lw in st["laufwerke"]}
+pruef("Status zeigt den unterbrochenen Wechsel", "unterbrochen" in st["speicher"]["text"] and r["/dev/sdc"]["rolle"] == "neu"
+      and r["/dev/sdc"]["kann"] == [])
+try:
+    U.zurueck_auf_sd(warten=True)
+    pruef("während unterbrochenem Wechsel kein „zurück auf die SD-Karte“", False)
+except RuntimeError:
+    pruef("während unterbrochenem Wechsel kein „zurück auf die SD-Karte“", True)
+U.arbeit_quittieren()
+pruef("Umzug abbrechen", "abgebrochen" in U.wechsel_abbrechen() and not U.konf().get("umzug") and U.konf()["uuid"] == ssd["teile"][0]["uuid"])
+U.arbeit_quittieren()
+U._datei_kopieren = bricht_ab_nach(1)
+gezaehlt.clear()
+U.wechsel("/dev/sdc", warten=True)
+U.arbeit_quittieren()
+gezaehlt.clear()
+U._datei_kopieren = bricht_ab_nach(99)
+U.fortsetzen(warten=True)
+st = U.status()
+pruef("Weitermachen schließt den Wechsel ab: " + (st["arbeit"]["fehler"] or "–"), st["arbeit"]["fertig"] and not U.konf().get("umzug")
+      and U.konf()["uuid"] == voll["teile"][0]["uuid"])
+pruef("Weitermachen kopiert nur, was noch fehlte", 0 < len(gezaehlt) < 7)
+pruef("nach dem Wechsel liegt alles auf dem Stick", os.path.getsize(os.path.join(
+    geraet_inhalt[voll["teile"][0]["pfad"]], "Zynthian", "dj", "MUSIK gekauft", "Stems", "Gross [Stems].stem.mp4")) == 300000)
 
 print()
 if fehler:

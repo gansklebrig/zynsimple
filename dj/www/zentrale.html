@@ -268,7 +268,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
           <div class="reihe" style="margin-top:8px"><button data-geh="speicher">Platz schaffen</button></div>
         </div>
         <div class="karte" id="k-usb">
-          <h2>USB-Speicher</h2>
+          <h2>Hauptspeicher (USB-Stick, Festplatte, SSD)</h2>
           <div id="usb" class="klein">…</div>
           <div class="reihe" style="margin-top:8px"><button id="usb-suchen" title="Laufwerke neu einlesen – auch frisch eingesteckte, leere und unformatierte">↻ Neu suchen</button></div>
           <div class="klein">Ein Stick oder eine Festplatte als Speicher-Erweiterung: Musik, Bandcamp-Käufe, Stems, Aufnahmen und Sicherungen
@@ -2305,6 +2305,7 @@ setInterval(() => { if (!document.hidden) statusLaden(); }, 3000);
 // ---- USB-Speicher
 async function usbLaden() {
   let d; try { d = await api("/api/usb"); } catch (e) { return; }
+  if ($("#usb .frage")) return;                       // gerade „nochmal tippen?“ – nicht wegzeichnen
   const a = d.arbeit || {}, sp = d.speicher;
   let h = "";
   if (a.laeuft) h += `<div class="balken"><i style="width:${((a.anteil || 0) * 100).toFixed(1)}%"></i></div><div>${esc(a.text)}</div>`;
@@ -2312,28 +2313,41 @@ async function usbLaden() {
     <div class="reihe"><button data-usb="ok">OK</button></div>`;
   if (sp) {
     const anteil = sp.gesamt ? 1 - sp.frei / sp.gesamt : 0;
-    h += `<div class="werte"><span>Speicher</span><b>${esc(sp.name || "USB")} · ${esc(sp.format)}</b><span>Stand</span><b>${esc(sp.text)}</b></div>`;
+    h += `<div class="werte"><span>Hauptspeicher</span><b>${esc(sp.name || "USB")} · ${esc(sp.format)}</b><span>Stand</span><b>${esc(sp.text)}</b></div>`;
     if (sp.gesamt) h += `<div class="balken${sp.frei < 3e9 ? " knapp" : ""}"><i style="width:${(anteil * 100).toFixed(1)}%"></i></div><div>${gr(sp.frei)} frei von ${gr(sp.gesamt)}</div>`;
     h += `<div>${sp.ordner.map(o => `${o.eingebunden ? "✓" : "–"} ${esc(o.name)}`).join(" · ")}</div><div class="reihe" style="margin-top:8px">` +
       (sp.umzug && sp.da && !a.laeuft ? `<button data-usb="weiter" class="haupt">▶ Weitermachen</button>` : "") +
+      (sp.umzug === "wechsel" && !a.laeuft ? `<button data-usb="abbrechen" class="gefahr" data-frage="Nochmal tippen = abbrechen (alles bleibt hier)" title="Der Umzug wird verworfen – alles bleibt auf ${esc(sp.name || "dem bisherigen Speicher")}">✕ Umzug abbrechen</button>` : "") +
       (sp.eingehaengt ? `<button data-usb="trennen">⏏ Sicher abziehen</button>` : "") +
       (sp.getrennt && sp.da ? `<button data-usb="verbinden" class="haupt">Wieder verbinden</button>` : "") +
       (sp.eingehaengt && !a.laeuft && !sp.umzug ? `<button data-usb="zurueck" title="Kopiert alles zurück (wenn der Platz reicht) und meldet den Speicher ab. Auf dem USB-Speicher bleibt alles liegen.">Zurück auf die SD-Karte</button>` : "") + `</div>`;
   }
+  if (!sp) h += `<div class="klein">Noch kein Hauptspeicher – Musik, Stems, Aufnahmen und Sicherungen liegen auf der SD-Karte.</div>`;
   const andere = (d.laufwerke || []).filter(l => l.rolle !== "speicher");
+  const spName = sp ? esc(sp.name || "dem bisherigen Speicher") : "";
   for (const l of andere) {
-    h += `<div style="margin-top:8px"><b>${esc(l.name)}</b> · ${esc(l.groesse_text)}` +
+    const pf = esc(l.pfad), k = l.kann || [];
+    h += `<div style="margin-top:10px"><b>${l.art === "SSD" ? "SSD" : "USB"} · ${esc(l.name)}</b> · ${esc(l.groesse_text)}` +
       (l.teile.length ? " · " + l.teile.map(t => esc(t.format_name)).join(", ") : "") + `<br>${esc(l.text)}</div>`;
-    if (!sp && !a.laeuft && l.kann.length) h += `<div class="reihe" style="margin-top:4px">` +
-      (l.kann.includes("einrichten") ? `<button class="haupt" data-usb="einrichten" data-pfad="${esc(l.pfad)}">Als Zynthian-Speicher einrichten</button>` : "") +
-      (l.kann.includes("einrichten_so") ? `<button data-usb="einrichten" data-pfad="${esc(l.pfad)}" title="Nichts wird gelöscht: auf dem Laufwerk entsteht ein Ordner „Zynthian“">Als Speicher nutzen (Dateien bleiben)</button>` : "") + `</div>`;
+    if (!a.laeuft && k.length) h += `<div class="reihe" style="margin-top:4px">` +
+      (k.includes("einrichten") ? `<button class="haupt" data-usb="einrichten" data-pfad="${pf}" title="Wird formatiert (es ist nichts drauf); Musik, Stems, Aufnahmen und Sicherungen ziehen von der SD-Karte hierher">★ Als Hauptspeicher einrichten</button>` : "") +
+      (k.includes("einrichten_so") ? `<button data-usb="einrichten" data-pfad="${pf}" title="Nichts wird gelöscht: auf dem Laufwerk entsteht ein Ordner „Zynthian“">★ Als Hauptspeicher nutzen (Dateien bleiben)</button>` : "") +
+      (k.includes("wechsel") ? `<button class="haupt" data-usb="wechsel" data-pfad="${pf}" title="Wird formatiert (es ist nichts drauf). Alles von ${spName} zieht hierher um; dort bleibt eine Kopie. Bricht es ab, geht es beim nächsten Einstecken weiter.">★ Als Hauptspeicher – alles von ${spName} hierher umziehen</button>` : "") +
+      (k.includes("wechsel_so") ? `<button data-usb="wechsel" data-pfad="${pf}" title="Nichts wird gelöscht: auf dem Laufwerk entsteht ein Ordner „Zynthian“, alles von ${spName} zieht dorthin um">★ Als Hauptspeicher (Dateien bleiben) – alles von ${spName} umziehen</button>` : "") +
+      (k.includes("uebernehmen") ? `<button data-usb="uebernehmen" data-pfad="${pf}" title="${l.frueher ? "Musik, Stems, Aufnahmen und Sicherungen von diesem früheren Zynthian-Speicher" : "Alle Musik (mit Covern) – die Ordner bleiben, wie sie sind"} kommen auf ${sp ? "den Hauptspeicher" : "die SD-Karte"}. Schon Vorhandenes wird übersprungen, auf dem Stick wird nichts gelöscht.">⇢ Inhalt auf ${sp ? "den Hauptspeicher" : "die SD-Karte"} übernehmen</button>` : "") +
+      (k.includes("formatieren") ? `<button class="gefahr" data-usb="formatieren" data-pfad="${pf}" data-frage="Nochmal tippen = alles darauf löschen" title="Löscht alles auf diesem Laufwerk und legt das Zynthian-Format an (ext4)">Formatieren</button>` : "") + `</div>`;
   }
-  if (!sp && !andere.length) h += `<div>Kein USB-Laufwerk eingesteckt.</div>`;
+  if (!sp && !andere.length) h += `<div>Kein Laufwerk gefunden – „↻ Neu suchen“ oder neu einstecken.</div>`;
   $("#usb").innerHTML = h;
   return d;
 }
 $("#usb").addEventListener("click", async e => {
   const b = e.target.closest("[data-usb]"); if (!b) return;
+  if (b.classList.contains("gefahr") && !b.classList.contains("frage")) {          // Heikles: zweimal tippen
+    b.dataset.text = b.textContent; b.classList.add("frage"); b.textContent = b.dataset.frage || "Wirklich? Nochmal tippen";
+    setTimeout(() => { if (b.isConnected) { b.classList.remove("frage"); b.textContent = b.dataset.text; } }, 4000); return;
+  }
+  b.classList.remove("frage");
   b.disabled = true;
   await tu("/api/usb", { was: b.dataset.usb, pfad: b.dataset.pfad || "" });
   usbLaden();

@@ -13,8 +13,16 @@ gewohnte Stelle gelegt – alle Programme (Mixxx, Analyse, Stems, Bandcamp, Zent
   fortsetzen()         abgebrochenen Umzug dort weitermachen, wo er stand (geschieht beim Einstecken/Start auch von selbst)
   trennen()            sicher abziehen
   zurueck_auf_sd()     Daten zurück auf die SD-Karte, Speicher abmelden (die Dateien auf dem USB-Speicher bleiben)
+  wechsel(pfad)        ein anderes Laufwerk wird Hauptspeicher: alles vom bisherigen Speicher zieht dorthin um
+                       (der alte Stick behält eine Kopie); bricht es ab, geht es beim nächsten Mal weiter
+  wechsel_abbrechen()  unterbrochenen Wechsel verwerfen – alles bleibt auf dem bisherigen Speicher
+  uebernehmen(pfad)    Inhalt eines Sticks auf den Hauptspeicher kopieren (früherer Zynthian-Speicher: alle Ordner,
+                       sonst die Musik samt Covern) – auf dem Stick bleibt alles liegen
+  formatieren(pfad)    ein Laufwerk (nicht den Hauptspeicher) leer im Zynthian-Format formatieren – nur auf ausdrücklichen
+                       Wunsch (in der Zentrale zweimal tippen)
 
-Formatiert wird nur, was nichts enthält (kein Dateisystem, oder ein Dateisystem ohne Dateien) – nie etwas mit Daten.
+Laufwerke: USB-Sticks und -Festplatten, dazu SSDs an NVMe oder SATA – nie das Laufwerk, von dem der Zynthian startet.
+Von selbst formatiert wird nur, was nichts enthält (kein Dateisystem, oder ein Dateisystem ohne Dateien) – nie etwas mit Daten.
 Befehl:  usbspeicher.py start   (Dienst zynsimple-usbspeicher, vor Mixxx, Analyse und Stems)
 """
 import json
@@ -28,6 +36,11 @@ import time
 MEIN = os.environ.get("ZS_MEIN", "/zynthian/zynthian-my-data")
 KONF = os.environ.get("ZS_USB_KONF", os.path.join(MEIN, "zynsimple", "usbspeicher.json"))
 ZIEL = os.environ.get("ZS_USB_ZIEL", "/mnt/zynthian-speicher")
+ZIEL_NEU = os.environ.get("ZS_USB_ZIEL_NEU", ZIEL + "-neu")          # beim Wechsel: das neue Laufwerk, bis umgeschaltet ist
+QUELLE = os.environ.get("ZS_USB_QUELLE", "/run/zynsimple-stick-quelle")  # beim Übernehmen: ein nicht eingehängter Stick
+AUFTRITT = os.environ.get("ZS_AUFTRITT", os.path.join(MEIN, "auftritt-modus"))
+TRAN = {"usb", "nvme", "sata", "ata"}                 # USB-Stick/-Platte, SSD an NVMe (Pi-5-HAT) oder SATA
+SYSTEM_MP = {"/", "/boot", "/boot/firmware"}          # Laufwerk mit diesen Einhängepunkten = das System – nie anfassen
 WURZEL = "Zynthian"                                  # Ordner auf dem USB-Speicher
 MARKE = ".zynthian-speicher"                          # liegt im Wurzelordner des Laufwerks – Stick-Import überspringt es
 HAND_PAUSE = os.environ.get("ZS_HAND_PAUSE", os.path.join(MEIN, "dj", ".hintergrund-pause"))
@@ -91,14 +104,17 @@ def laufwerke():
         baum = []
     liste = []
     for d in baum:
-        if d.get("tran") != "usb" or d.get("type") != "disk":
+        if d.get("tran") not in TRAN or d.get("type") != "disk":
             continue
+        if any((k.get("mountpoint") or "") in SYSTEM_MP for k in [d] + (d.get("children") or [])):
+            continue                                      # davon startet der Zynthian
         name = " ".join(x for x in ((d.get("vendor") or "").strip(), (d.get("model") or "").strip()) if x) or d.get("name")
         teile = []
         for k in (d.get("children") or ([d] if d.get("fstype") else [])):
             teile.append({"pfad": k.get("path"), "format": k.get("fstype") or "", "uuid": k.get("uuid") or "",
                           "name": k.get("label") or "", "groesse": int(k.get("size") or 0), "eingehaengt": k.get("mountpoint") or ""})
-        liste.append({"pfad": d.get("path"), "name": name, "groesse": int(d.get("size") or 0), "teile": teile})
+        liste.append({"pfad": d.get("path"), "name": name, "groesse": int(d.get("size") or 0), "teile": teile,
+                      "art": "SSD" if d.get("tran") in ("nvme", "sata", "ata") else "USB"})
     return liste
 
 
@@ -135,22 +151,32 @@ def status():
         pass
     k = konf()
     uuid = k.get("uuid", "")
+    neu_uuid = (k.get("neu") or {}).get("uuid", "") if k.get("umzug") == "wechsel" else ""
     lws = []
     for lw in laufwerke():
         rolle = _bewerten(lw, uuid)
+        if neu_uuid and rolle != "speicher" and any(t["uuid"] == neu_uuid for t in lw["teile"]):
+            rolle = "neu"
         teile = [dict(t, format_name=FORMAT_NAME.get(t["format"], t["format"] or "ohne Format")) for t in lw["teile"]]
-        text = {"speicher": "Zynthian-Speicher",
-                "leer": "leer – kann als Zynthian-Speicher eingerichtet werden (wird dafür formatiert, es ist nichts drauf)",
-                "unlesbar": "ohne Format (fabrikneu) – kann als Zynthian-Speicher eingerichtet werden",
-                "daten": "enthält Dateien – kann so als Speicher dienen (Ordner „Zynthian“ darauf) oder Musik zum Importieren liefern",
-                "mac": "Mac-Format – kann der Zynthian nicht lesen. Am Mac sichern und neu formatieren oder hier leer einrichten lassen, wenn nichts drauf ist",
-                "fremd": "unbekanntes Format – wird nicht angefasst"}[rolle]
+        frueher = rolle == "daten" and _frueherer_speicher(lw)
+        text = {"speicher": "Hauptspeicher",
+                "neu": "wird der neue Hauptspeicher – der Umzug ist unterbrochen („Weitermachen“ oben)",
+                "leer": "leer – kann Hauptspeicher werden (wird dafür formatiert, es ist nichts drauf)",
+                "unlesbar": "ohne Format (fabrikneu) – kann Hauptspeicher werden (wird dafür formatiert)",
+                "daten": ("früherer Zynthian-Speicher – sein Inhalt kann auf den Hauptspeicher übernommen werden" if frueher else
+                          "enthält Dateien – Inhalt übernehmen, so als Hauptspeicher nutzen (Ordner „Zynthian“ darauf) "
+                          "oder formatieren"),
+                "mac": "Mac-Format – kann der Zynthian nicht lesen. Am Mac sichern oder hier formatieren (löscht alles darauf)",
+                "fremd": "unbekanntes Format – kann nur formatiert werden (löscht alles darauf)"}[rolle]
         kann = []
         if rolle in ("leer", "unlesbar"):
-            kann = ["einrichten"]
-        elif rolle == "daten" and not uuid:
-            kann = ["einrichten_so"]
-        lws.append(dict(lw, teile=teile, rolle=rolle, text=text, kann=kann, groesse_text=groesse(lw["groesse"])))
+            kann = ["wechsel"] if uuid else ["einrichten"]
+        elif rolle == "daten":
+            kann = (["wechsel_so"] if uuid else ["einrichten_so"]) + ["uebernehmen"]
+        if rolle not in ("speicher", "neu"):
+            kann.append("formatieren")
+        lws.append(dict(lw, teile=teile, rolle=rolle, text=text, kann=kann, groesse_text=groesse(lw["groesse"]),
+                        frueher=bool(frueher)))
     sp = None
     with _lock:
         arbeit_laeuft = _arbeit["laeuft"]
@@ -165,10 +191,13 @@ def status():
             du = shutil.disk_usage(ZIEL) if eingehaengt else None
         except OSError:
             du = None
-        sp = {"umzug": k.get("umzug", ""), "name": k.get("name", ""), "format": FORMAT_NAME.get(k.get("format", ""), k.get("format", "")), "da": da,
+        sp = {"umzug": k.get("umzug", ""), "name": k.get("name", ""), "neu_name": (k.get("neu") or {}).get("name", ""), "format": FORMAT_NAME.get(k.get("format", ""), k.get("format", "")), "da": da,
               "eingehaengt": eingehaengt, "getrennt": bool(_zustand["getrennt"]), "ordner": ordner,
               "frei": du.free if du else 0, "gesamt": du.total if du else 0,
-              "text": (("Umzug auf den USB-Speicher unterbrochen" if k.get("umzug") == "hin" else "Umzug zurück auf die SD-Karte unterbrochen")
+              "text": (f"Umzug auf „{(k.get('neu') or {}).get('name') or 'das neue Laufwerk'}“ unterbrochen – bis dahin bleibt alles "
+                       "hier. Beide eingesteckt: „Weitermachen“ setzt dort fort, wo er stand"
+                       if k.get("umzug") == "wechsel" and not arbeit_laeuft else
+                       ("Umzug auf den USB-Speicher unterbrochen" if k.get("umzug") == "hin" else "Umzug zurück auf die SD-Karte unterbrochen")
                        + (" – geht beim Einstecken von selbst weiter" if not da else " – „Weitermachen“ setzt dort fort, wo er stand")
                        if k.get("umzug") and not arbeit_laeuft else
                        "verbunden" if eingehaengt and all(o["eingebunden"] for o in ordner) else
@@ -211,14 +240,15 @@ def _uuid_da(uuid):
     return None
 
 
-def _einhaengen(teil, fmt):
-    if os.path.ismount(ZIEL):
+def _einhaengen(teil, fmt, wo=None):
+    wo = wo or ZIEL
+    if os.path.ismount(wo):
         return True
-    os.makedirs(ZIEL, exist_ok=True)
+    os.makedirs(wo, exist_ok=True)
     opt = ["-o", "noatime"]
     typ = ["-t", "ntfs3"] if fmt in ("ntfs", "ntfs3") else []
-    rc, _ = _lauf(["mount"] + typ + opt + [teil["pfad"], ZIEL], 30)
-    return rc == 0 and os.path.ismount(ZIEL)
+    rc, _ = _lauf(["mount"] + typ + opt + [teil["pfad"], wo], 30)
+    return rc == 0 and os.path.ismount(wo)
 
 
 def _basis():
@@ -279,7 +309,13 @@ def verbinden():
             if os.path.ismount(ZIEL) or any(_eingebunden(os.path.join(MEIN, r)) for r, _ in ORDNER):
                 _loesen(faul=True)
             return
-        if k.get("umzug"):                               # abgebrochener Umzug: einmal je Einstecken/Start von selbst weitermachen
+        if k.get("umzug") == "wechsel":                  # unterbrochener Wechsel: der alte Speicher arbeitet weiter wie bisher;
+            neu = (k.get("neu") or {}).get("uuid", "")   # stecken beide, geht der Umzug einmal je Einstecken/Start von selbst weiter
+            if _zustand.get("fortgesetzt") != uuid and neu and _uuid_da(neu) and not _zustand["getrennt"]:
+                _zustand["fortgesetzt"] = uuid
+                threading.Thread(target=lambda: _still(fortsetzen), daemon=True).start()
+                return
+        elif k.get("umzug"):                             # abgebrochener Umzug: einmal je Einstecken/Start von selbst weitermachen
             if _zustand.get("fortgesetzt") != uuid:
                 threading.Thread(target=lambda: _still(fortsetzen), daemon=True).start()
             return
@@ -686,6 +722,8 @@ def zurueck_auf_sd(warten=False):
             raise RuntimeError("Es ist kein USB-Speicher eingerichtet")
         if k.get("umzug") == "hin":
             raise RuntimeError("Der Umzug auf den USB-Speicher ist noch nicht fertig – erst „Weitermachen“")
+        if k.get("umzug") == "wechsel":
+            raise RuntimeError("Ein Umzug auf ein anderes Laufwerk ist unterbrochen – erst „Weitermachen“ oder „Umzug abbrechen“")
         teil = _uuid_da(k["uuid"])
         if teil is None or not _einhaengen(teil, k.get("format", "")):
             raise RuntimeError("Der USB-Speicher muss dafür eingesteckt sein")
@@ -750,7 +788,21 @@ def fortsetzen(warten=False):
             raise RuntimeError("Der USB-Speicher steckt nicht – einstecken, dann geht es von selbst weiter")
         _arbeit.update(laeuft=True, text="Geht weiter, wo es aufgehört hat …", anteil=0.0, fehler="", fertig="")
         _zustand["fortgesetzt"] = k["uuid"]
-    if k["umzug"] == "zurueck":
+    if k["umzug"] == "wechsel":
+        neu = k.get("neu") or {}
+        teil_neu = _uuid_da(neu.get("uuid", ""))
+        if teil_neu is None:
+            _arbeit_setzen(laeuft=False, text="", fehler=f"Das neue Laufwerk „{neu.get('name') or '?'}“ steckt nicht – einstecken, "
+                                                          "dann geht es von selbst weiter")
+            return "Das neue Laufwerk steckt nicht"
+        _zustand["getrennt"] = None
+        if not _einhaengen(teil, k.get("format", "")):
+            _arbeit_setzen(laeuft=False, fehler="Der bisherige Speicher ließ sich nicht einhängen – abziehen, neu einstecken", text="")
+            return "Ließ sich nicht einhängen"
+        lw = {"name": neu.get("name", ""), "teile": [teil_neu]}
+        t = threading.Thread(target=_wechsel_lauf, args=(lw, "weiter", (teil_neu, neu.get("format", ""))),
+                             name="usbspeicher-wechsel", daemon=True)
+    elif k["umzug"] == "zurueck":
         if not _einhaengen(teil, k.get("format", "")):
             _arbeit_setzen(laeuft=False, fehler="Ließ sich nicht einhängen – abziehen, neu einstecken", text="")
             return "Ließ sich nicht einhängen"
@@ -763,6 +815,355 @@ def fortsetzen(warten=False):
     if warten:
         t.join()
     return "Geht weiter, wo es aufgehört hat – der Fortschritt steht in der Karte"
+
+
+# ------------------------------------------------------------------ Hauptspeicher wechseln, Stick übernehmen, formatieren
+BILD = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".cue", ".m3u", ".m3u8", ".pls", ".nfo", ".txt", ".lrc"}
+MUSIK_REL = ORDNER[0][0]                                   # „dj/MUSIK gekauft“
+
+
+def _auftritt_pruefen():
+    if os.path.exists(AUFTRITT):
+        raise RuntimeError("Der Auftritts-Modus ist an – große Umzüge erst danach (im Mischpult unter ⇄ Apps ausschalten)")
+
+
+def _lw_von(pfad):
+    return next((x for x in laufwerke() if x["pfad"] == pfad or any(t["pfad"] == pfad for t in x["teile"])), None)
+
+
+def _frueherer_speicher(lw):
+    """Liegt auf dem Laufwerk ein Ordner „Zynthian“ oder die Marke? Dann war es (oder ist es woanders) ein Zynthian-Speicher."""
+    for t in lw["teile"]:
+        mp = t.get("eingehaengt")
+        if mp and (os.path.isdir(os.path.join(mp, WURZEL)) or os.path.exists(os.path.join(mp, MARKE))):
+            return True
+    return False
+
+
+def _aushaengen(wo, faul_erlaubt=True):
+    """Aushängen; ist es belegt (z. B. Mixxx hat einen Titel offen), wird es „faul“ gelöst – der Titel spielt zu Ende."""
+    if not os.path.ismount(wo):
+        return True
+    rc, _ = _lauf(["umount", wo], 30)
+    if rc != 0 and faul_erlaubt:
+        rc, _ = _lauf(["umount", "-l", wo], 30)
+    return rc == 0
+
+
+def wechsel(pfad, warten=False):
+    """Ein anderes Laufwerk wird Hauptspeicher. Ohne bisherigen Speicher ist das dasselbe wie einrichten()."""
+    with _lock:
+        _auftritt_pruefen()
+        if _arbeit["laeuft"]:
+            raise RuntimeError("Läuft schon")
+        k = konf()
+        if not k.get("uuid"):
+            return einrichten(pfad, warten)
+        if k.get("umzug"):
+            return fortsetzen(warten)
+        lw = _lw_von(pfad)
+        if lw is None:
+            raise RuntimeError("Laufwerk nicht (mehr) da – steckt es noch?")
+        rolle = _bewerten(lw, k["uuid"])
+        if rolle == "speicher":
+            raise RuntimeError("Das ist schon der Hauptspeicher")
+        if rolle not in ("leer", "unlesbar", "daten"):
+            raise RuntimeError("Dieses Laufwerk kann der Zynthian nicht lesen – erst formatieren")
+        if _uuid_da(k["uuid"]) is None:
+            raise RuntimeError(f"Der bisherige Speicher „{k.get('name') or 'USB'}“ muss dafür eingesteckt sein – von dort wird umgezogen")
+        _zustand["getrennt"] = None
+    verbinden()
+    with _lock:
+        if not os.path.ismount(ZIEL):
+            raise RuntimeError("Der bisherige Speicher ließ sich nicht einhängen – abziehen, neu einstecken und nochmal")
+        _arbeit.update(laeuft=True, text="Wird vorbereitet …", anteil=0.0, fehler="", fertig="")
+        _zustand["fortgesetzt"] = k["uuid"]                   # nicht von selbst neu anfangen, falls es gleich schiefgeht
+    t = threading.Thread(target=_wechsel_lauf, args=(lw, rolle), name="usbspeicher-wechsel", daemon=True)
+    t.start()
+    if warten:
+        t.join()
+    return "Zieht auf das neue Laufwerk um – der Fortschritt steht in der Karte"
+
+
+def _wechsel_lauf(lw, rolle, weiter=None):
+    pause = _pause_an()
+    k = konf()
+    alt_name = k.get("name") or "bisheriger Speicher"
+    umgeschaltet = False
+    try:
+        if weiter is not None:
+            teil, fmt = weiter
+            if teil.get("eingehaengt") and teil["eingehaengt"] not in (ZIEL_NEU, ZIEL):
+                _lauf(["umount", teil["eingehaengt"]], 30)
+        elif rolle in ("leer", "unlesbar"):
+            _arbeit_setzen(text="Neues Laufwerk wird formatiert (Zynthian-Format) …", anteil=0.01)
+            teil = _formatieren(lw)
+            fmt = "ext4"
+        else:
+            teil = next(t for t in lw["teile"] if t["format"] in LESBAR)
+            fmt = teil["format"]
+            if teil["eingehaengt"] and teil["eingehaengt"] != ZIEL_NEU:
+                _lauf(["umount", teil["eingehaengt"]], 30)
+                teil = dict(teil, eingehaengt="")
+        if not _einhaengen(teil, fmt, ZIEL_NEU):
+            raise RuntimeError("Das neue Laufwerk ließ sich nicht einhängen – abziehen, neu einstecken und nochmal")
+        try:
+            with open(os.path.join(ZIEL_NEU, MARKE), "w", encoding="utf-8") as f:
+                f.write("Speicher-Erweiterung des Zynthian. Die Daten liegen im Ordner „Zynthian“.\n")
+        except OSError:
+            pass
+        alt, neu = _basis(), os.path.join(ZIEL_NEU, WURZEL)
+        rels = [(r, n) for r, n in ORDNER if os.path.isdir(os.path.join(alt, r))]
+        gesamt = sum(_bytes(os.path.join(alt, r)) for r, _ in rels)
+        rest = sum(_offen_bytes(os.path.join(alt, r), os.path.join(neu, r)) for r, _ in rels)
+        frei = shutil.disk_usage(ZIEL_NEU).free
+        if rest > frei * 0.98:
+            raise RuntimeError(f"Zu wenig Platz auf dem neuen Laufwerk: {groesse(rest)} müssten noch umziehen, frei sind {groesse(frei)}")
+        neu_info = {"uuid": teil["uuid"], "name": teil.get("name") or lw.get("name") or "Laufwerk", "format": fmt}
+        # ab hier merken: bricht etwas ab, arbeitet der alte Speicher weiter und der Umzug geht beim nächsten Mal hier weiter
+        _konf_speichern(dict(k, umzug="wechsel", neu=neu_info))
+        schon = 0
+        for r, n in rels:
+            schon += _kopieren(os.path.join(alt, r), os.path.join(neu, r), gesamt, schon, f"Zieht um – {n}")
+        # Umschalten: Einbindungen lösen, was inzwischen dazukam nachkopieren, alten Speicher abmelden, neuen einbinden
+        _arbeit_setzen(text="Schaltet auf das neue Laufwerk um …", anteil=0.99)
+        umgeschaltet = True
+        for r, _ in reversed(ORDNER):
+            _aushaengen(os.path.join(MEIN, r))
+        for r, _ in ORDNER:
+            if os.path.isdir(os.path.join(alt, r)):
+                _kopieren(os.path.join(alt, r), os.path.join(neu, r), 1, 0, "Letzte Dateien")
+        try:
+            os.remove(os.path.join(ZIEL, MARKE))              # der alte Stick ist ab jetzt ein normaler Stick (mit Kopie)
+        except OSError:
+            pass
+        _lauf(["sync"], 120)
+        _aushaengen(ZIEL)
+        _aushaengen(ZIEL_NEU, faul_erlaubt=False)
+        _konf_speichern({"uuid": neu_info["uuid"], "name": neu_info["name"], "format": fmt,
+                         "ordner": k.get("ordner", [r for r, _ in ORDNER]), "seit": time.strftime("%Y-%m-%d %H:%M"),
+                         "vorher": alt_name})
+        _zustand.update(getrennt=None, fortgesetzt=None)
+        if not _einhaengen(teil, fmt):
+            raise RuntimeError("Umgezogen, aber das neue Laufwerk ließ sich nicht einhängen – abziehen und neu einstecken")
+        for r, _ in ORDNER:
+            _binden(r)
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import stick
+            stick._versucht.clear()                        # den alten Stick als normalen Stick wieder einhängen
+        except Exception:
+            pass
+        _arbeit_setzen(laeuft=False, anteil=1.0, text="",
+                       fertig=f"✓ Umgezogen: {groesse(gesamt)} liegen jetzt auf „{neu_info['name']}“ – das ist ab jetzt der Hauptspeicher. "
+                              f"Auf „{alt_name}“ bleibt alles als Kopie: abziehen, oder hier formatieren, wenn er frei werden soll.")
+    except Exception as e:
+        _arbeit_setzen(laeuft=False, fehler=str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}: {e}", text="")
+        if not umgeschaltet:
+            _aushaengen(ZIEL_NEU)                          # der alte Speicher war nie gelöst – er arbeitet einfach weiter
+        elif konf().get("umzug") == "wechsel":             # mitten im Umschalten: zurück zum alten Speicher, als wäre nichts gewesen
+            _aushaengen(ZIEL_NEU)
+            _zustand["fortgesetzt"] = konf().get("uuid")   # nicht sofort von selbst nochmal – „Weitermachen“ ist da
+            verbinden()
+    finally:
+        _pause_aus(pause)
+
+
+def wechsel_abbrechen():
+    """Unterbrochenen Wechsel verwerfen: alles bleibt (wie es war) auf dem bisherigen Speicher."""
+    with _lock:
+        if _arbeit["laeuft"]:
+            raise RuntimeError("Läuft gerade – erst warten")
+        k = konf()
+        if k.get("umzug") != "wechsel":
+            raise RuntimeError("Es gibt keinen unterbrochenen Umzug")
+        k.pop("umzug", None)
+        k.pop("neu", None)
+        _konf_speichern(k)
+        _aushaengen(ZIEL_NEU)
+        _zustand["fortgesetzt"] = None
+    verbinden()
+    return "Umzug abgebrochen – alles bleibt auf „" + (k.get("name") or "dem bisherigen Speicher") + "“. Kopiertes auf dem neuen Laufwerk bleibt liegen."
+
+
+def formatieren(pfad, warten=False):
+    """Ein Laufwerk leer im Zynthian-Format formatieren (löscht alles darauf). Nie den Hauptspeicher."""
+    with _lock:
+        _auftritt_pruefen()
+        if _arbeit["laeuft"]:
+            raise RuntimeError("Läuft schon")
+        k = konf()
+        lw = _lw_von(pfad)
+        if lw is None:
+            raise RuntimeError("Laufwerk nicht (mehr) da – steckt es noch?")
+        geschuetzt = {k.get("uuid"), (k.get("neu") or {}).get("uuid")} - {"", None}
+        if any(t["uuid"] in geschuetzt for t in lw["teile"]):
+            raise RuntimeError("Das ist der Hauptspeicher (oder wird es gerade) – der wird nicht formatiert")
+        _arbeit.update(laeuft=True, text=f"„{lw['name']}“ wird formatiert …", anteil=0.05, fehler="", fertig="")
+
+    def lauf():
+        try:
+            _formatieren(lw)
+            try:
+                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                import stick
+                stick._versucht.clear()
+                stick._eingehaengt["t"] = 0
+            except Exception:
+                pass
+            _arbeit_setzen(laeuft=False, anteil=1.0, text="",
+                           fertig=f"✓ „{lw['name']}“ ist formatiert (Zynthian-Format, leer, {groesse(lw['groesse'])}) – "
+                                  "es kann jetzt Hauptspeicher werden.")
+        except Exception as e:
+            _arbeit_setzen(laeuft=False, fehler=str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}: {e}", text="")
+    t = threading.Thread(target=lauf, name="usbspeicher-formatieren", daemon=True)
+    t.start()
+    if warten:
+        t.join()
+    return "Wird formatiert – der Fortschritt steht in der Karte"
+
+
+def _uebernahme_plan(mp):
+    """[(quelle, ziel)] für alles, was vom Stick auf den Zynthian soll, und die Zahl der übersprungenen Dateien."""
+    plan, andere = [], 0
+    basis = os.path.join(mp, WURZEL)
+    if os.path.isdir(basis):                               # früherer Zynthian-Speicher: alle Ordner an ihre Stelle
+        for r, _ in ORDNER:
+            q = os.path.join(basis, r)
+            for w, dirs, files in os.walk(q):
+                dirs[:] = [d for d in dirs if d not in UNWICHTIG]
+                for f in files:
+                    if f.endswith(".teil") or f.startswith("._"):
+                        continue
+                    qf = os.path.join(w, f)
+                    plan.append((qf, os.path.join(MEIN, r, os.path.relpath(qf, q))))
+    musik = os.path.join(MEIN, MUSIK_REL)
+    for w, dirs, files in os.walk(mp):
+        rel_w = os.path.relpath(w, mp)
+        if rel_w == ".":
+            dirs[:] = [d for d in dirs if d != WURZEL]
+        dirs[:] = sorted(d for d in dirs if d not in UNWICHTIG and not d.startswith(".") and d not in ("RECYCLER", "_Diagnose"))
+        hat_musik = any(_ist_audio(f) for f in files)
+        for f in sorted(files):
+            if f in UNWICHTIG or f.startswith("."):
+                continue
+            ext = os.path.splitext(f)[1].lower()
+            if not (_ist_audio(f) or (hat_musik and ext in BILD)):
+                andere += 1
+                continue
+            teile = [] if rel_w == "." else rel_w.split(os.sep)
+            if "MUSIK gekauft" in teile:                   # ein „MUSIK gekauft“ auf dem Stick landet in „MUSIK gekauft“
+                teile = teile[teile.index("MUSIK gekauft") + 1:]
+            plan.append((os.path.join(w, f), os.path.join(musik, *teile, f)))
+    return plan, andere
+
+
+def _ist_audio(name):
+    n = name.lower()
+    return not n.startswith("._") and (n.endswith(".stem.mp4") or os.path.splitext(n)[1] in {
+        ".mp3", ".flac", ".wav", ".aif", ".aiff", ".m4a", ".mp4", ".aac", ".ogg", ".oga", ".opus", ".wma", ".alac", ".wv"})
+
+
+def uebernehmen(pfad, warten=False):
+    """Inhalt eines Sticks auf den Hauptspeicher (oder, ohne Hauptspeicher, auf die SD-Karte) kopieren. Der Stick bleibt unverändert."""
+    with _lock:
+        _auftritt_pruefen()
+        if _arbeit["laeuft"]:
+            raise RuntimeError("Läuft schon")
+        k = konf()
+        lw = _lw_von(pfad)
+        if lw is None:
+            raise RuntimeError("Laufwerk nicht (mehr) da – steckt es noch?")
+        geschuetzt = {k.get("uuid"), (k.get("neu") or {}).get("uuid")} - {"", None}
+        if any(t["uuid"] in geschuetzt for t in lw["teile"]):
+            raise RuntimeError("Das ist der Hauptspeicher selbst")
+        if not any(t["format"] in LESBAR for t in lw["teile"]):
+            raise RuntimeError("Dieses Laufwerk kann der Zynthian nicht lesen")
+        _arbeit.update(laeuft=True, text=f"Schaut nach, was auf „{lw['name']}“ liegt …", anteil=0.0, fehler="", fertig="")
+    t = threading.Thread(target=_uebernehmen_lauf, args=(lw,), name="usbspeicher-uebernehmen", daemon=True)
+    t.start()
+    if warten:
+        t.join()
+    return "Wird übernommen – der Fortschritt steht in der Karte"
+
+
+def _uebernehmen_lauf(lw):
+    pause = _pause_an()
+    selbst = []
+    try:
+        plan, andere = [], 0
+        for t in lw["teile"]:
+            if t["format"] not in LESBAR:
+                continue
+            mp = t["eingehaengt"]
+            if not mp:                                     # z. B. eine SSD, die niemand eingehängt hat: kurz selbst einhängen
+                wo = os.path.join(QUELLE, os.path.basename(t["pfad"]))
+                if not _einhaengen(t, t["format"], wo):
+                    continue
+                selbst.append(wo)
+                mp = wo
+            p, a = _uebernahme_plan(mp)
+            plan += p
+            andere += a
+        if not plan:
+            raise RuntimeError(f"Auf „{lw['name']}“ liegt nichts, was der Zynthian braucht (keine Musik, kein Zynthian-Ordner)"
+                               + (f" – {andere} andere Dateien bleiben dort" if andere else ""))
+        # gleicher Name, anderer Inhalt: beide behalten, die vom Stick mit „ (Stick)“
+        offen, schon_da = [], 0
+        for q, z in plan:
+            try:
+                g = os.path.getsize(q)
+            except OSError:
+                continue
+            if os.path.exists(z):
+                try:
+                    if os.path.getsize(z) == g:
+                        schon_da += 1
+                        continue
+                except OSError:
+                    pass
+                b, e = os.path.splitext(z)
+                z = f"{b} (Stick){e}"
+                if os.path.exists(z) and os.path.getsize(z) == g:
+                    schon_da += 1
+                    continue
+            offen.append((q, z, g))
+        if not offen:
+            _arbeit_setzen(laeuft=False, anteil=1.0, text="",
+                           fertig=f"✓ Alles von „{lw['name']}“ liegt schon auf dem Zynthian ({schon_da} Dateien)"
+                                  + (f" – {andere} andere Dateien (keine Musik) bleiben dort" if andere else "") + ".")
+            return
+        gesamt = sum(g for _, _, g in offen)
+        ziel_wurzel = os.path.join(MEIN, MUSIK_REL)
+        os.makedirs(ziel_wurzel, exist_ok=True)
+        frei = shutil.disk_usage(ziel_wurzel).free
+        if gesamt > frei - 2 ** 30:
+            raise RuntimeError(f"Zu wenig Platz: {groesse(gesamt)} bräuchte es, frei sind {groesse(frei)} (1 GB bleibt frei)")
+        n, letzt = 0, 0.0
+        for i, (q, z, g) in enumerate(offen):
+            os.makedirs(os.path.dirname(z), exist_ok=True)
+            try:
+                _datei_kopieren(q, z)
+            except OSError as e:
+                raise RuntimeError(f"„{os.path.basename(q)}“ ließ sich nicht kopieren ({e.strerror or e}). "
+                                   f"{i} Dateien sind schon drüben – nochmal tippen macht dort weiter.")
+            n += g
+            jetzt = time.monotonic()
+            if jetzt - letzt > 0.5:
+                letzt = jetzt
+                _arbeit_setzen(anteil=min(0.99, n / max(1, gesamt)), text=f"Übernimmt von „{lw['name']}“: {groesse(n)} von {groesse(gesamt)}")
+        _lauf(["sync"], 120)
+        _arbeit_setzen(laeuft=False, anteil=1.0, text="",
+                       fertig=f"✓ {len(offen)} Dateien ({groesse(gesamt)}) von „{lw['name']}“ übernommen"
+                              + (f", {schon_da} lagen schon da" if schon_da else "")
+                              + (f", {andere} andere Dateien (keine Musik) bleiben dort" if andere else "")
+                              + ". Auf dem Stick ist nichts gelöscht – er kann ab, oder hier formatiert werden.")
+    except Exception as e:
+        _arbeit_setzen(laeuft=False, fehler=str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}: {e}", text="")
+    finally:
+        for wo in selbst:
+            _aushaengen(wo, faul_erlaubt=True)
+        _pause_aus(pause)
 
 
 def arbeit_quittieren():

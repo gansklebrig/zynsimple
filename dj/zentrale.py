@@ -2973,6 +2973,14 @@ def usb_befehl(d):
         return usbspeicher.zurueck_auf_sd()
     if was == "weiter":
         return usbspeicher.fortsetzen()
+    if was == "wechsel":                                   # anderes Laufwerk wird Hauptspeicher, alles zieht um
+        return usbspeicher.wechsel(pfad)
+    if was == "abbrechen":
+        return usbspeicher.wechsel_abbrechen()
+    if was == "uebernehmen":                               # Inhalt eines Sticks auf den Hauptspeicher kopieren
+        return usbspeicher.uebernehmen(pfad)
+    if was == "formatieren":                               # nur nach zweimal Tippen (Seite)
+        return usbspeicher.formatieren(pfad)
     if was == "ok":
         usbspeicher.arbeit_quittieren()
         return ""

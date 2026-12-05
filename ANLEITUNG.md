@@ -73,6 +73,31 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.83 – Hauptspeicher wechseln, Sticks übernehmen, formatieren
+
+Die Karte in der Zentrale heißt jetzt **Hauptspeicher (USB-Stick, Festplatte, SSD)**. Bisher hatte jedes weitere
+Laufwerk keine Knöpfe mehr, sobald schon ein Stick als Speicher eingerichtet war. Jetzt gibt es bei jedem Laufwerk:
+
+- **★ Als Hauptspeicher – alles von „…“ hierher umziehen**: Die neue Festplatte oder SSD wird Hauptspeicher. Ist sie
+  leer oder fabrikneu, bekommt sie vorher das Zynthian-Format. Alles vom bisherigen Speicher (Musik, Stems, Aufnahmen,
+  Sicherungen) zieht mit Fortschritt um. Bis zum Umschalten spielt alles wie gewohnt vom alten Stick, erst ganz am Ende
+  wird umgeschaltet; die Pfade bleiben dieselben. Auf dem alten Stick bleibt alles als Kopie. Dafür müssen beide
+  eingesteckt sein.
+- **Bricht der Umzug ab** (Strom weg, Laufwerk gezogen): Der alte Stick bleibt einfach Hauptspeicher. Stecken wieder
+  beide, geht es von selbst dort weiter, wo es stand (oder **▶ Weitermachen**). **✕ Umzug abbrechen** verwirft ihn.
+- **⇢ Inhalt auf den Hauptspeicher übernehmen**: kopiert, was auf einem Stick liegt. Bei einem früheren
+  Zynthian-Speicher kommen alle Ordner an ihre Stelle. Sonst kommt die ganze Musik mit Covern in „MUSIK gekauft“, mit
+  denselben Ordnern wie auf dem Stick. Schon Vorhandenes wird übersprungen. Gleicher Name mit anderem Inhalt bleibt als
+  „… (Stick)“ daneben. Auf dem Stick wird nichts gelöscht.
+- **Formatieren**: löscht alles auf dem Laufwerk und legt das Zynthian-Format an. Dafür zweimal tippen. Der
+  Hauptspeicher selbst lässt sich nie formatieren.
+- **SSDs an NVMe oder SATA** werden jetzt auch gefunden (bisher nur USB). Das Laufwerk, von dem der Zynthian startet,
+  taucht nie auf.
+- Im Auftritts-Modus gibt es keine Umzüge und kein Formatieren. Während eines Umzugs ruhen Analyse und Stems.
+
+Also für den Wechsel vom Stick auf die neue Platte: Platte einstecken → ↻ Neu suchen → „★ Als Hauptspeicher – alles …
+hierher umziehen“. Danach kann der Stick ab oder mit „Formatieren“ wieder frei gemacht werden.
+
 ## Neu in Version 10.82 – Klangteppich: Hintergrundklänge zur Handpan
 
 Mehr Klangvielfalt auf der Bühne, nur mit der Handpan gespielt. **ZS3** im Mischpult öffnet den Klangteppich
@@ -721,8 +746,8 @@ formatieren ist nicht nötig.
 - **Abgezogen?** Neue Musik landet solange auf der SD-Karte. Beim nächsten Einstecken zieht sie von selbst um.
 - **⏏ Sicher abziehen** vor dem Herausziehen tippen. **Zurück auf die SD-Karte** kopiert alles zurück (wenn der Platz
   reicht) und meldet den Speicher ab. Die Dateien auf dem USB-Speicher bleiben als Kopie.
-- Später auf eine größere Festplatte wechseln: erst „Zurück auf die SD-Karte“ (oder bei zu wenig Platz: Musik vorher
-  sichern), dann die Festplatte einrichten.
+- Später auf eine größere Festplatte oder SSD wechseln: seit Version 10.83 direkt mit „★ Als Hauptspeicher – alles
+  hierher umziehen“ beim neuen Laufwerk.
 - Festplatten ohne eigenes Netzteil brauchen oft mehr Strom, als der Pi liefert. Am besten eine mit Netzteil oder einen
   aktiven USB-Hub nehmen und die blauen USB-3-Anschlüsse benutzen.
 
