@@ -1308,8 +1308,10 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
         weg = getattr(noten, "weg", "")
         tz = ton_zustand(max_alter=10 ** 9)
         ziel_ = f" an „{tz['spur']}“ (Kanal {tz['kanal'] + 1})" if tz.get("spur") and isinstance(tz.get("kanal"), int) else ""
-        e["aktion"] = (f"{noten.zahl} Töne gespielt{ziel_}{' über ' + weg if weg else ''} · Ton kam an: "
-                       f"{'ja' if ton else ton_erklaerung(tz)}"
+        ohne_synth = not ton and str(tz.get("grund") or "").startswith("keine Spur mit Klangerzeuger")
+        e["aktion"] = (f"{noten.zahl} Töne gespielt{ziel_}{' über ' + weg if weg else ''} · "
+                       + ("Ton-Prüfung übersprungen: im Mischpult ist gerade keine Spur mit Klangerzeuger (Synth) geladen"
+                          if ohne_synth else f"Ton kam an: {'ja' if ton else ton_erklaerung(tz)}")
                        if noten.zahl else f"{getattr(noten, 'grund', '') or 'kein MIDI-Anschluss für Töne'} – ohne Töne")
     e["ende"] = uhr()
     if ziel == "imres":                       # Barden Beats zählt seine Ruckler selbst (Bild oder Ton stand kurz)

@@ -168,6 +168,34 @@ def setup(zyngui):
     _start_aktion(zyngui)
     _update_fertig_zeigen(zyngui)
     _selbstheilung_zeigen(zyngui)
+    _vorladen()
+
+
+# Was die Oberfläche erst später braucht (Seiten, Wechsel, Update, Ruhebild …), lädt ein Hintergrund-Faden gleich nach
+# dem Start. Ein „from . import …“ im Tk-Faden liest sonst beim ersten Mal von der SD-Karte – ist sie gerade langsam
+# (ein Update schreibt; 04.12.: 27 s für eine kleine Datei), stünde die Oberfläche (so geschehen in der Tekk-Maschine).
+VORLADEN = ("dj", "helfer", "fortschritt", "hintergrund", "dauertest", "updater", "imres", "auftritt", "spiel", "sicher",
+            "sperre", "takt", "ruhebild", "gans", "stick", "playlists", "bluetooth_seite", "wlan_seite", "zeichen", "hilfe",
+            "effekte", "werkzeuge")
+VORLADEN_STD = ("zipfile", "tempfile", "shutil", "subprocess", "fcntl", "array", "io", "json", "re")
+
+
+def _vorladen():
+    import importlib
+    import threading
+
+    def lauf():
+        for name in VORLADEN_STD:
+            try:
+                importlib.import_module(name)
+            except Exception:
+                pass
+        for name in VORLADEN:
+            try:
+                importlib.import_module(f"{__name__}.{name}")
+            except Exception as e:
+                log.debug(f"ZynSimple: vorladen {name}: {e}")
+    threading.Thread(target=lauf, daemon=True, name="zs-vorladen").start()
 
 
 START_AKTION = "/run/zynsimple-start-aktion"

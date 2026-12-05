@@ -73,6 +73,15 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.3 – nie auf die SD-Karte warten
+
+- Gleich nach dem Start lädt ein Hintergrund-Faden alles, was das Mischpult erst später braucht (Seiten, Programmwechsel,
+  Update, Ruhebild …). Vorher wurde das beim ersten Gebrauch im Bedien-Faden von der Karte gelesen – ist die Karte gerade
+  langsam (ein Update schreibt, 4.12.: 27 s für eine kleine Datei), hätte die Oberfläche stehen können. In der
+  Tekk-Maschine ist genau das passiert (behoben in Tekk 1.03).
+- Dauertest-Bericht: Ist im Mischpult keine Spur mit Klangerzeuger geladen, steht dort jetzt „Ton-Prüfung übersprungen“
+  statt „Ton kam an: nein“ – das war kein Fehler.
+
 ## Neu in Version 10.2 – Ursache der Webconf-Abstürze behoben, Fernzugriff auf Port 8443
 
 - **Die Ton-Aussetzer sind weg:** Die Dauertests am 4.12. nach 9.8 liefen über 3 Stunden mit **0 Aussetzern** in Tekk-Maschine,
