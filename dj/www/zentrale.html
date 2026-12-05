@@ -607,10 +607,20 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
             <button id="bt-trennen" hidden>■ Trennen</button>
             <button id="bt-einrichten" hidden>⚙ Bluetooth-Ton einrichten</button>
           </div>
+          <div class="reihe" style="margin-top:8px" id="bt-latenz-reihe">
+            <label class="klein">Latenz:</label>
+            <button id="bt-sicher">🛡 sicher</button>
+            <button id="bt-knapp">⚡ knapp</button>
+            <button id="bt-leiser">− leiser</button>
+            <button id="bt-lauter">+ lauter</button>
+          </div>
+          <p class="klein" style="color:var(--gold)"><b>Nur für zuhause und unterwegs – nie für die Bühne.</b> Bluetooth hinkt immer
+            hinterher; auf der Bühne spielt der Kabelausgang.</p>
           <p class="klein" id="bt-job"></p>
           <p class="klein">Alles, was der Zynthian spielt – Mischpult, DJ-Pult, Tekk-Maschine, Barden Beats, Bard Hero – geht zusätzlich an das
-            Bluetooth-Gerät; der Kabelausgang spielt weiter. Bluetooth hinkt etwa 0,2 s hinterher: gut zum Hören und für die Anlage,
-            zum Live-Spielen über den Lautsprecher besser den Kabelausgang nehmen. Reißt die Verbindung ab, verbindet der Zynthian
+            Bluetooth-Gerät (Kopfhörer, Ohrhörer, Lautsprecher, Autoradio, Empfänger, Soundbar/WiiM oder ein Bluetooth-Sender am USB);
+            der Kabelausgang spielt weiter. Der beste Codec wird von selbst gewählt. Latenz „knapp“ = kleinere Puffer; gibt es
+            Aussetzer, geht es von selbst eine Stufe sicherer. Reißt die Verbindung ab, verbindet der Zynthian
             von selbst neu. Am Gerät: in jedem Programm im Menü unter „Bluetooth“.</p>
         </div>
         <div class="karte">
@@ -1957,16 +1967,21 @@ async function btLaden() {
   $("#bt-stand").innerHTML = !d.da ? `<p class="klein">${esc(d.grund || "Bluetooth ist an diesem Gerät nicht da")}</p>` :
     !d.ziel ? '<p>Kein Gerät gewählt – Musik nur über den Kabelausgang.</p>' :
     `<p><b>${esc(d.name || d.ziel)}</b> · ${d.verbunden ? "verbunden" : "nicht verbunden"} · Musik über Bluetooth: <b>${d.an ? (d.bruecke ? "läuft" : "an, startet …") : "aus"}</b></p>` +
+    (d.codec || d.verzoegerung_text ? `<p class="klein">Codec <b>${esc(d.codec || "?")}</b> · Verzögerung ${esc(d.verzoegerung_text || "?")}
+      · Latenz „${esc(d.stufe || d.latenz || "sicher")}“${d.lautstaerke_art ? " · Lautstärke " + esc(d.lautstaerke_art) : ""}</p>` : "") +
     (d.meldung ? `<p class="klein" style="color:var(--gold)">${esc(d.meldung)}</p>` : "") +
     (!d.eingerichtet ? '<p class="klein" style="color:var(--gold)">Für den Ton fehlen noch zwei Pakete – einmal „Bluetooth-Ton einrichten“ tippen (Internet nötig).</p>' : "");
   $("#bt-an").hidden = !d.ziel || d.an; $("#bt-trennen").hidden = !d.ziel || !d.an;
+  $("#bt-latenz-reihe").hidden = !d.ziel;
+  $("#bt-sicher").classList.toggle("haupt", (d.latenz || "sicher") === "sicher");
+  $("#bt-knapp").classList.toggle("haupt", d.latenz === "knapp");
   $("#bt-job").textContent = j.laeuft || j.text || "";
   $("#bt-job").style.color = j.fehler ? "var(--rot)" : "";
-  $$("#bt-suchen, #bt-an, #bt-trennen, #bt-einrichten").forEach(b => b.disabled = !!j.laeuft || !d.da);
+  $$("#bt-suchen, #bt-an, #bt-trennen, #bt-einrichten, #bt-sicher, #bt-knapp, #bt-lauter, #bt-leiser").forEach(b => b.disabled = !!j.laeuft || !d.da);
   $("#bt-geraete").innerHTML = (d.geraete || []).length ? d.geraete.map(g =>
     `<div class="reihe" style="align-items:center; border-top:1px solid var(--line); padding:6px 0">
-       <span style="flex:1; min-width:150px">${g.audio ? "🔊" : "•"} ${esc(g.name)}${g.mac === d.ziel ? " ✓" : ""}</span>
-       <span class="klein">${g.verbunden ? "verbunden" : g.gekoppelt ? "gekoppelt" : "gefunden"}</span>
+       <span style="flex:1; min-width:150px" title="${esc(g.art_text || "")}">${esc(g.symbol || (g.audio ? "🔊" : "•"))} ${esc(g.name)}${g.mac === d.ziel ? " ✓" : ""}</span>
+       <span class="klein">${esc(g.art_text || "")} · ${g.usb ? "steckt" : g.verbunden ? "verbunden" : g.gekoppelt ? "gekoppelt" : "gefunden"}</span>
        <button data-btver="${esc(g.mac)}" ${j.laeuft ? "disabled" : ""}>${g.verbunden && g.mac === d.ziel ? "↻ Neu verbinden" : "Verbinden"}</button>
        ${g.gekoppelt ? `<button class="gefahr" data-btweg="${esc(g.mac)}" ${j.laeuft ? "disabled" : ""}>✕</button>` : ""}
      </div>`).join("") : '<p class="klein">Noch keine – „Geräte suchen“ tippen.</p>';
@@ -1978,6 +1993,10 @@ $("#bt-suchen").onclick = () => btBefehl({ was: "suchen" });
 $("#bt-an").onclick = () => btBefehl({ was: "an" });
 $("#bt-trennen").onclick = () => btBefehl({ was: "trennen" });
 $("#bt-einrichten").onclick = () => btBefehl({ was: "einrichten" });
+$("#bt-sicher").onclick = () => btBefehl({ was: "latenz", wahl: "sicher" });
+$("#bt-knapp").onclick = () => btBefehl({ was: "latenz", wahl: "knapp" });
+$("#bt-lauter").onclick = () => btBefehl({ was: "lauter" });
+$("#bt-leiser").onclick = () => btBefehl({ was: "leiser" });
 $("#bt-geraete").onclick = e => {
   const v = e.target.closest("[data-btver]"), w = e.target.closest("[data-btweg]");
   if (v) btBefehl({ was: "verbinden", mac: v.dataset.btver });

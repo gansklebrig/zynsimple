@@ -73,6 +73,30 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.81 – Bluetooth besser (für zuhause und unterwegs)
+
+**Wichtig vorweg: Bluetooth ist nur für zuhause und unterwegs – nie für die Bühne.** Es hinkt immer hinterher; auf der Bühne
+spielt der Kabelausgang. Das steht jetzt auch auf jeder Bluetooth-Seite.
+
+- **Latenz „sicher“ oder „knapp“** (🎧 Bluetooth → Knopf „Latenz“, Zentrale → Bluetooth): „knapp“ nimmt kleinere Puffer
+  (spart gut 50 ms). Gibt es dabei Aussetzer, geht der Zynthian von selbst eine Stufe sicherer (knapp → mittel → sicher) und
+  sagt das. Standard: „sicher“.
+- **Codec von selbst:** Der beste, den Gerät und Zynthian beide können, wird gewählt und angezeigt (z. B. „Codec LDAC“).
+  Was das installierte bluez-alsa kann, wird am Gerät erkannt. Mit dem Debian-Paket (bookworm) sind das **SBC (als SBC-XQ)
+  und LDAC** – aptX, aptX HD und FastStream erst mit einer neueren Fassung, AAC und aptX LL/Adaptive gar nicht.
+  Bei „sicher“ zählt die Klangqualität (LDAC vor SBC), bei „knapp“ die Verzögerung (SBC vor LDAC).
+- **Verzögerung wird angezeigt**, z. B. „ca. 230 ms – zum Anhören gut, zum Mitspielen zu langsam“ (Puffer + was bluez-alsa
+  meldet bzw. Erfahrungswert des Codecs).
+- **Alle Arten von Geräten:** Kopfhörer, Ohrhörer (True Wireless), Lautsprecher, Autoradio, Bluetooth-Empfänger, Soundbar
+  und Streamer (z. B. WiiM) – jedes mit eigenem Symbol. Koppeln geht ohne PIN, sonst probiert der Zynthian 0000 und 1234.
+  Es wird nur das Musikprofil (A2DP) benutzt, nie das Telefonprofil. Gekoppelte Geräte gelten als „vertraut“ und verbinden
+  sich von selbst wieder. Ist das gewählte Gerät nicht da, aber ein früher benutztes verbunden, spielt es dort.
+- **Bluetooth-Sender am USB** (z. B. aptX-LL-Sticks, die sich als USB-Soundkarte melden) erscheinen als „🔌 Bluetooth-Sender (USB)“
+  in der Geräteliste – antippen wie ein Bluetooth-Gerät. Damit sind auch aptX LL und unter 100 ms möglich.
+- **Lautstärke** am Gerät (AVRCP), wo es geht, sonst in Software (Zentrale: „+ lauter / − leiser“).
+- **Abriss:** Die Brücke wird sauber abgebaut, der Zynthian verbindet mit Pausen neu (30 s, 1, 2, 5 min) – der Ton im
+  Zynthian läuft dabei immer weiter.
+
 ## Neu in Version 10.8 – gemeinsame Bibliothek für alle Apps
 
 **Was du davon hast:** Mischpult, DJ-Pult, Tekk-Maschine, Bard Hero, Barden Beats (und jede künftige App) bekommen eine

@@ -73,7 +73,8 @@ pruef("Suchen findet die Boombox", any(g["name"] == "Boombox" for g in s["geraet
 r = bt.befehl(["verbinden", "aa:bb:cc:00:00:02"])
 pruef("Verbinden: koppeln, vertrauen, verbinden", r.get("ok") and "Boombox" in r["text"], r)
 k = bt.konf()
-pruef("Ziel gemerkt, Musik an", k == {"an": True, "ziel": "AA:BB:CC:00:00:02", "name": "Boombox"}, k)
+pruef("Ziel gemerkt, Musik an, zuletzt benutzt", {x: k[x] for x in ("an", "ziel", "name")} == {"an": True, "ziel": "AA:BB:CC:00:00:02",
+      "name": "Boombox"} and "AA:BB:CC:00:00:02" in k.get("zuletzt", {}), k)
 s = bt.stand()
 pruef("Stand zeigt verbunden", s["verbunden"] and s["an"] and s["geraete"][0]["name"] == "Boombox", s)
 r = bt.befehl(["verbinden", "AA:BB:CC:00:00:03"])

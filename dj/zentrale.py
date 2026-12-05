@@ -3058,11 +3058,12 @@ def bluetooth_stand():
 
 def bluetooth_befehl(d):
     was = str(d.get("was", ""))
-    if was not in ("suchen", "verbinden", "trennen", "vergessen", "an", "aus", "einrichten"):
+    if was not in ("suchen", "verbinden", "trennen", "vergessen", "an", "aus", "einrichten", "latenz", "lauter", "leiser"):
         raise ValueError("Unbekannter Befehl")
     if _bt["laeuft"]:
         return "Läuft noch: " + _bt["laeuft"]
-    args = [was] + ([str(d.get("mac", ""))] if was in ("verbinden", "vergessen") else [])
+    args = [was] + ([str(d.get("mac", ""))] if was in ("verbinden", "vergessen") else []) + \
+        ([str(d.get("wahl", "sicher"))] if was == "latenz" else [])
     _bt.update(laeuft={"suchen": "sucht Geräte …", "verbinden": "verbindet …", "einrichten": "richtet ein (kann ein paar Minuten dauern) …"}
                .get(was, "…"), text="", fehler=False)
 

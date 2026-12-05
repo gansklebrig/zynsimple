@@ -150,7 +150,7 @@ class BluetoothBaustein:
             zr = rechts - (138 if vergessbar else 0)
             f = P["emerald"] if g.get("verbunden") else (P["gold2"] if g.get("gekoppelt") else (P["champ"] if g.get("audio") else P["tx2"]))
             self.rrect(10, yy0, zr, yy1, 10, fill=P["card2"], outline=P["gold"] if g.get("mac") == st.get("ziel") else P["line"])
-            cv.create_text(24, (yy0 + yy1) / 2, anchor="w", text=self._clip_text("🎧 " + vm.geraet_name(g), (zr - 10) * 0.62, self.f_mid),
+            cv.create_text(24, (yy0 + yy1) / 2, anchor="w", text=self._clip_text(vm.geraet_symbol(g) + " " + vm.geraet_name(g), (zr - 10) * 0.62, self.f_mid),
                            font=self.f_mid, fill=f)
             cv.create_text(zr - 14, (yy0 + yy1) / 2, anchor="e", text=vm.geraet_wert(g, st.get("ziel", "")), font=self.f_small,
                            fill=f if g.get("verbunden") else P["tx2"])

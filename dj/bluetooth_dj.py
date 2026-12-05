@@ -122,7 +122,7 @@ class BluetoothSeite:
             zr = rechts - (150 if vergessbar else 0)
             farbe = f["gruen"] if g.get("verbunden") else (f["gold2"] if g.get("gekoppelt") else (f["champ"] if g.get("audio") else f["tx2"]))
             self.rrect(12, yy0, zr, yy1, 10, fill=f["karte2"], outline=f["gold"] if g.get("mac") == st.get("ziel") else f["linie"], width=1)
-            cv.create_text(26, (yy0 + yy1) / 2, anchor="w", text="🎧 " + btv.geraet_name(g), font=("DejaVu Sans", 13, "bold"),
+            cv.create_text(26, (yy0 + yy1) / 2, anchor="w", text=btv.geraet_symbol(g) + " " + btv.geraet_name(g), font=("DejaVu Sans", 13, "bold"),
                            fill=farbe, width=(zr - 12) * 0.6)
             cv.create_text(zr - 14, (yy0 + yy1) / 2, anchor="e", text=btv.geraet_wert(g, st.get("ziel", "")),
                            font=("DejaVu Sans", 10), fill=farbe if g.get("verbunden") else f["tx2"])
