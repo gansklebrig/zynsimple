@@ -556,7 +556,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
         <div class="reihe" style="margin-top:8px">
           <label class="klein">Format</label><select id="bc-format"></select>
           <button id="bc-laden" class="haupt" disabled>⬇ Auswahl laden</button>
-          <button id="bc-alle">Alle Sichtbaren wählen</button><button id="bc-keine">Auswahl aufheben</button>
+          <button id="bc-alle">Alle Sichtbaren wählen</button><button id="bc-keine">Auswahl aufheben</button> <span class="klein">Tipp: Shift halten und Haken klicken = alles dazwischen mit</span>
           <span class="klein" id="bc-zahl"></span>
         </div>
         <div id="bc-liste" style="margin-top:10px"></div>
@@ -1911,11 +1911,26 @@ $("#bc-alle").onclick = () => {
   bcZeichnen();
 };
 $("#bc-keine").onclick = () => { (bcIstPl() ? BC_PL_WAHL : BC_WAHL).clear(); bcZeichnen(); };
+// Shift halten: vom zuletzt geklickten Haken bis zum jetzigen alles mit an- bzw. abhaken
+let bcShift = false, bcAnker = null;
+$("#bc-liste").addEventListener("mousedown", e => { if (e.shiftKey) e.preventDefault(); }); // kein Text markieren
+$("#bc-liste").addEventListener("click", e => { bcShift = e.shiftKey; }, true);
 $("#bc-liste").onchange = e => {
   const p = e.target.dataset.bcplt, i = e.target.dataset.bc;
-  if (p) e.target.checked ? BC_PL_WAHL.add(p) : BC_PL_WAHL.delete(p);
-  else if (i) e.target.checked ? BC_WAHL.add(+i) : BC_WAHL.delete(+i);
-  else return;
+  if (!p && !i) return;
+  const pl = !!p, schl = pl ? p : i, an = e.target.checked;
+  const wahl = pl ? BC_PL_WAHL : BC_WAHL, wert = x => pl ? String(x.id) : x.id;
+  const ladbar = x => pl ? x.stand !== "ohne" : x.ladbar && !x.wartet;
+  let reihe = [wert(pl ? { id: p } : { id: +i })];
+  if (bcShift && bcAnker && bcAnker.pl === pl) {
+    const l = bcSichtbar(), a = l.findIndex(x => String(x.id) === bcAnker.id), b = l.findIndex(x => String(x.id) === schl);
+    if (a >= 0 && b >= 0) reihe = l.slice(Math.min(a, b), Math.max(a, b) + 1).filter(ladbar).map(wert);
+  }
+  reihe.forEach(w => an ? wahl.add(w) : wahl.delete(w));
+  if (reihe.length > 1) $("#bc-liste").querySelectorAll(pl ? "input[data-bcplt]" : "input[data-bc]").forEach(k => {
+    if (!k.disabled) k.checked = wahl.has(pl ? k.dataset.bcplt : +k.dataset.bc);
+  });
+  bcAnker = { pl, id: schl }; bcShift = false;
   bcZahl();
 };
 

@@ -73,6 +73,11 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.85 – Bandcamp: Bereich mit Shift wählen
+
+- In der Zynthian-Zentrale (Bandcamp) kannst du jetzt **Shift halten und einen Haken klicken**: Alle Lieder vom zuletzt geklickten Haken bis zu diesem werden mit angehakt. Ist der geklickte Haken danach aus, werden alle dazwischen abgehakt.
+- Gilt für die Sammlung und für die Titel einer Playlist. Lieder ohne Download oder solche, die gerade geladen werden, bleiben ausgelassen.
+
 ## Neu in Version 10.84 – Klangteppich: echte Aufnahmen, flüssig, Regler, Knopf im Mischer
 
 - **Echte Aufnahmen:** Die meisten Instrumente spielen jetzt echte Aufnahmen – Cello, Geige, Bratsche, Kontrabass,
