@@ -626,6 +626,22 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <section class="seite" id="s-stabil">
       <h1>Stabilität</h1>
       <div class="raster">
+        <div class="karte" id="midi-karte">
+          <h2>🎹 MIDI für alle Programme</h2>
+          <div id="midi-stand"><p class="klein">schaut …</p></div>
+          <div id="midi-zeilen"></div>
+          <div class="reihe" style="margin-top:10px">
+            <button id="midi-an" class="gefahr">Gemeinsamen MIDI-Verteiler einschalten</button>
+            <button id="midi-aus" class="gefahr" hidden>Zurück zum bisherigen Weg</button>
+            <button id="midi-sperren">Updates für heute sperren</button>
+            <button id="midi-frei" hidden>Updates wieder erlauben</button>
+          </div>
+          <p class="klein" id="midi-job"></p>
+          <div id="midi-check"></div>
+          <p class="klein">Der Verteiler ist ein Dienst, der die DIN-Buchse als einziger liest und an alle Programme verteilt
+            (MIDI-Thru Handpan → Streichfett inklusive). Aus = der bisherige Weg. Fällt er aus, schaltet die Wache von selbst
+            auf den bisherigen Weg zurück. Umschalten: zweimal tippen.</p>
+        </div>
         <div class="karte" id="dt-karte">
           <h2>Dauertest</h2>
           <div class="werte" id="dt-werte"></div>
@@ -1003,6 +1019,7 @@ function geh(s) {
   if (s === "bandcamp") bcLaden(true);
   if (s === "wlan") wlanLaden(false);
   if (s === "bluetooth") btLaden();
+  if (s === "stabil") midiLaden();
   if (s === "fern") fernLaden();
   if (s === "notfall") notfallLaden();
   $("#auswahl").classList.toggle("da", s === "musik" && WAHL.size > 0);
@@ -1893,6 +1910,44 @@ $("#bc-liste").onchange = e => {
 };
 
 // ---- WLAN
+// ---- MIDI für alle Programme (zyngemeinsam)
+let MIDI_UHR = null;
+async function midiLaden() {
+  let d; try { d = await api("/api/midi"); } catch (e) { return; }
+  if (!d.da) { $("#midi-stand").innerHTML = `<p class="klein">${esc(d.grund || "")}</p>`; return; }
+  const st = d.stand, j = d.job || {};
+  $("#midi-stand").innerHTML = `<p>Verteiler: <b>${d.verteiler ? (st ? "an" : "an, startet …") : "aus (bisheriger Weg)"}</b>` +
+    (st ? ` · DIN: ${esc(st.din)}${st.baud ? " · " + esc(st.baud) : ""} · ${(st.apps || []).length} Programme angemeldet` +
+      (st.takt_quelle ? ` · Takt von ${esc(st.takt_quelle)} (${Math.round(st.bpm || 0)} BPM)` : "") : "") + "</p>" +
+    (d.rueckfall ? `<p class="klein" style="color:var(--rot)">Rückfall aktiv: ${esc(d.rueckfall)}</p>` : "");
+  $("#midi-zeilen").innerHTML = (d.zeilen || []).map(z =>
+    `<div class="reihe" style="align-items:center; border-top:1px solid var(--line); padding:6px 0">
+       <span style="flex:1; min-width:150px">${esc(z.text)}<br><span class="klein">${esc(z.hinweis)}</span></span>
+       ${z.art === "dreh" ? `<button data-midizur="${esc(z.schluessel)}">◂</button>` : ""}
+       <button data-midizeile="${esc(z.schluessel)}">${esc(z.wert)}${z.art === "dreh" ? " ▸" : ""}</button></div>`).join("");
+  $("#midi-an").hidden = d.verteiler; $("#midi-aus").hidden = !d.verteiler;
+  const gesperrt = (d.check || []).some(c => c[1] === "Updates" && c[0] === "✓");
+  $("#midi-sperren").hidden = gesperrt; $("#midi-frei").hidden = !gesperrt;
+  $("#midi-job").textContent = j.laeuft || j.text || "";
+  $("#midi-check").innerHTML = (d.check || []).map(c => `<div class="klein">${esc(c[0])} <b>${esc(c[1])}</b> – ${esc(c[2])}</div>`).join("");
+  clearTimeout(MIDI_UHR);
+  if ($("#s-stabil").classList.contains("an")) MIDI_UHR = setTimeout(midiLaden, j.laeuft ? 1500 : 5000);
+}
+async function midiBefehl(daten) { await tu("/api/midi", daten); setTimeout(midiLaden, 400); }
+function zweimal(b, fn) {
+  if (b.classList.contains("frage")) { b.classList.remove("frage"); fn(); return; }
+  b.classList.add("frage"); setTimeout(() => b.classList.remove("frage"), 4000);
+}
+$("#midi-an").onclick = e => zweimal(e.currentTarget, () => midiBefehl({ was: "verteiler_an" }));
+$("#midi-aus").onclick = e => zweimal(e.currentTarget, () => midiBefehl({ was: "verteiler_aus" }));
+$("#midi-sperren").onclick = () => midiBefehl({ was: "sperren" });
+$("#midi-frei").onclick = () => midiBefehl({ was: "freigeben" });
+$("#midi-zeilen").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.midizeile) midiBefehl({ was: "zeile", schluessel: b.dataset.midizeile });
+  else if (b.dataset.midizur) midiBefehl({ was: "zeile", schluessel: b.dataset.midizur, zurueck: true });
+};
+
 // ---- Bluetooth (dj/bluetooth.py)
 let BT_UHR = null;
 async function btLaden() {

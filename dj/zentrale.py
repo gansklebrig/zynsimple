@@ -54,6 +54,7 @@ import auftritt_dienst  # noqa: E402         🎤 Auftritts-Modus (Schalter, Sta
 import merker  # noqa: E402                  Merker mit Ablaufzeit: Dauertest räumt auf, Installation läuft, Wechsel
 import update_kanal  # noqa: E402            Repo/Zweig für ZynSimple-Updates – dieselbe Stelle wie im Mischpult
 import notfall  # noqa: E402                 🛟 Notfall: feste Rettungs-Abläufe und Terminal (eigene Schranken)
+import zg  # noqa: E402                      gemeinsame Bibliothek zyngemeinsam (MIDI-Verteiler, Kanäle, Bühnen-Check)
 
 WWW = os.path.join(HIER, "www")
 ZS_DIR = os.path.dirname(HIER)
@@ -2625,6 +2626,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.datei_senden(stems_pc.stem_pfad(q.get("name", [""])[0]))
             if p == "/api/bluetooth":
                 return self.antwort(200, bluetooth_stand())
+            if p == "/api/midi":
+                return self.antwort(200, midi_stand())
             if p == "/api/wlan":
                 return self.antwort(200, wlan_stand(q.get("suchen", [""])[0] == "1"))
             if p == "/api/duplikate":
@@ -2737,6 +2740,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": stems_pc.abgeben(str(d.get("auftrag", "")), str(d.get("grund", "")))})
             if p == "/api/bluetooth":
                 return self.antwort(200, {"ok": True, "text": bluetooth_befehl(d)})
+            if p == "/api/midi":
+                return self.antwort(200, {"ok": True, "text": midi_befehl(d)})
             if p == "/api/wlan":
                 return self.antwort(200, {"ok": True, "text": wlan_befehl(d)})
             if p == "/api/usb":
@@ -2997,6 +3002,53 @@ def _fern_ersatz():
 # Bluetooth (dj/bluetooth.py): Suchen, Verbinden, Einrichten dauern – sie laufen im Hintergrund, die Seite fragt nach
 # ---------------------------------------------------------------------------------------------------------------
 _bt = {"laeuft": "", "text": "", "fehler": False}
+
+
+_midi = {"laeuft": "", "text": ""}
+
+
+def midi_stand():
+    """Gemeinsamer MIDI-Verteiler + Kanal-Einstellungen aller Apps + Bühnen-Check (zyngemeinsam)"""
+    kg, m, bu = zg.modul("kanaele"), zg.modul("midi"), zg.modul("buehne")
+    if kg is None or m is None:
+        return {"da": False, "grund": "gemeinsame Bibliothek fehlt"}
+    d = kg.laden()
+    return {"da": True, "verteiler": bool(d.get("midi_verteiler")), "stand": m.stand_lesen(), "rueckfall": m.rueckfall_aktiv(),
+            "zeilen": kg.zeilen(), "check": [list(z) for z in (bu.check() if bu else [])], "job": dict(_midi)}
+
+
+def midi_befehl(d):
+    kg, m = zg.modul("kanaele"), zg.modul("midi")
+    if kg is None or m is None:
+        raise ValueError("gemeinsame Bibliothek fehlt")
+    was = str(d.get("was", ""))
+    if was == "zeile":
+        schl = str(d.get("schluessel", ""))
+        if schl not in ("din_thru", "thru_kanal_ein", "thru_kanal_aus") and not schl.startswith("eingang:"):
+            raise ValueError("Unbekannte Einstellung")
+        neu = kg.weiter(schl, -1 if d.get("zurueck") else 1)
+        return f"{schl.replace('_', ' ')}: {neu}"
+    if was in ("verteiler_an", "verteiler_aus"):
+        if _midi["laeuft"]:
+            return "Läuft noch: " + _midi["laeuft"]
+        _midi.update(laeuft="schaltet um …", text="")
+
+        def lauf():
+            try:
+                t = m.verteiler_schalten(was == "verteiler_an")
+            except Exception as e:
+                t = f"ging nicht: {e}"
+            _midi.update(laeuft="", text=t)
+        threading.Thread(target=lauf, daemon=True, name="zentrale-midi").start()
+        return _midi["laeuft"]
+    if was in ("sperren", "freigeben"):
+        bu = zg.modul("buehne")
+        if was == "sperren":
+            bu.updates_sperren()
+            return "Updates für heute gesperrt (alle Programme)"
+        bu.updates_freigeben()
+        return "Updates wieder erlaubt"
+    raise ValueError("Unbekannter Befehl")
 
 
 def bluetooth_stand():

@@ -76,6 +76,13 @@ def einstellungen():
 # ---------------------------------------------------------------------------------------------------------
 # MIDI-Anschlüsse (roh, ohne Zusatzbibliotheken)
 # ---------------------------------------------------------------------------------------------------------
+def din_baud(fd, pfad):
+    """Geschwindigkeit der DIN-Buchse über die gemeinsame Bibliothek (Overlay midi-uart → 38400 = 31250, sonst echte 31250
+    über termios2 – nie still falsch). → Text fürs Protokoll"""
+    import din_thru
+    return din_thru.baud_einstellen(fd, pfad, log)
+
+
 def karte_nach_name(rx):
     try:
         with open("/proc/asound/cards", encoding="utf-8") as f:
@@ -142,9 +149,9 @@ class Clock:
         din = os.environ.get("DJ_CLOCK_DIN", "/dev/ttyAMA0")
         if din and os.path.exists(din):
             try:
-                subprocess.call(["stty", "-F", din, "38400", "raw", "-echo"], stderr=subprocess.DEVNULL)
-                self.ziele.append(os.open(din, os.O_WRONLY | os.O_NONBLOCK | os.O_NOCTTY))
-                log("Clock an MIDI-OUT (DIN):", din)
+                fd = os.open(din, os.O_WRONLY | os.O_NONBLOCK | os.O_NOCTTY)
+                self.ziele.append(fd)
+                log("Clock an MIDI-OUT (DIN):", din, din_baud(fd, din))
             except OSError as e:
                 log("DIN nicht offen:", e)
         threading.Thread(target=self._lauf, daemon=True).start()
@@ -216,9 +223,9 @@ class ClockEin:
         din = os.environ.get("DJ_CLOCK_DIN", "/dev/ttyAMA0")
         if din and os.path.exists(din):
             try:
-                subprocess.call(["stty", "-F", din, "38400", "raw", "-echo"], stderr=subprocess.DEVNULL)
-                self.quellen.append(os.open(din, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY))
-                log("Takt von MIDI-IN (DIN):", din)
+                fd = os.open(din, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+                self.quellen.append(fd)
+                log("Takt von MIDI-IN (DIN):", din, din_baud(fd, din))
             except OSError as e:
                 log("DIN nicht lesbar:", e)
         self.ticks = []

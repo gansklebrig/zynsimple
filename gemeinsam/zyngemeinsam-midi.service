@@ -1,0 +1,21 @@
+[Unit]
+Description=zyngemeinsam: MIDI-Verteiler für alle Apps (besitzt die DIN-Buchse, Thru, gibt Zynthian DIN über ttymidi)
+After=jack2.service
+# der Verteiler ersetzt den alten Weg – beide nie gleichzeitig
+Conflicts=zynsimple-din.service
+
+[Service]
+Environment=PYTHONPATH=/usr/local/lib/zyngemeinsam
+ExecStartPre=-/bin/systemctl stop mod-ttymidi.service
+ExecStart=/usr/bin/python3 -m zyngemeinsam.midi dienst
+# beim Beenden (auch Absturz) sofort den alten Weg zurück: die Buchse ist nie ohne Leser.
+# Startet der Verteiler neu, hält ExecStartPre ttymidi wieder an.
+ExecStopPost=-/bin/systemctl start --no-block mod-ttymidi.service
+Nice=-5
+Restart=always
+RestartSec=2
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Install]
+WantedBy=multi-user.target

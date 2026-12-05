@@ -68,6 +68,28 @@ def baud():
         return "38400"
 
 
+def baud_einstellen(fd, pfad, melden=None):
+    """Geschwindigkeit der DIN-Buchse – zentral in zyngemeinsam.midi.din_baud_einstellen: mit Overlay midi-uart 38400
+    (= 31250 an der Buchse), sonst echte 31250 über termios2; nie still auf 38400 zurückfallen. → Text"""
+    melden = melden or (lambda *a: None)
+    try:
+        import zg
+        m = zg.modul("midi")
+    except Exception:
+        m = None
+    if m is not None:
+        b = m.din_baud_einstellen(fd)
+        if not b["ok"]:
+            melden("DIN-Buchse: " + b["text"])
+        return b["text"]
+    # ohne Bibliothek (sollte nie sein): wie bisher über stty – aber laut melden, wenn 31250 nicht geht
+    if pfad.startswith("/dev/") and subprocess.call(["stty", "-F", pfad, baud(), "raw", "-echo"], stdout=subprocess.DEVNULL,
+                                                    stderr=subprocess.DEVNULL) != 0:
+        melden("DIN-Buchse: Geschwindigkeit ließ sich nicht setzen (stty) – ohne Overlay midi-uart wäre MIDI Kauderwelsch")
+        return "unbekannt"
+    return baud()
+
+
 def ttymidi_laeuft():
     try:
         return subprocess.run(["pgrep", "-x", "ttymidi"], capture_output=True, timeout=3).returncode == 0
@@ -88,15 +110,11 @@ class DinThru(threading.Thread):
         self.zahl = 0
         self.zuletzt = 0.0
         self.fd = None
+        self.baud_text = ""
 
     def oeffnen(self):
-        if self.pfad.startswith("/dev/"):
-            # stty kennt 31250 nicht immer – dann 38400 (mit dem Overlay midi-uart ergibt das 31250 Baud an der Buchse)
-            if subprocess.call(["stty", "-F", self.pfad, baud(), "raw", "-echo"], stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL) != 0:
-                subprocess.call(["stty", "-F", self.pfad, "38400", "raw", "-echo"], stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL)
         self.fd = os.open(self.pfad, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        self.baud_text = baud_einstellen(self.fd, self.pfad, self.melden)
 
     def run(self):
         # ttymidi (Zynthian) liest die Buchse noch? ZynSimple hält es an, sobald das DJ-Pult vorne ist (dj/zynsimple-din.sh) –
@@ -110,7 +128,7 @@ class DinThru(threading.Thread):
         except OSError as e:
             self.melden(f"DIN-Thru: Buchse nicht offen ({e})")
             return
-        self.melden(f"DIN-Thru an: {self.pfad} → DIN-Ausgang")
+        self.melden(f"DIN-Thru an: {self.pfad} → DIN-Ausgang ({self.baud_text})")
         z = Zerleger()
         while self.lauf:
             try:

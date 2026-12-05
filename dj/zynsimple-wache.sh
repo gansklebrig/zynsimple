@@ -28,6 +28,9 @@ dmesg -w -T 2>/dev/null | grep --line-buffered -iE "i2c|mcp23|gpio|under-?voltag
   | while read -r z; do echo "KERNEL $z" >> "$LOG"; done &
 HIER="$(cd "$(dirname "$0")" && pwd)"
 KONF=/zynthian/zynthian-my-data/zynsimple/diagnose.json
+# Gemeinsamer MIDI-Verteiler (zyngemeinsam): fällt er aus, startet verteiler_pruefen den alten Weg (ttymidi + DIN-Thru)
+verteiler_pruefen() { :; }
+[ -f "$HIER/../gemeinsam/verteiler-wache.sh" ] && . "$HIER/../gemeinsam/verteiler-wache.sh"
 VORHER=""
 LETZT_PROG="$(cat "$DIR/letztes-programm" 2>/dev/null)"
 PROG_KANDIDAT=""; PROG_STABIL=0
@@ -138,6 +141,7 @@ while true; do
     fi
     AUFTRITT_VORHER="$au"
   fi
+  ZG_MELDUNG=""; verteiler_pruefen 2>/dev/null; [ -n "$ZG_MELDUNG" ] && echo "$(date '+%F %T') $ZG_MELDUNG" >> "$LOG"
   if [ -z "$WC_AUS" ] && webconf_pruefen "$(pgrep -of "$WC_MUSTER" 2>/dev/null)" "$(date +%s)"; then webconf_anhalten; fi
   # Wer braucht am meisten Rechenzeit? – im Auftritts-Modus nur jede Minute (die Wache selbst soll kaum etwas kosten)
   if [ "$au" = 0 ] || [ $((N % 6)) -eq 1 ] || [ -z "$TOP" ]; then

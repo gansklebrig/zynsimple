@@ -211,6 +211,14 @@ class Geraete:
         """MIDI-Thru an der DIN-Buchse (Standard an): Quelle = DIN-Eingang, Ziel = DIN-Ausgang. → (quelle, [ziel-ports]) oder None"""
         if not self.settings.get("din_thru", True):
             return None
+        try:                                # der gemeinsame MIDI-Verteiler hat die Buchse und macht das Thru selbst –
+            from . import zg                # hier nochmal wäre jede Note doppelt am Streichfett
+            m = zg.modul("midi")
+            st = m.stand_lesen() if m is not None else None
+            if st and st.get("din_offen"):
+                return None
+        except Exception:
+            pass
         try:
             import zynautoconnect as za
             quelle = next((a for a in self.ports if RX_DIN.search(a)), None)

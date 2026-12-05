@@ -100,6 +100,15 @@ def load_settings():
             log.error("ZynSimple: Einstellungen fehlerhaft (auch keine gute .bak), nutze Standardwerte")
     except Exception as e:
         log.error(f"ZynSimple: Einstellungen fehlerhaft ({e}), nutze Standardwerte")
+    try:                                           # MIDI-Kanäle gelten für alle Apps: gemeinsame Datei (zyngemeinsam.kanaele)
+        from . import zg
+        kg = zg.modul("kanaele")
+        if kg is not None:
+            d = kg.laden()
+            for k in ("din_thru", "thru_kanal_ein", "thru_kanal_aus"):
+                s[k] = d[k]
+    except Exception as e:
+        log.warning(f"ZynSimple: gemeinsame MIDI-Einstellungen nicht lesbar ({e})")
     if s.get("takt") not in ("senden", "folgen", "aus"):
         s["takt"] = "senden" if s.get("dj_clock", True) else "aus"
     return s

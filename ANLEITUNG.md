@@ -73,6 +73,33 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.8 – gemeinsame Bibliothek für alle Apps
+
+**Was du davon hast:** Mischpult, DJ-Pult, Tekk-Maschine, Bard Hero, Barden Beats (und jede künftige App) bekommen eine
+gemeinsame Bibliothek „zyngemeinsam“. Was bisher jede App für sich gebaut hat – DIN-Buchse und MIDI-Thru, MIDI-Kanäle,
+Bluetooth, Tasten und LEDs, Updates, Einstellungen – liegt jetzt an EINER Stelle. Ein Fix wirkt dann sofort überall
+(der Handpan-Fix musste bisher dreimal gebaut werden). Die anderen Apps werden in den nächsten Versionen Schritt für Schritt
+umgestellt; bis dahin arbeiten sie wie bisher.
+
+- **MIDI-Kanäle gelten für alle Apps:** Einstellungen → Geräte („MIDI-Thru an der DIN-Buchse“, „Kanal rein“, „Kanal raus“)
+  stehen jetzt in einer gemeinsamen Datei; dieselben Zeilen gibt es in der Zentrale → Stabilität → „🎹 MIDI für alle Programme“.
+- **DIN-Geschwindigkeit richtig an jeder Stelle:** Mit dem Overlay „midi-uart“ wird wie bisher 38400 eingestellt (= 31250 an
+  der Buchse), ohne Overlay jetzt echte 31250 – auch im DJ-Pult (MIDI-Thru und Takt an der DIN-Buchse). Geht das nicht,
+  steht es laut im Protokoll statt still falsch zu laufen.
+- **Neu, Standard AUS: der gemeinsame MIDI-Verteiler.** Ein Dienst liest die DIN-Buchse als einziger und verteilt an alle
+  Programme (Zynthian bekommt sie über denselben „ttymidi“ wie bisher). MIDI-Thru Handpan → Streichfett macht er direkt
+  beim Lesen. Nie mehr zwei Leser an der Buchse. Solange Tekk-Maschine, Barden Beats oder DJ-Pult vorne sind, gibt er die
+  Buchse an sie ab (wie bisher).
+  - **Einschalten:** Einstellungen → Geräte → „⇶ Gemeinsamer MIDI-Verteiler“ → „Einschalten“, zweimal tippen
+    (oder Zentrale → Stabilität → „Gemeinsamen MIDI-Verteiler einschalten“, zweimal tippen).
+  - **Zurückschalten:** dieselbe Zeile → „Ausschalten“ (zweimal tippen) – dann gilt wieder genau der bisherige Weg.
+  - **Fällt er aus,** startet sofort wieder ttymidi, und nach 20 s schaltet die Wache ganz auf den bisherigen Weg zurück
+    (Zeile zeigt „RÜCKFALL“). Erst nach dem Gerätetest mit Handpan → Streichfett ausprobieren.
+- **Updates für heute sperren:** Zentrale → Stabilität → „Updates für heute sperren“ – bis Mitternacht sucht und installiert
+  kein Programm, das die gemeinsame Bibliothek nutzt, ein Update (der Auftritts-Modus sperrt wie bisher auch).
+- **Bluetooth** kommt jetzt aus der gemeinsamen Bibliothek – Bedienung unverändert.
+- Für Entwickler: `gemeinsam/LIESMICH.md` (neue App anschließen) und `gemeinsam/beispiel_app.py`.
+
 ## Neu in Version 10.7 – MIDI-Kanäle frei wählbar
 
 - Einstellungen → Geräte:

@@ -33,6 +33,13 @@ class EinstellungenBaustein:
     # Einstellungen & Update
     # ------------------------------------------------------------------
 
+    def _gemeinsam_speichern(self, **werte):
+        """MIDI-Kanal-Einstellungen gelten für alle Apps: in die gemeinsame Datei (zyngemeinsam.kanaele) – im Hintergrund."""
+        from . import zg
+        kg = zg.modul("kanaele")
+        if kg is not None:
+            hintergrund.ausfuehren(lambda: kg.speichern(**werte) and None, lambda ok, w: None, name="zs-kanaele")
+
     def open_settings(self):
         self.mode = "settings"
         self.set_pick = None
@@ -60,7 +67,7 @@ class EinstellungenBaustein:
                                ("set", "auftritt_auto_rec", "●"), ("act", "s_gig_merken", "✓"), ("act", "s_gig_laden", "↺"), ("act", "s_tasten", "⌨"), ("act", "s_hotkeys", "⌨")]),
         ("auftritt", "Auftritt", [("act", "s_auftritt", "🎤"), ("act", "s_a_strom", "⚡"), ("act", "s_a_waerme", "♨"), ("act", "s_a_platz", "💾"),
                                   ("act", "s_a_ton", "♪"), ("act", "s_a_geraete", "🎹"), ("act", "s_a_wachhund", "↻")]),
-        ("geraete", "Geräte", [("set", "geraet_melden", "🎹"), ("act", "s_keytar", "🎸"), ("act", "s_handpan", "◎"), ("act", "s_thru", "⇢"), ("act", "s_dinthru", "⇄"), ("act", "s_thruk_ein", "⇥"), ("act", "s_thruk_aus", "↦"), ("act", "s_bsp", "🎛"),
+        ("geraete", "Geräte", [("set", "geraet_melden", "🎹"), ("act", "s_keytar", "🎸"), ("act", "s_handpan", "◎"), ("act", "s_thru", "⇢"), ("act", "s_dinthru", "⇄"), ("act", "s_thruk_ein", "⇥"), ("act", "s_thruk_aus", "↦"), ("act", "s_verteiler", "⇶"), ("act", "s_bsp", "🎛"),
                                ("set", "bsp_drums", "🥁"), ("set", "ton_anzeige", "♪")]),
         ("dj", "DJ-Pult", [("act", "s_dj", "♪"), ("set", "dj_lautstaerke", "🔊"), ("set", "dj_schutz", "▣"), ("act", "s_djimport", "⇩"),
                            ("set", "dj_analyse", "♯"), ("set", "dj_auto_rec", "●"), ("act", "s_djhandy", "⌕")]),
@@ -184,6 +191,22 @@ class EinstellungenBaustein:
             z = self.settings.get("thru_ziel") or ""
             return ("Handpan-Töne weitergeben an", (f"„{z}“" if z else "aus") +
                     " · z. B. an den Streichfett (MIDI-Ausgang) · tippen = nächstes Gerät", "Wechseln", True, False)
+        if art == "s_verteiler":
+            from . import zg
+            kg, m = zg.modul("kanaele"), zg.modul("midi")
+            if kg is None or m is None:
+                return ("Gemeinsamer MIDI-Verteiler", "gemeinsame Bibliothek fehlt – bisheriger Weg", None, True, False)
+            an = bool(kg.laden().get("midi_verteiler"))
+            armed = self.set_armed.get("verteiler", 0) > now
+            rf = m.rueckfall_aktiv()
+            if an:
+                st = m.stand_lesen()
+                text = ("RÜCKFALL: lief nicht, bisheriger Weg ist an · " if rf else "") + \
+                    (f"DIN: {st.get('din')} · {len(st.get('apps', []))} Programme angemeldet" if st else "startet …")
+                return ("Gemeinsamer MIDI-Verteiler ist AN", text + " · aus = bisheriger Weg",
+                        "Sicher? Nochmal" if armed else "Ausschalten", True, False)
+            return ("Gemeinsamer MIDI-Verteiler", "aus (bisheriger Weg) · an: EIN Dienst liest die DIN-Buchse für alle Programme, "
+                    "Thru inklusive · fällt er aus, geht es von selbst zurück", "Sicher? Nochmal" if armed else "Einschalten", True, False)
         if art in ("s_thruk_ein", "s_thruk_aus"):
             k = int(self.settings.get("thru_kanal_ein" if art == "s_thruk_ein" else "thru_kanal_aus", 0) or 0)
             if art == "s_thruk_ein":
@@ -550,6 +573,7 @@ class EinstellungenBaustein:
                 schl = "thru_kanal_ein" if art == "s_thruk_ein" else "thru_kanal_aus"
                 k = (int(self.settings.get(schl, 0) or 0) + 1) % 17
                 st_.save(self.settings, {schl: k})
+                self._gemeinsam_speichern(**{schl: k})
                 g_ = getattr(self.bridge, "geraete", None)
                 if g_:
                     g_.start()
@@ -561,11 +585,28 @@ class EinstellungenBaustein:
                 from . import settings as st_
                 an = not self.settings.get("din_thru", True)
                 st_.save(self.settings, {"din_thru": an})
+                self._gemeinsam_speichern(din_thru=an)
                 g_ = getattr(self.bridge, "geraete", None)
                 if g_:
                     g_.start()
                 self._flash("MIDI-Thru an der DIN-Buchse: " + ("an" if an else "aus"))
                 self.sig = None
+                return
+            elif art == "s_verteiler":
+                from . import zg
+                kg, m = zg.modul("kanaele"), zg.modul("midi")
+                if kg is None or m is None:
+                    return
+                if self.set_armed.get("verteiler", 0) > time.monotonic():
+                    self.set_armed["verteiler"] = 0
+                    an = not bool(kg.laden().get("midi_verteiler"))
+                    self._flash("MIDI-Verteiler wird " + ("eingeschaltet …" if an else "ausgeschaltet …"))
+                    self._hinten(lambda: m.verteiler_schalten(an))
+                else:
+                    self.set_armed["verteiler"] = time.monotonic() + 3
+                    self.canvas.after(3100, lambda: self.mode == "settings" and self.draw_settings())
+                self.sig = None
+                self.draw_settings()
                 return
             elif art == "s_tasten":
                 return self.open_tasten()

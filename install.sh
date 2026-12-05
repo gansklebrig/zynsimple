@@ -82,13 +82,13 @@ mkdir -p "$DEST"
 # WLAN-Speicher: vor allem anderen die gespeicherten Netze sichern (Passwörter überstehen so jedes Update)
 [ -z "$ZS_OHNE_SYSTEM" ] && [ -f "$SRC/dj/wlan_speicher.py" ] && ZS_DATEN="$DEST" python3 "$SRC/dj/wlan_speicher.py" sichern 2>/dev/null || true
 # Ein halber Tausch von früher (Strom weg zwischen den beiden mv)? Dann die alte Fassung zurück an ihren Platz.
-for N in zynsimple dj; do
+for N in zynsimple dj gemeinsam; do
     [ ! -d "$DEST/$N" ] && [ -d "$DEST/$N.alt" ] && mv "$DEST/$N.alt" "$DEST/$N" && echo "Halbes Update repariert: $N"
 done
-rm -rf "$DEST/zynsimple.neu" "$DEST/dj.neu" "$DEST/zynsimple.alt" "$DEST/dj.alt" "$DEST/.vorher.neu" 2>/dev/null || true
+rm -rf "$DEST/zynsimple.neu" "$DEST/dj.neu" "$DEST/gemeinsam.neu" "$DEST/zynsimple.alt" "$DEST/dj.alt" "$DEST/gemeinsam.alt" "$DEST/.vorher.neu" 2>/dev/null || true
 if [ "$SRC" != "$DEST" ]; then
     # Platz prüfen, bevor irgendetwas angefasst wird: neue Fassung (.neu) + gesicherte Vorversion + Luft = 3× Größe
-    GROESSE=$(du -sk "$SRC/zynsimple" "$SRC/dj" 2>/dev/null | awk '{s += $1} END {print s + 0}')
+    GROESSE=$(du -sk "$SRC/zynsimple" "$SRC/dj" "$SRC/gemeinsam" 2>/dev/null | awk '{s += $1} END {print s + 0}')
     FREI=$(df -Pk "$DEST" 2>/dev/null | awk 'NR == 2 {print $4}')
     if [ -n "$FREI" ] && [ "$FREI" -lt $(( GROESSE * 3 )) ] 2>/dev/null; then
         echo "Zu wenig Platz – nichts geändert (frei: $(( FREI / 1024 )) MB, nötig: $(( GROESSE * 3 / 1024 + 1 )) MB)."
@@ -96,7 +96,7 @@ if [ "$SRC" != "$DEST" ]; then
         exit 1
     fi
     abbruch() {
-        rm -rf "$DEST/zynsimple.neu" "$DEST/dj.neu" "$DEST/.vorher.neu" 2>/dev/null
+        rm -rf "$DEST/zynsimple.neu" "$DEST/dj.neu" "$DEST/gemeinsam.neu" "$DEST/.vorher.neu" 2>/dev/null
         for f in zynsimple_boot.py install.sh uninstall.sh ANLEITUNG.md VERSION; do rm -f "$DEST/$f.neu" 2>/dev/null; done
         echo "Kopieren ging schief (Karte voll oder kaputt?) – nichts geändert, die bisherige Version bleibt."
         exit 1
@@ -104,6 +104,7 @@ if [ "$SRC" != "$DEST" ]; then
     # 1. die neue Fassung erst daneben (*.neu) – die laufende bleibt unberührt, bis alles vollständig da ist
     cp -r "$SRC/zynsimple" "$DEST/zynsimple.neu" || abbruch
     if [ -d "$SRC/dj" ]; then cp -r "$SRC/dj" "$DEST/dj.neu" || abbruch; fi
+    if [ -d "$SRC/gemeinsam" ]; then cp -r "$SRC/gemeinsam" "$DEST/gemeinsam.neu" || abbruch; fi
     cp "$SRC/zynsimple_boot.py" "$DEST/zynsimple_boot.py.neu" || abbruch
     for f in install.sh uninstall.sh ANLEITUNG.md VERSION; do
         if [ -f "$SRC/$f" ]; then cp "$SRC/$f" "$DEST/$f.neu" || abbruch; fi
@@ -120,6 +121,7 @@ if [ "$SRC" != "$DEST" ]; then
         rm -rf "$DEST/.vorher.neu" && mkdir -p "$DEST/.vorher.neu" || abbruch
         cp -r "$DEST/zynsimple" "$DEST/.vorher.neu/" || abbruch
         if [ -d "$DEST/dj" ]; then cp -r "$DEST/dj" "$DEST/.vorher.neu/" || abbruch; fi
+        if [ -d "$DEST/gemeinsam" ]; then cp -r "$DEST/gemeinsam" "$DEST/.vorher.neu/" || abbruch; fi
         for f in zynsimple_boot.py install.sh uninstall.sh ANLEITUNG.md VERSION; do
             if [ -f "$DEST/$f" ]; then cp "$DEST/$f" "$DEST/.vorher.neu/" || abbruch; fi
         done
@@ -128,7 +130,7 @@ if [ "$SRC" != "$DEST" ]; then
         rm -rf "$DEST/.vorher" && mv "$DEST/.vorher.neu" "$DEST/.vorher"
     fi
     # 3. tauschen – nur noch Umbenennen (braucht keinen Platz, dauert Millisekunden)
-    for N in zynsimple dj; do
+    for N in zynsimple dj gemeinsam; do
         [ -d "$DEST/$N.neu" ] || continue
         [ -d "$DEST/$N" ] && mv "$DEST/$N" "$DEST/$N.alt"
         mv "$DEST/$N.neu" "$DEST/$N"
@@ -161,6 +163,34 @@ rm -f "$DEST/zynsimple.disabled"
 find "$DEST" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null || true
 # gleich übersetzen: sonst tut das die Oberfläche beim ersten Start nach jedem Update selbst (kostet dort Sekunden)
 "$PY" -m compileall -q -j 2 "$DEST/zynsimple" "$DEST/zynsimple_boot.py" >/dev/null 2>&1 || true
+
+# 2a) Gemeinsame Bibliothek „zyngemeinsam“ für alle Apps (ZynSimple, Tekk-Maschine, Bard Hero, Barden Beats, neue):
+#     systemweit nach /usr/local/lib/zyngemeinsam, eine .pth-Datei in System-Python UND Zynthian-venv → überall
+#     „import zyngemeinsam“. Erst daneben (.neu), dann umbenennen – eine laufende App sieht nie ein halbes Paket.
+if [ -d "$DEST/gemeinsam/zyngemeinsam" ]; then
+    ZG_ZIEL="${ZG_ZIEL:-}"
+    if [ -z "$ZG_ZIEL" ]; then
+        if [ -n "$ZS_OHNE_SYSTEM" ]; then ZG_ZIEL="$DEST/.zyngemeinsam-lib"; else ZG_ZIEL=/usr/local/lib/zyngemeinsam; fi
+    fi
+    if mkdir -p "$ZG_ZIEL" 2>/dev/null && rm -rf "$ZG_ZIEL/zyngemeinsam.neu" && cp -r "$DEST/gemeinsam/zyngemeinsam" "$ZG_ZIEL/zyngemeinsam.neu"; then
+        cp "$SRC/VERSION" "$ZG_ZIEL/zyngemeinsam.neu/VERSION" 2>/dev/null || true
+        find "$ZG_ZIEL/zyngemeinsam.neu" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null || true
+        rm -rf "$ZG_ZIEL/zyngemeinsam.alt"
+        [ -d "$ZG_ZIEL/zyngemeinsam" ] && mv "$ZG_ZIEL/zyngemeinsam" "$ZG_ZIEL/zyngemeinsam.alt"
+        mv "$ZG_ZIEL/zyngemeinsam.neu" "$ZG_ZIEL/zyngemeinsam" && rm -rf "$ZG_ZIEL/zyngemeinsam.alt"
+        PTH_ZIELE="$SITE ${ZG_PTH_ZIELE:-}"
+        if [ -z "$ZS_OHNE_SYSTEM" ] && [ -x /usr/bin/python3 ]; then
+            PTH_ZIELE="$PTH_ZIELE $(/usr/bin/python3 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])' 2>/dev/null)"
+        fi
+        for S in $PTH_ZIELE; do
+            mkdir -p "$S" 2>/dev/null && echo "$ZG_ZIEL" > "$S/zyngemeinsam.pth" 2>/dev/null && echo "Bibliothek:    $S/zyngemeinsam.pth"
+        done
+        "$PY" -m compileall -q "$ZG_ZIEL/zyngemeinsam" >/dev/null 2>&1 || true
+        echo "Gemeinsame Bibliothek zyngemeinsam: $ZG_ZIEL ($(cat "$SRC/VERSION" 2>/dev/null))"
+    else
+        echo "Gemeinsame Bibliothek: $ZG_ZIEL nicht beschreibbar – Apps nehmen ihren eigenen Weg"
+    fi
+fi
 
 schritt "3/6 Richte das DJ-Pult und den WLAN-Ordner ein"
 # 2b) DJ-Pult (Mixxx) einrichten – Mixxx selbst wird erst beim ersten Start installiert
@@ -219,6 +249,7 @@ if [ -d "$SYSD" ]; then
     for D in analyse wache zentrale leistung usbspeicher selbstheilung bluetooth din; do
         [ -f "$DEST/dj/zynsimple-$D.service" ] && { cp "$DEST/dj/zynsimple-$D.service" /etc/systemd/system/ 2>/dev/null || true; }
     done
+    [ -f "$DEST/gemeinsam/zyngemeinsam-midi.service" ] && { cp "$DEST/gemeinsam/zyngemeinsam-midi.service" /etc/systemd/system/ 2>/dev/null || true; }
     # Zynthian-Oberfläche: erst starten, wenn der Ton-Server bereit ist; zügig beenden statt bis zu 40 s zu hängen
     if [ -f "$DEST/dj/zynthian-zynsimple.conf" ]; then
         mkdir -p /etc/systemd/system/zynthian.service.d || true
@@ -233,9 +264,18 @@ if [ -d "$SYSD" ]; then
     systemctl enable zynsimple-selbstheilung.service >/dev/null 2>&1 || true
     # Bluetooth: Musik zusätzlich an ein Bluetooth-Gerät (dj/bluetooth.py) – tut nichts, solange keins gewählt ist
     systemctl enable zynsimple-bluetooth.service >/dev/null 2>&1 || true
-    # DIN-MIDI-Buchse: ttymidi nur fürs Mischpult, sonst gehört sie dem Programm vorne (dj/zynsimple-din.sh)
-    systemctl enable zynsimple-din.service >/dev/null 2>&1 || true
-    systemctl restart --no-block zynsimple-din.service >/dev/null 2>&1 || true
+    # DIN-MIDI-Buchse: entweder der gemeinsame MIDI-Verteiler (Einstellung „midi_verteiler“, Standard aus) oder der
+    # bisherige Weg: ttymidi nur fürs Mischpult, sonst gehört sie dem Programm vorne (dj/zynsimple-din.sh)
+    if grep -Eq '"midi_verteiler"[[:space:]]*:[[:space:]]*true' /zynthian/zynthian-my-data/zyngemeinsam/midi.json 2>/dev/null; then
+        systemctl disable zynsimple-din.service >/dev/null 2>&1 || true
+        systemctl enable zyngemeinsam-midi.service >/dev/null 2>&1 || true
+        systemctl restart --no-block zyngemeinsam-midi.service >/dev/null 2>&1 || true
+        echo "MIDI: gemeinsamer Verteiler"
+    else
+        systemctl disable zyngemeinsam-midi.service >/dev/null 2>&1 || true
+        systemctl enable zynsimple-din.service >/dev/null 2>&1 || true
+        systemctl restart --no-block zynsimple-din.service >/dev/null 2>&1 || true
+    fi
     systemctl restart --no-block zynsimple-bluetooth.service >/dev/null 2>&1 || true
     # im Hintergrund neu starten – darauf muss die Installation nicht warten
     systemctl restart --no-block zynsimple-analyse.service zynsimple-wache.service zynsimple-zentrale.service \

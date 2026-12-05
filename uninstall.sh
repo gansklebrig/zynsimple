@@ -9,7 +9,15 @@ for PY in /zynthian/venv/bin/python3 python3 python3.11 python3.12 python3.13; d
     if [ -f "$SITE/zynsimple.pth" ]; then
         rm -f "$SITE/zynsimple.pth" && echo "Entfernt: $SITE/zynsimple.pth"
     fi
+    [ -f "$SITE/zyngemeinsam.pth" ] && rm -f "$SITE/zyngemeinsam.pth" && echo "Entfernt: $SITE/zyngemeinsam.pth"
 done
+# Gemeinsame Bibliothek und MIDI-Verteiler (die anderen Apps nehmen dann wieder ihren eigenen Weg)
+if [ -f /etc/systemd/system/zyngemeinsam-midi.service ]; then
+    systemctl disable --now zyngemeinsam-midi.service >/dev/null 2>&1
+    rm -f /etc/systemd/system/zyngemeinsam-midi.service
+    systemctl start --no-block mod-ttymidi.service >/dev/null 2>&1
+fi
+rm -rf /usr/local/lib/zyngemeinsam
 
 # Stem-Dienst entfernen (das Werkzeug unter /opt/zynsimple-stems und Mixxx 2.6 unter /opt/mixxx-2.6 bleiben;
 # mit „rm -rf /opt/zynsimple-stems /opt/mixxx-2.6“ lassen sie sich von Hand löschen)
