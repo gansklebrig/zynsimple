@@ -419,6 +419,12 @@ class Verteiler:
         fd, self.din_fd = self.din_fd, None
         if fd is not None:
             try:
+                import fcntl
+                import termios
+                fcntl.ioctl(fd, termios.TIOCNXCL)    # „exklusiv“ wieder lösen – sonst bekäme auch die App vorne „belegt“
+            except Exception:
+                pass
+            try:
                 os.close(fd)
             except OSError:
                 pass
@@ -822,11 +828,7 @@ class Verteiler:
         self.laeuft = False
         self.ttymidi_stoppen()
         if self.din_fd is not None:
-            try:
-                os.close(self.din_fd)
-            except OSError:
-                pass
-            self.din_fd = None
+            self.din_schliessen("Verteiler beendet")
         if self.alsa is not None:
             self.alsa.schliessen()
             self.alsa = None
