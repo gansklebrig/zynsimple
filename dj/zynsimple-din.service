@@ -1,0 +1,13 @@
+[Unit]
+Description=ZynSimple: DIN-MIDI-Buchse an das Programm vorne geben (ttymidi nur fürs Mischpult)
+After=jack2.service
+
+[Service]
+ExecStart=/bin/bash /zynthian/zynthian-my-data/zynsimple/dj/zynsimple-din.sh
+# beim Beenden (Deinstallieren, Update) ttymidi wieder starten – nie ohne DIN zurücklassen
+ExecStopPost=-/bin/systemctl start --no-block mod-ttymidi.service
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

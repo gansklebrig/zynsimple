@@ -725,8 +725,7 @@ def main():
     if s.get("din_thru", True) and os.path.exists(os.environ.get("DJ_DIN", "/dev/ttyAMA0")):
         try:
             import din_thru
-            if not din_thru.ttymidi_laeuft():
-                din_thru.DinThru(os.environ.get("DJ_DIN", "/dev/ttyAMA0"), melden=log).start()
+            din_thru.DinThru(os.environ.get("DJ_DIN", "/dev/ttyAMA0"), melden=log).start()   # wartet, bis ttymidi weg ist
         except Exception as e:
             log("DIN-Thru:", e)
     if s["takt"] == "folgen":

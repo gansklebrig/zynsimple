@@ -88,6 +88,12 @@ class DinThru(threading.Thread):
         self.fd = os.open(self.pfad, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
 
     def run(self):
+        # ttymidi (Zynthian) liest die Buchse noch? ZynSimple hält es an, sobald das DJ-Pult vorne ist (dj/zynsimple-din.sh) –
+        # bis dahin warten, nie gleichzeitig lesen (zwei Leser teilen sich die Bytes zufällig)
+        while self.lauf and self.pfad.startswith("/dev/") and ttymidi_laeuft():
+            time.sleep(2)
+        if not self.lauf:
+            return
         try:
             self.oeffnen()
         except OSError as e:

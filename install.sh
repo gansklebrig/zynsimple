@@ -216,7 +216,7 @@ if [ -f "$DEST/dj/zynsimple-notfall" ] && [ -w /usr/local/bin ] && [ -z "$ZS_OHN
         && echo "Notausgang: BACK 10 s in jeder App → Mischpult"
 fi
 if [ -d "$SYSD" ]; then
-    for D in analyse wache zentrale leistung usbspeicher selbstheilung bluetooth; do
+    for D in analyse wache zentrale leistung usbspeicher selbstheilung bluetooth din; do
         [ -f "$DEST/dj/zynsimple-$D.service" ] && { cp "$DEST/dj/zynsimple-$D.service" /etc/systemd/system/ 2>/dev/null || true; }
     done
     # Zynthian-Oberfläche: erst starten, wenn der Ton-Server bereit ist; zügig beenden statt bis zu 40 s zu hängen
@@ -233,6 +233,9 @@ if [ -d "$SYSD" ]; then
     systemctl enable zynsimple-selbstheilung.service >/dev/null 2>&1 || true
     # Bluetooth: Musik zusätzlich an ein Bluetooth-Gerät (dj/bluetooth.py) – tut nichts, solange keins gewählt ist
     systemctl enable zynsimple-bluetooth.service >/dev/null 2>&1 || true
+    # DIN-MIDI-Buchse: ttymidi nur fürs Mischpult, sonst gehört sie dem Programm vorne (dj/zynsimple-din.sh)
+    systemctl enable zynsimple-din.service >/dev/null 2>&1 || true
+    systemctl restart --no-block zynsimple-din.service >/dev/null 2>&1 || true
     systemctl restart --no-block zynsimple-bluetooth.service >/dev/null 2>&1 || true
     # im Hintergrund neu starten – darauf muss die Installation nicht warten
     systemctl restart --no-block zynsimple-analyse.service zynsimple-wache.service zynsimple-zentrale.service \

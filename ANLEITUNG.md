@@ -73,6 +73,16 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.6 – die DIN-Buchse gehört dem Programm vorne
+
+- **Ursache der Handpan-Probleme am 5.12.:** Auf dem Zynthian liest der Dienst „ttymidi“ die DIN-MIDI-Buchse immer mit – für
+  das Mischpult. Tekk-Maschine, Barden Beats und DJ-Pult lesen die Buchse selbst. Zwei Leser an einer Buchse teilen sich die
+  Bytes zufällig: Noten der Handpan kamen zerstückelt an, und zum Streichfett ging nichts sauber hinaus.
+- **Jetzt:** Ist Tekk-Maschine, Barden Beats oder das DJ-Pult vorne, hält ZynSimple „ttymidi“ an – die Buchse gehört dann
+  allein diesem Programm (mit seinem MIDI-Thru zum Streichfett). Ist das Mischpult vorne, läuft „ttymidi“ wie gewohnt.
+  Der Wechsel dauert höchstens 2 s.
+- Abschalten (nur für Sonderfälle): in `zynsimple.json` `"din_uebernahme": false`.
+
 ## Neu in Version 10.5 – MIDI-Thru an der DIN-Buchse
 
 - **Was am DIN-Eingang ankommt (Handpan, Keytar), geht jetzt von selbst an den DIN-Ausgang** – z. B. an den Streichfett.
