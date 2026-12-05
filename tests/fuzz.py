@@ -837,7 +837,7 @@ try:
 
     o.mode, o.sig = "mix", None
     _bt_warten()
-    BT.langsam = 0.3
+    BT.__init__(eingerichtet=False, langsam=0.3)       # die Zufallseingaben vorher können verbunden/eingerichtet haben
     o.set_page = "system"
     o.open_settings()
     if not any(h[4] == "s_bluetooth" for h in o.trk_hits):
