@@ -111,6 +111,13 @@ class Bandcamp(BaseHTTPRequestHandler):
                 {"id": 41, "title": "Zwei", "artistName": "Schon Da", "album": {"id": 4, "title": "Altes Album", "url": "x"}},
                 {"id": 99, "title": "Fremd", "artistName": "Wer Anders", "album": {"id": 4711, "title": "Nicht gekauft", "url": "x"}}]).encode(),
                 "application/json")
+        if urlparse(self.path).path == "/api/fancollection/1/hidden_items":
+            items = [] if not gesehen.get("versteckt") or d["older_than_token"].startswith("v") else [
+                {"item_id": 7001, "item_type": "package", "tralbum_id": 4711, "tralbum_type": "a", "band_name": "Wer Anders",
+                 "item_title": "Nicht gekauft", "token": "v1::a::", "sale_item_type": "p", "sale_item_id": 555}]
+            basis = f"http://127.0.0.1:{self.server.server_port}"
+            return self.aus(200, json.dumps({"items": items, "redownload_urls": {"p555": f"{basis}/download/album?id=7001&sig=abc"} if items else {},
+                                             "more_available": False}).encode(), "application/json")
         if urlparse(self.path).path != "/api/fancollection/1/collection_items" or d.get("fan_id") != 77:
             return self.aus(400, b"{}", "application/json")
         basis = f"http://127.0.0.1:{self.server.server_port}"
@@ -188,6 +195,24 @@ pf = bc.playlist_titel(900)
 pruef("Playlist-Filter: genau die Titel der Playlist, mit Kauf und Bild", [t["titel"] for t in pf["titel"]] == ["Eins", "Schnatter/Tanz?", "Zwei", "Fremd"]
       and [t["kauf"] for t in pf["titel"]] == [1, 2, 4, None] and pf["titel"][0]["bild"].endswith("_3.jpg")
       and {t["titel"]: t["stand"] for t in pf["titel"]} == {"Eins": "fehlt", "Schnatter/Tanz?": "fehlt", "Zwei": "da", "Fremd": "ohne"})
+# ---- Gekaufte Alben richtig erkennen (Platte mit Download, versteckt, andere Nummern) ----
+_f = bc._kauf_finder([
+    {"id": 50, "album_id": 60, "art": "album", "kuenstler": "Band", "titel": "Platte", "ladbar": True},
+    {"id": 51, "album_id": 51, "art": "album", "kuenstler": "Die Gänse", "titel": "Federlesen", "ladbar": False},
+    {"id": 52, "album_id": 52, "art": "album", "kuenstler": "Die Gänse", "titel": "Federlesen", "ladbar": True},
+    {"id": 53, "album_id": 53, "art": "titel", "kuenstler": "Solo", "titel": "Ein Lied", "ladbar": True}])
+pruef("Kauf finden: Platte mit Download über die Album-Nummer", (_f({"id": 1, "album_id": 60}) or {}).get("id") == 50)
+pruef("Kauf finden: ohne Nummer über Künstler + Album", (_f({"id": 2, "album_id": 999, "kuenstler": "die gänse", "album": "FEDERLESEN"}) or {}).get("id") == 52)
+pruef("Kauf finden: Einzeltitel über Künstler + Titel", (_f({"id": 3, "kuenstler": "Solo", "titel": "Ein Lied"}) or {}).get("id") == 53)
+pruef("Kauf finden: Fremdes bleibt fremd", _f({"id": 4, "album_id": 4712, "kuenstler": "X", "album": "Y", "titel": "Z"}) is None)
+gesehen["versteckt"] = True
+bc.sammlung_holen()
+_e = {x["id"]: x for x in bc.sammlung()["eintraege"]}
+pruef("Versteckte Käufe kommen mit in die Sammlung", 7001 in _e and _e[7001]["ladbar"] and _e[7001]["versteckt"])
+_t = {t["titel"]: t for t in bc.playlist_titel(900)["titel"]}
+pruef("Playlist: gekaufte Platte (Paket-Nummer ≠ Album-Nummer) gilt nicht mehr als fremd", _t["Fremd"]["stand"] == "fehlt" and _t["Fremd"]["kauf"] == 7001)
+gesehen["versteckt"] = False
+bc.sammlung_holen()
 # Geholte Playlists bleiben – auch wenn Bandcamp gerade nichts oder Unsinn liefert, nach anderen Befehlen und nach einem Neustart
 gesehen["pl_leer"] = True
 bc.playlists_holen()

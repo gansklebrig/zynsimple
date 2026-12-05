@@ -205,6 +205,7 @@ def sammlung(bibliothek=()):
         eintraege.append({
             "id": e["id"], "kuenstler": e["kuenstler"], "titel": e["titel"], "art": e["art"], "bild": e.get("bild", ""),
             "gekauft": e.get("gekauft", ""), "seite": e.get("seite", ""), "ladbar": bool(e.get("laden")),
+            "album_id": e.get("album_id"), "versteckt": bool(e.get("versteckt")),
             "da": not teil and (ordner_da or (norm(e["kuenstler"]), norm(e["titel"])) in da_),
             "teil": len(g.get("titel") or []) if teil else 0,
             "format": g.get("format", "") if ordner_da else "",
@@ -214,17 +215,42 @@ def sammlung(bibliothek=()):
             "fehlen": sum(1 for e in eintraege if not e["da"] and e["ladbar"])}
 
 
+def _kauf_finder(eintraege):
+    """Zu einem Playlist-Titel den passenden Kauf finden: über die Album-Nummer (auch bei Platte/Kassette mit
+    Download), über die Titel-Nummer (Einzelkauf) und zuletzt über Künstler + Album bzw. Künstler + Titel."""
+    nach_id, nach_name = {}, {}
+    for e in eintraege:
+        for i in (e["id"], e.get("album_id")):
+            if i is not None:
+                alt = nach_id.get(i)
+                if not alt or (not alt["ladbar"] and e["ladbar"]):
+                    nach_id[i] = e
+        schl = (e["art"], norm(e["kuenstler"]), norm(e["titel"]))
+        if schl not in nach_name or (not nach_name[schl]["ladbar"] and e["ladbar"]):
+            nach_name[schl] = e
+
+    def finden(t):
+        kandidaten = [nach_id.get(t.get("album_id")), nach_id.get(t.get("id")),
+                      nach_name.get(("album", norm(t.get("kuenstler", "")), norm(t.get("album", "")))) if t.get("album") else None,
+                      nach_name.get(("titel", norm(t.get("kuenstler", "")), norm(t.get("titel", "")))),
+                      ]
+        kandidaten = [k for k in kandidaten if k]
+        return next((k for k in kandidaten if k["ladbar"]), kandidaten[0] if kandidaten else None)
+    return finden
+
+
 def playlists(bibliothek=()):
     """Die Playlists aus der Bandcamp-App – je Playlist: welche Käufe dafür nötig sind und was davon fehlt."""
     s = sammlung(bibliothek)
     kauf = {e["id"]: e for e in s["eintraege"]}
+    finde = _kauf_finder(s["eintraege"])
     geladen = _lesen(GELADEN, {})
     offen = {str(o["id"]): o for o in _lesen(PL_OFFEN, [])}
     erg = []
     for p in _lesen(PLAYLISTS, {}).get("playlists", []):
         noetig, fremd = {}, 0
         for t in p.get("titel", []):
-            k = kauf.get(t.get("album_id")) or kauf.get(t["id"])
+            k = finde(t)
             if not k or not k["ladbar"]:
                 fremd += 1                               # nicht (mehr) in der Sammlung oder ohne Download
                 continue
@@ -252,11 +278,12 @@ def playlist_titel(pid, bibliothek=()):
         raise Fehler("Diese Playlist gibt es nicht (mehr) – Sammlung neu holen")
     s = sammlung(bibliothek)
     kauf = {e["id"]: e for e in s["eintraege"]}
+    finde = _kauf_finder(s["eintraege"])
     geladen = _lesen(GELADEN, {})
     gewaehlt = set(str(x) for x in _lesen(PL_WAHL, {}).get(str(pid), []))
     erg = []
     for t in p.get("titel", []):
-        k = kauf.get(t.get("album_id")) or kauf.get(t["id"])
+        k = finde(t)
         if not k or not k["ladbar"]:
             st = "ohne"
         else:
@@ -295,10 +322,11 @@ def playlist_einreihen(pid, fmt, ganze_alben=False, nur=None):
             _schreiben(PL_WAHL, wahl)
     s = sammlung()
     kauf = {e["id"]: e for e in s["eintraege"]}
+    finde = _kauf_finder(s["eintraege"])
     geladen = _lesen(GELADEN, {})
     noetig = {}
     for t in p.get("titel", []):
-        k = kauf.get(t.get("album_id")) or kauf.get(t["id"])
+        k = finde(t)
         if k and k["ladbar"]:
             noetig.setdefault(k["id"], []).append(t["titel"])
     q = _lesen(AUFTRAEGE, [])
@@ -643,17 +671,11 @@ def pruefen():
     return {"fan_id": fan_id, "name": name}
 
 
-def sammlung_holen():
-    """Alle Käufe von Bandcamp holen (seitenweise) und merken."""
-    netz, k = _netz()
-    if not k.get("fan_id"):
-        pruefen()
-        k = _lesen(KONTO, {})
-    eintraege, gesehen = [], set()
+def _kaeufe_holen(netz, k, wo, eintraege, gesehen, versteckt=False):
+    """Eine Liste der Käufe seitenweise holen (sichtbare oder versteckte)."""
     marke = f"{int(time.time())}::a::"
-    melden(phase="sammlung", text="Sammlung wird geholt …", anzahl=0, fehler="")
     for _ in range(200):                             # 200 Seiten × 100 = mehr als genug, aber nie endlos
-        d = json.loads(netz.hol(BASIS + "/api/fancollection/1/collection_items",
+        d = json.loads(netz.hol(BASIS + f"/api/fancollection/1/{wo}",
                                 {"fan_id": k["fan_id"], "older_than_token": marke, "count": 100}))
         stuecke = d.get("items") or []
         if not stuecke:
@@ -670,14 +692,34 @@ def sammlung_holen():
             eintraege.append({
                 "id": i, "kuenstler": it["band_name"], "titel": it["item_title"],
                 "art": "titel" if (it.get("item_type") or it.get("tralbum_type")) in ("track", "t") else "album",
+                # Platte/Kassette mit Download: item_id ist die Nummer des Pakets, das Album steckt in tralbum_id
+                "album_id": it.get("tralbum_id") or it.get("album_id"),
                 "bild": f"https://f4.bcbits.com/img/a{int(art_nr):010d}_3.jpg" if art_nr else "",
                 "gekauft": it.get("purchased") or "", "seite": it.get("item_url") or "",
                 "laden": adressen.get(f"{it.get('sale_item_type')}{it.get('sale_item_id')}", ""),
+                "versteckt": versteckt,
             })
         melden(anzahl=len(eintraege), text=f"Sammlung wird geholt … {len(eintraege)} Käufe")
         if marke == vorher or not d.get("more_available", True):
             break
         time.sleep(PAUSE_ZWISCHEN)
+
+
+def sammlung_holen():
+    """Alle Käufe von Bandcamp holen (seitenweise) und merken."""
+    netz, k = _netz()
+    if not k.get("fan_id"):
+        pruefen()
+        k = _lesen(KONTO, {})
+    eintraege, gesehen = [], set()
+    melden(phase="sammlung", text="Sammlung wird geholt …", anzahl=0, fehler="")
+    _kaeufe_holen(netz, k, "collection_items", eintraege, gesehen)
+    try:                                             # in der Sammlung „versteckte“ Käufe gehören dir genauso
+        _kaeufe_holen(netz, k, "hidden_items", eintraege, gesehen, versteckt=True)
+    except Abgewiesen:
+        raise
+    except Exception:
+        pass
     _schreiben(SAMMLUNG, {"geholt": int(time.time()), "eintraege": eintraege}, geheim=True)
     n_pl = 0
     try:
@@ -744,7 +786,8 @@ def playlists_holen():
                     "privat": bool(it.get("isPrivate")),
                     "titel_liste_voll": len(titel) >= ((it.get("tracksSummary") or {}).get("totalCount") or 0),
                     "titel": [{"id": t.get("id"), "titel": t.get("title") or "", "kuenstler": t.get("artistName") or "",
-                               "album_id": (t.get("album") or {}).get("id"), "album": (t.get("album") or {}).get("title") or ""}
+                               "album_id": (t.get("album") or {}).get("id") or t.get("albumId") or t.get("album_id"),
+                               "album": (t.get("album") or {}).get("title") or t.get("albumTitle") or ""}
                               for t in titel if t.get("id") and t.get("title")]})
         alt = vorher.get(str(it.get("itemId")))
         if not erg[-1]["titel"] and alt and alt.get("titel"):

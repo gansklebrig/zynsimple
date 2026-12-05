@@ -1830,7 +1830,7 @@ function bcZeichnen() {
       <span class="klein" style="width:24px;text-align:right">${t.nr}</span>
       ${t.bild ? `<img src="${esc(t.bild)}" loading="lazy" width="44" height="44" style="border-radius:6px;object-fit:cover" alt="">` : `<span style="width:44px"></span>`}
       <span style="flex:1;min-width:0"><b>${esc(t.titel)}</b><br><span class="klein">${esc(t.kuenstler)}${t.album ? " · " + esc(t.album) : ""}</span></span>
-      <span class="klein" style="text-align:right;color:${st[1]}">${st[0]}${t.stand === "da" && t.format ? " (" + esc(t.format) + ")" : ""}${t.stand === "wartet" && t.wartet ? " (" + esc(t.wartet) + ")" : ""}${t.gewaehlt ? "<br>♪ in der DJ-Playlist" : ""}</span>
+      <span class="klein" style="text-align:right;color:${st[1]}">${t.stand === "ohne" && t.kauf ? "gekauft, aber ohne Download (z. B. nur Platte)" : st[0]}${t.stand === "da" && t.format ? " (" + esc(t.format) + ")" : ""}${t.stand === "wartet" && t.wartet ? " (" + esc(t.wartet) + ")" : ""}${t.gewaehlt ? "<br>♪ in der DJ-Playlist" : ""}</span>
     </label>`; }).join("") || `<p class="klein">Nichts gefunden.</p>`;
   } else {
     $("#bc-liste").innerHTML = l.slice(0, BC_ZEIGEN).map(e => `<label class="reihe" style="padding:5px 0;border-top:1px solid var(--line);flex-wrap:nowrap">

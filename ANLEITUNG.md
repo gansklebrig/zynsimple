@@ -73,6 +73,13 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.86 – Bandcamp: gekaufte Alben werden zuverlässiger erkannt
+
+- Alben, die du **als Platte, Kassette oder CD mit Download** gekauft hast, galten in Playlists als „nicht in deiner Sammlung“, weil Bandcamp dafür eine andere Nummer meldet. Jetzt wird auch über die Album-Nummer und notfalls über Künstler + Album bzw. Künstler + Titel abgeglichen.
+- **Versteckte Käufe** (in deiner Bandcamp-Sammlung ausgeblendet) werden jetzt mitgeholt.
+- Ist etwas gekauft, aber ohne Download, steht dort jetzt „gekauft, aber ohne Download“ statt „nicht in deiner Sammlung“.
+- Damit es wirkt: in der Zentrale unter Bandcamp einmal **„↻ Sammlung neu holen“** tippen.
+
 ## Neu in Version 10.85 – Bandcamp: Bereich mit Shift wählen
 
 - In der Zynthian-Zentrale (Bandcamp) kannst du jetzt **Shift halten und einen Haken klicken**: Alle Lieder vom zuletzt geklickten Haken bis zu diesem werden mit angehakt. Ist der geklickte Haken danach aus, werden alle dazwischen abgehakt.
