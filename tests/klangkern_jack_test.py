@@ -80,6 +80,8 @@ class Bruecke:
     settings = {}
 
 
+from zynsimple import klang_proben as KP  # noqa: E402
+echt = shutil.which("ffmpeg") and KP.vorbereiten(KT.KERN_ORDNER, "vc")      # eine echte Aufnahme (Cello) vorab
 kl = KT.Klangteppich(Bruecke(), {})
 ok, text = KT.kern_bauen()
 pruefe(ok, f"Klangkern übersetzt ({text})")
@@ -91,7 +93,12 @@ pruefe(kl.kern_status() == "laeuft", f"Klangkern läuft und meldet sich (Status 
 jc.connect("klangkern:out_1", "pruefer:in_1")
 jc.connect("klangkern:out_2", "pruefer:in_2")
 jc.connect("pruefer:midi_out", "klangkern:midi_in")
-kl.waehlen(0, 0)                                    # Streicher-Teppich
+if echt:
+    t0 = time.monotonic()
+    while "vc" not in kl.proben_bereit and time.monotonic() - t0 < 10:
+        time.sleep(0.1)
+    pruefe("vc" in kl.proben_bereit, f"Klangkern hat die Cello-Aufnahme geladen ({kl.proben_bereit})")
+kl.waehlen(0, 1)                                    # Cello tief (echte Aufnahme, wenn geladen)
 
 
 def pegel(sek):

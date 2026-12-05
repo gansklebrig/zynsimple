@@ -23,15 +23,14 @@ from .zeichen import P, _mix
 
 log = logging.getLogger("zynsimple")
 
-REGLER = {
-    "auswahl": ["eintrag", "richtung", "lautstaerke", "hall"],
-    "wuerfel": ["wildheit", "echo", "lautstaerke", "hall"],
-    "morph": ["traegheit", "drift", "lautstaerke", "hall"],
-    "steuerung": ["zeile", "haltezeit", "lautstaerke", "hall"],
-}
-REGLER_NAME = {"eintrag": "Klang", "richtung": "Richtung", "lautstaerke": "Lautstärke", "hall": "Hall", "echo": "Echo",
-               "wildheit": "Wildheit", "traegheit": "Trägheit", "drift": "Drift", "zeile": "Zeile",
-               "haltezeit": "Haltezeit", "ueberblenden": "Überblenden"}
+WAEHLEN = {"eintrag": ("Klang", "◀ ▶ wählen"), "richtung": ("Richtung", "▲ ▼ wählen"), "zeile": ("Zeile", "▲ ▼ wählen")}
+
+
+def regler_name(was):
+    from .klangteppich import EINSTELLUNGEN
+    if was in WAEHLEN:
+        return WAEHLEN[was][0]
+    return EINSTELLUNGEN.get(was, {}).get("titel", was)
 ART_ZEICHEN = {"instrument": "♪", "vibe": "≈", "geraeusch": "∿"}
 
 
@@ -65,6 +64,11 @@ class KlangSeiteBaustein:
         self.kl_drag = None
         self.draw_klang()
 
+    def _klang_sig(self):
+        """Für den Mischer: ist der Klangteppich an? (Knopf leuchtet grün) – nie anlegen, nur nachsehen."""
+        kl = getattr(self.bridge, "klang", None)
+        return bool(kl is not None and kl.ist_an())
+
     def _kl_seite(self):
         kl = self.kl
         return kl.st["seite"] if kl is not None else "auswahl"
@@ -82,13 +86,18 @@ class KlangSeiteBaustein:
     # ------------------------------------------------------------------------------------------------------------------
     # Zeichnen
     def draw_klang(self):
-        cv = self.canvas
+        """Flüssig: es wird wie immer alles „gezeichnet“, aber glatt.py ändert auf dem Bildschirm nur, was anders ist."""
         kl = self.kl
         if kl is None:
             self.mode = "mix"
             self.sig = None
             return
-        cv.delete("all")
+        from . import glatt
+        with glatt.Zeichnung(self, "klang"):
+            self._draw_klang_inhalt(kl)
+
+    def _draw_klang_inhalt(self, kl):
+        cv = self.canvas
         self.kl_hits = []
         W, H = self._geom()
         st = kl.stand()
@@ -154,6 +163,8 @@ class KlangSeiteBaustein:
             ktxt, kfarbe = "startet …", P["gold"]
         else:
             ktxt, kfarbe = "", P["tx2"]
+        if st.get("proben") and kern != "baut":
+            ktxt, kfarbe = st["proben"], P["gold"]          # „Echte Aufnahmen: 12/45“ – während sie vorbereitet werden
         w_an = 92
         self._kl_knopf(bx - w_an, 7, bx, TH - 7, "● AN" if an else "○ AUS", "an_aus", None,
                        fill=P["emerald"] if an else P["card2"], fg=P["black"] if an else P["tx2"], font=self.f_small)
@@ -183,23 +194,32 @@ class KlangSeiteBaustein:
         cv = self.canvas
         kl = self.kl
         cv.create_line(x0, y0 + 6, x0, y0 + h - 6, fill=P["line"])
-        namen = REGLER[st["seite"]]
-        zh = (h - 12) / 4
+        namen = kl.regler_belegung(st["seite"])
+        zh = (h - 34) / 4
+        gedrueckt = getattr(self, "kl_regler_gedrueckt", None)
         for i, was in enumerate(namen):
             ya = y0 + 6 + i * zh
-            self.rrect(x0 + 8, ya + 3, x0 + w - 8, ya + zh - 3, 8, fill=P["card"], outline=P["line"])
+            umbelegen = gedrueckt == i
+            self.rrect(x0 + 8, ya + 3, x0 + w - 8, ya + zh - 3, 8, fill="#2a2014" if umbelegen else P["card"],
+                       outline=P["gold"] if umbelegen else P["line"], width=2 if umbelegen else 1)
             cx, cy, r = x0 + 30, ya + zh / 2, min(17, zh / 2 - 8)
-            if was in ("eintrag", "richtung", "zeile"):
-                wert, txt = 0.0, {"eintrag": "◀ ▶ wählen", "richtung": "▲ ▼ wählen", "zeile": "▲ ▼ wählen"}[was]
+            if was in WAEHLEN:
+                wert, txt = 0.0, WAEHLEN[was][1]
             else:
                 wert, txt = kl.regler_wert(was), kl.regler_text(was)
             cv.create_arc(cx - r, cy - r, cx + r, cy + r, start=-45, extent=270, style="arc", outline=P["line"], width=4)
-            if was not in ("eintrag", "richtung", "zeile"):
+            if was not in WAEHLEN:
                 cv.create_arc(cx - r, cy - r, cx + r, cy + r, start=225, extent=-270 * max(0.0, min(1.0, wert)),
                               style="arc", outline=P["gold"], width=4)
             cv.create_text(cx, cy, text=str(i + 1), font=self.f_tiny, fill=P["tx2"])
-            cv.create_text(x0 + 54, cy - 8, anchor="w", text=REGLER_NAME.get(was, was), font=self.f_small, fill=P["champ"])
-            cv.create_text(x0 + 54, cy + 9, anchor="w", text=txt, font=self.f_tiny, fill=P["tx2"])
+            cv.create_text(x0 + 54, cy - 8, anchor="w", text=self._clip_text(regler_name(was), w - 66, self.f_small),
+                           font=self.f_small, fill=P["gold2"] if umbelegen else P["champ"])
+            cv.create_text(x0 + 54, cy + 9, anchor="w", text="drehen = Belegung" if umbelegen else txt, font=self.f_tiny,
+                           fill=P["tx2"])
+            if kl.regler_umbelegt(st["seite"], i):          # goldener Punkt: hier liegt etwas anderes als ab Werk
+                cv.create_oval(x0 + w - 20, ya + 8, x0 + w - 12, ya + 16, fill=P["gold"], outline="")
+        cv.create_text(x0 + w / 2, y0 + h - 26, anchor="n", text="drücken = Grundwert · halten+drehen = belegen",
+                       font=self.f_tiny, fill=P["tx2"], width=w - 8, justify="center")
 
     def _kl_leiste(self, st, W, y, h):
         from .klangteppich import SEITEN, SEITEN_TEXT
@@ -324,7 +344,7 @@ class KlangSeiteBaustein:
                            font=self.f_small, fill=P["tx2"])
             zeilen, atmo, name = [], None, ""
         else:
-            zeilen, atmo = K.beschreibung(akt)
+            zeilen, atmo = K.beschreibung(akt, kl.proben_bereit)
             name = akt.get("name", "")
         if name:
             cv.create_text(x0 + 4, yy + 14, anchor="w", text=name, font=self.f_big, fill=self._kl_farbe(st))
@@ -333,13 +353,15 @@ class KlangSeiteBaustein:
         yy += 36
         rolle = [P["gold"], P["rose"], P["gold2"]]
         zh = 38
-        for i, (klang, art, pegel, okt) in enumerate(zeilen[:3]):
+        for i, (klang, art, pegel, okt, echt) in enumerate(zeilen[:3]):
             ya = yy + i * (zh + 6)
             self.rrect(x0, ya, x1, ya + zh, 8, fill=P["card"], outline=P["line"])
             cv.create_rectangle(x0 + 5, ya + 6, x0 + 10, ya + zh - 6, fill=rolle[i % 3], outline="")
             cv.create_text(x0 + 20, ya + zh / 2, anchor="w", text=klang + (f"  {okt:+d} Okt." if okt else ""),
                            font=self.f_mid, fill=P["champ"])
             cv.create_text(x0 + w * 0.45, ya + zh / 2, anchor="w", text=art, font=self.f_small, fill=P["tx2"])
+            if echt:                                       # spielt die echte Aufnahme (sonst die gerechnete Fassung)
+                cv.create_text(x1 - 118, ya + zh / 2, anchor="e", text="● Aufnahme", font=self.f_tiny, fill=P["emerald"])
             bx0 = x1 - 110
             cv.create_rectangle(bx0, ya + zh / 2 - 3, bx0 + 96, ya + zh / 2 + 3, fill=P["line"], outline="")
             cv.create_rectangle(bx0, ya + zh / 2 - 3, bx0 + 96 * max(0.05, min(1.0, pegel)), ya + zh / 2 + 3,
@@ -507,7 +529,8 @@ class KlangSeiteBaustein:
                st["lernen"], st["bau"].get("text"), m["modus"], round(m["pos"][0], 2), round(m["pos"][1], 2),
                round(st.get("stat", {}).get("last", 0) / 5), st.get("stat", {}).get("stimmen", 0) // 4,
                len(kl.st["verlauf"]), len(kl.st["eigene"]), len(st["bekannte"]), st["kein_loslassen"],
-               getattr(self, "kl_zeile", 0), str(kl.st.get("gesten")), kl.st.get("gesten_an"))
+               getattr(self, "kl_zeile", 0), str(kl.st.get("gesten")), kl.st.get("gesten_an"), st.get("proben"),
+               st.get("proben_n"), getattr(self, "kl_regler_gedrueckt", None), str(kl.st.get("regler")))
         if sig != getattr(self, "kl_sig", None):
             self.kl_sig = sig
             self.draw_klang()
@@ -747,8 +770,22 @@ class KlangSeiteBaustein:
         kl = self.kl
         if kl is None:
             return True
-        was = REGLER[kl.st["seite"]][max(0, min(3, role))]
+        i = max(0, min(3, role))
         d = 1 if dval > 0 else -1
+        # Regler gedrückt halten und drehen = was er einstellt durchschalten (wie in den anderen Apps).
+        # Der Zynthian zählt das Drehen beim Drücken mit – dann löst das Loslassen nichts aus (kein Grundwert).
+        try:
+            pr = self.zyngui.zynpot_pr_state
+            if pr[i] > 0:
+                pr[i] += 1
+                neu = kl.regler_umbelegen(kl.st["seite"], i, d)
+                self.kl_regler_gedrueckt = i
+                self._flash(f"Regler {i + 1} → {regler_name(neu)}")
+                self.canvas.after(1500, self._kl_regler_los)
+                return self._kl_neu()
+        except (AttributeError, IndexError, TypeError):
+            pass
+        was = kl.regler_belegung(kl.st["seite"])[i]
         cur = self._kl_cur()
         if was == "eintrag":
             n = len(kl.richtungen()[cur["r"]]["eintraege"]) or 1
@@ -761,17 +798,36 @@ class KlangSeiteBaustein:
             self.kl_zeile = (getattr(self, "kl_zeile", 0) + d) % len(AKTIONEN)
         else:
             kl.regler(was, dval)
-            self._flash(f"{REGLER_NAME.get(was, was)}: {kl.regler_text(was)}")
+            self._flash(f"{regler_name(was)}: {kl.regler_text(was)}")
         return self._kl_neu()
 
+    def _kl_regler_los(self):
+        """Umbelegen beendet (Regler losgelassen oder 1,5 s Ruhe): Markierung weg."""
+        try:
+            pr = self.zyngui.zynpot_pr_state
+            i = getattr(self, "kl_regler_gedrueckt", None)
+            if i is not None and pr[i] > 0:
+                self.canvas.after(500, self._kl_regler_los)
+                return
+        except (AttributeError, IndexError, TypeError):
+            pass
+        if getattr(self, "kl_regler_gedrueckt", None) is not None:
+            self.kl_regler_gedrueckt = None
+            if self.mode == "klang":
+                self._kl_neu()
+
     def klang_regler_druck(self, i, t):
+        """Regler kurz drücken: Wähl-Regler = antippen; sonst zurück auf den Grundwert."""
         kl = self.kl
         if kl is None:
             return True
-        was = REGLER[kl.st["seite"]][max(0, min(3, i))]
-        if was in ("eintrag", "richtung", "zeile") or (i == 0 and kl.st["seite"] in ("wuerfel", "morph")):
+        i = max(0, min(3, i))
+        was = kl.regler_belegung(kl.st["seite"])[i]
+        if was in WAEHLEN:
             return self.klang_sel(t)
-        return True
+        kl.regler_grundwert(was)
+        self._flash(f"{regler_name(was)}: zurück auf {kl.regler_text(was)}")
+        return self._kl_neu()
 
     def klang_zurueck(self):
         kl = self.kl

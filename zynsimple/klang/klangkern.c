@@ -55,11 +55,20 @@ enum {
     P_TA, P_TB, P_HAUCH, P_VEL, P_BREITE, P_ARTWERT, P_LFO, P_LFORATE, P_HALT, P_HALL, P_ECHO
 };
 /* Klang-Arten */
-enum { T_SAEGE, T_PULS, T_ORGEL, T_FM, T_ZUPF, T_PFEIF, T_CHOR, T_GLOCKE };
+enum { T_SAEGE, T_PULS, T_ORGEL, T_FM, T_ZUPF, T_PFEIF, T_CHOR, T_GLOCKE, T_PROBE };
 /* Verhalten */
 enum { V_FOLGEN, V_BORDUN, V_FUNKEN, V_AKKORD, V_SCHWEBEN, V_ECHO, V_TIEF, V_HOCH };
 /* Atmosphären */
-enum { A_AUS, A_WIND, A_REGEN, A_MEER, A_KNISTERN, A_GROLLEN, A_TROPFEN };
+enum { A_AUS, A_WIND, A_REGEN, A_MEER, A_KNISTERN, A_GROLLEN, A_TROPFEN, A_AUFNAHME };
+
+/* Echte Aufnahmen: Sätze (ein Instrument = mehrere Töne, „Zonen“), vom Socket-Faden geladen, vom Ton-Faden nur gelesen,
+   sobald „bereit“ gesetzt ist. Einmal bereit, ändert sich ein Satz nie mehr (keine Sperre nötig). Dateien: 16 bit, mono,
+   48 kHz, roh (die Oberfläche bereitet sie aus den Aufnahmen von Barden Beats vor, mit eingebackener Schleife). */
+#define SAETZE 64
+#define ZONEN 24
+typedef struct { int16_t *d; int n; float root, korr; int ls, le; } Zone;
+typedef struct { Zone z[ZONEN]; int nz; atomic_int bereit; } Satz;
+static Satz saetze[SAETZE];
 
 typedef struct { float p[NP]; } Schicht;
 
@@ -68,6 +77,7 @@ typedef struct {
     /* Zustand */
     float n1[2], n2[2], b1[2], b2[2], lfo, lfo2, schub, welle;
     float tropf_ph, tropf_f, tropf_env;
+    int satz; double kopf[2];
     uint32_t rnd;
 } Atmo;
 
@@ -91,6 +101,7 @@ typedef struct {
     int kspos; float kslen, kslp;
     float glocke[6];
     float panl, panr;
+    int zone; double pos; float rate;    /* Aufnahme */
     uint32_t rnd;
 } Stimme;
 
@@ -185,6 +196,38 @@ static void hall_stellen(void) {
 
 static void stimme_aus(Stimme *v) { v->aktiv = 0; }
 
+/* „M satz zone grundton korr schleife_an schleife_ende pfad“ – eine Zone laden (nie im Ton-Faden).
+   „B satz anzahl“ – Satz freigeben. Ein bereiter Satz wird nicht mehr verändert. → 1 = ok */
+static int satz_befehl(const char *z) {
+    if (z[0] == 'M') {
+        int s, k, ls, le; float root, korr; char pfad[400];
+        if (sscanf(z + 1, "%d %d %f %f %d %d %399s", &s, &k, &root, &korr, &ls, &le, pfad) != 7) return 0;
+        if (s < 0 || s >= SAETZE || k < 0 || k >= ZONEN || atomic_load(&saetze[s].bereit)) return 0;
+        FILE *f = fopen(pfad, "rb");
+        if (!f) return 0;
+        fseek(f, 0, SEEK_END); long len = ftell(f); fseek(f, 0, SEEK_SET);
+        if (len < 64 || len > 64L * 1024 * 1024) { fclose(f); return 0; }
+        int16_t *d = malloc((size_t)len);
+        if (!d) { fclose(f); return 0; }
+        size_t got = fread(d, 1, (size_t)len, f);
+        fclose(f);
+        Zone *zo = &saetze[s].z[k];
+        free(zo->d);
+        zo->d = d; zo->n = (int)(got / 2); zo->root = root; zo->korr = korr;
+        zo->ls = ls > 0 && ls < zo->n ? ls : 0; zo->le = le > zo->ls && le <= zo->n ? le : 0;
+        return 1;
+    }
+    if (z[0] == 'B') {
+        int s, n;
+        if (sscanf(z + 1, "%d %d", &s, &n) != 2 || s < 0 || s >= SAETZE || n < 1 || n > ZONEN) return 0;
+        for (int k = 0; k < n; k++) if (!saetze[s].z[k].d) return 0;
+        saetze[s].nz = n;
+        atomic_store_explicit(&saetze[s].bereit, 1, memory_order_release);
+        return 1;
+    }
+    return 0;
+}
+
 static int stimme_frei(void) {
     int aktive = 0, beste = -1; float bwert = -1.f;
     for (int i = 0; i < MAXV; i++) {
@@ -238,6 +281,21 @@ static int stimme_start(int platz, int schicht, float note, float vel, int noten
         }
     }
     if ((int)v->p[P_TYP] == T_GLOCKE) for (int k = 0; k < 6; k++) v->glocke[k] = 1.f / (1.f + k * 0.9f);
+    if ((int)v->p[P_TYP] == T_PROBE) {
+        int si = (int)v->p[P_TA];
+        Satz *st = (si >= 0 && si < SAETZE) ? &saetze[si] : NULL;
+        if (!st || !atomic_load_explicit(&st->bereit, memory_order_acquire) || st->nz <= 0) { v->aktiv = 0; return -1; }
+        /* nächstliegende Zone (lieber etwas tiefer: hochstimmen klingt natürlicher als runter) */
+        int beste = 0; float bd = 1e9f;
+        for (int k = 0; k < st->nz; k++) {
+            float d = note - st->z[k].root;
+            float wert = d >= 0 ? d : -d * 1.3f;
+            if (wert < bd) { bd = wert; beste = k; }
+        }
+        Zone *z = &st->z[beste];
+        v->zone = beste; v->pos = 0.0;
+        v->rate = powf(2.f, (note - z->root) / 12.f - z->korr / 1200.f) * (48000.f / SR);
+    }
     noten_gesamt++;
     return i;
 }
@@ -488,9 +546,20 @@ static void stimme_rechnen(int vi, int n, float *dl, float *dr, float *hl, float
                 x *= 0.45f;
                 break;
             }
+            case T_PROBE: {
+                Satz *st = &saetze[(int)p[P_TA] & (SAETZE - 1)];
+                Zone *z = &st->z[v->zone];
+                int i0 = (int)v->pos;
+                if (i0 + 1 >= z->n) { x = 0.f; v->env = 0.f; v->stufe = 3; break; }
+                float fr = (float)(v->pos - i0);
+                x = (z->d[i0] + (z->d[i0 + 1] - z->d[i0]) * fr) * (1.f / 32768.f);
+                v->pos += v->rate * vibf;
+                if (z->le > z->ls + 64 && v->pos >= z->le) v->pos -= (z->le - z->ls);
+                break;
+            }
             default: break;
             }
-            if (hauch > 0.f && typ != T_ZUPF) x += rausch(&v->rnd) * hauch * 0.3f * (0.4f + 0.6f * v->env);
+            if (hauch > 0.f && typ != T_ZUPF && typ != T_PROBE) x += rausch(&v->rnd) * hauch * 0.3f * (0.4f + 0.6f * v->env);
             /* Tiefpass (TPT-SVF) */
             if (p[P_CUT] < 17000.f) {
                 float v3 = x - v->ic2;
@@ -588,6 +657,27 @@ static void atmo_rechnen(Atmo *at, float g, int n, float *dl, float *dr, float *
             l = at->n2[0] * 14.f * sw; r = at->n2[1] * 14.f * sw;
             break;
         }
+        case A_AUFNAHME: {
+            Satz *st = &saetze[at->satz & (SAETZE - 1)];
+            if (!atomic_load_explicit(&st->bereit, memory_order_acquire) || st->nz <= 0) break;
+            Zone *z = &st->z[0];
+            if (z->n < 1024) break;
+            float tempo = 48000.f / SR;
+            for (int k = 0; k < 2; k++) {                 /* zwei Leseköpfe, halb versetzt: breit statt mono */
+                if (at->kopf[k] <= 0.0) at->kopf[k] = k ? z->n * 0.5 : 1.0;
+                int i0 = (int)at->kopf[k];
+                if (i0 + 1 >= z->n) { at->kopf[k] = 1.0; i0 = 1; }
+                float y = z->d[i0] * (1.f / 32768.f);
+                at->kopf[k] += tempo;
+                if (at->kopf[k] >= z->n - 1) at->kopf[k] -= (z->n - 2);
+                float lp = 0.05f + 0.95f * farbe;            /* „Farbe“: dunkler ↔ heller */
+                at->n1[k] += (y - at->n1[k]) * lp;
+                if (k) r = at->n1[k]; else l = at->n1[k];
+            }
+            float sw = 1.f + 0.6f * at->schub;
+            l *= sw; r *= sw;
+            break;
+        }
         case A_TROPFEN: {
             if (at->tropf_env < 0.001f && zufall_f(&at->rnd) < (0.00005f + 0.0003f * bew) * (1.f + at->schub)) {
                 int st[7] = {0, 2, 3, 5, 7, 8, 10}, z = st[zufall(&at->rnd) % 7];
@@ -683,6 +773,7 @@ static void befehl(const char *z) {
         if (c < 0 || c >= PLAETZE) return;
         Atmo *a = &plaetze[c].a;
         a->typ = (int)w[1]; a->pegel = klemme(w[2], 0.f, 1.5f); a->farbe = w[3]; a->bew = w[4]; a->reakt = w[5];
+        if (nw >= 7) a->satz = (int)w[6] & (SAETZE - 1);
         break;
     }
     case 'W': {
@@ -829,7 +920,10 @@ static int probe(const char *befehle, const char *wav, float sek) {
     for (long pos = 0; pos < frames; pos += 256) {
         int n = (int)(frames - pos < 256 ? frames - pos : 256);
         double t = pos / SR;
-        while (naechste < nz && zeiten[naechste] <= t) befehl(zeilen[naechste++]);
+        while (naechste < nz && zeiten[naechste] <= t) {
+            const char *bz = zeilen[naechste++];
+            if (bz[0] == 'M' || bz[0] == 'B') satz_befehl(bz); else befehl(bz);
+        }
         double d;
         block(n, l, r, &d);
         summe += d; if (d > maxd) maxd = d;
@@ -857,6 +951,8 @@ static atomic_long lebenszeichen;     /* Sekunden (monoton) des letzten „H“ 
 static atomic_int laeuft = 1;
 static float last_anzeige;
 
+static int antwort_fd = -1;
+static struct sockaddr_un antwort_adr;
 static long mono_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (long)t.tv_sec; }
 
 static int ton(jack_nframes_t n, void *arg) {
@@ -892,6 +988,15 @@ static void *hoeren(void *arg) {
         if (n <= 0) { if (n < 0 && errno != EINTR && errno != EAGAIN) usleep(20000); continue; }
         z[n] = 0;
         if (z[0] == 'H') { atomic_store(&lebenszeichen, mono_s()); continue; }
+        if (z[0] == 'M' || z[0] == 'B') {                 /* Aufnahmen laden: hier, nie im Ton-Faden */
+            int ok = satz_befehl(z);
+            if (z[0] == 'B' && antwort_fd >= 0) {
+                char a[64]; int s = -1; sscanf(z + 1, "%d", &s);
+                int n = snprintf(a, sizeof a, "%s %d", ok ? "GELADEN" : "FEHLT", s);
+                sendto(antwort_fd, a, (size_t)n, MSG_DONTWAIT, (struct sockaddr *)&antwort_adr, sizeof antwort_adr);
+            }
+            continue;
+        }
         if (z[0] == 'Q') { atomic_store(&laeuft, 0); continue; }
         atomic_store(&lebenszeichen, mono_s());
         if (!ring_rein(z, (size_t)n)) { /* voll: lieber verwerfen als warten */ }
@@ -925,10 +1030,11 @@ int main(int argc, char **argv) {
     jack_set_process_callback(jc, ton, NULL);
     atomic_store(&lebenszeichen, mono_s());
     if (jack_activate(jc)) { fprintf(stderr, "JACK-Start ging nicht\n"); unlink(sock); return 4; }
-    pthread_t th; pthread_create(&th, NULL, hoeren, &fd);
     int afd = socket(AF_UNIX, SOCK_DGRAM, 0);
     struct sockaddr_un b; memset(&b, 0, sizeof b); b.sun_family = AF_UNIX;
     snprintf(b.sun_path, sizeof b.sun_path, "%s", antwort);
+    antwort_adr = b; antwort_fd = afd;
+    pthread_t th; pthread_create(&th, NULL, hoeren, &fd);
     fprintf(stderr, "Klangkern läuft (%.0f Hz)\n", SR);
     int sterbe_takte = 0;
     while (atomic_load(&laeuft)) {

@@ -1,0 +1,24 @@
+Klangteppich – woher die echten Aufnahmen kommen
+
+Die Instrumente und Geräusch-Schleifen liegen NICHT in diesem Repository. Der Klangteppich nimmt sie auf dem Gerät aus
+der Klangsammlung von Barden Beats (imrestales.de, Ordner klang/ und amb/, Lizenzen dort in klang/LIZENZ.txt) oder lädt
+sie einzeln von dort und bereitet sie vor (gekürzt, mono, 48 kHz, Pegel angeglichen, Schleifen eingebacken).
+
+Instrumente
+  VSCO 2 Community Edition und Versilian Community Sample Library (VCSL), Versilian Studios –
+    https://github.com/sgossner/VSCO-2-CE · https://github.com/sgossner/VCSL – CC0 1.0 (gemeinfrei):
+    Cello, Cello Tremolo, Geige, Geigen Tremolo, Kontrabass, Flöte, Klarinette, Horn, Glockenspiel, Orgel (Simon Dalzell,
+    Ivy Audio, Weitergabe erlaubt), Psalter, Streichpsalter, Zither, Weingläser, Didgeridoo, Renaissance-Orgel,
+    Handglocken, Harfe, Mbira
+  Fluid-R3-GM-Klangsatz von Frank Wen, als Einzeltöne aufbereitet von Benjamin Gleitzman
+    (https://github.com/gleitz/midi-js-soundfonts) – Creative Commons Namensnennung 3.0
+    (https://creativecommons.org/licenses/by/3.0/):
+    Bratsche, Pizzicato, Chor Aah, Chor Ooh, Gesang, Blockflöte, Shakuhachi, Okarina, Panflöte, Akkordeon,
+    Englischhorn, Celesta, Spieluhr, Kalimba, Röhrenglocken, Marimba, Hackbrett, Koto, Sitar
+
+Geräusch-Schleifen
+  Wind – felix.blume (freesound.org/s/217506), CC0 · Kaminfeuer – ezwa (soundbible.com/1543), gemeinfrei
+  Regen – alex36917 (freesound.org/s/524605), CC BY · Wellen – Luftrum (freesound.org/s/48412), CC BY
+    (alle über die App Blanket, github.com/rafaelmardojai/blanket)
+  Tropfsteinhöhle – für Imres Tales erzeugt, CC0
+  Klangschale, Tempel – Moodist (github.com/remvze/moodist), Pixabay-Inhaltslizenz bzw. CC0

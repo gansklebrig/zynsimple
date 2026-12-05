@@ -204,6 +204,9 @@ class BeruehrungBaustein:
             elif art == "apps":
                 self.open_apps()
                 return
+            elif art == "klang":
+                self.open_klang()
+                return
             elif art == "help":
                 self.open_help()
                 return

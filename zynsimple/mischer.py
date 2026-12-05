@@ -29,7 +29,8 @@ class MischerBaustein:
                       s.get("freeze"), s.get("throw"), [(f["name"], f["on"], f.get("sync")) for f in s["fx"]])
                      for s in self.strips]) + \
             f"|{self.selected}|{W}x{H}|{d.get('scenes')}|{d.get('last_scene')}|{d.get('morph')}|" \
-            f"{d.get('morph_beats')}|{self.locked}|{d.get('undo')}|{d.get('szene_undo')}|{self._auftritt_sig()}"
+            f"{d.get('morph_beats')}|{self.locked}|{d.get('undo')}|{d.get('szene_undo')}|{self._auftritt_sig()}|" \
+            f"{self._klang_sig()}"
 
     def _sig_teile(self):
         """Signatur aufgeteilt: was den ganzen Bildschirm betrifft · und je Kanal."""
@@ -39,7 +40,8 @@ class MischerBaustein:
         # (der gewählte Kanal und die LIVE-Spalte stehen hinten: ändern sich nur sie, wird nur dort neu gezeichnet)
         glob = (self.rec_on, tuple(s["id"] for s in self.strips), pp, W, H,
                 repr(d.get("scenes")), d.get("last_scene"), repr(d.get("morph")), d.get("morph_beats"),
-                self.locked, repr(d.get("undo")), repr(d.get("szene_undo")), self._auftritt_sig(), self.mode, self.selected,
+                self.locked, repr(d.get("undo")), repr(d.get("szene_undo")), self._auftritt_sig(), self._klang_sig(),
+                self.mode, self.selected,
                 self._live_sig())
         teile = [repr((s["name"], s["mute"], s["solo"], s["preset"] and s["preset"]["name"], s.get("gain"),
                        s.get("freeze"), s.get("throw"), s.get("kind"),
@@ -181,12 +183,22 @@ class MischerBaustein:
         # ＋ Neue Spur
         ax0, ax1 = mix_w + 1, mix_w + add_w - 3
         if not leer:
-            self.rrect(ax0, 4, ax1, strip_h - 2, 12, fill=P["bg"], outline=P["gold_dim"], dash=(4, 4))
-            cv.create_text((ax0 + ax1) / 2, strip_h * 0.42, text="＋", font=self.f_huge, fill=P["gold"])
-            cv.create_text((ax0 + ax1) / 2, strip_h * 0.62, text="S\nP\nU\nR", font=self.f_tiny, fill=P["gold"],
+            ty = int(strip_h * 0.5)                 # oben ＋ Spur · unten ≈ Klangteppich (immer sichtbar)
+            self.rrect(ax0, 4, ax1, ty - 3, 12, fill=P["bg"], outline=P["gold_dim"], dash=(4, 4))
+            cv.create_text((ax0 + ax1) / 2, ty * 0.38, text="＋", font=self.f_huge, fill=P["gold"])
+            cv.create_text((ax0 + ax1) / 2, ty * 0.72, text="S\nP\nU\nR", font=self.f_tiny, fill=P["gold"],
                            justify="center")
-            self.hits.append((ax0, 4, ax1, strip_h - 2, "newtrack", None, None))
-            self._anchor(ax0, 4, ax1, strip_h - 2, "＋ neue Spur: Handpan, Mikro, Synth, Looper …", "left")
+            self.hits.append((ax0, 4, ax1, ty - 3, "newtrack", None, None))
+            self._anchor(ax0, 4, ax1, ty - 3, "＋ neue Spur: Handpan, Mikro, Synth, Looper …", "left")
+            kl_an = self._klang_sig()
+            self.rrect(ax0, ty + 3, ax1, strip_h - 2, 12, fill="#1f2a1c" if kl_an else "#2a2014",
+                       outline=P["emerald"] if kl_an else P["gold"], width=2)
+            cv.create_text((ax0 + ax1) / 2, ty + 3 + (strip_h - ty) * 0.2, text="≈", font=self.f_big,
+                           fill=P["emerald"] if kl_an else P["gold"])
+            cv.create_text((ax0 + ax1) / 2, ty + 3 + (strip_h - ty) * 0.58, text="K\nL\nA\nN\nG", font=self.f_tiny,
+                           fill=P["emerald"] if kl_an else P["gold"], justify="center")
+            self.hits.append((ax0, ty + 3, ax1, strip_h - 2, "klang", None, None))
+            self._anchor(ax0, ty + 3, ax1, strip_h - 2, "≈ Klangteppich: Hintergrundklänge zur Handpan (auch ZS3)", "left")
         # Rückgängig nach dem Löschen
         u = self.data.get("undo")
         su = None if u else self.data.get("szene_undo")

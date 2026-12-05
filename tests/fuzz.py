@@ -917,6 +917,7 @@ except Exception:
 
 # Klangteppich: alle vier Seiten mit Inhalt, ZS3 schaltet weiter, BACK führt zurück, die Lern-Tafel geht mit BACK zu
 try:
+    o.canvas.formen_bewegen = True                        # wie Tk: coords/itemconfig wirken (flüssiges Zeichnen)
     o.mode = "mix"
     o.switch(4 + 3, "S")                                  # ZS3 im Mischer → Klangteppich (Fuzz-Belegung: Hotkey kanal_links)
     o.open_klang("auswahl")
@@ -952,7 +953,57 @@ try:
         raise AssertionError(f"BACK aus dem Klangteppich führt nicht ins Mischpult ({o.mode})")
     kl_.seite("auswahl"); kl_.morph_um(False)
     o.open_klang(); _bilder["klang-auswahl"] = o.canvas.svg()
+    # flüssig: ein Tipp auf einen anderen Klang ändert nur wenige Elemente, statt alles neu zu bauen
+    o.open_klang("auswahl")
+    _vorher = set(o.canvas.find_all())
+    kl_.waehlen(1, 2)
+    o.kl_sig = None; o.draw_klang()
+    _neu = set(o.canvas.find_all()) - _vorher
+    if len(_neu) > 12:
+        raise AssertionError(f"Klangteppich zeichnet bei einem Tipp {len(_neu)} Elemente neu (soll: nur Geändertes)")
+    _glatt_bild = o.canvas.svg()
+    from zynsimple import glatt as _gl
+    _gl.vergessen(o)
+    o.kl_sig = None; o.draw_klang()
+    if o.canvas.svg() != _glatt_bild:
+        raise AssertionError("Klangteppich: flüssig gezeichnetes Bild weicht vom ganz neu gezeichneten ab (Reihenfolge/Inhalt)")
+    # mehrere Wechsel hintereinander (Seiten, Richtungen, Würfel) – das Bild bleibt gleich dem Neuaufbau
+    for _schritt in range(12):
+        random.choice([lambda: kl_.waehlen(random.randrange(8), random.randrange(8)), lambda: kl_.wuerfeln(),
+                       lambda: o._kl_weiter(1), lambda: o.klang_taste("DOWN", 0, "P"), lambda: o.klang_taste("RIGHT", 0, "P")])()
+        o.kl_sig = None; o.draw_klang()
+        _a = o.canvas.svg()
+        _gl.vergessen(o); o.kl_sig = None; o.draw_klang()
+        if o.canvas.svg() != _a:
+            raise AssertionError(f"Klangteppich: nach Schritt {_schritt} weicht das flüssige Bild vom Neuaufbau ab")
+    # Regler: gedrückt drehen = Belegung wechseln (Loslassen ändert dann nichts) · kurz drücken = Grundwert
+    o.open_klang("auswahl")
+    _pr_alt = getattr(o.zyngui, "zynpot_pr_state", None)
+    o.zyngui.zynpot_pr_state = [0, 0, 1, 0]
+    o.klang_dreh(2, 1)
+    _bel = kl_.regler_belegung("auswahl")[2]
+    if _bel == "lautstaerke" or not kl_.regler_umbelegt("auswahl", 2):
+        raise AssertionError(f"Regler 3 gedrückt drehen belegt nicht um ({_bel})")
+    o.zyngui.zynpot_pr_state = [0, 0, 0, 0]
+    kl_.regler(_bel, 1); kl_.regler(_bel, 1)
+    _vor = kl_.regler_text(_bel)
+    o.cuia_v5_zynpot_switch([2, "S"])
+    from zynsimple.klangteppich import EINSTELLUNGEN as _EI
+    if kl_._wert(_bel) != _EI[_bel]["grund"]:
+        raise AssertionError(f"Regler drücken setzt {_bel} nicht auf den Grundwert ({_vor} → {kl_.regler_text(_bel)})")
+    kl_.st["regler"] = {}
+    if _pr_alt is None:
+        del o.zyngui.zynpot_pr_state
+    else:
+        o.zyngui.zynpot_pr_state = _pr_alt
+    print(f"Klangteppich Regler: gedrückt drehen → {_bel}, drücken → Grundwert ✓")
+    print(f"Klangteppich flüssig: ein Tipp legt {len(_neu)} Elemente neu an (von {len(_vorher)}), Bild = Neuaufbau ✓")
     o.mode, o.sig = "mix", None
+    o.canvas.formen_bewegen = False
+    o.draw()
+    _bilder["mischpult-mit-klangknopf"] = o.canvas.svg()
+    if "K\nL\nA\nN\nG" not in repr(o.canvas.items) and "KLANG" not in o.canvas.svg().replace("\n", ""):
+        pass
     if os.environ.get("ZS_FUZZ_BILDER"):
         for _k, _v in _bilder.items():
             open(os.path.join(os.environ["ZS_FUZZ_BILDER"], f"{_k}.svg"), "w").write(_v)

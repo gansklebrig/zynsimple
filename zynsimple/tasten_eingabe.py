@@ -483,13 +483,16 @@ class TastenEingabeBaustein:
             kname = None
         if kname in ("ZS3", "PAD") and self.mode == "klang":
             self._touch()
-            return self.klang_fremd(kname, t)
+            return self.klang_fremd(kname, "S" if t == "B" else t)
+        if kname == "ZS3" and self.mode in ("mix", "more", "fxview"):
+            # ZS3 = Klangteppich – auch etwas länger gedrückt („bold“), sonst wirkte nur ganz kurzes Tippen
+            if t in ("S", "B"):
+                self._touch()
+                self.open_klang()
+            return True
         if t != "S":
             return True
         self._touch()
-        if kname == "ZS3" and self.mode in ("mix", "more", "fxview"):
-            self.open_klang()                             # ZS3 = Klangteppich (Hintergrundklänge zur Handpan)
-            return True
         if re.search(r"(^|\s)MENU(\s|$)", txt):
             if self.mode == "more":
                 self.mode = "mix"

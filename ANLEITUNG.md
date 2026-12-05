@@ -73,6 +73,29 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.84 – Klangteppich: echte Aufnahmen, flüssig, Regler, Knopf im Mischer
+
+- **Echte Aufnahmen:** Die meisten Instrumente spielen jetzt echte Aufnahmen – Cello, Geige, Bratsche, Kontrabass,
+  Chor, Flöte, Shakuhachi, Okarina, Panflöte, Englischhorn, Orgel, Akkordeon, Kalimba, Mbira, Celesta, Marimba,
+  Glockenspiel, Harfe, Hackbrett, Koto, Sitar, Weingläser, Didgeridoo … Die Geräusche (Wind, Regen, Wellen, Feuer,
+  Tropfsteinhöhle, Klangschale, Tempel) ebenso. Sie kommen aus der Klangsammlung von **Barden Beats** auf dem Gerät
+  (sonst einzeln aus dem Netz) und werden einmal im Hintergrund vorbereitet (oben steht „Echte Aufnahmen: 12/45“,
+  rund 80 MB). Während gespielt wird und im Auftritts-Modus ruht das. Bis eine Aufnahme bereit ist, spielt die
+  gerechnete Fassung. Auf der Würfel-Seite zeigt „● Aufnahme“, was echt klingt. Neu im Sortiment: Harfe, Mbira,
+  Marimba, Koto, Shakuhachi, Englischhorn, Akkordeon, Renaissance-Orgel, Kontrabass; neu im Würfel auch Zither,
+  Psalter, Streichpsalter, Handglocken, Röhrenglocken, Cello Tremolo, Klarinette, Horn. Herkunft und Lizenzen:
+  `zynsimple/klang/LIZENZ-AUFNAHMEN.txt`.
+- **Flüssig:** Beim Klicken wird nur noch geändert, was sich ändert – das Bild baut sich nicht mehr bei jedem Tipp neu
+  auf (`zynsimple/glatt.py`, für alle neuen Seiten gedacht).
+- **Knopf im Mischpult:** rechts neben den Spuren, unter „＋ Spur“, steht jetzt **≈ KLANG** – grün, wenn der
+  Klangteppich spielt. Die Taste **ZS3** leuchtet ebenso (grün = spielt) und öffnet ihn jetzt auch, wenn man sie etwas
+  länger drückt (vorher wirkte nur ganz kurzes Tippen).
+- **Drehregler:** kurz **drücken** = zurück auf den Grundwert (Hall 100 %, Lautstärke 80 % …). **Gedrückt halten und
+  drehen** = was der Regler einstellt durchschalten, gemerkt je Seite (goldener Punkt = umbelegt). Neue Einstellungen
+  dafür: Helligkeit, Oktave, Geräusche (Lautstärke der Atmosphäre), Raumgröße, Stereo-Breite, Echo-Zeit – dazu
+  Lautstärke, Hall, Echo, Überblenden, Wildheit, Trägheit, Drift, Haltezeit. Auf der Auswahl- und der Gesten-Seite
+  bleiben Regler 1/2 Wähl-Regler (drücken = antippen).
+
 ## Neu in Version 10.83 – Hauptspeicher wechseln, Sticks übernehmen, formatieren
 
 Die Karte in der Zentrale heißt jetzt **Hauptspeicher (USB-Stick, Festplatte, SSD)**. Bisher hatte jedes weitere
@@ -101,7 +124,7 @@ hierher umziehen“. Danach kann der Stick ab oder mit „Formatieren“ wieder 
 ## Neu in Version 10.82 – Klangteppich: Hintergrundklänge zur Handpan
 
 Mehr Klangvielfalt auf der Bühne, nur mit der Handpan gespielt. **ZS3** im Mischpult öffnet den Klangteppich
-(auch ⋯ → „🌌 Klangteppich“). Er spielt in eine eigene Spur „Klangteppich“ im Mischpult (Fader, Mute, Effekte wie
+(auch ⋯ → „≈ Klangteppich“ und der Knopf ≈ KLANG neben den Spuren). Er spielt in eine eigene Spur „Klangteppich“ im Mischpult (Fader, Mute, Effekte wie
 jede Spur; sie wird beim ersten Einschalten angelegt). Die Handpan hört er direkt – angelernt unter Einstellungen →
 Geräte → „Handpan (MIDI) anlernen“, sonst die DIN-Buchse. Der Streichfett kann wie bisher daneben mitspielen.
 

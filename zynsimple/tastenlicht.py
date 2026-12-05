@@ -166,6 +166,13 @@ class TastenlichtBaustein:
         ws.wsleds[self._led("STOP")] = col(90, 0, 10)
         for k in ("UP", "DOWN", "LEFT", "RIGHT"):
             ws.wsleds[self._led(k)] = col(60, 35, 5)
+        try:                                                       # ZS3 = ≈ Klangteppich: grün, wenn er spielt
+            from . import dj as dj_
+            zs3 = dj_.tasten_modul().LED_NR.get("ZS3", 3)
+            if zs3 < ws.num_leds:
+                ws.wsleds[zs3] = col(0, 140, 40) if self._klang_sig() else col(90, 60, 12)
+        except Exception:
+            pass
         if self.mode == "idle" and self.anim:
             # Im Ruhebild wandert ein weiches Licht über die Tasten (die Nachbarn glimmen mit), heller, wenn es laut ist
             self._ruhe_leds(ws, col, time.monotonic() - self.anim.get("t0", 0), self.anim.get("glow", 0))

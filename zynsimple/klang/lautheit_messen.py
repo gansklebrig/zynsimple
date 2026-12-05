@@ -21,9 +21,19 @@ from zynsimple import klang_katalog as K  # noqa: E402
 NOTEN = [50, 57, 58, 60, 62, 64, 65, 67, 69]
 
 
-def skript(vibe, laut=1.0, dauer=10.0, lautstaerke=0.25):
+def skript(vibe, laut=1.0, dauer=10.0, lautstaerke=0.25, proben=None):
+    """proben: Ordner mit vorbereiteten Aufnahmen (klang_proben) – dann spielen die echten Instrumente."""
     z = ["0 R 50 1453", f"0 V {lautstaerke}"]
-    z += ["0 " + b for b in K.befehle(vibe, 0, laut)]
+    bereit = None
+    if proben:
+        from zynsimple import klang_proben as KP
+        bereit = {}
+        for k in KP.REIHE:
+            bef = KP.lade_befehle(proben, k)
+            if bef:
+                z += ["0 " + b for b in bef]
+                bereit[k] = KP.nummer(k)
+    z += ["0 " + b for b in K.befehle(vibe, 0, laut, bereit)]
     z.append("0 " + K.fx_befehl(vibe))
     z.append("0 W 1 0 0 0 0.05")
     r = random.Random(1)
@@ -35,11 +45,11 @@ def skript(vibe, laut=1.0, dauer=10.0, lautstaerke=0.25):
     return "\n".join(sorted(z, key=lambda s: float(s.split()[0]))) + "\n"
 
 
-def messen(probe, vibe, laut=1.0):
+def messen(probe, vibe, laut=1.0, proben=None):
     d = tempfile.mkdtemp()
     p = os.path.join(d, "b.txt")
     with open(p, "w") as f:
-        f.write(skript(vibe, laut))
+        f.write(skript(vibe, laut, proben=proben))
     o = subprocess.run([probe, "--probe", p, os.path.join(d, "a.wav"), "10"], capture_output=True, text=True,
                        timeout=120).stdout.split()
     return dict(zip(o[0::2], [float(x) for x in o[1::2]]))
@@ -52,13 +62,16 @@ def faktor(m):
 
 
 if __name__ == "__main__":
+    # python3 lautheit_messen.py <klangkern-probe> [<Ordner mit vorbereiteten Aufnahmen>]
     probe = sys.argv[1] if len(sys.argv) > 1 else "/tmp/klangkern-probe"
+    proben = sys.argv[2] if len(sys.argv) > 2 else None
     out = {}
     for r in K.RICHTUNGEN:
         for e in r["eintraege"]:
-            out[e["name"]] = round(faktor(messen(probe, e)), 2)
+            out[e["name"]] = round(faktor(messen(probe, e, proben=proben)), 2)
     klang = {}
     for k in K.KLANG:
-        klang[k] = round(faktor(messen(probe, {"schichten": [K.S(k)]})), 2)
-    print("LAUT = " + repr(out))
-    print("KLANG_LAUT = " + repr(klang))
+        klang[k] = round(faktor(messen(probe, {"schichten": [K.S(k)]}, proben=proben)), 2)
+    nach = "_PROBE" if proben else ""
+    print(f"LAUT{nach} = " + repr(out))
+    print(f"KLANG_LAUT{nach} = " + repr(klang))

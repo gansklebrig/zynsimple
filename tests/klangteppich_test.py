@@ -236,6 +236,63 @@ if shutil.which("gcc"):
             if mm["NAN"] or mm["SPITZE"] > 1.0 or mm["RMS"] < 0.002 or mm["ANTEIL"] > 0.5:
                 schlecht.append((v["name"], mm))
         pruefe(not schlecht, f"12 Klänge gerechnet: hörbar, ohne NaN, nie übersteuert, Rechenzeit ok {schlecht[:2]}")
+    # Echte Aufnahmen: drei Instrumente vorbereiten (von der Bühne auf dem Gerät – hier von GitHub), Tonhöhe prüfen
+    if r.returncode == 0 and shutil.which("ffmpeg"):
+        from zynsimple import klang_proben as KP
+        import numpy as np
+        basis = os.path.join(T, "kern")
+        ok = all(KP.vorbereiten(basis, k) for k in ("vc", "kal", "s_wind"))
+        if not ok:
+            print("(Aufnahmen nicht erreichbar – Prüfung der echten Instrumente übersprungen)")
+        else:
+            pruefe(KP.stand(basis)[0] == 3, "Aufnahmen vorbereitet (Cello, Kalimba, Wind)")
+            z = KP.fertig(basis, "vc")
+            pruefe(all(x["le"] > x["ls"] > 0 for x in z), "Cello: gehaltene Töne haben eine Schleife")
+            pruefe(all(x["le"] == 0 for x in KP.fertig(basis, "kal")), "Kalimba: angeschlagen, ohne Schleife")
+            def spielen(kuerzel, note, sek=2.2):
+                bef = ["0 V 0.3", "0 R 50 0", "0 W 1 0 0 0 0.02"] + ["0 " + b for b in KP.lade_befehle(basis, kuerzel)]
+                lay = K.schicht_werte({"typ": "saege", "probe": kuerzel, "okt": 0, "a": 0.01, "s": 1.0, "hall": 0.0,
+                                       "halt": 3.0, "pegel": 1.0, "vel": 0.0, "breite": 0.0}, {kuerzel: KP.nummer(kuerzel)})
+                bef += ["0 L 0 0 " + " ".join(str(x) for x in lay), f"0.2 N {note} 100"]
+                bp_ = os.path.join(T, "p.txt")
+                with open(bp_, "w") as f:
+                    f.write("\n".join(bef) + "\n")
+                wav_ = os.path.join(T, "p.wav")
+                subprocess.run([probe, "--probe", bp_, wav_, str(sek)], capture_output=True)
+                a_ = np.fromfile(wav_, dtype="<i2", offset=44).astype(np.float32).reshape(-1, 2)[:, 0]
+                return a_[int(0.4 * 48000):int(1.4 * 48000)]
+
+            def grundton(x):
+                """Grundfrequenz (harmonisches Produktspektrum)"""
+                X = np.abs(np.fft.rfft(x * np.hanning(len(x)), 4 * len(x)))
+                fr = np.fft.rfftfreq(4 * len(x), 1 / 48000)
+                hps = X.copy()
+                for h in (2, 3):
+                    hps[:len(X[::h])] *= X[::h]
+                m = (fr > 40) & (fr < 2500)
+                return float(fr[m][np.argmax(hps[m])])
+            for kuerzel, note in (("vc", 57), ("vc", 60), ("vc", 52), ("vc", 69), ("kal", 75), ("kal", 64)):
+                hz, soll = grundton(spielen(kuerzel, note)), 440 * 2 ** ((note - 69) / 12)
+                cent = 1200 * np.log2(hz / soll)
+                pruefe(abs(cent) < 25, f"{KP.INSTRUMENTE[kuerzel]['name']} spielt Note {note} richtig ({hz:.1f} Hz, "
+                       f"{cent:+.0f} Cent)")
+            bp, wav = os.path.join(T, "p.txt"), os.path.join(T, "p.wav")
+            # Cello hält mit Schleife länger als die Aufnahme dauert
+            bef = ["0 V 0.3", "0 W 1 0 0 0 0.02"] + ["0 " + b for b in KP.lade_befehle(basis, "vc")]
+            lay = K.schicht_werte({"typ": "saege", "probe": "vc", "a": 0.05, "s": 1.0, "halt": 8.0, "pegel": 1.0, "hall": 0.0},
+                                  {"vc": KP.nummer("vc")})
+            bef += ["0 L 0 0 " + " ".join(str(x) for x in lay), "0.1 N 57 100"]
+            with open(bp, "w") as f:
+                f.write("\n".join(bef) + "\n")
+            subprocess.run([probe, "--probe", bp, wav, "7.5"], capture_output=True)
+            a = np.fromfile(wav, dtype="<i2", offset=44).astype(np.float32).reshape(-1, 2)[:, 0]
+            spaet = float(np.sqrt(np.mean(a[int(6.5 * 48000):int(7.4 * 48000)] ** 2)))
+            frueh = float(np.sqrt(np.mean(a[int(1.0 * 48000):int(2.0 * 48000)] ** 2)))
+            pruefe(spaet > 0.3 * frueh, f"Cello klingt dank Schleife nach 7 s noch (RMS {spaet:.0f} gegen {frueh:.0f})")
+            # Atmosphäre aus der Aufnahme
+            v = {"schichten": [], "atmo": {"typ": "wind", "pegel": 0.6, "farbe": 0.5, "bew": 0.4, "reakt": 0.4}}
+            b_ = K.befehle(v, 0, 1.0, {"s_wind": KP.nummer("s_wind")})
+            pruefe(b_[-1].startswith("A 0 7 ") and b_[-1].endswith(f" {KP.nummer('s_wind')}"), "Wind kommt als echte Aufnahme")
 else:
     print("(gcc fehlt – Klangkern-Probe übersprungen)")
 

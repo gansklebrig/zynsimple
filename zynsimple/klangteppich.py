@@ -60,6 +60,46 @@ AKTIONEN = [
     ("morph_modus", "Morph: Lenken · Treiben · Fest"),
 ]
 AKTION_TEXT = dict(AKTIONEN)
+# Drehregler: was es einzustellen gibt. art: lin (Schritt dazu) · log (Schritt mal) · ganz (ganze Zahlen).
+# wirkt: V (Lautstärke) · fx (Hall/Echo) · klang (Schichten neu schicken) · gesten · – (nur gemerkt)
+def _e(titel, grund, lo, hi, schritt, art="lin", zeige="%", wirkt="", morph=False):
+    return {"titel": titel, "grund": grund, "min": lo, "max": hi, "schritt": schritt, "art": art, "zeige": zeige,
+            "wirkt": wirkt, "morph": morph}
+
+
+EINSTELLUNGEN = {
+    "lautstaerke": _e("Lautstärke", 0.8, 0.0, 1.5, 0.02, wirkt="V"),
+    "hall": _e("Hall", 1.0, 0.0, 2.0, 0.05, wirkt="fx"),
+    "echo": _e("Echo", 1.0, 0.0, 2.0, 0.05, wirkt="fx"),
+    "hell": _e("Helligkeit", 1.0, 0.25, 4.0, 1.08, art="log", wirkt="klang"),
+    "oktave": _e("Oktave", 0, -2, 2, 1, art="ganz", zeige="okt", wirkt="klang"),
+    "atmo": _e("Geräusche", 1.0, 0.0, 2.0, 0.05, wirkt="klang"),
+    "raum": _e("Raumgröße", 1.0, 0.3, 1.6, 0.05, wirkt="fx"),
+    "breite": _e("Stereo-Breite", 1.0, 0.0, 1.5, 0.05, wirkt="fx"),
+    "echozeit": _e("Echo-Zeit", 1.0, 0.5, 2.0, 1.06, art="log", wirkt="fx"),
+    "ueberblenden": _e("Überblenden", 2.5, 0.1, 12.0, 0.25, zeige="s"),
+    "wildheit": _e("Wildheit", 0.4, 0.0, 1.0, 0.05),
+    "traegheit": _e("Trägheit", 3.0, 0.3, 20.0, 1.12, art="log", zeige="s", morph=True),
+    "drift": _e("Drift", 0.35, 0.0, 1.0, 0.05, morph=True),
+    "haltezeit": _e("Haltezeit", 1.5, 0.6, 5.0, 0.1, zeige="s", wirkt="gesten"),
+}
+# Grundbelegung je Seite; „eintrag/richtung/zeile“ sind Wähl-Regler (drücken = antippen)
+REGLER_GRUND = {
+    "auswahl": ["eintrag", "richtung", "lautstaerke", "hall"],
+    "wuerfel": ["wildheit", "echo", "lautstaerke", "hall"],
+    "morph": ["traegheit", "drift", "lautstaerke", "hall"],
+    "steuerung": ["zeile", "haltezeit", "lautstaerke", "hall"],
+}
+WAEHL_REGLER = {"auswahl": ["eintrag", "richtung"], "steuerung": ["zeile"]}
+# Reihenfolge beim Durchschalten (grobe vorn)
+REGLER_REIHE = ["lautstaerke", "hall", "echo", "hell", "oktave", "atmo", "ueberblenden", "wildheit", "traegheit", "drift",
+                "raum", "breite", "echozeit", "haltezeit"]
+
+
+def regler_auswahl(seite):
+    return WAEHL_REGLER.get(seite, []) + REGLER_REIHE
+
+
 GESTEN_TYPEN = {"halten": "halten", "doppelt": "2× tippen", "dreifach": "3× tippen", "zusammen": "zusammen"}
 
 GRUNDSTAND = {
@@ -73,8 +113,15 @@ GRUNDSTAND = {
     "lautstaerke": 0.8,
     "hall": 1.0,
     "echo": 1.0,
+    "hell": 1.0,
+    "oktave": 0,
+    "atmo": 1.0,
+    "raum": 1.0,
+    "breite": 1.0,
+    "echozeit": 1.0,
     "ueberblenden": 2.5,
     "wildheit": 0.4,
+    "regler": {},                        # eigene Belegung der Drehregler je Seite
     "verlauf": [],
     "eigene": [],
     "morph": {"ecken": [{"ref": [1, 3]}, {"ref": [2, 3]}, {"ref": [0, 7]}, {"ref": [6, 4]}],
@@ -441,6 +488,12 @@ class Klangteppich:
         self._lauf = False
         self._sock = None
         self._antwort = None
+        self._raus = collections.deque()
+        self._wecker = threading.Event()
+        self.proben_bereit = {}                      # Kürzel → Satz-Nummer (vom Klangkern bestätigt)
+        self._proben_geschickt = set()
+        self.proben_stand = ""
+        self._proben_faden = None
         self._dirty = 0.0
         self._w_gesendet = None
         self._fx_gesendet = None
@@ -483,6 +536,8 @@ class Klangteppich:
             st["gesten"] = copy.deepcopy(GRUNDSTAND["gesten"])
         if not isinstance(st.get("noten"), dict):
             st["noten"] = {}
+        if not isinstance(st.get("regler"), dict):
+            st["regler"] = {}
         return st
 
     def merken(self):
@@ -554,7 +609,8 @@ class Klangteppich:
                           "traegheit": self.st["morph"]["traegheit"], "drift": self.st["morph"]["drift"]},
                 "kern": self.kern_status(), "bau": dict(self.bau), "stat": dict(self.kern_stat),
                 "lernen": self.lern_aktion, "kein_loslassen": g.kein_loslassen(), "schwelle": g.halte_schwelle(),
-                "bekannte": self.bekannte_noten()}
+                "bekannte": self.bekannte_noten(), "proben": self.proben_stand,
+                "proben_n": len(self.proben_bereit)}
 
     def kern_status(self):
         if self.bau.get("laeuft"):
@@ -739,44 +795,89 @@ class Klangteppich:
         v["ref"] = [r, (ref[1] + d) % n]
         return self.ecke_setzen(i, v)
 
-    def regler(self, was, d):
-        """Feinstellungen in kleinen Schritten (Drehregler)."""
-        st = self.st
-        if was == "lautstaerke":
-            st["lautstaerke"] = round(max(0.0, min(1.5, st["lautstaerke"] + d * 0.02)), 3)
-            self._senden(f"V {st['lautstaerke']}")
-        elif was == "hall":
-            st["hall"] = round(max(0.0, min(2.0, st["hall"] + d * 0.05)), 3)
-            self._fx_senden(sofort=True)
-        elif was == "echo":
-            st["echo"] = round(max(0.0, min(2.0, st["echo"] + d * 0.05)), 3)
-            self._fx_senden(sofort=True)
-        elif was == "wildheit":
-            st["wildheit"] = round(max(0.0, min(1.0, st["wildheit"] + d * 0.05)), 3)
-        elif was == "ueberblenden":
-            st["ueberblenden"] = round(max(0.1, min(12.0, st["ueberblenden"] + d * 0.25)), 2)
-        elif was == "traegheit":
-            st["morph"]["traegheit"] = round(max(0.3, min(20.0, st["morph"]["traegheit"] * (1.12 if d > 0 else 1 / 1.12))), 2)
-        elif was == "drift":
-            st["morph"]["drift"] = round(max(0.0, min(1.0, st["morph"]["drift"] + d * 0.05)), 3)
-        elif was == "haltezeit":
-            st["haltezeit"] = round(max(0.6, min(5.0, st["haltezeit"] + d * 0.1)), 2)
-            self._gesten_stellen()
+    # -- Einstellungen der Drehregler (eine Tabelle: Name, Grundwert, Bereich, Schritt, wie anzeigen, worauf wirken)
+    def _wert(self, name):
+        e = EINSTELLUNGEN[name]
+        return self.st["morph"][name] if e["morph"] else self.st.get(name, e["grund"])
+
+    def _setzen(self, name, v):
+        e = EINSTELLUNGEN[name]
+        v = max(e["min"], min(e["max"], v))
+        v = int(round(v)) if e["art"] == "ganz" else round(v, 4)
+        if e["morph"]:
+            self.st["morph"][name] = v
+        else:
+            self.st[name] = v
+        self._wirken(e["wirkt"])
         self.merken()
 
+    def _wirken(self, wirkt):
+        if wirkt == "V":
+            self._senden(f"V {self.st['lautstaerke']}")
+        elif wirkt == "fx":
+            self._fx_senden(sofort=True)
+        elif wirkt == "klang":
+            self._neu_belegen()
+        elif wirkt == "gesten":
+            self._gesten_stellen()
+
+    def regler(self, was, d):
+        """Feinstellungen in kleinen Schritten (Drehregler)."""
+        if was not in EINSTELLUNGEN:
+            return
+        e = EINSTELLUNGEN[was]
+        v = self._wert(was)
+        if e["art"] == "log":
+            v = v * (e["schritt"] if d > 0 else 1 / e["schritt"])
+        else:
+            v = v + (1 if d > 0 else -1) * e["schritt"]
+        self._setzen(was, v)
+
+    def regler_grundwert(self, was):
+        """Regler drücken: zurück auf den Grundwert."""
+        if was in EINSTELLUNGEN:
+            self._setzen(was, EINSTELLUNGEN[was]["grund"])
+
     def regler_text(self, was):
-        st = self.st
-        return {"lautstaerke": f"{int(round(st['lautstaerke'] * 100))} %", "hall": f"{int(round(st['hall'] * 100))} %",
-                "echo": f"{int(round(st['echo'] * 100))} %", "wildheit": f"{int(round(st['wildheit'] * 100))} %",
-                "ueberblenden": sek(st["ueberblenden"]), "traegheit": sek(st["morph"]["traegheit"]),
-                "drift": f"{int(round(st['morph']['drift'] * 100))} %", "haltezeit": sek(st["haltezeit"])}.get(was, "")
+        if was not in EINSTELLUNGEN:
+            return ""
+        e, v = EINSTELLUNGEN[was], self._wert(was)
+        if e["zeige"] == "%":
+            return f"{int(round(v * 100))} %"
+        if e["zeige"] == "s":
+            return sek(v)
+        if e["zeige"] == "okt":
+            return f"{v:+d} Okt." if v else "±0"
+        return str(v)
 
     def regler_wert(self, was):
-        st = self.st
-        return {"lautstaerke": st["lautstaerke"] / 1.5, "hall": st["hall"] / 2.0, "echo": st["echo"] / 2.0,
-                "wildheit": st["wildheit"], "ueberblenden": st["ueberblenden"] / 12.0,
-                "traegheit": math.log(st["morph"]["traegheit"] / 0.3) / math.log(20 / 0.3), "drift": st["morph"]["drift"],
-                "haltezeit": (st["haltezeit"] - 0.6) / 4.4}.get(was, 0.0)
+        """0..1 für den Bogen im Bild."""
+        if was not in EINSTELLUNGEN:
+            return 0.0
+        e, v = EINSTELLUNGEN[was], self._wert(was)
+        if e["art"] == "log":
+            return math.log(v / e["min"]) / math.log(e["max"] / e["min"])
+        return (v - e["min"]) / (e["max"] - e["min"])
+
+    def regler_belegung(self, seite):
+        """Was die vier Regler auf dieser Seite einstellen (Grund + eigene Umbelegung)."""
+        grund = list(REGLER_GRUND.get(seite, REGLER_GRUND["auswahl"]))
+        eigen = (self.st.get("regler") or {}).get(seite) or []
+        return [eigen[i] if i < len(eigen) and eigen[i] in regler_auswahl(seite) else grund[i] for i in range(4)]
+
+    def regler_umbelegen(self, seite, i, d):
+        """Regler gedrückt halten und drehen: nächste Einstellung auf diesen Regler legen (gemerkt je Seite)."""
+        bel = self.regler_belegung(seite)
+        opts = regler_auswahl(seite)
+        k = opts.index(bel[i]) if bel[i] in opts else 0
+        bel[i] = opts[(k + (1 if d > 0 else -1)) % len(opts)]
+        st = self.st.setdefault("regler", {})
+        st[seite] = bel
+        self.merken()
+        return bel[i]
+
+    def regler_umbelegt(self, seite, i):
+        return self.regler_belegung(seite)[i] != REGLER_GRUND.get(seite, REGLER_GRUND["auswahl"])[i]
 
     def seite(self, s):
         if s in SEITEN:
@@ -1018,16 +1119,30 @@ class Klangteppich:
             pass
 
     def _senden(self, befehl):
+        """Befehl einreihen – der Faden „zs-klang“ schickt ihn (in Reihenfolge, nichts geht verloren). Nie warten."""
         if self.kern is None or self.kern.poll() is not None:
             return False
-        try:
-            if self._sock is None:
-                self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-                self._sock.setblocking(False)
-            self._sock.sendto(befehl.encode("ascii", "replace"), SOCK)
-            return True
-        except (BlockingIOError, FileNotFoundError, ConnectionRefusedError, OSError):
-            return False
+        self._raus.append(befehl)
+        self._wecker.set()
+        return True
+
+    def _raus_schicken(self):  # hintergrund – Faden „zs-klang“
+        """Warteschlange abarbeiten. Der Datagramm-Puffer ist klein (10 Meldungen) – hier darf kurz gewartet werden."""
+        if not self._raus:
+            return
+        if self._sock is None:
+            self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            self._sock.settimeout(0.5)
+        while self._raus:
+            b = self._raus[0]
+            try:
+                self._sock.sendto(b.encode("utf-8", "replace"), SOCK)
+            except (FileNotFoundError, ConnectionRefusedError):
+                self._raus.clear()                         # Klangkern weg – er bekommt beim Neustart ohnehin alles
+                return
+            except (socket.timeout, BlockingIOError, OSError):
+                return                                     # voll: gleich nochmal
+            self._raus.popleft()
 
     def _tonart_senden(self):
         """Grundton und Tonleiter: aus den Tönen der Handpan (die sind ihre Tonleiter), sonst aus der Band-Tonart."""
@@ -1060,8 +1175,19 @@ class Klangteppich:
         self._senden(f"K {int(hk) if hp and hk is not None else -1}")
 
     def _platz_belegen(self, platz, vibe):
-        for b in K.befehle(vibe, platz, K.lautheit(vibe)):
+        v = K.anpassen(vibe, self.st.get("hell", 1.0), self.st.get("oktave", 0), self.st.get("atmo", 1.0))
+        for b in K.befehle(v, platz, K.lautheit(vibe, self.proben_bereit), self.proben_bereit):
             self._senden(b)
+
+    def _neu_belegen(self):
+        """Helligkeit/Oktave/Geräusche geändert: die klingenden Plätze neu schicken (ohne Überblenden)."""
+        if self.st["quelle"] == "morph":
+            for i in range(4):
+                self._platz_belegen(i, self.ecke(i) or {})
+        else:
+            v = self.aktuell()
+            if v:
+                self._platz_belegen(self.platz, v)
 
     def _einzeln_spielen(self, v):
         """Neuen Vibe auf den freien Platz und weich hinüberblenden."""
@@ -1099,7 +1225,8 @@ class Klangteppich:
             vibe = {"fx": fx}
         else:
             vibe = self.aktuell() or {}
-        b = K.fx_befehl(vibe, self.st["hall"], self.st["echo"])
+        b = K.fx_befehl(vibe, self.st["hall"], self.st["echo"], self.st.get("raum", 1.0), self.st.get("breite", 1.0),
+                        self.st.get("echozeit", 1.0))
         if sofort or b != self._fx_gesendet:
             if self._senden(b):
                 self._fx_gesendet = b
@@ -1112,7 +1239,52 @@ class Klangteppich:
             if self._senden("W %s 0.25" % " ".join(str(x) for x in w)):
                 self._w_gesendet = w
 
+    def _proben_schicken(self):
+        """Fertig vorbereitete Aufnahmen in den Klangkern laden (einmal je Klangkern-Lauf)."""
+        from . import klang_proben as KP
+        for k in KP.REIHE:
+            if k in self._proben_geschickt:
+                continue
+            bef = KP.lade_befehle(KERN_ORDNER, k)
+            if bef:
+                for b in bef:
+                    self._senden(b)
+                self._proben_geschickt.add(k)
+
+    def _proben_vorbereiten(self):
+        """Echte Aufnahmen einmal vorbereiten (eigener Faden, ruht während gespielt wird und im Auftritts-Modus)."""
+        if os.environ.get("ZS_KLANG_KEIN_KERN") or (self._proben_faden is not None and self._proben_faden.is_alive()):
+            return
+        from . import klang_proben as KP
+        if KP.stand(KERN_ORDNER)[0] >= len(KP.REIHE):
+            return
+
+        def darf():
+            try:
+                from . import auftritt
+                if auftritt.an():
+                    return False
+            except Exception:
+                pass
+            return not KP.spielt_gerade()
+
+        def lauf():  # hintergrund – Faden „zs-klang-proben“
+            try:
+                KP.alle_vorbereiten(KERN_ORDNER, lambda t: setattr(self, "proben_stand", t), darf)
+                self.proben_stand = ""
+                if self.kern is not None and self.kern.poll() is None:
+                    self._proben_schicken()
+            except Exception as e:
+                log.warning(f"Klangteppich: Aufnahmen vorbereiten: {e}")
+                self.proben_stand = f"Aufnahmen: {e}"
+        self._proben_faden = threading.Thread(target=lauf, name="zs-klang-proben", daemon=True)
+        self._proben_faden.start()
+
     def _alles_senden(self):
+        self.proben_bereit = {}
+        self._proben_geschickt = set()
+        self._proben_schicken()
+        self._proben_vorbereiten()
         self._senden(f"V {self.st['lautstaerke']}")
         self._kanal_senden()
         self._tonart_senden()
@@ -1272,6 +1444,16 @@ class Klangteppich:
                 d = self._antwort.recv(256).decode("ascii", "replace").split()
             except (BlockingIOError, OSError):
                 return
+            if d and d[0] == "GELADEN" and len(d) >= 2:
+                from . import klang_proben as KP
+                try:
+                    n = int(d[1])
+                    if 0 <= n < len(KP.REIHE):
+                        self.proben_bereit[KP.REIHE[n]] = n
+                        self._proben_neu = True
+                except ValueError:
+                    pass
+                continue
             if d and d[0] == "STAT" and len(d) >= 7:
                 try:
                     self.kern_stat = {"last": float(d[1]), "stimmen": int(d[2]), "spitze": max(float(d[3]), float(d[4])),
@@ -1315,9 +1497,18 @@ class Klangteppich:
             except Exception as e:
                 log.warning(f"Klangteppich: {e}")
                 time.sleep(0.5)
+            try:
+                self._raus_schicken()
+                if getattr(self, "_proben_neu", False) and not self._raus:
+                    self._proben_neu = False
+                    self._neu_belegen()                    # neu geladene Aufnahmen gleich hörbar machen
+                    self._raus_schicken()
+            except Exception as e:
+                log.debug(f"Klangteppich senden: {e}")
             ruhig = not self.q and not (self.st["quelle"] == "morph" and self.ist_an()) and not self.lern_aktion \
-                and not self.gesten.unten
-            time.sleep(0.2 if ruhig else 0.05)
+                and not self.gesten.unten and not self._raus
+            self._wecker.wait(0.2 if ruhig else 0.05)
+            self._wecker.clear()
         if self._dirty:
             self._speichern()
 
