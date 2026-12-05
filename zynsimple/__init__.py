@@ -71,6 +71,8 @@ DEFAULTS = {
     "handpan_geraet": None,
     "handpan_kanal": None,
     "thru_ziel": "",
+    "thru_kanal_ein": 0,             # MIDI-Thru: nur dieser Kanal (0 = alle)
+    "thru_kanal_aus": 0,             # MIDI-Thru: auf diesen Kanal umschreiben (0 = wie gekommen)
     "din_thru": True,                # MIDI-Thru an der DIN-Buchse: was am DIN-Eingang ankommt (Handpan, Keytar), geht an den DIN-Ausgang
     "dj_ansicht": "pult",             # DJ-Pult: „pult“ = große Decks (Variante C) · „liste“ = schmale Decks, mehr Titel (B)
     "dj_handpan_fx": False,          # Handpan-Eingang im DJ-Pult: aus spart Rechenzeit (seit 6.61 Standard aus)

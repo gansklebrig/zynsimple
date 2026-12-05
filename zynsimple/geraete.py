@@ -68,6 +68,7 @@ class Geraete:
         self._neuer_kanal = {}        # Keytar spielt plötzlich auf anderem Kanal: kanal → [zeiten]
         self.hinweis = None           # Text für den Bildschirm (holt screen.tick ab)
         self.thru = None              # eigener MIDI-Ausgang: Handpan → externer Synth
+        self._thru_kanaele = (0, 0)   # (nur dieser Kanal rein, Kanal raus) – 0 = alle / wie gekommen; aus den Einstellungen
         self._hp = None               # Name des Handpan-Geräts, solange weitergegeben wird
 
     # ------------------------------------------------------------------
@@ -122,14 +123,21 @@ class Geraete:
     def _process(self, frames):
         # Echtzeit: nur kopieren, nichts auswerten
         out, hp = self.thru, self._hp
+        k_ein, k_aus = self._thru_kanaele
         if out is not None:
             out.clear_buffer()
         for name, p in list(self.ports.items()):
             ddj = name in self.ddj_namen
             for t, data in p.incoming_midi_events():
-                if out is not None and name == hp and len(data) >= 2 and 0x80 <= data[0] < 0xF0:
+                if out is not None and name == hp and len(data) >= 2 and 0x80 <= data[0] < 0xF0 \
+                        and (not k_ein or (data[0] & 0x0F) == k_ein - 1):
                     try:
-                        out.write_midi_event(t, bytes(data))
+                        if k_aus:                       # Kanal umschreiben (z. B. Handpan 1 → Streichfett 5)
+                            d = bytearray(data)
+                            d[0] = (d[0] & 0xF0) | (k_aus - 1)
+                            out.write_midi_event(t, bytes(d))
+                        else:
+                            out.write_midi_event(t, bytes(data))
                     except Exception:
                         pass
                 if len(data) < 3 or ddj:
@@ -217,6 +225,11 @@ class Geraete:
         return (quelle, ziele) if quelle and ziele else None
 
     def _thru_pflegen(self):
+        try:
+            self._thru_kanaele = (max(0, min(16, int(self.settings.get("thru_kanal_ein", 0) or 0))),
+                                  max(0, min(16, int(self.settings.get("thru_kanal_aus", 0) or 0))))
+        except (TypeError, ValueError):
+            self._thru_kanaele = (0, 0)
         ziel, hp = self.settings.get("thru_ziel") or "", self.settings.get("handpan_geraet")
         din = None if (ziel and hp) else self._din_thru()
         if din is not None:                 # nichts Eigenes eingestellt: DIN-Eingang → DIN-Ausgang

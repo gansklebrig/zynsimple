@@ -51,6 +51,15 @@ class Zerleger:
         return aus
 
 
+def umkanalen(n, kanal_ein=0, kanal_aus=0):
+    """Kanal-Filter und -Umschreiben für eine vollständige Kanal-Nachricht → Bytes oder None (nicht weiterleiten)"""
+    if kanal_ein and (n[0] & 0x0F) != kanal_ein - 1:
+        return None
+    if kanal_aus:
+        return bytes([(n[0] & 0xF0) | (kanal_aus - 1)]) + n[1:]
+    return n
+
+
 def baud():
     try:
         with open("/boot/firmware/config.txt", encoding="utf-8", errors="replace") as f:
@@ -69,8 +78,10 @@ def ttymidi_laeuft():
 class DinThru(threading.Thread):
     """Liest den DIN-Eingang und schreibt die Kanal-Nachrichten gleich wieder an den DIN-Ausgang."""
 
-    def __init__(self, pfad="/dev/ttyAMA0", melden=None):
+    def __init__(self, pfad="/dev/ttyAMA0", melden=None, kanal_ein=0, kanal_aus=0):
         super().__init__(daemon=True, name="din-thru")
+        self.kanal_ein = max(0, min(16, int(kanal_ein or 0)))      # nur dieser Kanal (0 = alle)
+        self.kanal_aus = max(0, min(16, int(kanal_aus or 0)))      # umschreiben auf (0 = wie gekommen)
         self.pfad = pfad
         self.melden = melden or (lambda *a: None)
         self.lauf = True
@@ -114,6 +125,9 @@ class DinThru(threading.Thread):
                 time.sleep(2)
                 continue
             for n in z.futter(roh):
+                n = umkanalen(n, self.kanal_ein, self.kanal_aus)
+                if n is None:
+                    continue
                 try:
                     os.write(self.fd, n)
                     self.zahl += 1

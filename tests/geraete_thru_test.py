@@ -57,5 +57,34 @@ pruef("Eigene Weitergabe geht vor", g._hp == "Neotone USB" and g.jc.verb == {("z
 g.settings.update(handpan_geraet=None, thru_ziel="", din_thru=False)
 g._thru_pflegen()
 pruef("Aus: nichts mehr verbunden", g._hp is None and not g.jc.verb, (g._hp, g.jc.verb))
+# Kanäle frei wählbar: nur Kanal 1 rein, auf Kanal 5 raus
+class Ein:
+    def __init__(self, ev):
+        self.ev = ev
+
+    def incoming_midi_events(self):
+        return self.ev
+
+
+class Aus:
+    def __init__(self):
+        self.raus = []
+
+    def clear_buffer(self):
+        pass
+
+    def write_midi_event(self, t, d):
+        self.raus.append(d)
+
+
+g2 = Geraete(None, {"thru_kanal_ein": 1, "thru_kanal_aus": 5})
+g2.jc = Jc()
+g2.ports = {"DIN-5 MIDI in": Ein([(0, bytes([0x90, 60, 100])), (1, bytes([0x91, 62, 90])), (2, bytes([0xB0, 7, 99])), (3, bytes([0xF8]))])}
+g2._thru_pflegen()
+pruef("Kanäle aus den Einstellungen", g2._thru_kanaele == (1, 5), g2._thru_kanaele)
+g2.thru = Aus()
+g2._process(64)
+pruef("nur Kanal 1, umgeschrieben auf 5, keine Clock", g2.thru.raus == [bytes([0x94, 60, 100]), bytes([0xB4, 7, 99])], g2.thru.raus)
+
 print("Thru-Test (Mischpult): alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

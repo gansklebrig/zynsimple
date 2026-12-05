@@ -60,7 +60,7 @@ class EinstellungenBaustein:
                                ("set", "auftritt_auto_rec", "●"), ("act", "s_gig_merken", "✓"), ("act", "s_gig_laden", "↺"), ("act", "s_tasten", "⌨"), ("act", "s_hotkeys", "⌨")]),
         ("auftritt", "Auftritt", [("act", "s_auftritt", "🎤"), ("act", "s_a_strom", "⚡"), ("act", "s_a_waerme", "♨"), ("act", "s_a_platz", "💾"),
                                   ("act", "s_a_ton", "♪"), ("act", "s_a_geraete", "🎹"), ("act", "s_a_wachhund", "↻")]),
-        ("geraete", "Geräte", [("set", "geraet_melden", "🎹"), ("act", "s_keytar", "🎸"), ("act", "s_handpan", "◎"), ("act", "s_thru", "⇢"), ("act", "s_dinthru", "⇄"), ("act", "s_bsp", "🎛"),
+        ("geraete", "Geräte", [("set", "geraet_melden", "🎹"), ("act", "s_keytar", "🎸"), ("act", "s_handpan", "◎"), ("act", "s_thru", "⇢"), ("act", "s_dinthru", "⇄"), ("act", "s_thruk_ein", "⇥"), ("act", "s_thruk_aus", "↦"), ("act", "s_bsp", "🎛"),
                                ("set", "bsp_drums", "🥁"), ("set", "ton_anzeige", "♪")]),
         ("dj", "DJ-Pult", [("act", "s_dj", "♪"), ("set", "dj_lautstaerke", "🔊"), ("set", "dj_schutz", "▣"), ("act", "s_djimport", "⇩"),
                            ("set", "dj_analyse", "♯"), ("set", "dj_auto_rec", "●"), ("act", "s_djhandy", "⌕")]),
@@ -184,6 +184,13 @@ class EinstellungenBaustein:
             z = self.settings.get("thru_ziel") or ""
             return ("Handpan-Töne weitergeben an", (f"„{z}“" if z else "aus") +
                     " · z. B. an den Streichfett (MIDI-Ausgang) · tippen = nächstes Gerät", "Wechseln", True, False)
+        if art in ("s_thruk_ein", "s_thruk_aus"):
+            k = int(self.settings.get("thru_kanal_ein" if art == "s_thruk_ein" else "thru_kanal_aus", 0) or 0)
+            if art == "s_thruk_ein":
+                return ("MIDI-Thru: Kanal rein", ("alle Kanäle" if not k else f"nur Kanal {k}") + " werden weitergegeben · antippen = nächster",
+                        "▸", True, False)
+            return ("MIDI-Thru: Kanal raus", ("wie gekommen" if not k else f"alles auf Kanal {k}") +
+                    " · z. B. Handpan Kanal 1 → Streichfett Kanal 5 · antippen = nächster", "▸", True, False)
         if art == "s_dinthru":
             an = self.settings.get("din_thru", True)
             eigen = bool(self.settings.get("thru_ziel") and self.settings.get("handpan_geraet"))
@@ -536,6 +543,18 @@ class EinstellungenBaustein:
                 if g_:
                     g_.start()
                 self._flash(f"Handpan-Töne → „{neu}“" if neu else "Handpan-Töne werden nicht weitergegeben")
+                self.sig = None
+                return
+            elif art in ("s_thruk_ein", "s_thruk_aus"):
+                from . import settings as st_
+                schl = "thru_kanal_ein" if art == "s_thruk_ein" else "thru_kanal_aus"
+                k = (int(self.settings.get(schl, 0) or 0) + 1) % 17
+                st_.save(self.settings, {schl: k})
+                g_ = getattr(self.bridge, "geraete", None)
+                if g_:
+                    g_.start()
+                self._flash(("MIDI-Thru: Kanal rein: " + ("alle" if not k else str(k))) if art == "s_thruk_ein"
+                            else ("MIDI-Thru: Kanal raus: " + ("wie gekommen" if not k else str(k))))
                 self.sig = None
                 return
             elif art == "s_dinthru":

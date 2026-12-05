@@ -29,6 +29,11 @@ aus += z.futter(bytes([70]))
 pruef("Nachricht über zwei Lese-Happen", aus == [bytes([0x90, 60, 70])], aus)
 pruef("Daten ohne Status werden verworfen", din_thru.Zerleger().futter(bytes([60, 70, 0xFA, 0xFC])) == [])
 
+u = din_thru.umkanalen
+pruef("Kanal raus umschreiben (1 → 5)", u(bytes([0x90, 60, 100]), 0, 5) == bytes([0x94, 60, 100]))
+pruef("nur Kanal 2 rein: Kanal 1 bleibt draußen", u(bytes([0x90, 60, 100]), 2, 0) is None and u(bytes([0x81, 60, 0]), 2, 0) == bytes([0x81, 60, 0]))
+pruef("wie gekommen", u(bytes([0xE3, 0, 64]), 0, 0) == bytes([0xE3, 0, 64]))
+
 # Buchse nachstellen: Pseudo-Terminal – was „die Handpan“ schickt, muss zurückkommen (= DIN-Ausgang)
 herr, knecht = pty.openpty()
 pfad = os.ttyname(knecht)

@@ -73,6 +73,16 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.7 – MIDI-Kanäle frei wählbar
+
+- Einstellungen → Geräte:
+  - **„⇥ MIDI-Thru: Kanal rein“** – alle Kanäle oder nur Kanal 1–16 werden weitergegeben.
+  - **„↦ MIDI-Thru: Kanal raus“** – wie gekommen, oder alles auf Kanal 1–16 umschreiben. Beispiel: die Handpan sendet auf
+    Kanal 1, der Streichfett hört auf Kanal 5 → „Kanal raus: 5“.
+  - Antippen schaltet weiter (alle → 1 → 2 … → 16 → alle).
+- Gilt im Mischpult und im DJ-Pult (dort ab dem nächsten Start des DJ-Pults). Tekk-Maschine und Barden Beats haben dieselben
+  Einstellungen in ihren eigenen Menüs.
+
 ## Neu in Version 10.6 – die DIN-Buchse gehört dem Programm vorne
 
 - **Ursache der Handpan-Probleme am 5.12.:** Auf dem Zynthian liest der Dienst „ttymidi“ die DIN-MIDI-Buchse immer mit – für
