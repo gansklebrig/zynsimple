@@ -2,6 +2,10 @@
 # ZynSimple – Installation auf dem Zynthian
 # Aufruf auf dem Zynthian (per SSH):   bash install.sh
 set -e
+# Leise auf der Karte: Ein Update schreibt viel – läuft gleichzeitig Musik (Tekk-Maschine, DJ-Pult …), soll deren Speichern
+# nicht warten (04.12.: die Tekk-Maschine brauchte währenddessen 27 s für eine kleine Datei). Rechenzeit ebenso hinten an.
+ionice -c 3 -p $$ >/dev/null 2>&1 || true
+renice -n 10 -p $$ >/dev/null 2>&1 || true
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST="${ZS_DIR:-/zynthian/zynthian-my-data/zynsimple}"

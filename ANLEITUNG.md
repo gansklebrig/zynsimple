@@ -73,6 +73,11 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.4 – Updates leise
+
+- Ein Update installiert sich jetzt mit der niedrigsten Priorität beim Schreiben auf die Karte und bei der Rechenzeit.
+  Läuft dabei Musik (Tekk-Maschine, DJ-Pult …), müssen deren Speicherstände nicht mehr warten.
+
 ## Neu in Version 10.3 – nie auf die SD-Karte warten
 
 - Gleich nach dem Start lädt ein Hintergrund-Faden alles, was das Mischpult erst später braucht (Seiten, Programmwechsel,
