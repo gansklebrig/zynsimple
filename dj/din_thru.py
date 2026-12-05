@@ -80,8 +80,11 @@ class DinThru(threading.Thread):
 
     def oeffnen(self):
         if self.pfad.startswith("/dev/"):
-            subprocess.call(["stty", "-F", self.pfad, baud(), "raw", "-echo"], stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL)
+            # stty kennt 31250 nicht immer – dann 38400 (mit dem Overlay midi-uart ergibt das 31250 Baud an der Buchse)
+            if subprocess.call(["stty", "-F", self.pfad, baud(), "raw", "-echo"], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL) != 0:
+                subprocess.call(["stty", "-F", self.pfad, "38400", "raw", "-echo"], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL)
         self.fd = os.open(self.pfad, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
 
     def run(self):
