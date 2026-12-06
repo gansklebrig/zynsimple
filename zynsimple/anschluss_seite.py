@@ -143,14 +143,15 @@ class AnschlussBaustein:
         cv.create_text(tx, my - 11, anchor="w", font=self.f_tiny,
                        text="ERKANNT" if auto else ("VON HAND" if not e["auto"] else "NOCH UNBEKANNT"),
                        fill=P["emerald"] if auto else (P["gold"] if not e["auto"] else P["tx2"]))
-        cv.create_text(tx, my + 4, anchor="w", text=self._clip_text(e["typ_text"], sp * 0.33, self.f_small),
+        tb = (x1 - 118 - 8) - tx                       # bis kurz vor Lämpchen/Pegel
+        cv.create_text(tx, my + 4, anchor="w", text=self._clip_text(e["typ_text"], tb, self.f_small),
                        font=self.f_small, fill=P["champ"])
         unter = e["grund"]
         if rolle_klang:
             unter = "≈ lenkt den Klangteppich"
         elif "anzeige" in e["rollen"]:
             unter = "Ton-Anzeige"
-        cv.create_text(tx, my + 18, anchor="w", text=self._clip_text(unter, sp * 0.33, self.f_tiny), font=self.f_tiny,
+        cv.create_text(tx, my + 18, anchor="w", text=self._clip_text(unter, tb, self.f_tiny), font=self.f_tiny,
                        fill=P["gold"] if rolle_klang else P["tx2"])
         # Lämpchen / Pegel
         lx = x1 - 118

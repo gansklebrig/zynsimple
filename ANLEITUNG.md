@@ -86,6 +86,28 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.14 – Texte überlappen nicht mehr (Mischpult und DJ-Pult)
+
+In einigen Menüs und Einstellungen standen Texte übereinander oder ragten aus ihren Kacheln, weil ihre Breite nur grob
+nach der Zahl der Buchstaben geschätzt wurde. Jetzt wird jeder Text mit der echten Schrift gemessen (Tk), auf die
+vorhandenen Zeilen umgebrochen und notfalls mit „…“ gekürzt; ist eine Kachel schmal, wird die Schrift etwas kleiner.
+
+- **Einstellungen:** der Hinweis unter jedem Eintrag bekommt nur so viele Zeilen, wie in die Karte passen – er läuft nicht
+  mehr in die nächste Reihe (z. B. „Auftritts-Modus“ über „Bühnen-Check“).
+- **Hilfe (?):** die Erklär-Blasen werden so gelegt, dass keine eine andere verdeckt; findet sich daneben kein Platz,
+  steht die Blase an der nächsten freien Stelle mit einem gestrichelten Strich zum Element. Beim ersten Start kommt erst
+  der Willkommens-Kasten allein, ein Tipp zeigt dann die Blasen. Das Tastenbild kürzt lange Belegungen.
+- **Mischpult:** Leiste oben (lange Gerätenamen wie „Streichfett“ werden kleiner statt abgeschnitten), Knöpfe und Kacheln
+  (⇄ Apps, Mehr), Gain-Anzeige, Ein- & Ausgänge, Klangteppich-Kopf und Handpan-Steuerung, MIDI-Weg (Legende,
+  Pegel-Anzeige), Bühnen-Check-Kopf.
+- **DJ-Pult ☰:** alle Kacheln (Startseite, Pads, Apps, Nacht-Analyse …) passen Titel und Unterzeile ein; „Tasten belegen“
+  ist eine ruhige Liste (Taste → Funktion, darunter ALT/halten); Einstellungen, Hotkeys, Drehregler-Seite, Tastenbild
+  und die Leiste oben kürzen gemessen. Die Zeile „Regler 1/Pfeile …“ unten erscheint nur, wenn sie nichts verdeckt.
+
+Für Entwickler: `ZS_LESBAR=bericht.json python3 tests/fuzz.py 3000 2` (und genauso `tests/dj_einstellungen_test.py`,
+`tests/ordner_test.py`) prüft jedes Bild mit dem echten Tk unter Xvfb (Audiowide, 96 dpi) auf Text über Text, Text aus
+dem Feld und Text aus dem Bild; `ZS_LESBAR_BILDER=ordner` speichert die Seiten als PNG. Braucht `python3-tk` und `Xvfb`.
+
 ## Neu in Version 11.13 – Analyse am PC: so viele Titel zugleich, wie wirklich schneller ist
 
 - **Warum 10.96 sich langsamer anfühlen konnte:** Das PC-Programm (Fassung 2) rechnete so viele Titel zugleich, wie der PC

@@ -279,6 +279,9 @@ cfg.custom_switch_ui_actions = list(cfg.custom_switch_ui_actions)
 for _i, _a in ((17, "ARROW_UP"), (20, "ARROW_LEFT"), (21, "ARROW_DOWN"), (22, "ARROW_RIGHT")):
     cfg.custom_switch_ui_actions[_i - 4] = {"S": _a, "B": _a, "L": ""}
 TASTE_HOCH, TASTE_RUNTER = 17, 21
+if os.environ.get("ZS_LESBAR"):
+    cfg.font_family = "Audiowide"          # die Schrift am Gerät – nur sie zeigt, ob Texte wirklich passen
+    C.formen_bewegen = True                # Formen verschieben wie das echte Tk, sonst stimmen die Felder nicht
 import builtins
 builtins._ZG = ZG()
 HOTKEYS = collections.Counter()           # welche Hotkey-Aktionen der Zufall ausgelöst hat
@@ -477,7 +480,37 @@ try:
 except Exception:
     pass
 
+_LESBAR = None
+if os.environ.get("ZS_LESBAR"):                        # Lesbarkeit prüfen: ZS_LESBAR=bericht.json python3 tests/fuzz.py
+    import lesbar as _lesbar_mod
+    _LESBAR = _lesbar_mod.Sammler()
+
+
+def _lesbar_name():
+    m = str(o.mode)
+    teile = [m]
+    if m == "settings":
+        teile.append(str(getattr(o, "set_page", "")))
+    if m == "help":
+        teile.append(f"seite{getattr(o, 'help_page', 0)}")
+    if getattr(o, "tip_items", None):
+        teile.append("+Tipps")
+    if getattr(o, "help_mode", None):
+        teile.append("+Hilfe")
+    return " ".join(teile)
+
+
 for n in range(SCHRITTE):
+    if _LESBAR is not None:
+        try:
+            _LESBAR.bild(o.canvas, _lesbar_name())
+            _bl = getattr(o, "_hilfe_blasen", None) if o.mode == "help" else None
+            for _i, _a in enumerate(_bl or []):
+                for _b in (_bl or [])[_i + 1:]:
+                    if min(_a[2], _b[2]) - max(_a[0], _b[0]) > 6 and min(_a[3], _b[3]) - max(_a[1], _b[1]) > 6:
+                        _LESBAR.probleme[("Blase über Blase", "help", str(_a))] = ("Blase über Blase", "help", str(_a), str(_b))
+        except Exception as _e:
+            print("Lesbarkeit:", _e)
     try:
         schritt()
     except Exception:
@@ -688,7 +721,7 @@ try:
         ganz = sorted(repr(o.canvas.items[i]) for i in o.canvas.find_all())
         fest_ = lambda liste: [x for x in liste if " dB'" not in x and ", ''," not in x]   # noqa: E731 – (Pegel-Zahlen füllt erst der nächste Takt)
         teil, ganz = fest_(teil), fest_(ganz)
-        if teil != ganz:
+        if teil != ganz and not C.formen_bewegen:     # mit bewegten Formen (Lesbarkeits-Lauf) wandern die Pegel mit
             unter = [x for x in teil if x not in ganz][:2] + [x for x in ganz if x not in teil][:2]
             FEHLER.setdefault(f"Mischer: Teil-Neuzeichnen weicht vom vollen Bild ab ({len(teil)} gegen {len(ganz)} Teile, vorher {vorher})", ("\n".join(unter), []))
         print("Mischer: Kanal-Wahl zeichnet nur die betroffenen Kanäle und die LIVE-Spalte neu – Bild gleich dem vollen Neuaufbau:", teil == ganz)
@@ -965,7 +998,7 @@ try:
         raise AssertionError(f"Tastenlicht auf der Bluetooth-Seite falsch: {_ws.wsleds}")
     _i = next(i for i, g in enumerate(o._bt_v().geraete()) if g["name"] == "Boombox")
     _bt_tipp("b_vergessen", _i)
-    if "Nochmal tippen = vergessen" not in o.canvas.svg() or o._bt_v().arbeit:
+    if "Nochmal tippen" not in o.canvas.svg() or o._bt_v().arbeit:        # (im schmalen Knopf auf zwei Zeilen)
         raise AssertionError("✕ vergessen einmal getippt: kein „Nochmal tippen“ oder schon gestartet")
     _bt_tipp("b_vergessen", _i)
     _bt_warten()
@@ -1815,6 +1848,11 @@ if SCHRITTE >= 2000 and sum(HOTKEYS.values()) < 5:
     FEHLER.setdefault("Hotkeys: der Zufall löst (fast) keine Kombinationen aus – Erkenner kaputt?", ("", []))
 print("Sackgassen (Modus nach 6× BACK nicht Mischer):", dict(SACKGASSE))
 print(f"{len(FEHLER)} verschiedene Fehler")
+if _LESBAR is not None:
+    _l = _LESBAR.bericht(os.environ["ZS_LESBAR"])
+    if os.environ.get("ZS_LESBAR_BILDER"):
+        _LESBAR.bilder_speichern(os.environ["ZS_LESBAR_BILDER"])
+    print(f"Lesbarkeit: {len(_l)} Stellen → {os.environ['ZS_LESBAR']}")
 for k, (tb, verl) in FEHLER.items():
     print("=" * 100)
     print(k)

@@ -36,47 +36,92 @@ class HilfeBaustein:
         cv = self.canvas
         W, H = self._geom()
         if self.help_page == 0:
-            # Bildschirm abdunkeln, Bedienelemente golden umranden und beschriften
+            # Bildschirm abdunkeln, Bedienelemente golden umranden
             cv.create_rectangle(0, 0, W, H, fill="#000000", stipple="gray50", outline="")
             for x0, y0, x1, y1, text, side in self.help_anchors:
                 cv.create_rectangle(x0, y0, x1, y1, outline=P["gold"], width=2, dash=(5, 3))
-            stufe = 0
-            for x0, y0, x1, y1, text, side in sorted(self.help_anchors, key=lambda a: (a[5] != "up", a[0])):
-                bw = max(130, min(230, (x1 - x0) + 30)) if side in ("up", "down", "in") else 200
-                t = cv.create_text(0, 0, text=text, font=self.f_tiny, fill=P["champ"], width=bw - 16, anchor="nw")
-                bb = cv.bbox(t) or (0, 0, bw - 16, 20)
-                bh = bb[3] - bb[1] + 12
-                cx = (x0 + x1) / 2
-                if side == "up":
-                    # Beschriftungen der Leiste abwechselnd in zwei Reihen, damit nichts überlappt
-                    bx, by = cx - bw / 2, y0 - bh - 6 - (stufe % 2) * (bh + 26)
-                    stufe += 1
-                elif side == "down":
-                    bx, by = cx - bw / 2, y1 + 6
-                elif side == "left":
-                    bx, by = x0 - bw - 6, (y0 + y1) / 2 - bh / 2
-                else:
-                    bx, by = cx - bw / 2, (y0 + y1) / 2 - bh / 2
-                bx = max(4, min(W - bw - 4, bx))
-                by = max(4, min(H - bh - 4, by))
-                self.rrect(bx, by, bx + bw, by + bh, 8, fill="#2a2014", outline=P["gold"])
-                cv.coords(t, bx + 8, by + 6)
-                cv.tag_raise(t)
-            titel = "Willkommen im Mischpult!" if getattr(self, "help_welcome", False) else "So funktioniert das Mischpult"
-            tw = min(W - 40, 560)
-            y0 = H * 0.30
-            self.rrect((W - tw) / 2, y0, (W + tw) / 2, y0 + 150, 14, fill=P["card"], outline=P["gold"], width=2)
-            cv.create_text(W / 2, y0 + 24, text=titel, font=self.f_big, fill=P["gold"])
-            for k, (taste, was) in enumerate((("CTRL", "⇄ Apps: DJ-Pult, Barden Beats … · MIXER: Startseite → Spuren → Effekte"),
-                                              ("MENU", "⋯ Menü · Barden Beats: Einstellungen → System"),
-                                              ("BACK · STOP", "überall: zurück · Panik"))):
-                yy = y0 + 56 + k * 24
-                cv.create_text((W - tw) / 2 + 24, yy, anchor="w", text=taste, font=self.f_small, fill=P["gold2"])
-                cv.create_text((W - tw) / 2 + 110, yy, anchor="w", text=was, font=self.f_small, fill=P["champ"])
-            cv.create_text(W / 2, y0 + 134, font=self.f_tiny, fill=P["tx2"],
-                           text="Antippen: weiter zu allen Tasten · langer Druck auf M, S, ❄ … erklärt sie auch")
+            if getattr(self, "help_welcome", False):
+                self._hilfe_willkommen(W, H)          # beim ersten Start: erst nur die drei wichtigsten Tasten
+            else:
+                self._hilfe_blasen_zeichnen(W, H)     # danach (und über ?): zu jedem Element eine Erklärung
         else:
             self.draw_tastenbild()
+
+    def _hilfe_willkommen(self, W, H):
+        cv = self.canvas
+        self._hilfe_blasen = []
+        tw = min(W - 40, 560)
+        y0 = H * 0.30
+        self.rrect((W - tw) / 2, y0, (W + tw) / 2, y0 + 150, 14, fill=P["card"], outline=P["gold"], width=2)
+        cv.create_text(W / 2, y0 + 24, text="Willkommen im Mischpult!", font=self.f_big, fill=P["gold"])
+        sp = max(self._textbreite(t, self.f_small) for t in ("CTRL", "MENU", "BACK · STOP")) + 16
+        for k, (taste, was) in enumerate((("CTRL", "⇄ Apps: DJ-Pult, Barden Beats … · MIXER: Startseite → Spuren → Effekte"),
+                                          ("MENU", "⋯ Menü · Barden Beats: Einstellungen → System"),
+                                          ("BACK · STOP", "überall: zurück · Panik"))):
+            yy = y0 + 56 + k * 24
+            cv.create_text((W - tw) / 2 + 24, yy, anchor="w", text=taste, font=self.f_small, fill=P["gold2"])
+            cv.create_text((W - tw) / 2 + 24 + sp, yy, anchor="w", text=self._clip_text(was, tw - 48 - sp, self.f_small),
+                           font=self.f_small, fill=P["champ"])
+        cv.create_text(W / 2, y0 + 134, font=self.f_tiny, fill=P["tx2"],
+                       text=self._clip_text("Antippen: weiter zu den Erklärungen · langer Druck auf M, S, ❄ … erklärt sie auch",
+                                            tw - 20, self.f_tiny))
+
+    def _hilfe_blasen_zeichnen(self, W, H):
+        """Zu jedem Bedienelement eine Blase – so gelegt, dass keine eine andere verdeckt."""
+        cv = self.canvas
+        belegt = []
+        lh = self._zeilenhoehe(self.f_tiny)
+
+        def ueberlapp(r):
+            return sum(max(0, min(r[2], q[2]) - max(r[0], q[0])) * max(0, min(r[3], q[3]) - max(r[1], q[1]))
+                       for q in belegt)
+
+        schon = set()
+        for x0, y0, x1, y1, text, side in sorted(self.help_anchors, key=lambda a: (a[5] != "up", a[0])):
+            kopf = text.split(":")[0][:24]
+            if kopf in schon:                     # dasselbe zweimal (z. B. Schloss oben und unten): nur einmal erklären
+                continue
+            schon.add(kopf)
+            bw = max(150, min(230, (x1 - x0) + 30)) if side in ("up", "down", "in") else 210
+            zeilen = self._passend(text, bw - 16, self.f_tiny, 3)
+            bh = (zeilen.count("\n") + 1) * lh + 12
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            oben = [(cx - bw / 2, y0 - bh - 6 - k * (bh + 4)) for k in range(4)]
+            unten = [(cx - bw / 2, y1 + 6 + k * (bh + 4)) for k in range(3)]
+            links = [(x0 - bw - 6, cy - bh / 2), (x1 + 6, cy - bh / 2)]
+            mitte = [(cx - bw / 2, cy - bh / 2)]
+            folge = {"up": oben + unten, "down": unten + oben, "left": links + oben + unten,
+                     "in": mitte + unten + oben + links}.get(side, mitte + unten + oben)
+            kand = []
+            for bx, by in folge:
+                for dx in (0, -bw * 0.6, bw * 0.6):
+                    bx2 = max(4, min(W - bw - 4, bx + dx))
+                    by2 = max(4, min(H - bh - 4, by))
+                    kand.append((bx2, by2, bx2 + bw, by2 + bh))
+            r = min(kand, key=lambda q: (ueberlapp(q) > 0, ueberlapp(q), kand.index(q)))
+            if ueberlapp(r):
+                # kein freier Platz nahebei: den nächsten freien Platz im ganzen Bild nehmen (mit Strich zum Element)
+                frei = [(bx, by, bx + bw, by + bh) for by in range(4, int(H - bh - 3), 6)
+                        for bx in range(4, int(W - bw - 3), 10)]
+                frei = [q for q in frei if not ueberlapp(q)]
+                if not frei:                      # notfalls kürzer (eine Zeile) – lang drücken erklärt den Rest
+                    zeilen = self._passend(text, bw - 16, self.f_tiny, 1)
+                    bh = lh + 12
+                    frei = [(bx, by, bx + bw, by + bh) for by in range(4, int(H - bh - 3), 6)
+                            for bx in range(4, int(W - bw - 3), 10)]
+                    frei = [q for q in frei if not ueberlapp(q)]
+                if frei:
+                    r = min(frei, key=lambda q: ((q[0] + q[2]) / 2 - cx) ** 2 + ((q[1] + q[3]) / 2 - cy) ** 2)
+                else:
+                    continue                      # wirklich kein Platz: lieber keine Blase als eine verdeckte
+            if not (r[0] <= cx <= r[2] or r[1] <= cy <= r[3]) or r[1] > y1 + 40 or r[3] < y0 - 40:
+                zx = max(x0, min(x1, (r[0] + r[2]) / 2))
+                zy = max(y0, min(y1, (r[1] + r[3]) / 2))
+                cv.create_line((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, zx, zy, fill=P["gold"], width=1, dash=(2, 3))
+            belegt.append((r[0] - 3, r[1] - 3, r[2] + 3, r[3] + 3))
+            self.rrect(r[0], r[1], r[2], r[3], 8, fill="#2a2014", outline=P["gold"])
+            cv.create_text(r[0] + 8, r[1] + 6, text=zeilen, font=self.f_tiny, fill=P["champ"], anchor="nw")
+        self._hilfe_blasen = belegt               # für die Tests: keine Blase darf eine andere verdecken
 
     # Tasten, die man im Mischer nicht umbelegen kann (der Rest kommt aus der Tastenbelegung)
     TASTEN_FEST = {
@@ -97,7 +142,8 @@ class HilfeBaustein:
         cv.delete("all")
         cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
         cv.create_text(18, 24, anchor="w", text="Tasten im Mischpult", font=self.f_big, fill=P["gold"])
-        cv.create_text(W - 18, 24, anchor="e", text="so sitzen sie am Gerät · antippen schließt", font=self.f_tiny, fill=P["tx2"])
+        cv.create_text(W - 18, 24, anchor="e", text=self._clip_text("so sitzen sie am Gerät · antippen schließt",
+                                                                     W * 0.42, self.f_tiny), font=self.f_tiny, fill=P["tx2"])
         try:
             from . import dj
             tb = dj.tasten_modul()
@@ -119,10 +165,15 @@ class HilfeBaustein:
                 self.rrect(x0 + 3, y0 + 3, x0 + cw - 3, y0 + ch - 3, 10, fill=P["bg"] if leer else P["card2"], outline=farbe,
                            width=2 if farbe != P["line"] else 1)
                 cv.create_text(x0 + 12, y0 + 14, anchor="w", text=anzeige.get(phys, phys), font=self.f_small, fill=P["gold2"])
-                cv.create_text(x0 + 12, y0 + 30, anchor="nw", text=kurz, font=self.f_tiny, fill=P["champ"] if not leer else P["tx2"],
-                               width=cw - 22)
                 mehr = " · ".join(x for x in ((f"ALT: {alt_}" if alt_ else ""), (f"halten: {halten}" if halten else "")) if x)
-                if mehr:
-                    cv.create_text(x0 + 12, y0 + ch - 14, anchor="w", text=mehr, font=self.f_tiny, fill=P["tx2"], width=cw - 22)
+                lh = self._zeilenhoehe(self.f_tiny)
+                frei = int((ch - 6 - 24 - 4) // lh)          # Zeilen unter dem Tastennamen
+                nm = min(1, max(0, frei - 1)) if mehr else 0
+                kz = self._passend(kurz, cw - 22, self.f_tiny, max(1, frei - nm))
+                cv.create_text(x0 + 12, y0 + 24, anchor="nw", text=kz, font=self.f_tiny, fill=P["champ"] if not leer else P["tx2"])
+                if nm:
+                    cv.create_text(x0 + 12, y0 + ch - 6, anchor="sw", text=self._clip_text(mehr, cw - 22, self.f_tiny),
+                                   font=self.f_tiny, fill=P["tx2"])
         cv.create_text(W / 2, H - 10, font=self.f_tiny, fill=P["tx2"],
-                       text="Überall gleich: BACK zurück · STOP Panik · MENU Menü · Programme: ⇄ Apps")
+                       text=self._clip_text("Überall gleich: BACK zurück · STOP Panik · MENU Menü · Programme: ⇄ Apps",
+                                            W - 20, self.f_tiny))

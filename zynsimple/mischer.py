@@ -458,9 +458,15 @@ class MischerBaustein:
             self._button(cx0, cy, aw, row_h, "−", True, "gain", cid, -1, fill=P["bg"], fg=P["gold"], font=self.f_big)
             self._button(cx1 - aw, cy, aw, row_h, "+", True, "gain", cid, 1, fill=P["bg"], fg=P["gold"], font=self.f_big)
             g = s["gain"]
-            cv.create_text(x + w / 2, cy + row_h * 0.3, font=self.f_tiny, fill=P["tx2"], text="GAIN")
-            cv.create_text(x + w / 2, cy + row_h * 0.68, font=self.f_small, fill=P["champ"],
-                           text=f"{'+' if g > 0 else ''}{g} dB")
+            lt, ls = self._zeilenhoehe(self.f_tiny), self._zeilenhoehe(self.f_small)
+            if row_h >= lt + ls - 2:                 # „GAIN“ nur, wenn es über dem Wert Platz hat
+                gy = cy + (row_h - lt - ls) / 2
+                cv.create_text(x + w / 2, gy, anchor="n", font=self.f_tiny, fill=P["tx2"], text="GAIN")
+                cv.create_text(x + w / 2, gy + lt, anchor="n", font=self.f_small, fill=P["champ"],
+                               text=f"{'+' if g > 0 else ''}{g} dB")
+            else:
+                cv.create_text(x + w / 2, cy + row_h / 2, font=self.f_small, fill=P["champ"],
+                               text=f"{'+' if g > 0 else ''}{g} dB")
             self.hits.append((cx0 + aw, cy, cx1 - aw, cy + row_h, "gain0", cid, None))
             if first_vis:
                 self._anchor(cx0, cy, cx1, cy + row_h, "Gain: Eingang lauter/leiser")

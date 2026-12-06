@@ -94,7 +94,11 @@ class BeruehrungBaustein:
         if self.mode in ("hotkeys", "hklernen"):
             return self.hotkeys_press(ev)
         if self.mode == "help":
-            if self.help_page == 0:
+            if self.help_page == 0 and getattr(self, "help_welcome", False):
+                self.help_welcome = False             # Willkommen → Erklärungen zu jedem Element
+                self.sig = None
+                self.draw()
+            elif self.help_page == 0:
                 self.help_page = 1
                 self.draw_help()
             else:

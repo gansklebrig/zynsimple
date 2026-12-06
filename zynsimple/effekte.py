@@ -293,7 +293,9 @@ class EffekteBaustein:
             name = ""
         cv.create_text(16, 8 + self.f_big[1], anchor="w", font=self.f_big, fill=P["gold"],
                        text="＋ Synth" if b.get("synth") else "＋ Effekt")
-        cv.create_text(16 + self.f_big[1] * 6.5, 8 + self.f_big[1], anchor="w", font=self.f_mid, fill=P["champ"], text=name)
+        nx = 16 + self._textbreite("＋ Synth" if b.get("synth") else "＋ Effekt", self.f_big) + 16
+        cv.create_text(nx, 8 + self.f_big[1], anchor="w", font=self.f_mid, fill=P["champ"],
+                       text=self._clip_text(name, W * 0.5 - nx, self.f_mid))
         cv.create_text(W - 16, 8 + self.f_big[1], anchor="e", font=self.f_tiny, fill=P["tx2"],
                        text="antippen = eigener Kanal mit Fader & Effekten" if b.get("synth")
                        else "antippen = sofort einsetzen · der nächste ersetzt ihn")

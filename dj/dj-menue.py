@@ -30,7 +30,8 @@ import ordner  # noqa: E402
 import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 import wlan_dj  # noqa: E402   ☰ → SYSTEM → 📶 WLAN (Liste, Bildschirm-Tastatur)
 import bluetooth_dj  # noqa: E402   ☰ → SYSTEM → 🎧 Bluetooth (Musik zusätzlich an Lautsprecher/Anlage)
-import menue_oben  # noqa: E402   oben: „Was spielt gerade“-Leiste + Fortschritt der laufenden Decks (keine Tracks im Menü)
+import menue_oben  # noqa: E402
+import textpassen  # noqa: E402   Texte messen, umbrechen, kürzen – nie Text über Text   oben: „Was spielt gerade“-Leiste + Fortschritt der laufenden Decks (keine Tracks im Menü)
 
 BEFEHL = "/usr/local/bin/zynsimple-dj"
 IMRES = "/usr/local/bin/imres-modus"
@@ -344,12 +345,13 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
                 it.append(cv.create_text(bx + 6, by + 5, anchor="nw", text=tb_.ANZEIGE.get(phys, phys), font=(SCHRIFT, 7),
                                          fill=CHAMP))
                 if e:
-                    it.append(cv.create_text(bx + bw / 2, by + bh * 0.62, text=e[0], font=(SCHRIFT, 7), width=bw - 10,
+                    it.append(cv.create_text(bx + bw / 2, by + bh * 0.62, text=textpassen.passend(cv, e[0], bw - 10, (SCHRIFT, 7), 2),
+                                             font=(SCHRIFT, 7), justify="center",
                                              fill="#ffffff"))
         for k in range(4):
             e = tasten.get(f"DREH{k + 1}")
-            it.append(cv.create_text(x0 + 4 * bw + 10, y0 + 10 + k * bh * 1.2, anchor="nw", text=f"R{k + 1}: {e[0] if e else '–'}",
-                                     font=(SCHRIFT, 8), width=112, fill=GOLD if e else TX2))
+            it.append(cv.create_text(x0 + 4 * bw + 10, y0 + 10 + k * bh * 1.2, anchor="nw", fill=GOLD if e else TX2, font=(SCHRIFT, 8),
+                                     text=textpassen.passend(cv, f"R{k + 1}: {e[0] if e else '–'}", 112, (SCHRIFT, 8), 2)))
 
     def vorne(self):
         try:
@@ -571,12 +573,28 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         fill = ROT if scharf else (CARD2 if haupt else CARD)
         self.rrect(x0, y0, x1, y1, 14, fill=fill, outline=farbe or LINIE, width=3 if haupt else (2 if farbe else 1))
         schmal = (x1 - x0) < 170
-        cv.create_text((x0 + x1) / 2, y0 + (y1 - y0) * 0.40, text="Wirklich? Nochmal tippen" if scharf else titel,
-                       font=(SCHRIFT, (13 if schmal else 15) if haupt else (11 if schmal else 13), "bold"), fill="#ffffff" if scharf else (farbe if haupt else CHAMP),
-                       width=x1 - x0 - 16, justify="center")
+        # Titel und Unterzeile gemessen einpassen: Titel höchstens 2 Zeilen (notfalls kleiner), Unterzeile den Rest
+        bw, bh = x1 - x0 - 16, y1 - y0 - 10
+        sf = (SCHRIFT, 8 if schmal else 9)
+        platz_t = bh - (textpassen.zeilenhoehe(cv, sf) + 2 if sub else 0)     # die Unterzeile bekommt mindestens eine Zeile
+        titel = "Wirklich? Nochmal tippen" if scharf else titel
+        tfont = (SCHRIFT, (13 if schmal else 15) if haupt else (11 if schmal else 13), "bold")
+        tf_, tt, th = textpassen.einpassen(cv, titel, bw, platz_t, tfont, kleinste=8, max_zeilen=2)
+        vorn = titel.split(" ", 1)
+        if (tt.endswith("…") or "-\n" in tt) and len(vorn) == 2 and len(vorn[0]) <= 2 and not vorn[0].isalnum():
+            # zu schmal: das Zeichen vorne weglassen, damit das Wort ganz bleibt („◎  Handpan: aus“ → „Handpan: aus“)
+            tf_, tt, th = textpassen.einpassen(cv, vorn[1].strip(), bw, platz_t, tfont, kleinste=8, max_zeilen=2)
+        st, sh = "", 0
         if sub:
-            cv.create_text((x0 + x1) / 2, y0 + (y1 - y0) * 0.74, text=sub, font=(SCHRIFT, 8 if schmal else 9), fill=TX2,
-                           width=x1 - x0 - 16, justify="center")
+            lh = textpassen.zeilenhoehe(cv, sf)
+            nz = int((bh - th - 2) // lh)
+            st = textpassen.passend(cv, sub, bw, sf, min(3, nz)) if nz >= 1 else ""
+            sh = (st.count("\n") + 1) * lh if st else 0
+        ty = (y0 + y1) / 2 - (th + (sh + 2 if st else 0)) / 2
+        cv.create_text((x0 + x1) / 2, ty, anchor="n", text=tt, font=tf_, justify="center",
+                       fill="#ffffff" if scharf else (farbe if haupt else CHAMP))
+        if st:
+            cv.create_text((x0 + x1) / 2, ty + th + 2, anchor="n", text=st, font=sf, fill=TX2, justify="center")
         self.hits.append((x0, y0, x1, y1, key))
 
     # ------------------------------------------------------------------
@@ -596,8 +614,10 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             self.fokus = min(self.fokus, len(self.hits) - 1)
             x0, y0, x1, y1, _ = self.hits[self.fokus]
             self.rrect(x0 - 4, y0 - 4, x1 + 4, y1 + 4, 16, fill="", outline=GOLD2, width=4, tags="fokusrahmen")
-            self.cv.create_text(self.W - 18, self.H - 6, anchor="se", font=(SCHRIFT, 8), fill=TX2,
-                                text="Regler 1/Pfeile: wählen · SEL oder Regler 1 drücken: los · BACK: zurück · andere Tasten wirken auf Mixxx")
+            if not any(h[3] > self.H - 17 for h in self.hits):       # nur, wenn unten Platz ist (nie über einer Kachel)
+                self.cv.create_text(self.W - 18, self.H - 3, anchor="se", font=(SCHRIFT, 8), fill=TX2,
+                                    text=textpassen.kuerzen(self.cv, "Regler 1/Pfeile: wählen · SEL oder Regler 1 drücken: los · "
+                                                            "BACK: zurück · andere Tasten wirken auf Mixxx", self.W - 36, (SCHRIFT, 8)))
 
     def _zeichnen(self):
         cv, W, H = self.cv, self.W, self.H
@@ -648,10 +668,15 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             usb_farbe = GRUEN if any(s["dateien"] for s in st) else GOLD
         else:
             usb, usb_farbe = "kein USB-Stick erkannt", TX2
-        cv.create_text(W - 18, 16, anchor="e", text=f"Bibliothek: {n if n is not None else '?'} Titel · Mixxx {mixxx_version()}",
-                       font=(SCHRIFT, 10), fill=CHAMP)
-        cv.create_text(W - 18, 34, anchor="e", text="USB: " + usb, font=(SCHRIFT, 10), fill=usb_farbe)
-        cv.create_text(170, 36, anchor="w", text="Am PC: " + zentrale_adresse(), font=(SCHRIFT, 9), fill=TX2)
+        links = 18 + textpassen.breite(cv, "♪ DJ-Pult", (SCHRIFT, 18, "bold")) + 16
+        cv.create_text(W - 18, 16, anchor="e", font=(SCHRIFT, 10), fill=CHAMP,
+                       text=textpassen.kuerzen(cv, f"Bibliothek: {n if n is not None else '?'} Titel · Mixxx {mixxx_version()}",
+                                               W - 18 - links, (SCHRIFT, 10)))
+        pc = "Am PC: " + zentrale_adresse()
+        pc_b = textpassen.breite(cv, pc, (SCHRIFT, 9))
+        cv.create_text(links, 36, anchor="w", text=pc, font=(SCHRIFT, 9), fill=TX2)
+        cv.create_text(W - 18, 34, anchor="e", font=(SCHRIFT, 10), fill=usb_farbe,
+                       text=textpassen.kuerzen(cv, "USB: " + usb, W - 18 - (links + pc_b + 14), (SCHRIFT, 10)))
         y = 50
         # Hinweis, wenn noch nichts da ist
         hinweis = None
@@ -674,7 +699,8 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             hinweis = "Doppelte Titel: " + dup_ergebnis()
         if hinweis:
             self.rrect(12, y, W - 12, y + 46, 10, fill=CARD2, outline=GOLD, width=2)
-            cv.create_text(24, y + 23, anchor="w", text=hinweis, font=(SCHRIFT, 10), fill=CHAMP, width=W - 48)
+            cv.create_text(24, y + 23, anchor="w", text=textpassen.passend(cv, hinweis, W - 48, (SCHRIFT, 10), 2),
+                           font=(SCHRIFT, 10), fill=CHAMP)
             y += 54
         # drei Reihen
         reihen = [
@@ -703,10 +729,10 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
                         ("neustart", "↻  Neu starten", "speichert vorher", None, False),
                         ("aus", "⏻  Ausschalten", "speichert vorher", ROT, False)]),
         ]
-        rh = (H - y - 8) / 3
+        rh = (H - y - 8 - 14) / 3                        # unten 14 px für die Zeile „Regler 1/Pfeile …“
         for k, (titel, kacheln) in enumerate(reihen):
             yy = y + k * rh
-            cv.create_text(16, yy + 10, anchor="w", text=titel, font=(SCHRIFT, 8, "bold"), fill=TX2)
+            cv.create_text(16, yy + 7, anchor="w", text=titel, font=(SCHRIFT, 8, "bold"), fill=TX2)
             kacheln = [x for x in kacheln if x]
             kw = (W - 24) / max(3, len(kacheln))
             for j, (key, t, sub, farbe, haupt) in enumerate(kacheln):
@@ -752,9 +778,15 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
                                                   (f"halten: {r['halten']}" if r["halten"] else "")) if x)
                 else:
                     text, mehr = "", ""
-                cv.create_text(x0 + 12, y0 + 33, anchor="nw", text=text, font=(SCHRIFT, 8), fill=CHAMP, width=cw - 22)
+                # Text unter dem Tastennamen, „ALT/halten“ eine Zeile ganz unten – gemessen, damit nichts übereinander steht
+                lh8, lh7 = textpassen.zeilenhoehe(cv, (SCHRIFT, 8)), textpassen.zeilenhoehe(cv, (SCHRIFT, 7))
+                unten = y0 + ch - 6 - (lh7 if mehr else 0)
+                nz = max(1, int((unten - (y0 + 26)) // lh8))
+                cv.create_text(x0 + 12, y0 + 26, anchor="nw", text=textpassen.passend(cv, text, cw - 22, (SCHRIFT, 8), nz),
+                               font=(SCHRIFT, 8), fill=CHAMP)
                 if mehr:
-                    cv.create_text(x0 + 12, y0 + ch - 8, anchor="sw", text=mehr, font=(SCHRIFT, 7), fill=TX2, width=cw - 22)
+                    cv.create_text(x0 + 12, y0 + ch - 6, anchor="sw", text=textpassen.kuerzen(cv, mehr, cw - 22, (SCHRIFT, 7)),
+                                   font=(SCHRIFT, 7), fill=TX2)
         cv.create_text(18, H - 26, anchor="w", font=(SCHRIFT, 8), fill=TX2,
                        text="So sitzen die Tasten am Gerät · unten am Bildschirm steht immer, was die Regler gerade tun")
 
@@ -771,18 +803,21 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         for name, fk, nur_ohne, regler, ftext in EBENEN:
             farbe = farben[fk]
             self.rrect(12, y + 2, W - 12, y + rh - 2, 8, fill=CARD, outline=farbe, width=1)
-            cv.create_text(20, y + 16, anchor="w", text=name, font=(SCHRIFT, 9, "bold"), fill=farbe, width=lb - 10)
+            cv.create_text(20, y + 8, anchor="nw", text=textpassen.passend(cv, name, lb - 10, (SCHRIFT, 9, "bold"), 2),
+                           font=(SCHRIFT, 9, "bold"), fill=farbe)
             if nur_ohne:
                 cv.create_text(20, y + rh - 12, anchor="w", text="nur ohne DDJ", font=(SCHRIFT, 7), fill=TX2)
             for i, (dreh, druck, alt) in enumerate(regler):
                 x = 12 + lb + i * cw
                 cv.create_text(x + 6, y + 13, anchor="w", text=f"R{i + 1}", font=(SCHRIFT, 8, "bold"), fill=farbe)
-                cv.create_text(x + 26, y + 13, anchor="w", text=dreh, font=(SCHRIFT, 9, "bold"), fill=CHAMP)
-                cv.create_text(x + 6, y + 30, anchor="w", text="⏎ " + druck + (f"   ALT: {alt}" if alt else ""),
-                               font=(SCHRIFT, 7), fill=TX2)
-            cv.create_text(12 + lb + 6, y + rh - 11, anchor="w", text="F1–F4: " + ftext, font=(SCHRIFT, 8), fill=GOLD2)
+                cv.create_text(x + 26, y + 13, anchor="w", text=textpassen.kuerzen(cv, dreh, cw - 32, (SCHRIFT, 9, "bold")),
+                               font=(SCHRIFT, 9, "bold"), fill=CHAMP)
+                cv.create_text(x + 6, y + 30, anchor="w", font=(SCHRIFT, 7), fill=TX2,
+                               text=textpassen.kuerzen(cv, "⏎ " + druck + (f"   ALT: {alt}" if alt else ""), cw - 10, (SCHRIFT, 7)))
+            cv.create_text(12 + lb + 6, y + rh - 11, anchor="w", text=textpassen.kuerzen(cv, "F1–F4: " + ftext, W - 36 - lb, (SCHRIFT, 8)),
+                           font=(SCHRIFT, 8), fill=GOLD2)
             y += rh
-        cv.create_text(18, H - 42, anchor="nw", font=(SCHRIFT, 7), fill=TX2, text=FUSS, width=W - 30)
+        cv.create_text(18, H - 46, anchor="nw", font=(SCHRIFT, 7), fill=TX2, text=textpassen.passend(cv, FUSS, W - 30, (SCHRIFT, 7), 2))
 
     def zeichnen_pads(self):
         """Die 8 Pad-Effekte so angeordnet wie die Tasten: oben F1–F4, unten ALT + F1–F4. Antippen = Effekt wählen."""
@@ -803,9 +838,10 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             x0, yy = 12 + (j % 4) * cw, y0 + (j // 4) * rh
             self.kachel(x0 + 4, yy + 4, x0 + cw - 4, yy + rh - 4, f"pad:{i}",
                         pads.name(bel[i]), pads.TASTEN[j], GOLD if bel[i] else None, bool(bel[i]))
-        cv.create_text(18, H - 26, anchor="w", font=(SCHRIFT, 9), fill=TX2, width=W - 36,
-                       text="Ebene Mischen: Pad halten = Effekt an, loslassen = aus · PAD kurz = nächste Seite. "
-                            "Am Gerät einstellen: PAD halten + Pad halten, Regler 1 = Effekt, Regler 2 = Spur (Stem-Titel).")
+        cv.create_text(18, H - 36, anchor="w", font=(SCHRIFT, 9), fill=TX2,
+                       text=textpassen.passend(cv, "Ebene Mischen: Pad halten = Effekt an, loslassen = aus · PAD kurz = nächste Seite. "
+                                               "Am Gerät einstellen: PAD halten + Pad halten, Regler 1 = Effekt, Regler 2 = Spur "
+                                               "(Stem-Titel).", W - 36, (SCHRIFT, 9), 2))
 
     def pads_senden(self, bel):
         """Belegung gleich in Mixxx übernehmen – kein Neustart nötig (116 Pad, 117 Effekt, 125 Spur)."""
@@ -849,10 +885,12 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         self.hk_gruppe = getattr(self, "hk_gruppe", gruppen[0])
         self.hk_seite = getattr(self, "hk_seite", 0)
         cv.create_text(18, 24, anchor="w", text="⌨ Hotkeys – DJ-Pult", font=(SCHRIFT, 17, "bold"), fill=GOLD)
-        cv.create_text(305, 24, anchor="w", font=(SCHRIFT, 9), fill=TX2, width=W - 490,
-                       text="Funktion antippen, dann die Tasten drücken (bis zu 3) · mehr Platz: Zentrale → Tasten")
+        hx = 18 + textpassen.breite(cv, "⌨ Hotkeys – DJ-Pult", (SCHRIFT, 17, "bold")) + 16
+        cv.create_text(hx, 24, anchor="w", font=(SCHRIFT, 9), fill=TX2,
+                       text=textpassen.passend(cv, "Funktion antippen, dann die Tasten drücken (bis zu 3) · mehr Platz: "
+                                               "Zentrale → Tasten", W - 182 - hx, (SCHRIFT, 9), 2))
         self.kachel(W - 170, 6, W - 12, 42, "zurueck", "← Zurück", None, GOLD)
-        gh = (H - 60) / len(gruppen)
+        gh = (H - 60 - 18) / len(gruppen)
         for i, g in enumerate(gruppen):
             y0 = 50 + i * gh
             self.kachel(12, y0 + 1, 182, y0 + gh - 1, "hkg:" + g, f"{kombis.SYMBOL.get(g, '•')}  {g}", None,
@@ -863,7 +901,7 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         self.hk_seite = min(self.hk_seite, seiten - 1)
         teil = liste[self.hk_seite * pro:(self.hk_seite + 1) * pro]
         x0, x1 = 194, W - 12
-        rh = (H - 60 - (34 if seiten > 1 else 0)) / 5
+        rh = (H - 60 - 18 - (34 if seiten > 1 else 0)) / 5
         cw = (x1 - x0) / 2
         std = kombis.STANDARD.get("dj", {})
         for j, a_ in enumerate(teil):
@@ -882,7 +920,7 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             self.kachel(xx + 3, yy + 2, xx + cw - 3, yy + rh - 2, "hka:" + a_["id"], a_["name"], sub,
                         GOLD if bel else None, False)
         if seiten > 1:
-            self.kachel(x0 + 3, H - 40, x1 - 3, H - 10, "hkweiter",
+            self.kachel(x0 + 3, H - 52, x1 - 3, H - 22, "hkweiter",
                         f"Seite {self.hk_seite + 1}/{seiten} · weiter →", None, GOLD)
 
     def zeichnen_nachtwahl(self):
@@ -891,19 +929,20 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         cv.create_text(18, 26, anchor="w", text="🌙 Nacht-Analyse – und danach?", font=(SCHRIFT, 18, "bold"), fill=GOLD)
         self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
         n = analyse_offen()
-        cv.create_text(18, 62, anchor="w", font=(SCHRIFT, 10), fill=TX2, width=W - 36,
-                       text=(f"{n} Titel ohne Tempo/Tonart. " if n else "Tempo und Tonart sind schon überall da. ") +
-                            "Das DJ-Pult geht zu, im Mischpult zeigt die Gans, wie weit sie ist – antippen holt das Mischpult, die Analyse läuft weiter.")
+        cv.create_text(18, 66, anchor="w", font=(SCHRIFT, 10), fill=TX2,
+                       text=textpassen.passend(cv, (f"{n} Titel ohne Tempo/Tonart. " if n else "Tempo und Tonart sind schon überall da. ") +
+                                               "Das DJ-Pult geht zu, im Mischpult zeigt die Gans, wie weit sie ist – antippen holt "
+                                               "das Mischpult, die Analyse läuft weiter.", W - 36, (SCHRIFT, 10), 2))
         kw = (W - 36) / 3
         for j, (key, titel, sub, farbe) in enumerate((
                 ("nacht:an", "🌙  Analysieren", "danach bleibt der Zynthian an", GOLD),
                 ("nacht:bpm", "🌙 ⏻  … dann ausschalten", "wenn Tempo und Tonart fertig sind", None),
                 ("nacht:alles", "🌙 ≋ ⏻  … mit Stems, dann aus", "wartet auch, bis alle Stems fertig sind", None))):
             x0 = 12 + j * (kw + 6)
-            self.kachel(x0, 86, x0 + kw, H - 60, key, titel, sub, farbe, j == 0)
-        cv.create_text(18, H - 40, anchor="w", font=(SCHRIFT, 9), fill=TX2, width=W - 36,
-                       text="Vor dem Ausschalten zählt das Nacht-Bild 2 Minuten herunter – antippen = anlassen. "
-                            "Läuft dann gerade ein Programm, bleibt er sowieso an.")
+            self.kachel(x0, 90, x0 + kw, H - 66, key, titel, sub, farbe, j == 0)
+        cv.create_text(18, H - 42, anchor="w", font=(SCHRIFT, 9), fill=TX2,
+                       text=textpassen.passend(cv, "Vor dem Ausschalten zählt das Nacht-Bild 2 Minuten herunter – antippen = anlassen. "
+                                               "Läuft dann gerade ein Programm, bleibt er sowieso an.", W - 36, (SCHRIFT, 9), 2))
 
     def zeichnen_hklernen(self):
         cv, W, H = self.cv, self.W, self.H
@@ -924,12 +963,15 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         else:
             text = "Jetzt die Tasten drücken – bis zu drei zusammen.\nDie zuletzt gedrückte löst aus, die anderen hältst du."
             farbe = CHAMP
-        cv.create_text(W / 2, 92, text=text, font=(SCHRIFT, 15, "bold"), fill=farbe, justify="center", width=W - 60)
+        cv.create_text(W / 2, 92, text=textpassen.passend(cv, text, W - 60, (SCHRIFT, 15, "bold"), 2), font=(SCHRIFT, 15, "bold"),
+                       fill=farbe, justify="center")
         if L.fehler:
-            cv.create_text(W / 2, 140, text="⚠ " + L.fehler, font=(SCHRIFT, 11), fill=ROT, width=W - 60)
+            cv.create_text(W / 2, 140, text=textpassen.passend(cv, "⚠ " + L.fehler, W - 60, (SCHRIFT, 11), 1), font=(SCHRIFT, 11),
+                           fill=ROT)
         if getattr(self, "hk_ersetzt", None):
-            cv.create_text(W / 2, 140, text="ersetzt: " + kombis.name_von("dj", self.hk_ersetzt) + " (lag vorher dort)",
-                           font=(SCHRIFT, 11), fill=GOLD, width=W - 60)
+            cv.create_text(W / 2, 140, text=textpassen.kuerzen(cv, "ersetzt: " + kombis.name_von("dj", self.hk_ersetzt) +
+                                                                " (lag vorher dort)", W - 60, (SCHRIFT, 11)),
+                           font=(SCHRIFT, 11), fill=GOLD)
         # Tastenbild: gehaltene Tasten leuchten
         gx0, gy0, gx1, gy1 = W * 0.28, 160, W * 0.72, H - 72
         cw, ch = (gx1 - gx0) / 4, (gy1 - gy0) / 5
@@ -992,22 +1034,39 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         rows = tb.liste("dj")
         sp = 2
         pro = (len(rows) + sp - 1) // sp
-        rh = (H - 82) / pro
+        rh = (H - 56 - 34) / pro
         cw = (W - 24) / sp
+        f_name, f_was, f_mehr = (SCHRIFT, 10, "bold"), (SCHRIFT, 10), (SCHRIFT, 7)
+        nb = max(textpassen.breite(cv, r["taste_name"], f_name) for r in rows) + 14 if rows else 60
         for i, r in enumerate(rows):
             x0, y0 = 12 + (i // pro) * cw, 56 + (i % pro) * rh
+            x1, y1 = x0 + cw - 3, y0 + rh - 2
             mehr = " · ".join(x for x in ((f"ALT: {r['alt']}" if r["alt"] else ""),
                                           (f"halten: {r['halten']}" if r["halten"] else "")) if x)
-            self.kachel(x0 + 3, y0 + 2, x0 + cw - 3, y0 + rh - 2, "tf:" + r["funktion"],
-                        f"{r['taste_name']}  →  {r['kurz']}", mehr or None, GOLD if r["geaendert"] else None)
-        cv.create_text(18, H - 14, anchor="w", font=(SCHRIFT, 8), fill=TX2,
-                       text="Antippen → neue Taste wählen · die zwei Tasten tauschen · BACK bleibt immer BACK")
+            farbe = GOLD if r["geaendert"] else None
+            self.rrect(x0 + 3, y0 + 2, x1, y1, 10, fill=CARD, outline=farbe or LINIE, width=2 if farbe else 1)
+            zwei = mehr and rh >= textpassen.zeilenhoehe(cv, f_was) + textpassen.zeilenhoehe(cv, f_mehr) + 2
+            ym = (y0 + 2 + y1) / 2
+            yt = ym - textpassen.zeilenhoehe(cv, f_mehr) / 2 if zwei else ym
+            cv.create_text(x0 + 12, yt, anchor="w", text=r["taste_name"], font=f_name, fill=GOLD2)
+            rest = x1 - (x0 + 12 + nb) - 8
+            cv.create_text(x0 + 12 + nb, yt, anchor="w", text=textpassen.kuerzen(cv, "→  " + r["kurz"], rest, f_was),
+                           font=f_was, fill=CHAMP)
+            if zwei:
+                cv.create_text(x0 + 12 + nb, yt + textpassen.zeilenhoehe(cv, f_was) / 2 + 1, anchor="nw", font=f_mehr, fill=TX2,
+                               text=textpassen.kuerzen(cv, mehr, rest, f_mehr))
+            self.hits.append((x0 + 3, y0 + 2, x1, y1, "tf:" + r["funktion"]))
+        cv.create_text(18, H - 26, anchor="w", font=(SCHRIFT, 8), fill=TX2,
+                       text=textpassen.kuerzen(cv, "Antippen → neue Taste wählen · die zwei Tasten tauschen · BACK bleibt immer BACK",
+                                               W - 36, (SCHRIFT, 8)))
 
     def zeichnen_tastenwahl(self):
         cv, W, H = self.cv, self.W, self.H
         f = self.tasten_wahl
         kurz = tb.FUNKTIONEN["dj"].get(f, ("",))[0]
-        cv.create_text(18, 26, anchor="w", text=f"„{kurz}“ auf welche Taste?", font=(SCHRIFT, 16, "bold"), fill=GOLD)
+        tf_, tt, _ = textpassen.einpassen(cv, f"„{kurz}“ auf welche Taste?", W - 200, 40, (SCHRIFT, 16, "bold"), kleinste=10,
+                                          max_zeilen=2)
+        cv.create_text(18, 26, anchor="w", text=tt, font=tf_, fill=GOLD)
         self.kachel(W - 170, 8, W - 12, 46, "tasten", "← Zurück", None, GOLD)
         k = tb.karte("dj")
         jetzt = tb.taste("dj", f)
@@ -1123,7 +1182,9 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
         meldung = getattr(self, "e_meldung", None)
         if meldung and meldung[1] > time.monotonic():
-            cv.create_text(220, 26, anchor="w", text=meldung[0], font=(SCHRIFT, 10, "bold"), fill=GRUEN, width=W - 420)
+            mx = 18 + textpassen.breite(cv, "⚙ Einstellungen", (SCHRIFT, 18, "bold")) + 16
+            cv.create_text(mx, 26, anchor="w", text=textpassen.passend(cv, meldung[0], W - 182 - mx, (SCHRIFT, 10, "bold"), 2),
+                           font=(SCHRIFT, 10, "bold"), fill=GRUEN)
         eintr = self.e_eintraege()
         self.e_index = max(0, min(getattr(self, "e_index", 0), len(eintr) - 1))
         einst, cfg = dje._einst(), dje._mixxx_cfg()
@@ -1157,23 +1218,27 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             if art == "kopf":
                 cv.create_text(18, yy0 + KOPF / 2 + 2, anchor="w", text=inhalt.upper(), font=(SCHRIFT, 9, "bold"),
                                fill=ROT if i == 0 and inhalt.startswith("Wartet") else TX2)
-                cv.create_line(18 + 10 * len(inhalt) + 14, yy0 + KOPF / 2 + 2, sx - 8, yy0 + KOPF / 2 + 2, fill=LINIE)
+                cv.create_line(18 + textpassen.breite(cv, inhalt.upper(), (SCHRIFT, 9, "bold")) + 14, yy0 + KOPF / 2 + 2, sx - 8, yy0 + KOPF / 2 + 2, fill=LINIE)
                 continue
             key, _, text, erkl, werte, wann = inhalt
             gewaehlt = i == self.e_index
             self.rrect(12, yy0 + 2, sx - 6, yy1 - 2, 10, fill=CARD2 if gewaehlt else CARD,
                        outline=GOLD2 if gewaehlt else LINIE, width=3 if gewaehlt else 1)
             farbe = ROT if key == "uebernehmen" else (GOLD if gewaehlt else CHAMP)
-            cv.create_text(26, yy0 + 15, anchor="w", text=text, font=(SCHRIFT, 11, "bold"), fill=farbe)
-            cv.create_text(26, yy0 + 32, anchor="w", text=erkl, font=(SCHRIFT, 8), fill=TX2, width=sx - 300)
             wx0, wx1 = sx - 250, sx - 14
+            tb_ = wx0 - 26 - 22                          # Platz links vom Wert (dort steht ggf. noch ↻)
+            cv.create_text(26, yy0 + 15, anchor="w", text=textpassen.kuerzen(cv, text, tb_, (SCHRIFT, 11, "bold")),
+                           font=(SCHRIFT, 11, "bold"), fill=farbe)
+            cv.create_text(26, yy0 + 32, anchor="w", text=textpassen.kuerzen(cv, erkl, tb_, (SCHRIFT, 8)), font=(SCHRIFT, 8),
+                           fill=TX2)
             if werte:
                 wert = dje.anzeige(key, einst, cfg)
                 gr = GRUEN if wert in ("an",) else (TX2 if wert == "aus" else GOLD)
                 self.rrect(wx0, yy0 + 8, wx1, yy1 - 8, 8, fill=BG, outline=gr if gewaehlt else LINIE, width=1)
                 cv.create_text(wx0 + 16, (yy0 + yy1) / 2, text="◀", font=(SCHRIFT, 10), fill=GOLD if gewaehlt else TX2)
                 cv.create_text(wx1 - 16, (yy0 + yy1) / 2, text="▶", font=(SCHRIFT, 10), fill=GOLD if gewaehlt else TX2)
-                cv.create_text((wx0 + wx1) / 2, (yy0 + yy1) / 2, text=wert, font=(SCHRIFT, 11, "bold"), fill=gr)
+                cv.create_text((wx0 + wx1) / 2, (yy0 + yy1) / 2, text=textpassen.kuerzen(cv, wert, wx1 - wx0 - 64, (SCHRIFT, 11, "bold")),
+                               font=(SCHRIFT, 11, "bold"), fill=gr)
                 if wann == "neustart" and key in dje.offen():
                     cv.create_text(wx0 - 8, (yy0 + yy1) / 2, anchor="e", text="↻", font=(SCHRIFT, 12, "bold"), fill=ROT)
                 self.hits.append((wx0, yy0, wx0 + 40, yy1, "el:" + key))      # ◀ antippen = voriger Wert
@@ -1262,10 +1327,11 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
                            fill=GRUEN if ergebnis.startswith("✓") else ROT, width=W - 36)
             y += 26
         self.rrect(12, y, W - 12, y + 30 + 19 * len(zeilen), 10, fill=CARD, outline=farbe, width=2)
-        cv.create_text(26, y + 16, anchor="w", text=kopf, font=(SCHRIFT, 11, "bold"), fill=farbe, width=W - 52)
+        cv.create_text(26, y + 16, anchor="w", text=textpassen.kuerzen(cv, kopf, W - 52, (SCHRIFT, 11, "bold")),
+                       font=(SCHRIFT, 11, "bold"), fill=farbe)
         for k, (t, f_) in enumerate(zeilen):
-            cv.create_text(26, y + 40 + 19 * k, anchor="w", text=t, font=(SCHRIFT, 9 if t.startswith("   ") else 10),
-                           fill=f_, width=W - 52)
+            fz = (SCHRIFT, 9 if t.startswith("   ") else 10)
+            cv.create_text(26, y + 40 + 19 * k, anchor="w", text=textpassen.kuerzen(cv, t, W - 52, fz), font=fz, fill=f_)
         # unten drei große Kacheln
         wahl = getattr(self, "dup_stem", None)
         stem_text = {None: "nicht anfassen", "stem": "Stem-Fassung behalten", "original": "Original behalten"}[wahl]

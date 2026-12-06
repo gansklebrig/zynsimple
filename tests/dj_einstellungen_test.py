@@ -133,6 +133,8 @@ spec = importlib.util.spec_from_file_location("dj_menue", os.path.join(HIER, "dj
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 m.SOCK = os.path.join(T, "menue.sock")
+import lesbar  # noqa: E402
+lesbar.menue_einhaengen(m)                       # nur mit ZS_LESBAR=bericht.json: Texte auf Lesbarkeit prüfen
 m.DUP_STAND = os.path.join(T, "dup-stand.json")
 m.DUP_AUFTRAG = os.path.join(T, "auftrag.json")
 m.DUP_ERGEBNIS = os.path.join(T, "auftrag.txt")

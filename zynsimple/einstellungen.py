@@ -431,11 +431,17 @@ class EinstellungenBaustein:
                 title, hint = d["title"], d["hint"] or ""
             else:
                 title, hint = d[0], d[1]
-            cv.create_text(x0 + 46, yy + (yb - yy) * 0.34, anchor="w", font=self.f_small, fill=P["champ"],
+            # Titel und Hinweis gemeinsam mittig in der Karte; der Hinweis bekommt so viele Zeilen, wie Platz ist
+            lh_t, lh_h = self._zeilenhoehe(self.f_small), self._zeilenhoehe(self.f_tiny)
+            platz = (yb - yy) - 8 - lh_t
+            nz = max(0, min(3, int(platz // lh_h))) if hint else 0
+            htext = self._passend(hint, textw, self.f_tiny, nz) if nz else ""
+            nzh = htext.count("\n") + 1 if htext else 0
+            ty = (yy + yb) / 2 - (lh_t + nzh * lh_h) / 2
+            cv.create_text(x0 + 46, ty, anchor="nw", font=self.f_small, fill=P["champ"],
                            text=self._clip_text(title, textw, self.f_small))
-            if hint:
-                cv.create_text(x0 + 46, yy + (yb - yy) * 0.52, anchor="nw", font=self.f_tiny, fill=P["tx2"],
-                               text=hint, width=textw)
+            if htext:
+                cv.create_text(x0 + 46, ty + lh_t, anchor="nw", font=self.f_tiny, fill=P["tx2"], text=htext)
             cx1 = x1 - 12
             cy = (yy + yb) / 2
             if kind == "set" and d["kind"] == "bool":

@@ -680,11 +680,15 @@ class KlangSeiteBaustein:
                 else "Spiel ein paar Töne – dann kennt der Zynthian deine Handpan")
         if not self.settings.get("handpan_geraet"):
             info = "Handpan noch nicht angelernt (Einstellungen → Geräte) – hört solange auf die DIN-Buchse"
-        cv.create_text(x0 + 262, y0 + 11, anchor="w", text=info, font=self.f_tiny, fill=P["tx2"], width=x1 - x0 - 270)
         hinweis = (f"Halten ab {sek(st['schwelle'])}" if not st["kein_loslassen"] else
                    "⚠ Deine Handpan meldet das Loslassen nicht – Halten geht nicht, nimm Tippen oder Zusammen")
-        cv.create_text(x0 + 262, y0 + 30, anchor="w", text=hinweis, font=self.f_tiny,
-                       fill=P["rose"] if st["kein_loslassen"] else P["tx2"], width=x1 - x0 - 270)
+        lh = self._zeilenhoehe(self.f_tiny)
+        nz = max(1, int(44 // lh))                     # Zeilen neben dem Knopf (Info + Hinweis teilen sie sich)
+        hw = self._passend(hinweis, x1 - x0 - 270, self.f_tiny, max(1, nz - 1))
+        it = self._passend(info, x1 - x0 - 270, self.f_tiny, max(1, nz - hw.count("\n") - 1))
+        cv.create_text(x0 + 262, y0 - 2, anchor="nw", text=it, font=self.f_tiny, fill=P["tx2"])
+        cv.create_text(x0 + 262, y0 - 2 + (it.count("\n") + 1) * lh, anchor="nw", text=hw, font=self.f_tiny,
+                       fill=P["rose"] if st["kein_loslassen"] else P["tx2"])
         zy0 = y0 + 50
         n = len(AKTIONEN)
         zh = (y1 - zy0 - 36) / n

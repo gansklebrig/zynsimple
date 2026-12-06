@@ -91,7 +91,7 @@ class BuehnenCheckBaustein:
             le = self._sk_le = sk.Leser()
         return sk, le
 
-    def _audio_hp_text(self, x, y, anchor="e", tag="audio_hp", font=None, kurz=False):
+    def _audio_hp_text(self, x, y, anchor="e", tag="audio_hp", font=None, kurz=False, breite=None):
         """Live-Anzeige „Audio Handpan: −23 dB“ (roh an der Buchse). Ein einziges Canvas-Element, nur itemconfig –
         die Seite wird dafür nie neu aufgebaut. Fehlt es (Seite neu gezeichnet), wird es neu angelegt."""
         from . import eingang_messer as em
@@ -99,6 +99,10 @@ class BuehnenCheckBaustein:
         m.anstossen()
         w = m.pegel()
         text = em.text(w, m.fehler, kurz=kurz)
+        if breite is None:                         # Platz links bis zur Überschrift (nie darüber schreiben)
+            breite = x - (16 + self._textbreite("Bühnen-Check", self.f_big) + 14 +
+                          self._textbreite("Mischpult · 00:00", self.f_tiny) + 14)
+        text = self._clip_text(text, max(40, breite), font or self.f_small)
         st = em.stufe(w)
         farbe = {"gruen": P["emerald"], "gelb": "#f5d90a", "rot": P["rose"]}.get(st, P["tx2"])
         cv = self.canvas
@@ -166,7 +170,8 @@ class BuehnenCheckBaustein:
         punkte, u = c.punkte(), c.urteil()
         self._bc_sig = repr((punkte, u, c.laeuft))
         cv.create_text(16, 22, anchor="w", text="Bühnen-Check", font=self.f_big, fill=P["gold"])
-        cv.create_text(16 + self.f_big[1] * 8.5, 24, anchor="w", text=f"Mischpult · {c.zeit}", font=self.f_tiny, fill=P["tx2"])
+        cv.create_text(16 + self._textbreite("Bühnen-Check", self.f_big) + 14, 24, anchor="w", text=f"Mischpult · {c.zeit}",
+                       font=self.f_tiny, fill=P["tx2"])
         self._audio_hp_text(W - 160, 22, tag="bc_audio_hp")
         self._tbtn(W - 150, 4, W - 8, 40, "← Zurück", "bc_zurueck", font=self.f_small)
         # Urteil

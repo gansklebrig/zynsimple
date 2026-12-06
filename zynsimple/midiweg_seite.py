@@ -84,7 +84,8 @@ class MidiWegBaustein:
         if self.mode == "midiweg" and m is not None and not m.get("blatt"):
             try:                                   # „Audio Handpan: −23 dB“ roh an der Buchse (eingang_messer, 11.08)
                 W, _ = self._geom()
-                self._audio_hp_text(W - 338, 22, tag="mw_audio_hp", font=self.f_tiny, kurz=True)
+                links = 16 + self._textbreite("MIDI-Weg", self.f_big) + 14 + self._textbreite("gilt in jedem Programm", self.f_tiny) + 14
+                self._audio_hp_text(W - 338, 22, tag="mw_audio_hp", font=self.f_tiny, kurz=True, breite=W - 338 - links)
             except Exception as e:
                 log.debug(f"MIDI-Weg Audio-Anzeige: {e}")
         if self.mode != "midiweg" or m is None or m.get("laedt"):
@@ -162,7 +163,7 @@ class MidiWegBaustein:
         W, H = self._geom()
         cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
         cv.create_text(16, 22, anchor="w", text="MIDI-Weg", font=self.f_big, fill=P["gold"])
-        cv.create_text(16 + self.f_big[1] * 6.2, 24, anchor="w", text="gilt in jedem Programm",
+        cv.create_text(16 + self._textbreite("MIDI-Weg", self.f_big) + 14, 24, anchor="w", text="gilt in jedem Programm",
                        font=self.f_tiny, fill=P["tx2"])
         self._tbtn(W - 130, 4, W - 8, 40, "← Zurück", "mw_zurueck", font=self.f_small)
         if b is None:
@@ -257,8 +258,10 @@ class MidiWegBaustein:
         for e in b["legende"]:
             cv.create_line(lx, unten + 20, lx + 20, unten + 20, fill=_hex(e["rgb"]), width=3)
             cv.create_text(lx + 24, unten + 20, anchor="w", text=e["text"], font=self.f_tiny, fill=P["tx2"])
-            lx += W * 0.16
-        cv.create_text(W * 0.5, unten + 20, anchor="w", text="halten = Kanal-Raster", font=self.f_tiny, fill=P["gold_dim"])
+            lx += 24 + self._textbreite(e["text"], self.f_tiny) + 16       # gemessen: die Einträge berühren sich nie
+        hx = max(W * 0.5, lx)
+        cv.create_text(hx, unten + 20, anchor="w", font=self.f_tiny, fill=P["gold_dim"],
+                       text=self._clip_text("halten = Kanal-Raster", W * 0.78 - hx - 8, self.f_tiny))
         self._tbtn(W * 0.78, unten + 3, W - 10, H - 5, "Bühnen-Check ▸", "mw_check", font=self.f_small, fg=P["gold"])
         if (self.mw or {}).get("blatt"):
             self._mw_blatt_zeichnen(W, H)

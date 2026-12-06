@@ -202,8 +202,9 @@ class RuhebildBaustein:
             cv.create_text(sx0 + 42, yy + 15, anchor="w", text=name, font=self.f_mid if jetzt else self.f_small,
                            fill=P["champ"] if (jetzt or erledigt) else P["tx2"])
             if jetzt and d.get("detail"):
-                cv.create_text(sx0 + 42 + len(name) * self.f_mid[1] * 0.75 + 12, yy + 15, anchor="w",
-                               text=self._clip_text(d["detail"], W - sx0 - 70 - len(name) * self.f_mid[1] * 0.75, self.f_tiny),
+                nb = self._textbreite(name, self.f_mid)
+                cv.create_text(sx0 + 42 + nb + 12, yy + 15, anchor="w",
+                               text=self._clip_text(d["detail"], W - sx0 - 70 - nb, self.f_tiny),
                                font=self.f_tiny, fill=P["tx2"])
         # Balken unten
         bx0, bx1, by = 20, W - 20, H - 86

@@ -120,11 +120,19 @@ class MehrBaustein:
             gold = art in ("imres", "djpult", "djimport", "bardhero", "tekk", "mischpult") or (art in ("settings", "update") and upd)
             self.rrect(cx + 5, cy + 5, cx + gw - 5, cy + gh - 5, 14, fill=P["card2"] if not gold else "#2a2014",
                        outline=P["gold"] if gold else P["line"], width=2 if gold else 1)
-            cv.create_text(cx + gw / 2, cy + gh * 0.42, text=title, font=self.f_big if apps else self.f_mid, fill=P["champ"],
-                           width=gw - 24, justify="center")
-            if sub:
-                cv.create_text(cx + gw / 2, cy + gh * 0.68, text=sub, font=self.f_tiny, fill=P["tx2"],
-                               width=gw - 24, justify="center")
+            # Titel (höchstens 2 Zeilen) und Unterzeile gemessen in die Kachel – mittig, nie übereinander
+            ft = self.f_big if apps else self.f_mid
+            lt, ls = self._zeilenhoehe(ft), self._zeilenhoehe(self.f_tiny)
+            innen = gh - 10 - 12
+            tt = self._passend(title, gw - 24, ft, max(1, min(2, int((innen - (ls if sub else 0)) // lt))))
+            th = (tt.count("\n") + 1) * lt
+            ns = max(0, min(3, int((innen - th - 4) // ls))) if sub else 0
+            st = self._passend(sub, gw - 24, self.f_tiny, ns) if ns else ""
+            sh = (st.count("\n") + 1) * ls + 4 if st else 0
+            ty = cy + gh / 2 - (th + sh) / 2
+            cv.create_text(cx + gw / 2, ty, anchor="n", text=tt, font=ft, fill=P["champ"], justify="center")
+            if st:
+                cv.create_text(cx + gw / 2, ty + th + 4, anchor="n", text=st, font=self.f_tiny, fill=P["tx2"], justify="center")
             self.more_hits.append((cx, cy, cx + gw, cy + gh, art))
 
     # ------------------------------------------------------------------

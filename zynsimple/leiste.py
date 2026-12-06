@@ -183,7 +183,8 @@ class LeisteBaustein:
         self.rrect(*r, 10, fill=GRUND.get(fa, P["card"]), outline=FARBE.get(fa, P["line"]), width=2, tags=tg)
         cv.create_text((r[0] + r[2]) / 2, ym - h * 0.14, text=self._clip_text(tk.get("text", ""), r[2] - r[0] - 6, self.f_small),
                        font=self.f_small, fill=FARBE.get(fa, P["champ"]), tags=tg)
-        cv.create_text((r[0] + r[2]) / 2, ym + h * 0.2, text=tk.get("unter", ""), font=self.f_tiny,
+        cv.create_text((r[0] + r[2]) / 2, ym + h * 0.2, text=self._clip_text(tk.get("unter", ""), r[2] - r[0] - 6, self.f_tiny),
+                       font=self.f_tiny,
                        fill=FARBE.get(fa, P["tx2"]) if fa == "rot" else P["champ"], tags=tg)
         hit(r, "takt")
         # Handpan → Streichfett
@@ -198,7 +199,11 @@ class LeisteBaustein:
                 cx = r[0] + 10 + lr + k * w * 0.55
                 cv.create_oval(cx - lr, ym - lr, cx + lr, ym + lr, fill=_hex(rgb) if farbe != "aus" else FARBE["aus"],
                                outline="", tags=tg)
-                cv.create_text(cx + lr + 4, ym, anchor="w", text=self._clip_text(name, w * 0.38, self.f_small), font=self.f_small,
+                ende = (r[0] + w * 0.5 - 10) if k == 0 else (r[2] - 6)      # bis zum Pfeil bzw. bis zum Rand
+                platz_n = ende - (cx + lr + 4)
+                fn = self.f_small if self._textbreite(name, self.f_small) <= platz_n else self.f_tiny   # lange Namen kleiner
+                cv.create_text(cx + lr + 4, ym, anchor="w", text=self._clip_text(name, platz_n, fn),
+                               font=fn,
                                fill=P["rose"] if farbe == "rot" else P["champ"], tags=tg)
             cv.create_text(r[0] + w * 0.5, ym, text="→", font=self.f_small, fill=P["gold"], tags=tg)
         hit(r, "midi")
@@ -239,9 +244,11 @@ class LeisteBaustein:
             hit(r, "ton")
             la = f.get("last", {})
             r = r_last
-            cv.create_text((r[0] + r[2]) / 2, ym - h * 0.14, text=la.get("text", ""), font=self.f_small,
+            cv.create_text((r[0] + r[2]) / 2, ym - h * 0.14, text=self._clip_text(la.get("text", ""), r[2] - r[0] - 4, self.f_small),
+                           font=self.f_small,
                            fill=FARBE.get(la.get("farbe"), P["champ"]), tags=tg)
-            cv.create_text((r[0] + r[2]) / 2, ym + h * 0.2, text=la.get("unter", ""), font=self.f_tiny, fill=P["tx2"], tags=tg)
+            cv.create_text((r[0] + r[2]) / 2, ym + h * 0.2, text=self._clip_text(la.get("unter", ""), r[2] - r[0] - 4, self.f_tiny),
+                           font=self.f_tiny, fill=P["tx2"], tags=tg)
             hit(r, "last")
         # Schloss = Auftritts-Modus (tippen = an, lang = aus – derselbe Knopf wie unten)
         r = platz("schloss")

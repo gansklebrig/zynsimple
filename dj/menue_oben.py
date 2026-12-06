@@ -20,6 +20,11 @@ import os
 import threading
 import time
 
+try:
+    import textpassen                     # Texte gemessen kürzen (liegt daneben im dj-Ordner)
+except Exception:                         # pragma: no cover
+    textpassen = None
+
 DECKS = os.environ.get("ZS_DECKS", "/run/zynsimple-decks.json")
 DB = os.environ.get("ZS_DJ_DB", "/zynthian/zynthian-my-data/dj/.mixxx/mixxxdb.sqlite")
 ENDE_STANDARD = 30
@@ -160,6 +165,7 @@ class Oben:
         cv, W, lh = self.cv, self.W, self.lh
         s = int(11 * self.f)
         self.el = {}
+        self.schrift = {}
         cv.create_rectangle(0, 0, W, lh + self.dh, fill=BG, outline="")
         cv.create_line(6, lh + self.dh - 1, W - 6, lh + self.dh - 1, fill=LINIE)
         x, pad = 4, 4
@@ -172,12 +178,15 @@ class Oben:
                                font=("DejaVu Sans", s + (5 if name in ("start", "tempo") else 0), "bold"), fill=CHAMP)
             u = cv.create_text(x + (w - pad) / 2, ym + lh * 0.2, text="", font=("DejaVu Sans", max(7, s - 3)), fill=TX2)
             self.el[name] = (r, t, u, w - pad)
+            self.schrift[t] = ("DejaVu Sans", s + (5 if name in ("start", "tempo") else 0), "bold")
+            self.schrift[u] = ("DejaVu Sans", max(7, s - 3))
             x += w
         # Tasten-Echo rechts oben
         self.echo_r = cv.create_rectangle(x, y1, W - pad, y2, fill=BG, outline=BG)
         self.echo_t = cv.create_text((x + W - pad) / 2, ym, text="", font=("DejaVu Sans", max(8, s - 1)), fill=GOLD2,
                                      width=W - pad - x - 8)
         self.echo_x = (x, W - pad)
+        self.schrift[self.echo_t] = ("DejaVu Sans", max(8, s - 1))
         # Deck-Zeile: je Deck Kennbuchstabe, Titel, Balken, Restzeit
         yd0, yd1 = lh + 3, lh + self.dh - 4
         self.decks_el = []
@@ -193,10 +202,21 @@ class Oben:
             re = cv.create_text(x0 + halb - 14, (yd0 + yd1) / 2, anchor="e", text="", font=("DejaVu Sans", s, "bold"),
                                 fill=CHAMP)
             self.decks_el.append({"kb": kb, "ti": ti, "bg": bg, "fi": fi, "re": re, "bx": (bx0, bx1, yd0 + 4, yd1 - 4),
-                                  "titel_n": int((bx0 - x0 - 22 * self.f) / (6.2 * self.f))})
+                                  "titel_n": int((bx0 - x0 - 22 * self.f) / (6.2 * self.f)),
+                                  "titel_b": bx0 - (x0 + 18 * self.f) - 8})
+            self.schrift[ti] = ("DejaVu Sans", max(8, s - 2))
         self.leer = cv.create_text(W / 2, (yd0 + yd1) / 2, text="", font=("DejaVu Sans", max(8, s - 2)), fill=TX2)
 
     # ---- nur Änderungen ----
+    def _passt(self, item, text, breite, zeilen=1):
+        """Text gemessen auf die Breite kürzen (None = ohne Messung, dann zählt die alte Schätzung)."""
+        if textpassen is None or not text or item not in self.schrift:
+            return None
+        try:
+            return textpassen.passend(self.cv, text, breite, self.schrift[item], zeilen)
+        except Exception:
+            return None
+
     def _cfg(self, item, **kw):
         alt = self.stand.get(item)
         if alt == kw:
@@ -216,7 +236,7 @@ class Oben:
     def echo(self, text):
         """Tasten-Echo: kurz oben rechts, was die Taste gerade ausgelöst hat."""
         self.echo_bis = self.uhr() + ECHO_S
-        self._cfg(self.echo_t, text=_kurz(text, 60))
+        self._cfg(self.echo_t, text=self._passt(self.echo_t, text, self.echo_x[1] - self.echo_x[0] - 8, 2) or _kurz(text, 60))
         self._cfg(self.echo_r, fill="#2a2014", outline=GOLD)
 
     def ende_sekunden(self):
@@ -267,8 +287,8 @@ class Oben:
             if name == "start":
                 text = "▶" if f.get("wert") else "■"
             n = max(3, int(w / (7.5 * self.f)))
-            self._cfg(t, text=_kurz(text, n), fill=farbe if name != "tempo" else GOLD2)
-            self._cfg(u, text=_kurz(unter, n + 4))
+            self._cfg(t, text=self._passt(t, text, w - 6) or _kurz(text, n), fill=farbe if name != "tempo" else GOLD2)
+            self._cfg(u, text=self._passt(u, unter, w - 6) or _kurz(unter, n + 4))
             rot = f.get("wichtig", 0) >= 3
             self._cfg(r, fill=ROT_DUNKEL if rot else KARTE, outline=ROT if rot else (GRUEN if name == "start" and f.get("wert")
                                                                                   else LINIE))
@@ -286,7 +306,7 @@ class Oben:
                 continue
             farbe = (ROT if blink else ROT_DUNKEL) if s["ende"] else GOLD
             self._cfg(el["kb"], text=s["deck"], fill=ROT if s["ende"] else GELB)
-            self._cfg(el["ti"], text=_kurz(s["titel"], el["titel_n"]))
+            self._cfg(el["ti"], text=self._passt(el["ti"], s["titel"], el["titel_b"]) or _kurz(s["titel"], el["titel_n"]))
             self._cfg(el["re"], text=s["rest_text"], fill=ROT if s["ende"] else CHAMP)
             self._cfg(el["bg"], fill=KARTE, outline=ROT if s["ende"] else LINIE)
             self._coords(el["fi"], bx0, by0, bx0 + (bx1 - bx0) * s["anteil"], by1)
