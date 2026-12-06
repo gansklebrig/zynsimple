@@ -40,6 +40,7 @@ from .ruhebild import RuhebildBaustein
 from .wlan_seite import WlanBaustein
 from .bluetooth_seite import BluetoothBaustein
 from .anschluss_seite import AnschlussBaustein
+from .begleit_seite import BegleitSeiteBaustein
 from .startseite import StartseiteBaustein
 from .klang_seite import KlangSeiteBaustein
 from .leiste import LeisteBaustein
@@ -54,7 +55,7 @@ log = logging.getLogger("zynsimple")
 class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaustein, EinstellungenBaustein,
                        SpurenBaustein, EffekteBaustein, MehrBaustein, BeruehrungBaustein, MischerBaustein,
                        WerkzeugBaustein, HilfeBaustein, TastenSeitenBaustein, StickBaustein, PlaylistBaustein, WlanBaustein, BluetoothBaustein, AnschlussBaustein, StartseiteBaustein,
-                       KlangSeiteBaustein, LeisteBaustein, MidiWegBaustein, BuehnenCheckBaustein, FokusBaustein, ZeichenBaustein,
+                       KlangSeiteBaustein, BegleitSeiteBaustein, LeisteBaustein, MidiWegBaustein, BuehnenCheckBaustein, FokusBaustein, ZeichenBaustein,
                        zynthian_gui_base):
     """Die Mischpult-Oberfläche. Hier: Aufbau, Lebenszyklus und der Takt (tick); alles Weitere erben die Bausteine."""
 
@@ -244,6 +245,8 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
             self.draw_tool()
         elif self.mode == "klang":
             self.draw_klang()
+        elif self.mode == "begleitung":
+            self.draw_begleitung()
 
     # ------------------------------------------------------------------
     # Lebenszyklus
@@ -349,6 +352,10 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
             if snap_.zustand["hinweis"]:
                 txt_, snap_.zustand["hinweis"] = snap_.zustand["hinweis"], None
                 self._flash(txt_)
+            b_ = getattr(self.bridge, "begleitung", None)       # Begleitung: Stil-Wechsel (aus ihrem Faden)
+            if b_ is not None and getattr(b_, "hinweis", None):
+                txt_, b_.hinweis = b_.hinweis, None
+                self._flash(txt_)
             k_ = getattr(self.bridge, "klang", None)            # Klangteppich: Gesten, Klangkern (aus seinem Faden)
             if k_ is not None and getattr(k_, "hinweis", None):
                 txt_, k_.hinweis = k_.hinweis, None
@@ -423,6 +430,8 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
                 self.edit_tick += 1
                 if self.edit_tick % 2 == 1:
                     self.tick_klang()
+            elif self.mode == "begleitung":
+                self.tick_begleitung()
             elif self.mode in ("wlan", "wlanpw"):
                 self.edit_tick += 1
                 if self.edit_tick % 4 == 1:

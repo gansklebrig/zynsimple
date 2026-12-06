@@ -84,6 +84,8 @@ class TastenEingabeBaustein:
             return True
         if self.mode == "klang":
             return self.klang_dreh(role, dval)
+        if self.mode == "begleitung":
+            return self.begleitung_dreh(role, dval)
         if self.mode == "midiweg" and self.midiweg_regler(role, 1 if dval > 0 else -1):
             return True                               # Regler 1 = Thru-Kanal rein · 2 = Streichfett-Kanal raus
         if self.mode in self.FOKUS_MODES:
@@ -416,6 +418,8 @@ class TastenEingabeBaustein:
             return True
         if self.mode == "klang":
             return self.klang_taste(role, i, t)
+        if self.mode == "begleitung" and (role in ("PLAY", "F1", "F2", "F3", "F4") or str(role).startswith("F")):
+            return self.begleitung_taste(role, t)
         if self.mode == "buehnencheck" and self.buehnencheck_taste(role, t):
             return True                               # PLAY = nochmal · F1 klingt · F2 nicht
         if self.mode != "mix":
@@ -538,6 +542,9 @@ class TastenEingabeBaustein:
         if kname in ("ZS3", "PAD") and self.mode == "klang":
             self._touch()
             return self.klang_fremd(kname, "S" if t == "B" else t)
+        if kname == "ZS3" and self.mode == "begleitung":
+            self._touch()
+            return self.begleitung_fremd(kname, "S" if t == "B" else t)
         if kname == "PAD" and self.mode in ("mix", "more", "fxview", "midiweg", "buehnencheck"):
             # PAD = MIDI-Weg · nochmal PAD = Bühnen-Check · nochmal = MIDI-Weg (Fenster-Taste der Grund-Karte)
             if t in ("S", "B"):
@@ -624,6 +631,8 @@ class TastenEingabeBaustein:
             self.wlanpw_taste("tippen")                   # Regler drücken = die gewählte Taste tippen
         elif self.mode == "klang":
             self.klang_regler_druck(i, t)
+        elif self.mode == "begleitung":
+            self.begleitung_regler_druck(i, t)
         elif self.mode == "midiweg" and self.midiweg_sel("S"):
             pass                                          # Auswahlblatt offen: Regler drücken = wählen
         elif self.mode in self.FOKUS_MODES:
@@ -780,6 +789,8 @@ class TastenEingabeBaustein:
             self.lern_ab()
         elif self.mode == "klang":
             self.klang_zurueck()
+        elif self.mode == "begleitung":
+            self.begleitung_zurueck()
         elif self.mode == "wlanpw":
             self.wlanpw_taste("zurueck")
         elif self.mode == "wlan":

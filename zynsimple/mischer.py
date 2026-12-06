@@ -30,8 +30,12 @@ class MischerBaustein:
                      for s in self.strips]) + \
             f"|{self.selected}|{W}x{H}|{d.get('scenes')}|{d.get('last_scene')}|{d.get('morph')}|" \
             f"{d.get('morph_beats')}|{self.locked}|{d.get('undo')}|{d.get('szene_undo')}|{self._auftritt_sig()}|" \
-            f"{self._klang_sig()}|{self.settings.get('mix_ansicht', 'start')}|" \
+            f"{self._klang_sig()}|{self._begl_sig()}|{self.settings.get('mix_ansicht', 'start')}|" \
             f"{self._hoert_auf() if self.startseite_an() else ''}|{self.data.get('tempo') if self.startseite_an() else ''}"
+
+    def _begl_sig(self):
+        b_ = getattr(self.bridge, "begleitung", None)
+        return None if b_ is None else (b_.st.get("an"), b_.st.get("stil"))
 
     def _sig_teile(self):
         """Signatur aufgeteilt: was den ganzen Bildschirm betrifft · und je Kanal."""
@@ -42,7 +46,7 @@ class MischerBaustein:
         glob = (self.rec_on, tuple(s["id"] for s in self.strips), pp, W, H,
                 repr(d.get("scenes")), d.get("last_scene"), repr(d.get("morph")), d.get("morph_beats"),
                 self.locked, repr(d.get("undo")), repr(d.get("szene_undo")), self._auftritt_sig(), self._klang_sig(),
-                self.mode, self.selected,
+                self._begl_sig(), self.mode, self.selected,
                 self._live_sig())
         teile = [repr((s["name"], s["mute"], s["solo"], s["preset"] and s["preset"]["name"], s.get("gain"),
                        s.get("freeze"), s.get("throw"), s.get("kind"),

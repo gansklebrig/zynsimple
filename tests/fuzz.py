@@ -30,7 +30,7 @@ os.environ.update(ZG_DATEN=_zg_tmp, ZG_MIDI_WEG=os.path.join(_zg_tmp, "midi-weg.
                   ZG_MIDI_AKTIV=os.path.join(_zg_tmp, "aktiv.json"), ZG_CHECK_LOG=os.path.join(_zg_tmp, "check.log"))
 # Klangteppich: Übungsordner, nie bauen oder starten (der Klangkern hat eigene Tests: tests/klangteppich_test.py)
 _kl_tmp = tempfile.mkdtemp()
-os.environ.update(ZS_KLANG_DATEI=os.path.join(_kl_tmp, "klangteppich.json"), ZS_KLANG_KEIN_KERN="1",
+os.environ.update(ZS_KLANG_DATEI=os.path.join(_kl_tmp, "klangteppich.json"), ZS_BEGLEITUNG=os.path.join(_kl_tmp, "begleitung.json"), ZS_KLANG_KEIN_KERN="1",
                   ZS_KLANG_KERN_ORDNER=os.path.join(_kl_tmp, "kern"), ZS_KLANG_SOCK=os.path.join(_kl_tmp, "k.sock"),
                   ZS_KLANG_ANTWORT=os.path.join(_kl_tmp, "a.sock"))
 # Datenordner, den es nicht gibt: „⇄ Apps“ lädt dann nichts von GitHub und legt nichts unter /zynthian an
@@ -425,7 +425,8 @@ def schritt():
         # direkt in einen Modus springen (damit alle Seiten oft genug drankommen)
         ziel = random.choice(["track", "newtrack", "settings", "tool_autogain", "tool_tuner", "tool_looper", "xy", "fxview",
                               "help", "more", "tasten", "hotkeys", "hklernen", "editor", "lernen", "geraetneu", "speicher", "speicher_musik",
-                              "playlists", "wlan", "wlanpw", "bluetooth", "klang", "klang_morph", "klang_gesten"])
+                              "playlists", "wlan", "wlanpw", "bluetooth", "klang", "klang_morph", "klang_gesten",
+                              "klang_toene", "klang_bearbeiten", "begleitung"])
         VERLAUF.append(("springe", ziel))
         if ziel == "track": o.open_track(1)
         elif ziel == "newtrack": o.open_newtrack()
@@ -448,6 +449,14 @@ def schritt():
         elif ziel == "klang": o.open_klang(random.choice(["auswahl", "wuerfel"]))
         elif ziel == "klang_morph": o.open_klang("morph")
         elif ziel == "klang_gesten": o.open_klang("steuerung")
+        elif ziel == "klang_toene": o.open_klang("toene")
+        elif ziel == "klang_bearbeiten":
+            o.open_klang("auswahl")
+            if o.kl is not None:
+                o.kl.waehlen(0, 0)
+                o._kl_aktion("bearbeiten", None)
+                o._kl_neu()
+        elif ziel == "begleitung": o.open_begleitung()
         elif ziel == "wlan": o.open_wlan()
         elif ziel == "bluetooth": o.open_bluetooth()
         elif ziel == "wlanpw": o.open_wlan(suchen=False); o.open_wlanpw({"ssid": "Proberaum", "sicherheit": "WPA2"})
@@ -737,7 +746,7 @@ try:
         o.draw()
         o.update_dynamic()
         ganz = sorted(repr(o.canvas.items[i]) for i in o.canvas.find_all())
-        fest_ = lambda liste: [x for x in liste if " dB'" not in x and ", ''," not in x]   # noqa: E731 – (Pegel-Zahlen füllt erst der nächste Takt)
+        fest_ = lambda liste: [x for x in liste if " dB'" not in x and ", ''," not in x and " %'," not in x]   # noqa: E731 – (Pegel/Last füllt erst der nächste Takt)
         teil, ganz = fest_(teil), fest_(ganz)
         if teil != ganz and not C.formen_bewegen:     # mit bewegten Formen (Lesbarkeits-Lauf) wandern die Pegel mit
             unter = [x for x in teil if x not in ganz][:2] + [x for x in ganz if x not in teil][:2]
@@ -1801,6 +1810,67 @@ try:
           "bricht ab, ● REC-Knopf und Hotkey ebenso, 400 Zufallsfolgen ✓")
 except Exception:
     FEHLER.setdefault("REC 5 s halten: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+    o.mode, o.sig = "mix", None
+
+# ---- Begleitung: Seite zeichnen, jeder Knopf, Tasten, Regler; Klangteppich: Töne- und Bearbeiten-Seite ----
+try:
+    o.mode, o.sig = "mix", None
+    o.open_begleitung()
+    _bg = o.bg
+    _t = time.monotonic()
+    for _k, _n in enumerate([50, 57, 58, 60, 62, 64, 65, 67, 69, 62, 57, 50]):
+        _bg.hoerer.ton(_t - 6 + _k * 0.5, _n, 70 + (_k % 4 == 0) * 40)
+        _bg.zeiten.append((_t - 6 + _k * 0.5, _n, 70 + (_k % 4 == 0) * 40))
+    _bg.ana = _bg.hoerer.auswerten(_t, 20)
+    o.draw_begleitung()
+    _svg_bg = o.canvas.svg()
+    if "Was ich höre" not in _svg_bg or "Antworten" not in _svg_bg or "BPM" not in _svg_bg:
+        raise AssertionError("Begleitung: Seite unvollständig (Was ich höre / Begleiter / Tempo)")
+    for _h in list(o.bg_hits):
+        if o.mode != "begleitung":
+            o.open_begleitung()
+        if _h[4] == "zurueck":
+            continue
+        o.begleitung_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
+    for _r in ("PLAY", "F1", "F2", "F3", "F4", "PLAY"):
+        o.begleitung_taste(_r, "P")
+    for _i in range(4):
+        o.begleitung_dreh(_i, 1)
+        o.begleitung_regler_druck(_i)
+    _bg.st["an"] = False
+    _bg.alles_aus()
+    o.back_action()
+    if o.mode != "mix":
+        raise AssertionError(f"BACK aus der Begleitung landet in {o.mode}")
+    o.open_klang("toene")
+    o.draw_klang()
+    o.open_klang("auswahl")
+    o.kl.waehlen(0, 0)
+    o._kl_aktion("bearbeiten", None)
+    o._kl_neu()
+    if o.kl.st["seite"] != "bearbeiten" or "Original" not in o.canvas.svg():
+        raise AssertionError("Klang bearbeiten: Seite geht nicht auf")
+    _svg_kb = o.canvas.svg()
+    from zynsimple import glatt as _gl
+    _gl.vergessen(o, "klang")
+    o.canvas.delete("all")
+    o.draw_klang()
+    _svg_kb2 = o.canvas.svg()
+    if os.environ.get("ZS_FUZZ_BILDER"):
+        open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "klang-bearbeiten-voll.svg"), "w").write(_svg_kb2)
+    for _r in ("F2", "DOWN", "RIGHT", "F4", "F4", "LEFT"):
+        o.klang_taste(_r, 0, "P")
+    o.klang_dreh(0, 1)
+    o.back_action()
+    if o.kl.st["seite"] == "bearbeiten":
+        raise AssertionError("BACK beim Bearbeiten bleibt hängen")
+    if os.environ.get("ZS_FUZZ_BILDER"):
+        open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "mischpult-begleitung.svg"), "w").write(_svg_bg)
+        open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "klang-bearbeiten.svg"), "w").write(_svg_kb)
+    o.mode, o.sig = "mix", None
+    print("Begleitung (Seite, Knöpfe, Tasten, Regler) und Klang bearbeiten ✓")
+except Exception:
+    FEHLER.setdefault("Begleitung/Bearbeiten: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
     o.mode, o.sig = "mix", None
 
 # ---- „Der Beat bleibt in der Hand“: Menü offen → Hotkeys und Regler 2–4 wirken wie auf der letzten Seite (11.01) ----

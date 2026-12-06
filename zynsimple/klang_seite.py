@@ -343,7 +343,7 @@ class KlangSeiteBaustein:
         bw = (W - 16 - 6 * len(tabs) - zw) / len(tabs)
         x = 8
         for i, (key, text, seiten) in enumerate(tabs):
-            an = i == aktiv
+            an = aktiv >= 0 and i == aktiv                 # (Bearbeiten gehört zu keinem Reiter)
             label = text
             if an and len(seiten) > 1:                      # zwei Seiten in einem Reiter: kleine Striche zeigen, wo man ist
                 k = seiten.index(st["seite"])

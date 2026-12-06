@@ -346,6 +346,9 @@ class Bridge:
             kl = getattr(self, "klang", None)
             if kl is not None:
                 kl.panik()
+            bg = getattr(self, "begleitung", None)
+            if bg is not None:
+                bg.alles_aus()                      # geplante Töne weg, klingende aus (die Begleitung hört weiter zu)
             return pf.panic()
         if op == "scene_save":
             return pf.scene_save(int(value))

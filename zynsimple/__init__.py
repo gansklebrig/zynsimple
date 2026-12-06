@@ -167,6 +167,12 @@ def setup(zyngui):
         bridge.geraete = None
         log.warning(f"ZynSimple: MIDI-Geräte nicht verfügbar ({e})")
     try:
+        from . import begleitung                    # war sie schon einmal an: weiter zuhören
+        if begleitung.schon_benutzt():
+            begleitung.holen(bridge, settings)
+    except Exception as e:
+        log.warning(f"ZynSimple: Begleitung: {e}")
+    try:
         from . import klangteppich                  # war er schon einmal in Gebrauch: Zustand und Gesten wieder aufnehmen
         if klangteppich.schon_benutzt():
             klangteppich.holen(bridge, settings)

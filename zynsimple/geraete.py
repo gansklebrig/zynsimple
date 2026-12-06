@@ -76,6 +76,8 @@ class Geraete:
         self._neuer_kanal = {}        # Keytar spielt plötzlich auf anderem Kanal: kanal → [zeiten]
         self.hinweis = None           # Text für den Bildschirm (holt screen.tick ab)
         self.hp_kanal = None          # zuletzt gespielter MIDI-Kanal der Handpan
+        self._begleit = {}            # Begleitung: rolle → MIDI-Ausgang
+        self._begleit_q = {}          # rolle → deque der zu schreibenden Ereignisse
         self.thru = None              # eigener MIDI-Ausgang: Handpan → externer Synth
         self._thru_kanaele = (0, 0)   # (nur dieser Kanal rein, Kanal raus) – 0 = alle / wie gekommen; aus den Einstellungen
         self._hp = None               # Name des Handpan-Geräts, solange weitergegeben wird
@@ -134,6 +136,7 @@ class Geraete:
         self._direkt_weg(self.jc)
         jc, self.jc = self.jc, None
         self.ports, self.thru, self._hp = {}, None, None
+        self._begleit, self._begleit_q = {}, {}
         if jc is None:
             return
 
@@ -148,8 +151,46 @@ class Geraete:
         t.start()
         t.join(1.5)
 
+    # ---- Begleitung (begleitung.py): je Begleiter ein eigener MIDI-Ausgang, geschrieben im Echtzeit-Rückruf ----
+    def begleit_senden(self, rolle, daten):
+        q = self._begleit_q.get(rolle)
+        if q is not None:
+            q.append(daten)
+
+    def begleit_verbinden(self, rolle, soll):
+        """Ausgang des Begleiters anlegen (bei Bedarf) und genau mit `soll` verbinden. Läuft im Faden der Begleitung."""
+        jc = self.jc
+        if jc is None:
+            return
+        port = self._begleit.get(rolle)
+        if port is None:
+            if not soll:
+                return
+            port = jc.midi_outports.register(f"begleitung_{rolle}")
+            self._begleit_q[rolle] = collections.deque(maxlen=512)
+            self._begleit[rolle] = port
+        try:
+            ist = [c.name for c in jc.get_all_connections(port)]
+            for n in ist:
+                if n not in soll:
+                    jc.disconnect(port, n)
+            for n in soll:
+                if n not in ist:
+                    jc.connect(port, n)
+                    log.info(f"ZynSimple: Begleitung {rolle} → {n}")
+        except Exception as e:
+            log.debug(f"Begleitung verbinden: {e}")
+
     def _process(self, frames):
         # Echtzeit: nur kopieren, nichts auswerten
+        for rolle, port in list(self._begleit.items()):
+            try:
+                port.clear_buffer()
+                q = self._begleit_q.get(rolle)
+                while q:
+                    port.write_midi_event(0, q.popleft())
+            except Exception:
+                pass
         out, hp = self.thru, self._hp
         k_ein, k_aus = self._thru_kanaele
         if out is not None:
@@ -434,6 +475,12 @@ class Geraete:
             if kl is not None and not self.lernen_cb:
                 try:
                     kl.midi(geraet, kanal, st, note, vel)          # nur einreihen – ausgewertet im Faden des Klangteppichs
+                except Exception:
+                    pass
+            bg = getattr(self.b, "begleitung", None)
+            if bg is not None and not self.lernen_cb:
+                try:
+                    bg.midi(geraet, kanal, st, note, vel)          # nur einreihen – ausgewertet im Faden der Begleitung
                 except Exception:
                     pass
             if an and not self.lernen_cb:

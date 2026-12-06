@@ -111,6 +111,8 @@ class BeruehrungBaustein:
             return self.tool_press(ev)
         if self.mode == "klang":
             return self.klang_press(ev)
+        if self.mode == "begleitung":
+            return self.begleitung_press(ev)
         if self.mode == "midiweg":
             return self.midiweg_press(ev)
         if self.mode == "buehnencheck":
@@ -225,6 +227,9 @@ class BeruehrungBaustein:
                 return
             elif art == "klang":
                 self.open_klang()
+                return
+            elif art == "begleitung":
+                self.open_begleitung()
                 return
             elif art == "start_spur":                      # Startseite: Name antippen = alle Spuren, diese gewählt
                 self.mix_ansicht_setzen("spuren")

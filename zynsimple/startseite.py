@@ -201,9 +201,22 @@ class StartseiteBaustein:
             name = v.get("name")
         except Exception:
             name = None
-        self._start_kachel(x0, y0, x0 + kw, y0 + kh, "≈", "Klangteppich", "Hintergrundklänge, die dein Spiel begleiten",
-                           taste="ZS3", stand=("● spielt: " + (name or "…")) if kl_an else (f"aus · zuletzt {name}" if name else "aus"),
+        # oben links zwei halbe Kacheln: ≈ Klangteppich · ♫ Begleitung
+        hw = (kw - 6) / 2
+        self._start_kachel(x0, y0, x0 + hw, y0 + kh, "≈", "Klangteppich", "Klänge, die dein Spiel tragen",
+                           taste="ZS3", stand=("● " + (name or "spielt")) if kl_an else "aus",
                            stand_farbe=P["emerald"] if kl_an else None, art="klang", rand=P["emerald"] if kl_an else None)
+        bg_an, bg_stil = False, ""
+        try:
+            from . import begleitung as _bg
+            b_ = getattr(self.bridge, "begleitung", None)
+            if b_ is not None:
+                bg_an, bg_stil = b_.st["an"], _bg.STIL_TEXT.get(b_.st["stil"], "")
+        except Exception:
+            pass
+        self._start_kachel(x0 + hw + 6, y0, x0 + kw, y0 + kh, "♫", "Begleitung", "hört dir zu und spielt dazu",
+                           stand=("● " + bg_stil) if bg_an else "aus", stand_farbe=P["emerald"] if bg_an else None,
+                           art="begleitung", rand=P["emerald"] if bg_an else None)
         # ▦ Szenen – 1–8 direkt hier: tippen = laden, lang = speichern
         sx0 = x0 + kw + g
         scenes = self.data.get("scenes") or {}

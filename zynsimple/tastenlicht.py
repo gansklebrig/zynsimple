@@ -253,6 +253,8 @@ class TastenlichtBaustein:
             return
         if self.mode == "klang":                                   # Klangteppich: eigene Karte (klang_seite.py)
             return self.klang_leds(ws, col)
+        if self.mode == "begleitung":                              # Begleitung: eigene Karte (begleit_seite.py)
+            return self.begleitung_leds(ws, col)
         if self.mode in ("midiweg", "buehnencheck"):              # Grund-Karte der Bibliothek (gleich in jeder App)
             return self._grund_leds(ws, col)
         if self.mode in self.MENUE_MODI and self._menue_weiche() is not None:

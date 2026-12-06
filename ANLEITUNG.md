@@ -86,6 +86,36 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.27 – ♫ Begleitung: hört dir zu und spielt dazu
+
+Auf der Startseite neben dem Klangteppich: **♫ Begleitung**. Sie hört die letzten 10, 20 oder 30 Anschläge der
+Handpan mit – welche Töne, wie laut und die **Abstände dazwischen** – und spielt passend dazu. Sie spielt nicht
+einfach dieselben Töne nach; das geht weiter wie bisher über eine Synth-Spur.
+
+**Was sie heraushört** (links auf der Seite):
+- Grundton und Tonart (Dur/Moll), die Leiter und den Akkord, den du gerade betonst.
+- Tempo (oder „freies Tempo“, wenn du frei spielst), wie dicht du spielst, deine betonten Achtel.
+- Die letzten Anschläge als Punkte: waagerecht die Zeit (man sieht die Abstände), senkrecht die Tonhöhe, groß =
+  kräftig.
+
+**Vier Begleiter** (rechts; antippen = an/aus, Ziel antippen = wohin):
+- **Teppich folgt der Harmonie:** Bordun und Akkord-Schichten des Klangteppichs wandern mit deinem Akkord.
+- **Bass im Groove:** Grundton/Quinte auf deinen betonten Schlägen, im erkannten Tempo. Ohne festes Tempo: tiefe,
+  lange Töne auf deinen kräftigen Schlägen. Hörst du auf, hört er nach einem Takt auch auf.
+- **Antworten:** In deinen Pausen spielt ein Synth deine letzte Phrase verändert zurück (verschoben, gespiegelt,
+  rückwärts oder gedehnt, immer in der Leiter). Spielst du weiter, verstummt die Antwort sofort.
+- **Muster / Arpeggio:** Akkordtöne im Tempo, auf den Schlägen, die du frei lässt.
+- Ziele: automatisch, Klangteppich, Streichfett (DIN), eine deiner Synth-Spuren, aus. „Automatisch“ heißt: Bass →
+  erste Synth-Spur, Antworten → letzte Synth-Spur, sonst der Klangteppich.
+
+**Stile** (oben): Schwebe · Dialog · Puls · Ruhig · Voll. **⟳ Wechsel** wechselt den Stil von selbst (alle drei
+Minuten oder nach einer langen Pause), damit es nicht immer gleich klingt.
+
+**Tasten:** F1 Stil weiter (ALT+F1 zurück) · F2 Harmonie festhalten · F3 Antworten an/aus · F4 Bass an/aus ·
+PLAY an/aus · ZS3 Wechsel · STOP Panik (alle Begleit-Töne aus) · BACK zurück.
+**Regler:** 1 Stärke · 2 Fenster (10/20/30 Anschläge) · 3 Dichte · 4 Abenteuer (wie frei die Antworten werden);
+drücken = Grundwert.
+
 ## Neu in Version 11.26 – Kein Rauschen mehr vom leeren Eingang
 
 - **Fehler:** Dauerndes Rauschen, auch ohne Anschlag. Die Spur „Handpan“ hörte auf Eingang 1 **und** 2, das Kabel
