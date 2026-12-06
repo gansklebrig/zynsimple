@@ -246,10 +246,11 @@ class EinstellungenBaustein:
                     t = mw.takt()
                 except Exception:
                     t = None
-            wert = {"extern": f"{t['name']} führt", "app": "Zynthian führt", "aus": "aus"}[t["modus"]] if t else \
-                {"senden": "Zynthian führt", "folgen": "TR-8S führt", "aus": "aus"}.get(self.settings.get("takt"), "?")
-            return ("Wer gibt den Takt vor?", wert + " · umstellen nur im MIDI-Weg (gilt für alle Programme)", "MIDI-Weg ▸",
-                    True, False)
+            modus = t["modus"] if t else {"senden": "app", "folgen": "extern", "aus": "aus"}.get(self.settings.get("takt"), "aus")
+            wert = mw.takt_wort(modus, name=t["name"]) if t and hasattr(mw, "takt_wort") else \
+                {"extern": "TR-8S gibt den Takt", "app": "Zynthian gibt den Takt", "aus": "aus"}[modus]
+            return (f"Takt: {wert}", "TR-8S gibt den Takt · Zynthian gibt den Takt (Master, Clock an DIN-Out) · aus – "
+                    "umschalten im MIDI-Weg, gilt für alle Programme", "Umschalten ▸", True, False)
         if art == "s_buehnencheck":
             return ("Bühnen-Check", "prüft die ganze Kette echt: Handpan, Testnote Streichfett, Takt, Ton, Rechner, Platz · "
                     "am Ende Auftritts-Modus an", "Prüfen", True, False)
@@ -526,8 +527,10 @@ class EinstellungenBaustein:
                     self._hinten(updater.zurueck)                      # kopiert einen ganzen Ordner
                 else:
                     self.set_armed["vorher"] = time.monotonic() + 3
-            elif art in ("s_midiweg", "s_takt"):
+            elif art == "s_midiweg":
                 return self.open_midiweg()
+            elif art == "s_takt":
+                return self.open_midiweg(fokus="takt")
             elif art == "s_buehnencheck":
                 return self.open_buehnencheck()
             elif art == "s_auftritt":

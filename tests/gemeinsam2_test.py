@@ -136,8 +136,8 @@ pruef("Gerät-Kanal: alle → erkennen → 1", midiweg.weiter("quelle:handpan:ka
       and midiweg.weiter("quelle:handpan:kanal") == "Kanal 1")
 midiweg.weiter("quelle:handpan:kanal", -1)
 pruef("… zurück → erkennen", midiweg.eingang_kanal("handpan") == 0 and midiweg._quelle(midiweg.lesen(), "handpan")["erkennen"])
-pruef("Takt: extern → App führt → aus → extern", [midiweg.weiter("takt") for _ in range(3)] ==
-      ["dieser App (App führt)", "aus", "TR-8S (extern)"])
+pruef("Takt: extern → Zynthian gibt den Takt → aus → extern", [midiweg.weiter("takt") for _ in range(3)] ==
+      ["Zynthian gibt den Takt", "aus", "TR-8S gibt den Takt"])
 z = json.load(open(os.environ["ZS_JSON"]))
 pruef("Takt nach zynsimple.json gespiegelt (folgen)", z["takt"] == "folgen", z.get("takt"))
 
@@ -187,6 +187,97 @@ with open(os.environ["ZG_MIDI_WEG"], "w") as f:
     f.write("{kaputt")
 midiweg._cache.update(mtime=None, daten=None)
 pruef("kaputte Datei: letzte gute Fassung", midiweg.thru("din", "din")["kanal_raus"] == 5)
+
+# ---------------------------------------------------------------------------------------------------------
+# 3b) seit 2.4: Auswahlblatt, Entschlacken, Zuordnung Handpan/Keytar, Takt-Schalter
+# ---------------------------------------------------------------------------------------------------------
+pruef("2.4 angekündigt", getattr(midiweg, "HAT_AUSWAHLBLATT", False) and zyngemeinsam.API_UNTERVERSION >= 4)
+_a = midiweg.kanal_auswahl("quelle:keytar")
+pruef("Auswahlblatt Gerät: alle, 1–16, erkennen + Eingang/anpinnen/verbergen",
+      [o["text"] for o in _a["optionen"]] == ["alle"] + [str(k) for k in range(1, 17)] + ["erkennen"]
+      and [z["schluessel"] for z in _a["zusatz"]] == ["eingang", "anpinnen", "verbergen"] and _a["wert"] == 3, _a)
+_z = midiweg.kanal_auswahl("ziel:streichfett:kanal")
+pruef("Auswahlblatt Ziel: wie gekommen, 1–16, keine Zusatzzeilen",
+      _z["optionen"][0]["text"] == "wie gekommen" and len(_z["optionen"]) == 17 and not _z["zusatz"] and _z["wert"] == 5, _z)
+pruef("BeatStep/TR-8S haben keine Eingangs-Zeile", [z["schluessel"] for z in midiweg.kanal_auswahl("beatstep")["zusatz"]]
+      == ["anpinnen", "verbergen"])
+pruef("kanal_setzen: Gerät 11", midiweg.kanal_setzen("quelle:keytar", 11) == "Kanal 11" and midiweg.eingang_kanal("keytar") == 11)
+pruef("kanal_setzen: erkennen", midiweg.kanal_setzen("quelle:keytar", -1) == "erkennt beim ersten Ton")
+pruef("kanal_setzen: Ziel wie gekommen", midiweg.kanal_setzen("ziel:zynthian", 0) == "wie gekommen")
+for _falsch in (("quelle:keytar", 17), ("ziel:streichfett", -1), ("quelle:keytar", "x")):
+    try:
+        midiweg.kanal_setzen(*_falsch)
+        pruef(f"kanal_setzen lehnt {_falsch} ab", False)
+    except (ValueError, KeyError):
+        pass
+midiweg.kanal_setzen("quelle:keytar", 3)
+# Entschlacken
+_karten = os.path.join(_bbdir, "cards")
+midiweg.KARTEN = _karten
+with open(_karten, "w") as _f:
+    _f.write(" 0 [vc4hdmi0       ]: vc4-hdmi - vc4-hdmi-0\n                      vc4-hdmi-0\n"
+             " 2 [nanoKEY2       ]: USB-Audio - Korg nanoKEY2\n                      KORG INC. nanoKEY2 at usb-1\n")
+pruef("USB-Geräte aus /proc/asound/cards", midiweg.usb_angeschlossen() == {"usb:korg-nanokey2": "Korg nanoKEY2"},
+      midiweg.usb_angeschlossen())
+_leer = {"quellen": {}, "ziele": {}}
+_b = midiweg.bild_daten("T", akt=_leer)
+_ids = [x["id"] for x in _b["links"]]
+pruef("Bild: Handpan, Keytar (DIN), TR-8S (gibt den Takt), nanoKEY (steckt) – BeatStep ohne Aktivität nicht",
+      _ids == ["handpan", "keytar", "tr8s", "usb-korg-nanokey2"] and [v["id"] for v in _b["verborgen"]] == ["beatstep"], _ids)
+_b = midiweg.bild_daten("T", akt={"quellen": {"usb:arturia-beatstep-pro": {"zuletzt": time.time() - 30}}, "ziele": {}})
+pruef("BeatStep erscheint, wenn er in den letzten Minuten gesendet hat", "beatstep" in [x["id"] for x in _b["links"]])
+_b = midiweg.bild_daten("T", akt={"quellen": {"usb:arturia-beatstep-pro": {"zuletzt": time.time() - 900}}, "ziele": {}})
+pruef("… nach 15 min wieder weg", "beatstep" not in [x["id"] for x in _b["links"]])
+midiweg.takt_setzen("app")
+with open(_karten, "w") as _f:
+    _f.write("")
+pruef("TR-8S ausgeblendet, wenn sie weder steckt noch den Takt gibt",
+      "tr8s" not in [x["id"] for x in midiweg.bild_daten("T", akt=_leer)["links"]])
+pruef("anpinnen", "angepinnt" in midiweg.zusatz_setzen("tr8s", "anpinnen")
+      and "tr8s" in [x["id"] for x in midiweg.bild_daten("T", akt=_leer)["links"]])
+midiweg.zusatz_setzen("tr8s", "anpinnen")
+midiweg.takt_setzen("extern")
+pruef("verbergen", "verborgen" in midiweg.zusatz_setzen("keytar", "verbergen")
+      and "keytar" not in [x["id"] for x in midiweg.bild_daten("T", akt=_leer)["links"]])
+pruef("alle Geräte zeigen", midiweg.alle_zeigen() and len(midiweg.bild_daten("T", akt=_leer)["links"]) == len(midiweg.lesen()["quellen"]))
+pruef("… und wieder nur aktive (auch als Menüzeile)", midiweg.weiter("alle_zeigen") == "nur aktive")
+midiweg.zusatz_setzen("keytar", "verbergen")
+pruef("Keytar wieder sichtbar", "keytar" in [x["id"] for x in midiweg.bild_daten("T", akt=_leer)["links"]])
+# Zuordnung: Eingang und Kanal
+pruef("Eingänge: DIN zuerst, dann USB-Geräte", [e[0] for e in midiweg.eingaenge()][:2] == ["din", "usb:arturia-beatstep-pro"],
+      midiweg.eingaenge())
+pruef("Handpan auf den nanoKEY (USB)", midiweg.eingang_setzen("handpan", "usb:korg-nanokey2") == "USB: Korg nanoKEY2"
+      and midiweg._quelle(midiweg.lesen(), "handpan")["anschluss"] == "usb:korg-nanokey2")
+midiweg.kanal_setzen("handpan", 2)
+pruef("… dann ist ein Ton vom nanoKEY die Handpan", midiweg.geraet_fuer("usb:korg-nanokey2", 2)["id"] == "handpan")
+pruef("… das erkannte nanoKEY-Gerät steht nicht doppelt im Bild",
+      [x["id"] for x in midiweg.bild_daten("T", akt=_leer)["links"]].count("usb-korg-nanokey2") == 0)
+pruef("… und am DIN ist nur noch die Keytar", midiweg.geraet_fuer("din", 2)["id"] == "keytar")
+pruef("Menüzeile Eingang (andere Apps erben sie)", any(z["schluessel"] == "quelle:handpan:eingang" and z["wert"] == "USB: Korg nanoKEY2"
+                                                       for z in midiweg.zeilen()))
+pruef("Eingang per Menüzeile weiter (antippen)", midiweg.weiter("quelle:handpan:eingang") != "USB: Korg nanoKEY2")
+midiweg.eingang_setzen("handpan", "din")
+midiweg.kanal_setzen("handpan", 4)
+pruef("Handpan zurück auf DIN Kanal 4", midiweg.geraet_fuer("din", 4)["id"] == "handpan"
+      and "DIN" in midiweg._quelle(midiweg.lesen(), "handpan")["sub"])
+pruef("Ohne eigenen Kanal gehört ein Ton weiter der Handpan (11.06 bleibt)", midiweg.geraet_fuer("din", 9)["id"] == "handpan")
+try:
+    midiweg.eingang_setzen("beatstep", "din")
+    pruef("Eingang nur für Handpan/Keytar", False)
+except KeyError:
+    pass
+# Takt-Schalter
+_ts = midiweg.takt_stellungen("Tekk-Maschine", akt=_leer)
+pruef("Takt-Schalter: drei Stellungen, extern an",
+      [s["text"] for s in _ts] == ["TR-8S gibt den Takt", "Zynthian gibt den Takt", "aus"] and _ts[0]["an"]
+      and "DIN-Out" in _ts[1]["unter"], _ts)
+pruef("Takt-Schalter wirkt auf takt() und zynsimple.json", midiweg.weiter("takt:app") == "Zynthian gibt den Takt"
+      and midiweg.takt()["modus"] == "app" and json.load(open(os.environ["ZS_JSON"]))["takt"] == "senden")
+pruef("Menüzeile „Takt“ zeigt denselben Wert", next(z for z in midiweg.zeilen() if z["schluessel"] == "takt")["wert"]
+      == "Zynthian gibt den Takt")
+midiweg.weiter("takt:extern")
+midiweg.KARTEN = "/gibt-es-nicht/cards"
+pruef("ohne /proc/asound: None, nie ein Fehler", midiweg.usb_angeschlossen() is None and midiweg.bild_daten("T")["links"])
 
 # ---------------------------------------------------------------------------------------------------------
 # 4) Zustand (Leiste)

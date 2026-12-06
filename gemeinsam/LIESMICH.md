@@ -8,9 +8,11 @@ Einstellungen. Ein Fix hier wirkt sofort in jeder App. **Nur Logik und Daten –
 Installiert wird sie von ZynSimple (`install.sh`) nach `/usr/local/lib/zyngemeinsam`; je eine `zyngemeinsam.pth` in
 System-Python und Zynthian-venv macht `import zyngemeinsam` überall möglich. Version: `zyngemeinsam/VERSION`
 (= ZynSimple-Version). Schnittstelle: `zyngemeinsam.API_VERSION` = **2** (abwärtskompatibel zu 1: alles aus 1 gibt es
-unverändert weiter), `API_UNTERVERSION` = **2** (2.1: `tasten.HalteTaste` für „REC 5 s halten“ – rein ergänzend; prüfen mit
+unverändert weiter), `API_UNTERVERSION` = **4** (2.1: `tasten.HalteTaste` für „REC 5 s halten“ – rein ergänzend; prüfen mit
 `getattr(tasten, "HAT_HALTETASTE", False)`; 2.2: `tasten.MenueWeiche` / `menue_durchreichen` / `menue_karte` – „Hotkeys
-gelten auch in Menüs“, prüfen mit `getattr(tasten, "HAT_MENUE_DURCHREICHEN", False)`).
+gelten auch in Menüs“, prüfen mit `getattr(tasten, "HAT_MENUE_DURCHREICHEN", False)`; 2.3: Thru nur vom Nutzer aus;
+2.4: MIDI-Weg-Auswahlblatt, Entschlacken, Zuordnung Handpan/Keytar, Takt-Schalter – prüfen mit
+`getattr(midiweg, "HAT_AUSWAHLBLATT", False)`).
 
 ## Laden – immer die neuere Fassung (Ersatzkopie)
 
@@ -42,7 +44,7 @@ Die Bibliothek aktualisiert sich **vor** den Apps: Zentrale → „Alles aktuali
 
 | Modul | Aufrufe | Wofür |
 |---|---|---|
-| `midiweg` | `lesen()`, `beobachten(rueckruf)`, `stand_nr()`, `thru(quelle_anschluss, ziel_anschluss)`, `eingang_kanal(id)`, `hoert_mit(anschluss, kanal)`, `takt()`, `takt_zustand(clock_zeit)`, `zeilen()`, `weiter(schluessel, ±1)`, `bild_daten(app_name)`, `aktivitaet(anschluss, bytes)`, `gesendet(ziel, bytes)`, `takt_melden(anschluss, bpm)`, `aktivitaet_schreiben(app)`, `erkennen(id)`, `geraete_erkennen()`, `alt_ansicht()` | EIN MIDI-Weg (Datei `/zynthian/zynthian-my-data/midi-weg.json`) |
+| `midiweg` | `lesen()`, `beobachten(rueckruf)`, `stand_nr()`, `thru(quelle_anschluss, ziel_anschluss)`, `eingang_kanal(id)`, `hoert_mit(anschluss, kanal)`, `takt()`, `takt_zustand(clock_zeit)`, `zeilen()`, `weiter(schluessel, ±1)`, `bild_daten(app_name)`, `aktivitaet(anschluss, bytes)`, `gesendet(ziel, bytes)`, `takt_melden(anschluss, bpm)`, `aktivitaet_schreiben(app)`, `erkennen(id)`, `geraete_erkennen()`, `alt_ansicht()`; seit 2.4 `kanal_auswahl(ref)`, `kanal_setzen(ref, wert)`, `zusatz_setzen(ref, schl)`, `anzeige_setzen`, `alle_zeigen()`, `sichtbar(q)`, `eingaenge()`, `eingang_setzen(id, anschluss)`, `takt_stellungen(app)`, `takt_wort(modus)`, `usb_angeschlossen()` | EIN MIDI-Weg (Datei `/zynthian/zynthian-my-data/midi-weg.json`) |
 | `zustand` | `zustand(app)` → Felder, `melden(feld, wert, dauer)`, `HOEHE` (52) | „Was spielt gerade“-Leiste |
 | `auftritt` | `an()`, `setzen(wert, von)`, `umschalten()`, `info()`, `zeile()`, `updates_gesperrt()`, `darf_hintergrund()`, `dauertest_laeuft()`, `dauertest_sperrt(was)`, `dauertest_stoppen()`, `spielt_melden()`, `spielt_gerade()` | Auftritts-Modus = EIN Begriff (statt Bühnen-/Mischpult-Sperre) |
 | `buehne` | `BuehnenCheck(app, senden=, testton=, ton_pegel=, eingang_pegel=)` → `.starten()`, `.antwort(klingt)`, `.note_gesehen()`, `.takt_tick()`, `.punkte()`, `.urteil()`, `.wartet_auf_antwort()`, `.als_text()`; dazu (API 1) `midi_von`, `clock_da`, `testnote`, `cpu`, `waerme`, `updates_sperren/gesperrt`, `check()` | Bühnen-Check |
@@ -84,6 +86,21 @@ takt     {"modus": extern | app | aus, "geraet": "tr8s"} – NUR über midiweg.w
 - **Bild**: `b = midiweg.bild_daten("Tekk-Maschine")` → `links` (Geräte), `rechts` (Ziele), `mitte`, `linien`
   (`von`, `nach` = Ziel-ID oder „app“, `rgb`, `text`, `an`, `schluessel`), `legende`, `takt` (Wort + Farbe), `hinweis`.
   Jedes Element trägt seinen Menü-`schluessel` – antippen = `weiter(schluessel)`.
+- **Seit 2.4 – so soll jede Seite „MIDI-Weg“ aussehen** (Mischpult: `zynsimple/midiweg_seite.py`, Zentrale: `mwSvg`/`mwBlatt`):
+  - **Takt-Schalter** groß oben: `b["takt_schalter"]` = drei Stellungen `{"modus", "text", "unter", "an", "farbe", "rgb",
+    "schluessel": "takt:<modus>"}` („TR-8S gibt den Takt“ · „Zynthian gibt den Takt“ · „aus“); antippen =
+    `weiter("takt:app")` usw. Menüzeile „Takt“ und jede Einstellungszeile zeigen `takt_wort(modus)` – derselbe Wert.
+  - **Entschlacken**: `b["links"]` enthält nur sichtbare Geräte (`sichtbar()`: angepinnt immer, verborgen nie, DIN-Geräte
+    immer, BeatStep nur ≤ 5 min nach seinem letzten MIDI, Takt-Gerät solange es den Takt gibt, USB wenn es steckt –
+    `/proc/asound/cards`, kein Unterprozess – oder eben gesendet hat); `b["verborgen"]` mit Grund; `b["alle_zeigen"]`
+    und `alle_zeigen()` (Knopf „alle Geräte zeigen / nur aktive“).
+  - **Auswahlblatt** (Gerät/Ziel 0,5–1 s halten, SEL halten): `a = kanal_auswahl(e["ref"])` → `titel`, `optionen`
+    (`{"wert", "text"}`: Gerät „alle“ 0, 1–16, „erkennen“ -1 · Ziel „wie gekommen“ 0, 1–16), `wert` (aktuell), `zusatz`
+    (`eingang` nur Handpan/Keytar, `anpinnen`, `verbergen`). Ein Tipp: `kanal_setzen(ref, wert)` und zu; Zusatzzeile:
+    `zusatz_setzen(ref, schl)`, Blatt bleibt offen. Regler 1/Pfeile bewegen, SEL wählt, BACK schließt. Kurz tippen bleibt
+    `weiter(schluessel)`.
+  - **Zuordnung**: `eingaenge()` (DIN, bekannte und steckende USB-Geräte), `eingang_setzen("handpan", "usb:…")` – dazu der
+    Kanal; `geraet_fuer(anschluss, kanal)` folgt dem. Ohne eigenen Kanal gehört ein Ton weiter der Handpan (11.06).
 
 ### zustand – die Leiste
 

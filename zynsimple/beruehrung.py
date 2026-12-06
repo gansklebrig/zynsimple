@@ -280,6 +280,8 @@ class BeruehrungBaustein:
     def on_release(self, ev):
         if self.mode == "klang":
             return self.klang_release(ev)
+        if self.mode == "midiweg":
+            return self.midiweg_release(ev)          # kurz = weiter · gehalten = Auswahlblatt (schon offen)
         if self.mode == "xy":
             self.xy_release()
         if self.mode == "fxview" and self.press and self.press[0] == "vfx":

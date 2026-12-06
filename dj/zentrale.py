@@ -3084,6 +3084,18 @@ def midiweg_stand():
     except Exception:
         vorne = "App vorne"
     d = {"da": True, "bild": mw.bild_daten(vorne), "zeilen": mw.zeilen(), "takt": mw.takt()}
+    if hasattr(mw, "kanal_auswahl"):          # Auswahlblatt (Gerät/Ziel halten): alles gleich mitliefern – ein Abruf
+        dd, aus = mw.lesen(), {}
+        try:
+            angeschl = mw.usb_angeschlossen() or {}
+        except Exception:
+            angeschl = {}
+        for ref in [f"quelle:{q['id']}" for q in dd["quellen"]] + [f"ziel:{z['id']}" for z in dd["ziele"] if z["anschluss"] != "app"]:
+            try:
+                aus[ref] = mw.kanal_auswahl(ref, dd, angeschl)
+            except Exception:
+                pass
+        d["auswahl"] = aus
     c = _check_obj()
     if c is not None:
         d["check"] = {"punkte": c.punkte(), "urteil": c.urteil(), "laeuft": c.laeuft, "zeit": c.zeit,
@@ -3102,6 +3114,28 @@ def midiweg_befehl(d):
         if schl not in erlaubt:
             raise ValueError("Unbekannte Einstellung")
         return f"MIDI-Weg: {mw.weiter(schl, -1 if d.get('zurueck') else 1)}"
+    if was in ("kanal", "zusatz", "alle", "takt") and not hasattr(mw, "kanal_auswahl"):
+        raise ValueError("gemeinsame Bibliothek zu alt (MIDI-Weg 2.4 nötig)")
+    if was in ("kanal", "zusatz"):
+        ref = str(d.get("ref", ""))
+        dd = mw.lesen()
+        bekannt = {f"quelle:{q['id']}" for q in dd["quellen"]} | {f"ziel:{z['id']}" for z in dd["ziele"]}
+        if ref not in bekannt:
+            raise ValueError("Unbekanntes Gerät")
+        if was == "kanal":
+            name = mw.kanal_auswahl(ref, dd)["name"]
+            return f"{name}: {mw.kanal_setzen(ref, d.get('wert'))}"
+        schl = str(d.get("schluessel", ""))
+        if schl not in ("eingang", "anpinnen", "verbergen"):
+            raise ValueError("Unbekannte Zusatzzeile")
+        return mw.zusatz_setzen(ref, schl)
+    if was == "alle":
+        return "alle Geräte im Bild" if mw.alle_zeigen() else "nur aktive Geräte im Bild"
+    if was == "takt":
+        modus = str(d.get("modus", ""))
+        if modus not in ("extern", "app", "aus"):
+            raise ValueError("Unbekannte Takt-Stellung")
+        return "Takt: " + mw.weiter("takt:" + modus)
     c = _check_obj()
     if was == "check":
         if c is None:

@@ -42,6 +42,13 @@ Für Apps (alles nie blockierend, nur Datei lesen; Schreiben atomar, < 50 ms):
   takt_melden(anschluss, bpm)     Clock kommt (wer selbst zählt, statt jedes F8 an aktivitaet zu geben)
   aktivitaet_schreiben()          aus der Oberfläche alle ~1 s: Lämpchen für andere Programme, erkannte Kanäle speichern
   erkennen(geraet_id)             nächster Ton dieses Geräts legt seinen Kanal fest (Bühnen-Check: „schlag die Handpan an“)
+  -- seit 2.4 (HAT_AUSWAHLBLATT) --
+  kanal_auswahl(ref)              Auswahlblatt (Gerät/Ziel halten): Optionen „alle“ 1–16 „erkennen“ bzw. „wie gekommen“ 1–16,
+                                  aktueller Wert, Zusatzzeilen (Eingang, anpinnen, verbergen); ref = „quelle:handpan“ / „ziel:…“
+  kanal_setzen(ref, wert)         eine Option wählen · zusatz_setzen(ref, „eingang“|„anpinnen“|„verbergen“)
+  sichtbar(q) / alle_zeigen()     Entschlacken: nur aktive Geräte im Bild (BeatStep nur, wenn er eben gesendet hat)
+  eingaenge() / eingang_setzen()  Zuordnung: welcher Eingang (DIN / USB-Gerät) gehört zur Handpan, welcher zur Keytar
+  takt_stellungen(app) / takt_wort(modus)  der große Takt-Schalter (TR-8S gibt den Takt · Zynthian gibt den Takt · aus)
 """
 import json
 import os
@@ -61,6 +68,7 @@ ALT_BB = os.environ.get("ZG_ALT_BB", "/zynthian/zynthian-my-data/imres/optionen.
 ALT_BH = os.environ.get("ZG_ALT_BH", "/zynthian/zynthian-my-data/bardhero/einstellungen.json")
 
 ARTEN = ("thru", "spielt_mit", "takt")
+HAT_AUSWAHLBLATT = True             # seit API 2.4: kanal_auswahl, kanal_setzen, zusatz_setzen, alle_zeigen, takt_stellungen
 THRU_STAND = 2                      # siehe Kopf: ab 2 ist jedes „Thru aus“ eine Entscheidung des Nutzers
 TAKT_VON_BB = {"slave": "extern", "master": "app", "aus": "aus"}     # Barden Beats „takt“ → Takt-Modus (umgekehrt zu TAKT_VON_MW dort)
 TAKT_MODI = ("extern", "app", "aus")
@@ -72,6 +80,12 @@ FARBEN = {"gruen": (61, 214, 140), "gelb": (245, 217, 10), "rot": (229, 72, 77),
 LINIEN_FARBE = {"thru": "glut", "spielt_mit": "violett", "takt": "gelb"}
 LEGENDE = [("thru", "geht weiter (Thru)"), ("spielt_mit", "spielt mit"), ("takt", "Takt")]
 NOTEN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "H"]
+# Entschlacken (seit 2.4): was im Bild steht
+ANZEIGEN = ("auto", "angepinnt", "verborgen")
+BEATSTEP_S = 300                    # der BeatStep erscheint nur, wenn er in den letzten 5 Minuten gesendet hat (oder angepinnt ist)
+STILL_S = 1800                      # USB-Gerät ohne Anschluss-Auskunft: nach 30 min ohne MIDI ausgeblendet
+ROLLEN_GERAETE = ("handpan", "keytar")   # diesen Geräten ordnet man Eingang (DIN / USB-Gerät) und Kanal bewusst zu
+KARTEN = os.environ.get("ZG_ASOUND_CARDS", "/proc/asound/cards")
 
 STANDARD_QUELLEN = [
     {"id": "handpan", "name": "Handpan", "sub": "Neotone · DIN", "anschluss": "din", "kanal": 0, "erkennen": False},
@@ -224,7 +238,8 @@ def _sauber(d):
     erg["quellen"] = [{"id": str(q["id"]), "name": str(q.get("name") or q["id"]), "sub": str(q.get("sub", "")),
                        "anschluss": str(q.get("anschluss") or "din"), "kanal": _kanal(q.get("kanal")),
                        "erkennen": bool(q.get("erkennen", False)) and not _kanal(q.get("kanal")),
-                       "erkannt": bool(q.get("erkannt", False)) and bool(_kanal(q.get("kanal")))} for q in qs]
+                       "erkannt": bool(q.get("erkannt", False)) and bool(_kanal(q.get("kanal"))),
+                       "anzeige": q.get("anzeige") if q.get("anzeige") in ANZEIGEN else "auto"} for q in qs]
     zs = [z for z in d.get("ziele", []) if isinstance(z, dict) and z.get("id")] if isinstance(d.get("ziele"), list) else []
     if not zs:
         zs = _kopie(STANDARD_ZIELE)
@@ -243,6 +258,8 @@ def _sauber(d):
     t = d.get("takt") if isinstance(d.get("takt"), dict) else {}
     erg["takt"] = {"modus": t.get("modus") if t.get("modus") in TAKT_MODI else "extern",
                    "geraet": t.get("geraet") if t.get("geraet") in ids_q else ("tr8s" if "tr8s" in ids_q else "")}
+    a = d.get("ansicht") if isinstance(d.get("ansicht"), dict) else {}
+    erg["ansicht"] = {"alle": bool(a.get("alle", False))}
     if isinstance(d.get("uebernommen"), dict):
         erg["uebernommen"] = d["uebernommen"]
     return erg
@@ -503,6 +520,278 @@ def takt_setzen(modus=None, geraet=None):
     return aendern(f)
 
 
+def takt_wort(modus, d=None, name=None):
+    """Der Wert der Takt-Quelle in Worten – überall derselbe (Schalter, Menüzeile, Einstellungen):
+    „TR-8S gibt den Takt“ · „Zynthian gibt den Takt“ · „aus“."""
+    if modus == "extern":
+        if name is None:
+            name = takt(d)["name"]
+        return f"{name} gibt den Takt"
+    return "Zynthian gibt den Takt" if modus == "app" else "aus"
+
+
+def takt_stellungen(app_name="App", d=None, akt=None):
+    """Der große Takt-Schalter (drei Stellungen) für jede Seite „MIDI-Weg“ →
+    [{"modus", "text", "unter", "an": bool, "farbe", "rgb", "schluessel": "takt:<modus>"}]. Antippen = takt_setzen(modus)."""
+    d = d or lesen()
+    t = takt(d)
+    tz = takt_zustand(d=d, akt=akt)
+    erg = []
+    for modus in TAKT_MODI:
+        an = t["modus"] == modus
+        if modus == "extern":
+            unter = "Zynthian folgt der Clock (DIN-In/USB)"
+            if an:
+                unter = (f"Takt kommt · {tz.get('bpm', 0):.0f} BPM" if tz.get("bpm") else "Takt kommt") if tz["gut"] \
+                    else "kein Takt! Kabel und TR-8S prüfen"
+            farbe = tz["farbe"] if an else "matt"
+        elif modus == "app":
+            unter = "Master · schickt Clock an DIN-Out"
+            farbe = "gold" if an else "matt"
+        else:
+            unter = "niemand schickt Takt"
+            farbe = "matt"
+        erg.append({"modus": modus, "text": takt_wort(modus, d, t["name"]), "unter": unter, "an": an, "farbe": farbe,
+                    "rgb": FARBEN.get(farbe, FARBEN["matt"]), "schluessel": "takt:" + modus})
+    return erg
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Kanal-Auswahlblatt, Entschlacken, Zuordnung Handpan/Keytar (seit 2.4)
+# ---------------------------------------------------------------------------------------------------------
+def _ref(ref):
+    """„quelle:handpan“, „quelle:handpan:kanal“, „ziel:streichfett“ oder nur „handpan“ → ("quelle"|"ziel", id)"""
+    teile = str(ref or "").split(":")
+    if teile[0] in ("quelle", "ziel") and len(teile) >= 2:
+        return teile[0], teile[1]
+    return ("quelle", teile[0]) if teile[0] else (None, None)
+
+
+def usb_angeschlossen(pfad=None):
+    """→ {anschluss: Name} der USB-Geräte, die gerade stecken (aus /proc/asound/cards – nur eine Datei lesen, kein
+    Unterprozess), oder None, wenn das nicht lesbar ist (dann gilt „weiß nicht“)."""
+    try:
+        with open(pfad or KARTEN, encoding="utf-8", errors="replace") as f:
+            zeilen_ = f.read().splitlines()
+    except OSError:
+        return None
+    from .midi_alsa import schluessel
+    erg = {}
+    for z in zeilen_:
+        if "]: " not in z:
+            continue
+        rest = z.split("]: ", 1)[1]
+        art, _, name = rest.partition(" - ")
+        if "usb" not in art.lower() or not name.strip():
+            continue
+        erg["usb:" + schluessel(name.strip())] = name.strip()
+    return erg
+
+
+def _passt(a, b):
+    return a == b or (a.startswith("usb:") and b.startswith("usb:") and (a.startswith(b) or b.startswith(a)))
+
+
+def _zuletzt(akt, anschluss):
+    a = akt["quellen"].get(anschluss) or {}
+    return max(float(a.get("zuletzt") or 0), float(a.get("noten") or 0), float(a.get("clock") or 0))
+
+
+def sichtbar(q, d=None, akt=None, jetzt=None, angeschlossen=None, alle=None):
+    """Steht dieses Gerät im Bild? → (ja, grund). Angepinnt = immer, verborgen = nie (außer „alle Geräte zeigen“).
+    Sonst: BeatStep nur, wenn er in den letzten BEATSTEP_S gesendet hat · DIN-Geräte (Handpan, Keytar) immer (ob ein
+    DIN-Kabel steckt, sieht man nicht) · das Takt-Gerät, solange es den Takt gibt · USB-Geräte, wenn sie stecken oder
+    eben gesendet haben · ein erkanntes USB-Gerät, dessen Eingang Handpan oder Keytar übernommen hat, nie doppelt."""
+    d = d or lesen()
+    akt = akt or _aktiv_alle()
+    jetzt = time.time() if jetzt is None else jetzt
+    alle = d["ansicht"]["alle"] if alle is None else alle
+    if alle:
+        return True, "alle Geräte"
+    anz = q.get("anzeige", "auto")
+    if anz == "verborgen":
+        return False, "verborgen"
+    if anz == "angepinnt":
+        return True, "angepinnt"
+    zl = _zuletzt(akt, q["anschluss"])
+    if q["id"] == "beatstep":
+        return (jetzt - zl < BEATSTEP_S), "BeatStep: nur wenn er eben gesendet hat"
+    if q["id"] not in ROLLEN_GERAETE and any(r["anschluss"] == q["anschluss"] for r in d["quellen"] if r["id"] in ROLLEN_GERAETE):
+        return False, "gehört zu " + next(r["name"] for r in d["quellen"] if r["id"] in ROLLEN_GERAETE and r["anschluss"] == q["anschluss"])
+    if q["anschluss"] == "din" or q["id"] in ROLLEN_GERAETE:
+        return True, "Grundgerät"
+    if d["takt"]["modus"] == "extern" and d["takt"]["geraet"] == q["id"]:
+        return True, "gibt den Takt"
+    if jetzt - zl < STILL_S:
+        return True, "hat eben gesendet"
+    if angeschlossen is None:
+        angeschlossen = usb_angeschlossen()
+    if angeschlossen is not None and any(_passt(q["anschluss"], a) for a in angeschlossen):
+        return True, "angeschlossen"
+    return False, "nicht angeschlossen oder lange still"
+
+
+def eingaenge(d=None, angeschlossen=None):
+    """Wählbare Eingänge für Handpan/Keytar → [(anschluss, text)]: DIN und jedes bekannte oder steckende USB-Gerät."""
+    d = d or lesen()
+    if angeschlossen is None:
+        angeschlossen = usb_angeschlossen() or {}
+    erg = [("din", "DIN")]
+    # feste Reihenfolge (damit antippen der Reihe nach durchgeht): DIN · bekannte USB-Geräte · steckende · Rest
+    for q in d["quellen"]:
+        a = q["anschluss"]
+        if q["id"] not in ROLLEN_GERAETE and a.startswith("usb:") and not any(_passt(a, e[0]) for e in erg):
+            erg.append((a, "USB: " + q["name"]))
+    for a, name in sorted(angeschlossen.items()):
+        if not any(_passt(a, e[0]) for e in erg):
+            erg.append((a, "USB: " + name))
+    for q in d["quellen"]:
+        a = q["anschluss"]
+        if q["id"] in ROLLEN_GERAETE and a.startswith("usb:") and not any(_passt(a, e[0]) for e in erg):
+            erg.append((a, "USB: " + a[4:]))
+    return erg
+
+
+def eingang_text(anschluss, d=None, angeschlossen=None):
+    for a, t in eingaenge(d, angeschlossen):
+        if _passt(anschluss, a):
+            return t
+    return "USB: " + anschluss[4:] if anschluss.startswith("usb:") else anschluss
+
+
+def kanal_auswahl(geraet_oder_ziel, d=None, angeschlossen=None):
+    """Alles für das Auswahlblatt (Gerät oder Ziel halten) →
+    {"ref", "art": "quelle"|"ziel", "id", "name", "titel", "wert", "optionen": [{"wert", "text"}],
+     "zusatz": [{"schluessel", "text", "wert", "an"}]}
+    Optionen: Gerät = „alle“, 1–16, „erkennen“ (-1) · Ziel = „wie gekommen“, 1–16. „wert“ = die aktuelle Option.
+    Zusatz (nur Geräte): Eingang (Handpan/Keytar: DIN oder ein USB-Gerät) · anpinnen · verbergen."""
+    d = d or lesen()
+    art, gid = _ref(geraet_oder_ziel)
+    if art == "ziel":
+        z = _ziel(d, gid)
+        if z is None:
+            raise KeyError(geraet_oder_ziel)
+        opt = [{"wert": 0, "text": "wie gekommen"}] + [{"wert": k, "text": str(k)} for k in range(1, 17)]
+        return {"ref": f"ziel:{gid}", "art": "ziel", "id": gid, "name": z["name"], "titel": f"{z['name']} · Kanal raus",
+                "wert": z["kanal"], "optionen": opt, "zusatz": []}
+    q = _quelle(d, gid)
+    if q is None:
+        raise KeyError(geraet_oder_ziel)
+    opt = [{"wert": 0, "text": "alle"}] + [{"wert": k, "text": str(k)} for k in range(1, 17)] + [{"wert": -1, "text": "erkennen"}]
+    wert = -1 if q.get("erkennen") and not q["kanal"] else q["kanal"]
+    zusatz = []
+    if gid in ROLLEN_GERAETE:
+        zusatz.append({"schluessel": "eingang", "text": "Eingang", "wert": eingang_text(q["anschluss"], d, angeschlossen),
+                       "an": True})
+    zusatz.append({"schluessel": "anpinnen", "text": "anpinnen", "wert": "angepinnt" if q["anzeige"] == "angepinnt" else "",
+                   "an": q["anzeige"] == "angepinnt"})
+    zusatz.append({"schluessel": "verbergen", "text": "verbergen", "wert": "verborgen" if q["anzeige"] == "verborgen" else "",
+                   "an": q["anzeige"] == "verborgen"})
+    return {"ref": f"quelle:{gid}", "art": "quelle", "id": gid, "name": q["name"], "titel": f"{q['name']} · Kanal",
+            "wert": wert, "optionen": opt, "zusatz": zusatz}
+
+
+def kanal_setzen(geraet_oder_ziel, wert):
+    """Kanal aus dem Auswahlblatt setzen (Gerät: 0 = alle, 1–16, -1 = erkennen · Ziel: 0 = wie gekommen, 1–16)
+    → Text des neuen Werts. Speichert sofort; eine bewusste Wahl wirft die Selbsterkennung nie mehr um."""
+    art, gid = _ref(geraet_oder_ziel)
+    try:
+        wert = int(wert)
+    except (TypeError, ValueError):
+        raise ValueError("Kanal")
+    if not -1 <= wert <= 16 or (art == "ziel" and wert < 0):
+        raise ValueError("Kanal")
+
+    def f(d):
+        if art == "ziel":
+            z = _ziel(d, gid)
+            if z is None:
+                raise KeyError(geraet_oder_ziel)
+            z["kanal"] = wert
+            return d
+        q = _quelle(d, gid)
+        if q is None:
+            raise KeyError(geraet_oder_ziel)
+        q["kanal"], q["erkennen"], q["erkannt"] = max(0, wert), wert == -1, False
+        return d
+    _akt["erkennen"].pop(gid, None)
+    if art == "quelle" and wert == -1:
+        _akt["erkennen"][gid] = time.time()
+    d = aendern(f)
+    if art == "ziel":
+        z = _ziel(d, gid)
+        return "wie gekommen" if not z["kanal"] else f"Kanal {z['kanal']}"
+    return kanal_text_quelle(_quelle(d, gid))
+
+
+def anzeige_setzen(geraet, anzeige):
+    """Gerät anpinnen / verbergen / automatisch („auto“, „angepinnt“, „verborgen“) → neue Anzeige."""
+    _, gid = _ref(geraet)
+    if anzeige not in ANZEIGEN:
+        raise ValueError(anzeige)
+
+    def f(d):
+        q = _quelle(d, gid)
+        if q is None:
+            raise KeyError(geraet)
+        q["anzeige"] = anzeige
+        return d
+    return _quelle(aendern(f), gid)["anzeige"]
+
+
+def eingang_setzen(geraet, anschluss=None, richtung=1, angeschlossen=None):
+    """Welcher Eingang gehört zur Handpan / Keytar? anschluss = „din“ | „usb:<schlüssel>“; ohne anschluss = der nächste
+    in eingaenge() (antippen). → Text („DIN“, „USB: …“). Der Kanal bleibt; sitzen danach zwei Geräte auf demselben
+    Eingang und Kanal, gewinnt wie immer die Handpan (siehe geraet_fuer)."""
+    _, gid = _ref(geraet)
+    if gid not in ROLLEN_GERAETE:
+        raise KeyError(geraet)
+    d0 = lesen()
+    liste = eingaenge(d0, angeschlossen)
+    q0 = _quelle(d0, gid)
+    if anschluss is None:
+        i = next((k for k, e in enumerate(liste) if _passt(q0["anschluss"], e[0])), 0)
+        anschluss = liste[_rund(i, richtung, len(liste))][0]
+    elif not (anschluss == "din" or str(anschluss).startswith("usb:")):
+        raise ValueError(anschluss)
+    text = next((t for a, t in liste if _passt(anschluss, a)), "USB: " + anschluss[4:] if anschluss.startswith("usb:") else "DIN")
+
+    def f(d):
+        q = _quelle(d, gid)
+        q["anschluss"] = anschluss
+        basis = (q.get("sub") or "").split(" · ")[0] or q["name"]
+        q["sub"] = f"{basis} · {text}"
+        return d
+    aendern(f)
+    return text
+
+
+def zusatz_setzen(geraet, schluessel, richtung=1):
+    """Eine Zusatzzeile des Auswahlblatts antippen: „eingang“ (nächster Eingang), „anpinnen“, „verbergen“ (an/aus)
+    → kurzer Text fürs Bild."""
+    _, gid = _ref(geraet)
+    if schluessel == "eingang":
+        return "Eingang: " + eingang_setzen(gid, richtung=richtung)
+    q = _quelle(lesen(), gid)
+    if q is None:
+        raise KeyError(geraet)
+    if schluessel == "anpinnen":
+        neu = anzeige_setzen(gid, "auto" if q["anzeige"] == "angepinnt" else "angepinnt")
+        return f"{q['name']}: " + ("angepinnt – bleibt immer im Bild" if neu == "angepinnt" else "nicht mehr angepinnt")
+    if schluessel == "verbergen":
+        neu = anzeige_setzen(gid, "auto" if q["anzeige"] == "verborgen" else "verborgen")
+        return f"{q['name']}: " + ("verborgen – „alle Geräte zeigen“ holt es zurück" if neu == "verborgen" else "wieder sichtbar")
+    raise KeyError(schluessel)
+
+
+def alle_zeigen(an=None):
+    """„alle Geräte zeigen / nur aktive“ – an=None schaltet um. → True = alle."""
+    def f(d):
+        d["ansicht"]["alle"] = (not d["ansicht"]["alle"]) if an is None else bool(an)
+        return d
+    return aendern(f)["ansicht"]["alle"]
+
+
 # ---------------------------------------------------------------------------------------------------------
 # Aktivität (Lämpchen) und Selbsterkennung – aus dem MIDI-Faden nur Speicher, nie Datei
 # ---------------------------------------------------------------------------------------------------------
@@ -742,9 +1031,8 @@ def zeilen(mit_verteiler=False, d=None):
     d = d or lesen()
     t = takt(d)
     z = [{"schluessel": "", "text": "MIDI-Weg · gilt in jedem Programm", "wert": "", "art": "titel", "hinweis": ""},
-         {"schluessel": "takt", "text": "Takt kommt von", "art": "dreh",
-          "wert": {"extern": f"{t['name']} (extern)", "app": "dieser App (App führt)", "aus": "aus"}[t["modus"]],
-          "hinweis": "nur hier umstellbar · extern → App führt → aus"}]
+         {"schluessel": "takt", "text": "Takt", "art": "dreh", "wert": takt_wort(t["modus"], d, t["name"]),
+          "hinweis": "nur hier umstellbar · TR-8S gibt den Takt → Zynthian gibt den Takt (Master) → aus"}]
     if t["modus"] == "extern":
         z.append({"schluessel": "takt_geraet", "text": "Takt-Gerät", "wert": t["name"], "art": "dreh",
                   "hinweis": "welches Gerät die Clock schickt"})
@@ -766,6 +1054,12 @@ def zeilen(mit_verteiler=False, d=None):
     for q in d["quellen"]:
         z.append({"schluessel": f"quelle:{q['id']}:kanal", "text": f"{q['name']}: Kanal", "wert": kanal_text_quelle(q),
                   "art": "dreh", "hinweis": "alle · erkennen (erster Ton) · 1–16"})
+        if q["id"] in ROLLEN_GERAETE:
+            z.append({"schluessel": f"quelle:{q['id']}:eingang", "text": f"{q['name']}: Eingang",
+                      "wert": eingang_text(q["anschluss"], d), "art": "dreh", "hinweis": "DIN oder ein USB-Gerät"})
+    z.append({"schluessel": "alle_zeigen", "text": "Geräte im Bild", "art": "ok",
+              "wert": "alle Geräte" if d["ansicht"]["alle"] else "nur aktive",
+              "hinweis": "nur aktive: BeatStep erst, wenn er sendet · nicht angeschlossene ausgeblendet"})
     for i, w in enumerate(d["wege"]):
         if w["art"] != "spielt_mit":
             continue
@@ -786,8 +1080,13 @@ def _rund(wert, schritt, n):
 def weiter(schluessel, richtung=1):
     """Eine Menüzeile umstellen (antippen = +1, Drehregler ±1) und sofort speichern → neuer Wert als Text."""
     teile = schluessel.split(":")
+    if teile[0] == "quelle" and len(teile) == 3 and teile[2] == "eingang":
+        eingang_setzen(teile[1], richtung=richtung)
+        teile = []
 
     def f(d):
+        if not teile:
+            return d
         if schluessel == "takt":
             d["takt"]["modus"] = TAKT_MODI[_rund(TAKT_MODI.index(d["takt"]["modus"]), richtung, 3)]
         elif schluessel == "takt_geraet":
@@ -796,6 +1095,10 @@ def weiter(schluessel, richtung=1):
             d["takt"]["geraet"] = ids[_rund(i, richtung, len(ids))]
         elif schluessel == "midi_verteiler":
             d["midi_verteiler"] = not d["midi_verteiler"]
+        elif schluessel == "alle_zeigen":
+            d["ansicht"]["alle"] = not d["ansicht"]["alle"]
+        elif teile[0] == "takt" and len(teile) == 2 and teile[1] in TAKT_MODI:
+            d["takt"]["modus"] = teile[1]
         elif teile[0] == "weg" and len(teile) == 3:
             w = d["wege"][int(teile[1])]
             if teile[2] == "an":
@@ -818,6 +1121,8 @@ def weiter(schluessel, richtung=1):
             raise KeyError(schluessel)
         return d
     d = aendern(f)
+    if schluessel.startswith("takt:"):
+        return takt_wort(d["takt"]["modus"], d)
     for z in zeilen(True, d):
         if z["schluessel"] == schluessel:
             return z["wert"]
@@ -827,19 +1132,27 @@ def weiter(schluessel, richtung=1):
 # ---------------------------------------------------------------------------------------------------------
 # Daten für die gezeichnete Seite „MIDI-Weg“ (pygame, Tk, HTML zeichnen daraus dasselbe Bild)
 # ---------------------------------------------------------------------------------------------------------
-def bild_daten(app_name="App", d=None, akt=None, jetzt=None):
+def bild_daten(app_name="App", d=None, akt=None, jetzt=None, angeschlossen=None):
     """→ {"titel", "untertitel", "vorne", "links": [Gerät], "mitte": {...}, "rechts": [Ziel], "linien": [...],
-    "legende": [...], "takt": takt_zustand, "hinweis"}
-    Gerät/Ziel: {"id", "name", "sub", "kanal_text", "lampe": farbname, "rgb", "aktiv": text, "schluessel" (Menüzeile)}
+    "legende": [...], "takt": takt_zustand, "takt_schalter": takt_stellungen, "alle_zeigen", "verborgen": [...], "hinweis"}
+    Gerät/Ziel: {"id", "name", "sub", "kanal_text", "lampe": farbname, "rgb", "aktiv": text, "schluessel" (Menüzeile),
+                 "ref" (für kanal_auswahl), Gerät auch "anzeige", "eingang"}
+    links enthält nur sichtbare Geräte (siehe sichtbar()); die ausgeblendeten stehen in "verborgen".
     Linie: {"von", "nach", "art", "an", "farbe", "rgb", "text"} – nach = "app" für die Mitte."""
     d = d or lesen()
     jetzt = time.time() if jetzt is None else jetzt
     akt = akt or _aktiv_alle()
-    links = []
+    angeschl = usb_angeschlossen() if angeschlossen is None else angeschlossen
+    links, verborgen = [], []
     for q in d["quellen"]:
+        ja, grund = sichtbar(q, d, akt, jetzt, angeschl)
+        if not ja:
+            verborgen.append({"id": q["id"], "name": q["name"], "grund": grund, "ref": f"quelle:{q['id']}"})
+            continue
         f, txt = lampe(q, akt, jetzt, d=d)
         links.append({"id": q["id"], "name": q["name"], "sub": q["sub"], "kanal_text": kanal_text_quelle(q), "lampe": f,
-                      "rgb": FARBEN[f], "aktiv": txt, "schluessel": f"quelle:{q['id']}:kanal"})
+                      "rgb": FARBEN[f], "aktiv": txt, "schluessel": f"quelle:{q['id']}:kanal", "ref": f"quelle:{q['id']}",
+                      "anzeige": q["anzeige"], "eingang": eingang_text(q["anschluss"], d, angeschl or {})})
     rechts = []
     for zi in d["ziele"]:
         if zi["anschluss"] == "app":
@@ -847,7 +1160,7 @@ def bild_daten(app_name="App", d=None, akt=None, jetzt=None):
         f, txt = lampe(zi, akt, jetzt, ist_ziel=True, d=d)
         rechts.append({"id": zi["id"], "name": zi["name"], "sub": zi["sub"],
                        "kanal_text": "wie gekommen" if not zi["kanal"] else f"Kanal {zi['kanal']}", "lampe": f,
-                       "rgb": FARBEN[f], "aktiv": txt, "schluessel": f"ziel:{zi['id']}:kanal"})
+                       "rgb": FARBEN[f], "aktiv": txt, "schluessel": f"ziel:{zi['id']}:kanal", "ref": f"ziel:{zi['id']}"})
     linien = []
     mithoeren = []
     for i, w in enumerate(d["wege"]):
@@ -876,9 +1189,11 @@ def bild_daten(app_name="App", d=None, akt=None, jetzt=None):
     return {"titel": "MIDI-Weg", "untertitel": "gilt in jedem Programm · eine Einstellung für alle", "vorne": app_name,
             "links": links, "rechts": rechts,
             "mitte": {"name": app_name, "zeilen": ["hört mit:", " · ".join(mithoeren) or "niemand",
-                                                   "Takt: " + {"extern": tk["name"], "app": "App führt", "aus": "aus"}[tk["modus"]]]},
+                                                   "Takt: " + takt_wort(tk["modus"], d, tk["name"])]},
             "linien": linien, "legende": [{"art": a, "text": t, "rgb": FARBEN[LINIEN_FARBE[a]]} for a, t in LEGENDE],
-            "takt": tz, "hinweis": "Regler 1 Kanal rein · 2 Kanal raus · SEL an/aus"}
+            "takt": tz, "takt_schalter": takt_stellungen(app_name, d, akt),
+            "alle_zeigen": d["ansicht"]["alle"], "verborgen": verborgen,
+            "hinweis": "antippen = weiter · halten = Kanal-Raster · Regler 1 Kanal rein · 2 Kanal raus"}
 
 
 # ---------------------------------------------------------------------------------------------------------

@@ -645,8 +645,40 @@ soll("data-entfernen" in urllib.request.urlopen(BASIS + "/").read().decode(), "E
 
 # MIDI-Weg und Bühnen-Check (zyngemeinsam API 2)
 mwd = get("/api/midiweg")
-soll(mwd["da"] and [x["name"] for x in mwd["bild"]["links"]][:4] == ["Handpan", "Keytar", "BeatStep Pro", "TR-8S"]
+soll(mwd["da"] and [x["name"] for x in mwd["bild"]["links"]][:3] == ["Handpan", "Keytar", "TR-8S"]
      and any(li["art"] == "thru" for li in mwd["bild"]["linien"]), "MIDI-Weg: Bild mit Geräten und Thru-Linie")
+soll(any(v["id"] == "beatstep" for v in mwd["bild"]["verborgen"]), "MIDI-Weg: BeatStep ohne Aktivität ausgeblendet")
+soll(len(mwd["bild"]["takt_schalter"]) == 3 and mwd["bild"]["takt_schalter"][0]["text"] == "TR-8S gibt den Takt",
+     "MIDI-Weg: Takt-Schalter mit drei Stellungen")
+_a = mwd.get("auswahl", {}).get("quelle:keytar") or {}
+soll(len(_a.get("optionen", [])) == 18 and [z["schluessel"] for z in _a.get("zusatz", [])] == ["eingang", "anpinnen", "verbergen"]
+     and mwd["auswahl"]["ziel:streichfett"]["optionen"][0]["text"] == "wie gekommen", "MIDI-Weg: Auswahlblatt-Daten mitgeliefert")
+soll(post("/api/midiweg", {"was": "kanal", "ref": "quelle:keytar", "wert": 9}).get("ok")
+     and get("/api/midiweg")["auswahl"]["quelle:keytar"]["wert"] == 9, "MIDI-Weg: Kanal aus dem Raster setzen")
+post("/api/midiweg", {"was": "kanal", "ref": "quelle:keytar", "wert": 0})
+soll("fehler" in post("/api/midiweg", {"was": "kanal", "ref": "quelle:../x", "wert": 1})
+     and "fehler" in post("/api/midiweg", {"was": "kanal", "ref": "quelle:keytar", "wert": 99}), "MIDI-Weg: Unsinn abgelehnt")
+post("/api/midiweg", {"was": "zusatz", "ref": "quelle:beatstep", "schluessel": "anpinnen"})
+soll("BeatStep Pro" in [x["name"] for x in get("/api/midiweg")["bild"]["links"]], "MIDI-Weg: anpinnen holt den BeatStep ins Bild")
+post("/api/midiweg", {"was": "zusatz", "ref": "quelle:beatstep", "schluessel": "anpinnen"})
+post("/api/midiweg", {"was": "zusatz", "ref": "quelle:keytar", "schluessel": "verbergen"})
+soll("Keytar" not in [x["name"] for x in get("/api/midiweg")["bild"]["links"]], "MIDI-Weg: verbergen")
+post("/api/midiweg", {"was": "alle"})
+soll(len(get("/api/midiweg")["bild"]["links"]) >= 4, "MIDI-Weg: alle Geräte zeigen")
+post("/api/midiweg", {"was": "alle"})
+post("/api/midiweg", {"was": "zusatz", "ref": "quelle:keytar", "schluessel": "verbergen"})
+post("/api/midiweg", {"was": "zusatz", "ref": "quelle:handpan", "schluessel": "eingang"})
+soll(get("/api/midiweg")["auswahl"]["quelle:handpan"]["zusatz"][0]["wert"].startswith("USB"), "MIDI-Weg: Eingang der Handpan wählen")
+for _ in range(8):
+    if get("/api/midiweg")["auswahl"]["quelle:handpan"]["zusatz"][0]["wert"] == "DIN":
+        break
+    post("/api/midiweg", {"was": "zusatz", "ref": "quelle:handpan", "schluessel": "eingang"})
+for _m in ("app", "aus", "extern"):
+    post("/api/midiweg", {"was": "takt", "modus": _m})
+    soll(get("/api/midiweg")["takt"]["modus"] == _m, f"MIDI-Weg: Takt-Schalter {_m}")
+soll("fehler" in post("/api/midiweg", {"was": "takt", "modus": "laut"}), "MIDI-Weg: falsche Takt-Stellung abgelehnt")
+soll('id="d-mw"' in seite and "data-mwtakt" in seite and "mwBlatt" in seite and "mw-alle" in seite,
+     "MIDI-Weg: Kanal-Raster, Takt-Schalter und „alle Geräte zeigen“ in der Seite")
 _tk = mwd["takt"]["modus"]
 r = post("/api/midiweg", {"was": "weiter", "schluessel": "takt"})
 soll(r.get("ok") and get("/api/midiweg")["takt"]["modus"] != _tk, "MIDI-Weg: Takt-Quelle umstellen")

@@ -86,6 +86,36 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.07 – MIDI-Weg aufgeräumt: Kanal-Raster, großer Takt-Schalter, nur aktive Geräte, Handpan/Keytar zuordnen
+
+Gilt im Mischpult und in der Zentrale; die Logik steckt in der gemeinsamen Bibliothek (`zyngemeinsam.midiweg`, API 2.4),
+damit Tekk-Maschine, Bard Hero und Barden Beats dieselbe Seite bekommen.
+
+- **Takt-Schalter oben, groß, drei Stellungen:** „**TR-8S gibt den Takt**“ (der Zynthian folgt ihrer Clock) ·
+  „**Zynthian gibt den Takt**“ (Master, schickt Clock an DIN-Out) · „**aus**“. Die gewählte Stellung leuchtet (grün mit
+  BPM, wenn der Takt kommt, rot „kein Takt!“, wenn nicht). Ein Tipp wählt die Stellung direkt – kein Durchschalten mehr.
+  Das Takt-Feld der Leiste oben öffnet den MIDI-Weg gleich mit dem Fokus auf diesem Schalter; in den Einstellungen
+  (Spielen) steht dieselbe Zeile „**Takt: …**“ mit demselben Wert. Per Taste lässt sich der Takt weiterhin nie umstellen.
+- **Kanal ohne Durchtippen:** Gerät oder Ziel **0,6 s gedrückt halten** (oder mit dem Fokus darauf **SEL halten**) öffnet
+  ein Auswahlblatt mit großem Raster: „alle“, 1–16, „erkennen“ – beim Ziel „wie gekommen“, 1–16. Ein Tipp wählt und
+  schließt; Regler 1 oder die Pfeile bewegen, SEL (oder Regler 1 drücken) wählt, BACK schließt nur das Blatt.
+  Kurz tippen bleibt wie bisher (Kanal eins weiter).
+- **Nur aktive Geräte im Bild:** Handpan und Keytar (DIN) stehen immer da; die TR-8S, solange sie den Takt gibt oder
+  steckt; andere USB-Geräte nur, wenn sie stecken oder eben gesendet haben. Der **BeatStep erscheint nur, wenn er in den
+  letzten 5 Minuten gesendet hat** (oder angepinnt ist). Oben rechts „**alle Geräte zeigen (n)**“ / „**nur aktive zeigen**“.
+  Im Auswahlblatt jedes Geräts: **◆ anpinnen** (bleibt immer da) und **verbergen** (bleibt weg, bis „alle Geräte zeigen“).
+- **Handpan und Keytar zuordnen:** Im Auswahlblatt von Handpan bzw. Keytar gibt es die Zeile „**Eingang: DIN / USB: …**“
+  (antippen = nächster Eingang: DIN, dann jedes bekannte oder steckende USB-Gerät mit Namen); dazu den Kanal im Raster.
+  So legst du bewusst fest, welcher Eingang und Kanal die Handpan ist und welcher die Keytar. Das Mischpult übernimmt eine
+  feste Zuordnung (Kanal 1–16, Gerät gefunden) auch für Klangteppich und Ton-Anzeige. Unverändert seit 11.06: Töne ohne
+  eigenen Kanal gehören der Handpan, die Selbsterkennung wirft keine Zuordnung um. Hinweis: Das Thru zum Streichfett macht
+  das Mischpult wie bisher vom DIN-Eingang aus; hängt die Handpan an USB, geht Thru nur über den gemeinsamen MIDI-Verteiler.
+- Die Diagnose-Zeilen aus 11.05 (Eingang · Thru · Ausgang) stehen weiter unter der Mitte.
+- Die Seite zeichnet flüssig (nur Geändertes), auch das Blatt.
+- **Zentrale → MIDI-Weg:** derselbe Takt-Schalter als drei große Knöpfe, „alle Geräte zeigen“, ausgeblendete Geräte mit
+  Grund; Gerät/Ziel **halten oder Rechtsklick** = dasselbe Kanal-Raster mit Eingang, anpinnen, verbergen (Pfeiltasten,
+  Enter, Esc).
+
 ## Neu in Version 11.06 – Handpan und Keytar werden nicht mehr verwechselt
 
 - Hängen Handpan und Keytar beide am DIN-Eingang, gehört jeder Ton, der keinem Gerät mit eigenem Kanal zugeordnet ist,
@@ -441,8 +471,8 @@ gemeinsame Verteiler bleibt aus). Neu ist nur, dass du ihn siehst und an EINER S
   (Streichfett am DIN-Ausgang, Zynthian). Linien: Glut = geht weiter (Thru), Violett = spielt mit, Gelb = Takt.
   - Gerät antippen = Kanal weiter: alle → **erkennen** (der erste Ton legt den Kanal fest) → 1 … 16.
   - Ziel antippen = Kanal raus weiter (z. B. Streichfett Kanal 5). Linie antippen = an/aus.
-  - **Takt-Feld unten = Takt-Quelle** (TR-8S führt → Zynthian führt → aus). Nur hier (und in der Zentrale) umstellbar,
-    nie per Taste; die Einstellung „Wer gibt den Takt vor?“ führt jetzt hierher.
+  - **Takt-Schalter oben = Takt-Quelle** (TR-8S gibt den Takt · Zynthian gibt den Takt · aus, seit 11.07). Nur hier (und
+    in der Zentrale) umstellbar, nie per Taste; die Einstellung „Takt: …“ führt hierher.
   - Regler 1 = Thru-Kanal rein, Regler 2 = Streichfett-Kanal raus, SEL tippt an, BACK zurück, PAD = Bühnen-Check.
   - Gilt für alle Programme (eine Datei `midi-weg.json`); stellt ein anderes Programm oder die Zentrale um, übernimmt
     das Mischpult es von selbst.

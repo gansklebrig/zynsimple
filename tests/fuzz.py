@@ -1072,6 +1072,192 @@ try:
 except Exception:
     FEHLER.setdefault("Klangteppich: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
 
+def _mw_tests():
+    """MIDI-Weg seit 11.07: Takt-Schalter, Auswahlblatt (Touch halten, SEL halten, Regler, Pfeile, BACK), Ausblenden,
+    Anpinnen, BeatStep bei Aktivität, Zuordnung Eingang/Kanal, Einstellungszeile „Takt: …“."""
+    from zyngemeinsam import midiweg as _mwm
+    from zynsimple import hintergrund as _hg
+
+    def _abh(sek=1.0):
+        _e = time.monotonic() + sek
+        while time.monotonic() < _e:
+            _hg.abholen()
+            time.sleep(0.02)
+
+    def _mitte(h):
+        return Ev((h[0] + h[2]) / 2, (h[1] + h[3]) / 2)
+
+    def _hit(art, extra):
+        return next(h for h in reversed(o.trk_hits) if h[4] == art and h[5] == extra)
+
+    def _tippen(h):
+        o.on_press(_mitte(h))
+        o.on_release(_mitte(h))
+        _abh()
+
+    def _ids():
+        return [x["id"] for x in o.mw["bild"]["links"]]
+
+    def _foto(name, hoehe=None):
+        """Bildschirmfoto: Formen wie im echten Tk (coords/itemconfig wirken), ohne Fokusrahmen (die Attrappe kann ihn
+        nicht per Tag löschen) · hoehe=480: so groß wie das Display."""
+        alt_f, alt_h = o.fokus_aktiv, o.canvas.H
+        o.fokus_aktiv = False
+        if hoehe:
+            o.canvas.H = hoehe
+        glatt_.vergessen(o, "midiweg")
+        o.mw["sig"] = None
+        o.canvas.delete("all")
+        o.draw_midiweg()
+        _BILDER_MW[name] = o.canvas.svg()
+        o.fokus_aktiv, o.canvas.H = alt_f, alt_h
+        glatt_.vergessen(o, "midiweg")
+        o.mw["sig"] = None
+        o.canvas.delete("all")
+        o.draw_midiweg()
+    from zynsimple import glatt as glatt_
+    o.canvas.formen_bewegen = True
+    # 1) Takt-Schalter: drei Stellungen, jede direkt; Mischpult-Einstellung und Einstellungszeile ziehen mit
+    from zynsimple import settings as _st_mw
+    _save_alt = _st_mw.save
+    _st_mw.save = lambda s_, ch: s_.update(ch)            # hier wirklich übernehmen (sonst Attrappe ohne Wirkung)
+    for _mod, _zs in (("app", "senden"), ("aus", "aus"), ("extern", "folgen")):
+        _tippen(_hit("mw_takt", _mod))
+        if _mwm.takt()["modus"] != _mod or o.settings.get("takt") != _zs:
+            raise AssertionError(f"Takt-Schalter {_mod}: MIDI-Weg {_mwm.takt()['modus']}, Mischpult {o.settings.get('takt')}")
+        _zeile = o._set_action("s_takt", time.monotonic())[0]
+        if _zeile != "Takt: " + _mwm.takt_wort(_mod):
+            raise AssertionError(f"Einstellungszeile „Takt: …“ zeigt nicht denselben Wert: {_zeile}")
+        if _mod == "app":
+            _foto("mischpult-midiweg-takt-zynthian")
+    _st_mw.save = _save_alt
+    if "Takt: TR-8S gibt den Takt" != o._set_action("s_takt", time.monotonic())[0]:
+        raise AssertionError("Einstellungszeile „Takt: TR-8S gibt den Takt“ fehlt")
+    # 2) Auswahlblatt per Touch halten: Raster, ein Tipp wählt und schließt
+    _h = _hit("mw_zeile", "quelle:keytar:kanal")
+    o.on_press(_mitte(_h))
+    zeit(0.7)
+    o.on_release(_mitte(_h))
+    _abh()
+    _bl = o.mw.get("blatt") or {}
+    if not _bl.get("daten") or _bl["daten"]["id"] != "keytar" or len(_bl["daten"]["optionen"]) != 18:
+        raise AssertionError(f"Halten öffnet das Auswahlblatt nicht: {_bl}")
+    _svg = o.canvas.svg()
+    for _w in ("Keytar · Kanal", "alle", "16", "erkennen", "Eingang: DIN", "anpinnen", "verbergen", "BACK schließt"):
+        if _w not in _svg:
+            raise AssertionError(f"Auswahlblatt: „{_w}“ fehlt")
+    _foto("mischpult-midiweg-blatt")
+    _foto("mischpult-midiweg-blatt-480", 480)
+    _tippen(_hit("mw_blatt_opt", 7))
+    if o.mw.get("blatt") or _mwm.eingang_kanal("keytar") != 7:
+        raise AssertionError(f"Tipp im Raster wählt nicht oder schließt nicht ({_mwm.eingang_kanal('keytar')})")
+    # kurzes Tippen bleibt wie heute: Kanal weiter
+    _tippen(_hit("mw_zeile", "quelle:keytar:kanal"))
+    if _mwm.eingang_kanal("keytar") != 8 or o.mw.get("blatt"):
+        raise AssertionError(f"Kurzes Tippen: Kanal weiter (7 → 8) – ist {_mwm.eingang_kanal('keytar')}")
+    # 3) SEL halten auf dem Ziel → Blatt („wie gekommen“), Regler 1 bewegt, SEL wählt
+    _h = _hit("mw_zeile", "ziel:streichfett:kanal")
+    _z = o._fokus_ziele()
+    o.fokus_aktiv, o.fokus_i = True, next(i for i, r in enumerate(_z) if tuple(r) == tuple(_h[:4]))
+    o.switch_select("B")
+    _abh()
+    _bl = o.mw.get("blatt") or {}
+    if not _bl.get("daten") or _bl["daten"]["optionen"][0]["text"] != "wie gekommen":
+        raise AssertionError(f"SEL halten auf dem Ziel öffnet kein Blatt mit „wie gekommen“: {_bl}")
+    _i0 = _bl["i"]
+    for _ in range(3):
+        o.zynpot_cb(0, 1)
+    if o.mw["blatt"]["i"] != _i0 + 3:
+        raise AssertionError("Regler 1 bewegt die Auswahl im Blatt nicht")
+    _soll = _bl["daten"]["optionen"][_i0 + 3]["wert"]
+    o.switch_select("S")
+    _abh()
+    if o.mw.get("blatt") or _mwm.lesen()["ziele"][0]["kanal"] != _soll:
+        raise AssertionError(f"SEL im Blatt wählt nicht ({_mwm.lesen()['ziele'][0]['kanal']} statt {_soll})")
+    _mwm.kanal_setzen("ziel:streichfett", 5)
+    # Pfeile im Blatt, BACK schließt nur das Blatt
+    o.midiweg_blatt_auf("quelle:handpan:kanal")
+    _abh()
+    _rechts = next(i for i in range(4, 40) if o._pad_role(i) == "RIGHT")
+    _unten = next(i for i in range(4, 40) if o._pad_role(i) == "DOWN")
+    _i0 = o.mw["blatt"]["i"]
+    o.switch(_rechts, "P"); o.switch(_rechts, "S")
+    o.switch(_unten, "P"); o.switch(_unten, "S")
+    if o.mw["blatt"]["i"] != _i0 + 7:
+        raise AssertionError(f"Pfeile im Blatt: ▶ und ▼ ergeben {o.mw['blatt']['i']} statt {_i0 + 7}")
+    o.back_action()
+    if o.mode != "midiweg" or o.mw.get("blatt"):
+        raise AssertionError("BACK schließt das Blatt nicht (oder verlässt gleich die Seite)")
+    # 4) Zuordnung: Eingang der Handpan wählen (DIN → USB-Gerät → … → DIN), dann Kanal
+    o.midiweg_blatt_auf("quelle:handpan")
+    _abh()
+    _tippen(_hit("mw_blatt_zusatz", "eingang"))
+    _a = _mwm._quelle(_mwm.lesen(), "handpan")["anschluss"]
+    if not _a.startswith("usb:") or not o.mw.get("blatt") or "USB" not in o.mw["blatt"]["daten"]["zusatz"][0]["wert"]:
+        raise AssertionError(f"Eingang der Handpan wechselt nicht auf ein USB-Gerät ({_a}, {o.mw.get('blatt')})")
+    for _ in range(6):
+        if _mwm._quelle(_mwm.lesen(), "handpan")["anschluss"] == "din":
+            break
+        _tippen(_hit("mw_blatt_zusatz", "eingang"))
+    if _mwm._quelle(_mwm.lesen(), "handpan")["anschluss"] != "din":
+        raise AssertionError("Eingang der Handpan kommt nicht zurück auf DIN")
+    _tippen(_hit("mw_blatt_opt", 2))
+    if _mwm.eingang_kanal("handpan") != 2 or _mwm.geraet_fuer("din", 2)["id"] != "handpan":
+        raise AssertionError("Zuordnung Handpan DIN Kanal 2 greift nicht")
+    _mwm.kanal_setzen("quelle:handpan", 0)
+    # 5) Entschlacken: BeatStep erst bei Aktivität, verbergen, alle zeigen, anpinnen
+    o._mw_laden()
+    _abh()
+    if "beatstep" in _ids():
+        raise AssertionError(f"BeatStep steht ohne Aktivität im Bild: {_ids()}")
+    _mwm.aktivitaet("usb:arturia-beatstep-pro", bytes([0x90, 60, 100]))
+    _mwm.aktivitaet_schreiben(app="Mischpult", erzwingen=True)
+    o._mw_laden()
+    _abh()
+    if "beatstep" not in _ids():
+        raise AssertionError(f"BeatStep erscheint nicht, obwohl er eben gesendet hat: {_ids()}")
+    o.midiweg_blatt_auf("quelle:keytar")
+    _abh()
+    _tippen(_hit("mw_blatt_zusatz", "verbergen"))
+    o.back_action()
+    _abh()
+    if "keytar" in _ids() or not any(h[4] == "mw_alle" for h in o.trk_hits):
+        raise AssertionError(f"Verborgene Keytar steht noch im Bild: {_ids()}")
+    _foto("mischpult-midiweg-entschlackt")
+    _tippen(_hit("mw_alle", None))
+    if "keytar" not in _ids() or "tr8s" not in _ids():
+        raise AssertionError(f"„alle Geräte zeigen“ zeigt nicht alle: {_ids()}")
+    _foto("mischpult-midiweg-alle-480", 480)
+    _tippen(_hit("mw_alle", None))
+    _mwm.anzeige_setzen("keytar", "auto")
+    _mwm.anzeige_setzen("tr8s", "angepinnt")
+    _mwm.takt_setzen("app")
+    o._mw_laden()
+    _abh()
+    if "tr8s" not in _ids():
+        raise AssertionError("Angepinnte TR-8S verschwindet")
+    _mwm.anzeige_setzen("tr8s", "auto")
+    _mwm.takt_setzen("extern")
+    _mwm.kanal_setzen("quelle:keytar", 0)
+    o._mw_laden()
+    _abh()
+    _foto("mischpult-midiweg")
+    _foto("mischpult-midiweg-480", 480)
+    # Tastenlicht: im Blatt Pfeile/SEL an
+    o.midiweg_blatt_auf("quelle:keytar")
+    _abh()
+    _k = o.karte_seite()
+    if _k.get("SEL", ("", None))[0] != "wählen" or "UP" not in _k:
+        raise AssertionError(f"karte() im Auswahlblatt: SEL/Pfeile fehlen ({_k.get('SEL')})")
+    o.back_action()
+    o.canvas.formen_bewegen = False
+    print("MIDI-Weg: Takt-Schalter (3 Stellungen, Einstellungszeile), Auswahlblatt (Touch halten, SEL halten, Regler, "
+          "Pfeile, BACK), Zuordnung Eingang/Kanal, Ausblenden/Anpinnen/alle zeigen, BeatStep bei Aktivität ✓")
+
+
+_BILDER_MW = {}
+
+
 # ---- „Was spielt gerade“-Leiste, MIDI-Weg und Bühnen-Check (gemeinsame Bibliothek, API 2) ----
 try:
     from zynsimple import hintergrund as _hg
@@ -1100,8 +1286,11 @@ try:
     if o.mode != "midiweg" or time.monotonic() - _t0 > 0.3:
         raise AssertionError(f"Takt-Feld öffnet den MIDI-Weg nicht sofort ({o.mode})")
     _abholen()
+    _ft = o._mw_fokus_treffer()
+    if not _ft or _ft[4] != "mw_takt":
+        raise AssertionError(f"Takt-Feld der Leiste: Fokus liegt nicht auf dem Takt-Schalter ({_ft})")
     _svg = o.canvas.svg()
-    for _w in ("MIDI-Weg", "Handpan", "Keytar", "TR-8S", "Streichfett", "Mischpult", "Thru", "Takt:"):
+    for _w in ("MIDI-Weg", "Handpan", "Keytar", "TR-8S", "Streichfett", "Mischpult", "Thru", "Takt", "gibt den Takt"):
         if _w not in _svg:
             raise AssertionError(f"MIDI-Weg-Seite: „{_w}“ fehlt")
     _bilder_neu["mischpult-midiweg"] = _svg
@@ -1115,15 +1304,7 @@ try:
                              f"Modus {o.mode}, Daten {bool((o.mw or {}).get('daten'))}")
     o.zynpot_cb(1, -1)
     _abholen()
-    _h = next(h for h in o.trk_hits if h[5] == "takt")
-    _tk = _mwm.takt()["modus"]
-    o.on_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
-    _abholen()
-    if _mwm.takt()["modus"] == _tk:
-        raise AssertionError("Takt-Feld auf der MIDI-Weg-Seite stellt die Takt-Quelle nicht um")
-    for _ in range(2):
-        o.on_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
-        _abholen()
+    _mw_tests()
     _ws = type("WS", (), {"wsleds": [9] * 20, "num_leds": 20, "create_color": staticmethod(lambda r, g, b: (r, g, b))})()
     o.paint_leds(_ws)
     from zyngemeinsam import tasten as _tg
@@ -1158,6 +1339,7 @@ try:
     _au_zs.warten()
     if _au_zs.an() or o.locked:
         raise AssertionError("Schloss lang drücken schaltet den Auftritts-Modus nicht aus")
+    _bilder_neu.update(_BILDER_MW)
     if os.environ.get("ZS_FUZZ_BILDER"):
         for _k, _v in _bilder_neu.items():
             open(os.path.join(os.environ["ZS_FUZZ_BILDER"], f"{_k}.svg"), "w").write(_v)

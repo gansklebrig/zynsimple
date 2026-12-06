@@ -246,11 +246,13 @@ class LeisteBaustein:
             log.debug(f"Leiste zeichnen: {e}")
 
     def leiste_tippen(self, feld):
-        if feld in ("takt", "midi"):
+        if feld == "takt":
+            return self.open_midiweg(fokus="takt")       # gleich auf dem großen Takt-Schalter
+        if feld == "midi":
             return self.open_midiweg()
         if feld in ("ton", "last"):
             return self.open_buehnencheck()
         if feld == "tempo":
-            return self._flash("Tempo: TEMPO-Taste oder TAP unten tippen · Takt-Quelle: MIDI-Weg (Takt-Feld antippen)")
+            return self._flash("Tempo: TEMPO-Taste oder TAP unten tippen · Takt-Quelle: Takt-Feld antippen → Takt-Schalter")
         if feld == "mehr":
             return self.open_more()

@@ -384,6 +384,10 @@ class TastenEingabeBaustein:
             if role in ("UP", "DOWN", "LEFT", "RIGHT") and t == "P":
                 self.wlanpw_taste("pfeil", role)
             return True
+        if self.mode == "midiweg" and role in ("UP", "DOWN", "LEFT", "RIGHT") and (getattr(self, "mw", None) or {}).get("blatt"):
+            if t == "P":
+                self.midiweg_pfeil(role)                 # Auswahlblatt offen: Pfeile bewegen das Kanal-Raster
+            return True
         if self.mode in self.FOKUS_MODES and role in ("UP", "DOWN", "LEFT", "RIGHT"):
             if t == "P":
                 self.fokus_richtung(role)
@@ -599,6 +603,8 @@ class TastenEingabeBaustein:
             self.wlanpw_taste("tippen")                   # Regler drücken = die gewählte Taste tippen
         elif self.mode == "klang":
             self.klang_regler_druck(i, t)
+        elif self.mode == "midiweg" and self.midiweg_sel("S"):
+            pass                                          # Auswahlblatt offen: Regler drücken = wählen
         elif self.mode in self.FOKUS_MODES:
             self.fokus_ausloesen()                        # wie SEL: das Ausgewählte antippen
         elif self.mode in ("edit", "help", "update", "browse", "xy", "fxview"):
@@ -678,6 +684,8 @@ class TastenEingabeBaustein:
             return True
         if self.mode == "klang":
             return self.klang_sel(t)
+        if self.mode == "midiweg" and self.midiweg_sel(t):
+            return True                               # SEL halten = Kanal-Raster · im Raster: SEL = wählen
         if self.mode in self.FOKUS_MODES:
             if t == "S":
                 self.fokus_ausloesen()

@@ -134,6 +134,12 @@ class TastenlichtBaustein:
         else:
             ausnahmen = {"PLAY": "keine Musik-Steuerung auf dieser Seite"}
             eigene["PLAY"] = None
+            if (getattr(self, "mw", None) or {}).get("blatt"):
+                # Auswahlblatt offen: Pfeile bewegen das Raster, SEL wählt, BACK schließt – sonst nichts Neues
+                eigene.update({r: ("Kanal wählen", tg.GOLD) for r in ("UP", "DOWN", "LEFT", "RIGHT")})
+                eigene["SEL"] = ("wählen", tg.WARMWEISS)
+            else:
+                eigene["SEL"] = ("antippen · halten = Kanal-Raster", tg.GOLD)
         return tg.karte_erben(eigene, fenster=fenster, aktiv="PAD", ausnahmen=ausnahmen,
                               zustand={"aufnahme": bool(self.rec_on), "rec_halte": self.rec_ht()})
 

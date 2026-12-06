@@ -647,9 +647,16 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <section class="seite" id="s-midiweg">
       <h1>MIDI-Weg <span class="klein">gilt in jedem Programm · eine Einstellung für alle</span></h1>
       <div class="karte">
+        <div class="reihe" style="align-items:stretch; gap:8px; margin-bottom:8px">
+          <b style="align-self:center; color:var(--gold); min-width:44px">Takt</b>
+          <div id="mw-takt" class="reihe" style="flex:1; gap:8px; align-items:stretch"></div>
+        </div>
+        <div class="reihe" style="justify-content:flex-end; margin-bottom:6px"><button id="mw-alle">alle Geräte zeigen</button></div>
         <svg id="mw-bild" viewBox="0 0 800 440" style="width:100%; max-width:1100px; display:block; background:#0b0908; border-radius:12px"></svg>
-        <p class="klein">Antippen: Gerät = Kanal weiter (alle → erkennen → 1 … 16) · Ziel = Kanal raus · Linie = an/aus ·
-          Takt-Feld = Takt-Quelle (extern → App führt → aus – nur hier und am Gerät im MIDI-Weg, nie per Taste).</p>
+        <p class="klein">Antippen: Gerät = Kanal weiter (alle → erkennen → 1 … 16) · Ziel = Kanal raus · Linie = an/aus.
+          <b>Halten oder Rechtsklick</b> auf ein Gerät/Ziel = Kanal-Raster mit Eingang (Handpan/Keytar: DIN oder USB-Gerät),
+          anpinnen, verbergen. Takt-Schalter oben: wer den Takt gibt – nur hier und am Gerät im MIDI-Weg, nie per Taste.</p>
+        <p class="klein" id="mw-verborgen"></p>
       </div>
       <div class="raster">
         <div class="karte"><h2>Alle Einstellungen</h2><div id="mw-zeilen"><p class="klein">lädt …</p></div></div>
@@ -980,6 +987,13 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
   <input id="best-pw" type="password" autocomplete="current-password">
   <p class="klein" id="best-fehler" style="color:var(--rot)"></p>
   <div class="reihe" style="margin-top:14px; justify-content:flex-end"><button id="best-ab">Abbrechen</button><button class="haupt" id="best-ok">OK</button></div>
+</dialog>
+<dialog id="d-mw" style="width:min(720px, 96vw)">
+  <div class="reihe" style="justify-content:space-between; align-items:center"><h2 id="d-mw-t" style="margin:0">Kanal</h2>
+    <button id="d-mw-zu">✕ schließen</button></div>
+  <div id="d-mw-raster" style="display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; margin:14px 0"></div>
+  <div id="d-mw-zusatz" class="reihe" style="gap:8px"></div>
+  <p class="klein">Ein Klick wählt und schließt · Pfeiltasten bewegen · Enter wählt · Esc schließt.</p>
 </dialog>
 <dialog id="d-pin">
   <h2>PIN</h2><p class="klein">Der Zynthian ist mit einer PIN geschützt (wie die Handy-Seite).</p>
@@ -1988,9 +2002,9 @@ function mwSvg(b) {
   const n = Math.max(1, b.links.length), kh = Math.min(78, (unten - top - 6 * (n - 1)) / n), pos = {};
   let t = "";
   const karte = (x0, y0, x1, h, e) => {
-    t += `<g data-mw="${esc(e.schluessel)}" style="cursor:pointer"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${h}" rx="12" fill="#16120f" stroke="${e.lampe === "gruen" ? "#e8b04a" : "#2e261f"}"/>
+    t += `<g data-mw="${esc(e.schluessel)}" data-mwref="${esc(e.ref || "")}" style="cursor:pointer"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${h}" rx="12" fill="#16120f" stroke="${e.lampe === "gruen" ? "#e8b04a" : "#2e261f"}"/>
       <circle cx="${x0 + 16}" cy="${y0 + 13}" r="6" fill="${e.lampe === "aus" ? "#3a2e24" : rgb(e.rgb)}"/>
-      <text x="${x0 + 28}" y="${y0 + 18}" fill="#f3e9d8" font-size="15">${esc(e.name)}</text>
+      <text x="${x0 + 28}" y="${y0 + 18}" fill="#f3e9d8" font-size="15">${esc(e.name)}${e.anzeige === "angepinnt" ? " ◆" : ""}</text>
       ${h > 48 ? `<text x="${x0 + 10}" y="${y0 + h * 0.55}" fill="#a69a8a" font-size="10">${esc(e.sub)}</text>` : ""}
       <text x="${x0 + 10}" y="${y0 + h - 8}" fill="#ffd98a" font-size="12">${esc(e.kanal_text)}</text>
       <text x="${x1 - 8}" y="${y0 + h - 8}" fill="${e.lampe === "gruen" ? "#34c78a" : "#a69a8a"}" font-size="10" text-anchor="end">${esc(e.aktiv)}</text></g>`;
@@ -2019,10 +2033,7 @@ function mwSvg(b) {
     t += `<polyline data-mw="${esc(li.schluessel)}" points="${pts.map(p => p.join(",")).join(" ")}" fill="none" stroke="${f}" stroke-width="${w + 6}" stroke-opacity="0.01" style="cursor:pointer"/>`;
     t += `<polyline points="${pts.map(p => p.join(",")).join(" ")}" fill="none" stroke="${f}" stroke-width="${w}"${d} pointer-events="none"/>`;
   }
-  const tk = b.takt, ft = { gruen: "#34c78a", rot: "#e0445e", gold: "#e8b04a" }[tk.farbe] || "#a69a8a";
-  t += `<g data-mw="takt" style="cursor:pointer"><rect x="10" y="${unten + 4}" width="${W * 0.3 - 10}" height="${H - unten - 10}" rx="12" fill="#1f1915" stroke="${ft}" stroke-width="2"/>
-    <text x="${W * 0.155}" y="${unten + 26}" fill="${ft}" font-size="13" text-anchor="middle">Takt: ${esc(tk.wort)}${tk.unter ? " · " + esc(tk.unter) : ""}</text></g>`;
-  b.legende.forEach((e, i) => { const x = W * 0.34 + i * 120;
+  b.legende.forEach((e, i) => { const x = 20 + i * 160;
     t += `<line x1="${x}" y1="${unten + 22}" x2="${x + 22}" y2="${unten + 22}" stroke="${rgb(e.rgb)}" stroke-width="3"/><text x="${x + 26}" y="${unten + 26}" fill="#a69a8a" font-size="11">${esc(e.text)}</text>`; });
   return t;
 }
@@ -2031,6 +2042,16 @@ async function mwLaden() {
   clearTimeout(MW_UHR);
   if (!d.da) { $("#mw-zeilen").innerHTML = `<p class="klein">${esc(d.grund || "")}</p>`; return; }
   $("#mw-bild").innerHTML = mwSvg(d.bild);
+  MW_AUSWAHL = d.auswahl || {};
+  const MWF = { gruen: "#34c78a", rot: "#e0445e", gold: "#e8b04a" };
+  $("#mw-takt").innerHTML = (d.bild.takt_schalter || []).map(s => { const f = s.an ? (MWF[s.farbe] || "#f3e9d8") : "#a69a8a";
+    return `<button data-mwtakt="${esc(s.modus)}" style="flex:1; padding:10px; border:${s.an ? 3 : 1}px solid ${s.an ? f : "var(--line2)"};
+      background:${s.an ? "#2a2014" : "var(--panel2)"}"><b style="font-size:1.15em; color:${s.an ? f : "var(--tx)"}">${s.an ? "● " : ""}${esc(s.text)}</b><br>
+      <span class="klein" style="color:${f}">${esc(s.unter)}</span></button>`; }).join("");
+  const nv = (d.bild.verborgen || []).length;
+  $("#mw-alle").textContent = d.bild.alle_zeigen ? "nur aktive zeigen" : (nv ? `alle Geräte zeigen (${nv})` : "alle Geräte zeigen");
+  $("#mw-verborgen").textContent = nv && !d.bild.alle_zeigen ? "ausgeblendet: " + d.bild.verborgen.map(v => `${v.name} (${v.grund})`).join(" · ") : "";
+  if ($("#d-mw").open && MW_BLATT) mwBlatt(MW_BLATT.ref, true);
   $("#mw-zeilen").innerHTML = (d.zeilen || []).map(z => z.art === "titel" ? `<h3>${esc(z.text)}</h3>` :
     `<div class="reihe" style="align-items:center; border-top:1px solid var(--line); padding:6px 0">
        <span style="flex:1; min-width:150px">${esc(z.text)}<br><span class="klein">${esc(z.hinweis)}</span></span>
@@ -2048,9 +2069,64 @@ async function mwLaden() {
   }
   if ($("#s-midiweg").classList.contains("an")) MW_UHR = setTimeout(mwLaden, c && c.laeuft ? 700 : 2000);
 }
+// Auswahlblatt: Gerät/Ziel halten (0,6 s) oder Rechtsklick → Kanal-Raster, Eingang, anpinnen, verbergen
+let MW_AUSWAHL = {}, MW_BLATT = null, MW_HALT = null, MW_LANG = false;
+function mwBlatt(ref, nurNeu) {
+  const a = MW_AUSWAHL[ref];
+  if (!a) return;
+  const alt = MW_BLATT && MW_BLATT.ref === ref ? MW_BLATT.i : null;
+  MW_BLATT = { ref, a, i: alt !== null && nurNeu ? alt : Math.max(0, a.optionen.findIndex(o => o.wert === a.wert)) };
+  mwBlattZeichnen();
+  if (!$("#d-mw").open) $("#d-mw").showModal();
+}
+function mwBlattZeichnen() {
+  const { a, i } = MW_BLATT;
+  $("#d-mw-t").textContent = a.titel;
+  $("#d-mw-raster").innerHTML = a.optionen.map((o, k) => `<button data-mwopt="${o.wert}" style="min-height:58px; font-size:${o.text.length <= 4 ? 1.35 : 1}em;
+    ${o.wert === a.wert ? "background:#2a2014; color:var(--gold); border:2px solid var(--gold);" : ""}${k === i ? "outline:3px solid var(--gold2);" : ""}">${esc(o.text)}</button>`).join("");
+  $("#d-mw-zusatz").innerHTML = a.zusatz.map((z, k) => `<button data-mwzus="${esc(z.schluessel)}" style="flex:1; min-height:44px;
+    ${z.an && z.schluessel !== "eingang" ? "background:#2a2014; color:var(--gold); border:2px solid var(--gold);" : ""}${a.optionen.length + k === i ? "outline:3px solid var(--gold2);" : ""}">${
+    z.schluessel === "eingang" ? `Eingang: ${esc(z.wert)} ▸` : (z.schluessel === "anpinnen" ? "◆ " : "") + esc(z.text) + (z.an ? " ✓" : "")}</button>`).join("");
+}
+async function mwWaehlen(art, wert) {
+  if (!MW_BLATT) return;
+  const ref = MW_BLATT.ref;
+  if (art === "opt") { $("#d-mw").close(); MW_BLATT = null; await tu("/api/midiweg", { was: "kanal", ref, wert }); }
+  else await tu("/api/midiweg", { was: "zusatz", ref, schluessel: wert });
+  mwLaden();
+}
+$("#d-mw-zu").onclick = () => { $("#d-mw").close(); MW_BLATT = null; };
+$("#d-mw").addEventListener("close", () => { MW_BLATT = null; });
+$("#d-mw").addEventListener("click", e => {
+  const o = e.target.closest("[data-mwopt]"), z = e.target.closest("[data-mwzus]");
+  if (o) mwWaehlen("opt", +o.dataset.mwopt); else if (z) mwWaehlen("zusatz", z.dataset.mwzus);
+});
+$("#d-mw").addEventListener("keydown", e => {
+  if (!MW_BLATT) return;
+  const n = MW_BLATT.a.optionen.length + MW_BLATT.a.zusatz.length, s = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 6, ArrowUp: -6 }[e.key];
+  if (s) { MW_BLATT.i = Math.max(0, Math.min(n - 1, MW_BLATT.i + s)); mwBlattZeichnen(); e.preventDefault(); }
+  else if (e.key === "Enter") { const k = MW_BLATT.i, a = MW_BLATT.a; e.preventDefault();
+    if (k < a.optionen.length) mwWaehlen("opt", a.optionen[k].wert); else mwWaehlen("zusatz", a.zusatz[k - a.optionen.length].schluessel); }
+});
+$("#mw-bild").addEventListener("pointerdown", e => {
+  const g = e.target.closest("[data-mwref]");
+  clearTimeout(MW_HALT); MW_LANG = false;
+  if (!g || !g.dataset.mwref) return;
+  MW_HALT = setTimeout(() => { MW_LANG = true; mwBlatt(g.dataset.mwref); }, 600);
+});
+["pointerup", "pointerleave", "pointercancel"].forEach(t => $("#mw-bild").addEventListener(t, () => clearTimeout(MW_HALT)));
+$("#mw-bild").addEventListener("contextmenu", e => {
+  const g = e.target.closest("[data-mwref]");
+  if (!g || !g.dataset.mwref) return;
+  e.preventDefault(); clearTimeout(MW_HALT); MW_LANG = true; mwBlatt(g.dataset.mwref);
+});
+$("#mw-alle").onclick = async () => { await tu("/api/midiweg", { was: "alle" }); mwLaden(); };
 document.addEventListener("click", async e => {
+  const tk = e.target.closest("[data-mwtakt]");
+  if (tk) { await tu("/api/midiweg", { was: "takt", modus: tk.dataset.mwtakt }); return mwLaden(); }
   const z = e.target.closest("[data-mw],[data-mwzur]");
   if (!z || !z.closest("#s-midiweg")) return;
+  if (MW_LANG) { MW_LANG = false; return; }               // war gehalten: Blatt ist offen, kein Weiterschalten
   await tu("/api/midiweg", { was: "weiter", schluessel: z.dataset.mw || z.dataset.mwzur, zurueck: !!z.dataset.mwzur });
   mwLaden();
 });
