@@ -26,7 +26,7 @@ journalctl -u jack2 -f -n 0 -o cat 2>/dev/null | grep --line-buffered -i "xrun" 
 AUS_SUMME=0
 # Mischpult kommt nicht hoch, weil JACK keine neuen Teilnehmer annimmt („ZynMidiRouter: Error activating jack client“ –
 # zynthian.sh startet die Oberfläche dann alle 10 s neu, ohne Ende; Dauertest 6.12.: 3 min lang). Jede solche Meldung
-# = eine Zeile hier; ab 3 in einer Minute startet die Wache JACK und die Oberfläche neu (höchstens alle 3 min).
+# = eine Zeile hier; ab 2 in einer Minute startet die Wache JACK und die Oberfläche neu (höchstens alle 3 min).
 JACKFEHLER="${ZS_JACKFEHLER:-/run/zynsimple-jackfehler}"
 : > "$JACKFEHLER" 2>/dev/null
 journalctl -u zynthian -f -n 0 -o cat 2>/dev/null | grep --line-buffered -E "Failed to initiali[sz]e zynmidirouter|Error activating jack client" >> "$JACKFEHLER" 2>/dev/null &
@@ -233,7 +233,7 @@ while true; do
     : > "$AUSSETZER"
   fi
   jf=$(grep -c "zynmidirouter" "$JACKFEHLER" 2>/dev/null); jf=${jf:-0}
-  if [ "$jf" -ge 3 ] && [ "$(date +%s)" -ge "$JACK_NEU_AB" ]; then
+  if [ "$jf" -ge 2 ] && [ "$(date +%s)" -ge "$JACK_NEU_AB" ]; then
     echo "$(date '+%F %T') JACK nimmt die Oberfläche nicht an (${jf}× „Failed to initialise zynmidirouter“) – JACK und Mischpult neu" >> "$LOG"
     systemd-run --no-block --collect --quiet /bin/sh -c "systemctl restart jack2; sleep 2; systemctl restart zynthian" 2>/dev/null \
       || (systemctl restart jack2; sleep 2; systemctl restart zynthian) &

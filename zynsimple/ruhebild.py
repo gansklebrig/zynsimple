@@ -431,5 +431,18 @@ class RuhebildBaustein:
         a["ente_x"] = tb.ente_x
         # Läuft Musik, hat der Ton Vorrang: weniger Bilder pro Sekunde (die Bewegung bleibt gleich schnell)
         a["takt_s"] = tb.takt_s(a.get("_spielt") or lvl > 0.05)
+        # Stockte die Oberfläche in den letzten 10 min, schont das Ruhebild den Bildschirm: Am Gerät wartete der X-Server
+        # bei jedem Hänger auf die Grafik (dma_fence_default_wait) – auch mit kleinen Bildbereichen noch alle 20–40 s
+        # (6.12., 11.06/11.09). Weniger Bilder = weniger Aufträge an die Grafik. 1 Hänger: 4 Bilder/s, ab 3: 1 Bild/s.
+        try:
+            from .waechter import haenger_zuletzt
+            n = haenger_zuletzt(600.0, jetzt)
+        except Exception:
+            n = 0
+        if n >= 3:
+            a["takt_s"] = max(a["takt_s"], 1.0)
+        elif n:
+            a["takt_s"] = max(a["takt_s"], 0.25)
+        a["schonen"] = n
 
     SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")

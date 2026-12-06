@@ -86,6 +86,20 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.15 – aus der Diagnose vom 6.12. abends
+
+- **Ruhebild schont nach Hängern die Grafik.** Auch der neue Teich (11.02) ließ das Mischpult im Ruhebild noch alle
+  20–40 s für 2 s stehen (16:28–16:32 und 18:37–18:42). Dabei wartete jedes Mal der X-Server auf die Grafikeinheit,
+  bei kaum Last.
+  - Nach einem Hänger zeigt das Ruhebild jetzt 10 Minuten lang nur 4 Bilder pro Sekunde, ab drei Hängern 1 Bild pro
+    Sekunde.
+  - Bleibt es ruhig, läuft es danach wieder normal.
+- **Dauertest: keine falsche Rettung mehr beim Start.** Der Merker „Dauertest läuft“ kam erst nach dem Sichern. In den
+  ~30 s davor hielt die Wache das für einen Absturz und startete mitten hinein das Mischpult („RETTUNG: keine Oberfläche
+  seit 28 s“). Jetzt steht der Merker vom ersten Moment an und bleibt frisch, solange Beenden und Sichern dauern.
+- **Mischpult nach der Tekk-Maschine schneller da.** JACK nahm die Oberfläche einmal nicht an. Die Selbstheilung aus 10.99
+  hat gegriffen (52 s statt 3 min), greift jetzt aber schon nach 2 statt 3 Fehlversuchen.
+
 ## Neu in Version 11.14 – Texte überlappen nicht mehr (Mischpult und DJ-Pult)
 
 In einigen Menüs und Einstellungen standen Texte übereinander oder ragten aus ihren Kacheln, weil ihre Breite nur grob

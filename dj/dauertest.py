@@ -1696,14 +1696,27 @@ def lauf(stunden, minuten, nur=None):
     vorher = jetzt_vorne() or "zynthian"        # dorthin geht es nach dem Test zurück
     basis = {"laeuft": True, "beginn": beginn, "bis": schluss, "runde": [p[2] for p in runde], "nur": bool(nur)}
     stand_schreiben(dict(basis, jetzt="Stand sichern", nr=0, bisher=""))
-    # 1) Mischpult ordentlich beenden (es speichert dabei), dann den Stand sichern – erst danach beginnt der Test
-    _lauf(["systemctl", "stop", "zynthian"], 60)
-    warten_bis_aus(["zynthian", "imres-buehne"])
+    # 1) Mischpult ordentlich beenden (es speichert dabei), dann den Stand sichern – erst danach beginnt der Test.
+    #    Der Merker „Dauertest läuft“ kommt VOR dem Beenden: sonst hielt die Wache das Sichern (bis ~30 s ohne Oberfläche)
+    #    für einen Absturz und startete mitten hinein das Mischpult (6.12.: „RETTUNG: keine Oberfläche seit 28 s“).
+    marke()
+    import threading
+    vorbereitet = threading.Event()
+
+    def _pulsen():                                   # Merker frisch halten, solange Beenden und Sichern dauern
+        while not vorbereitet.wait(15):
+            marke()
+    threading.Thread(target=_pulsen, daemon=True, name="dauertest-merker").start()
     try:
-        sichern()
-    except Exception as x:
-        print("Sichern:", x)
-    test_hotkeys()
+        _lauf(["systemctl", "stop", "zynthian"], 60)
+        warten_bis_aus(["zynthian", "imres-buehne"])
+        try:
+            sichern()
+        except Exception as x:
+            print("Sichern:", x)
+        test_hotkeys()
+    finally:
+        vorbereitet.set()
     marke()
     i = 0
     try:

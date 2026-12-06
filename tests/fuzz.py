@@ -581,6 +581,24 @@ try:
     if _neu > 10 * 20:
         raise AssertionError(f"Ruhebild nicht flüssig: {_neu} neue Elemente in 10 Bildern (bei {_da0} Elementen)")
     print(f"Ruhebild flüssig: {_neu} neue Elemente in 10 Bildern (von {_da0})")
+    # nach Hängern schont das Ruhebild die Grafik: 1 Hänger → höchstens 4 Bilder/s, ab 3 → 1 Bild/s; ohne → normal
+    from zynsimple import waechter as _wae
+    _wae.HAENGER_ZEITEN[:] = []
+    o.draw_idle()
+    _t0 = o.anim["takt_s"]
+    _wae.HAENGER_ZEITEN.append(time.monotonic())
+    o.draw_idle()
+    _t1 = o.anim["takt_s"]
+    _wae.HAENGER_ZEITEN.extend([time.monotonic()] * 2)
+    o.draw_idle()
+    _t3 = o.anim["takt_s"]
+    _wae.HAENGER_ZEITEN[:] = [time.monotonic() - 700] * 3
+    o.draw_idle()
+    _t_alt = o.anim["takt_s"]
+    _wae.HAENGER_ZEITEN[:] = []
+    if not (_t0 < 0.1 and _t1 >= 0.25 and _t3 >= 1.0 and _t_alt < 0.1):
+        raise AssertionError(f"Ruhebild schont nicht nach Hängern: {_t0}, {_t1}, {_t3}, nach 10 min {_t_alt}")
+    print(f"Ruhebild nach Hängern: {1 / _t0:.0f} → {1 / _t1:.0f} → {1 / _t3:.0f} Bilder/s, nach 10 min wieder {1 / _t_alt:.0f}")
     o.stop_idle()
     open(o.NACHT, "w").close(); o._nacht_cache = None
     if os.path.exists(o.NACHT_AUS):

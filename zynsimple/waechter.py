@@ -82,6 +82,16 @@ ENDE_FUNKTIONEN = (("threading.py", "_shutdown"),)
 _laufend = {"w": None}
 
 
+# Zeitpunkte (monotonic) der letzten Hänger – das Ruhebild schaltet danach auf wenige Bilder pro Sekunde (ruhebild.py)
+HAENGER_ZEITEN = []
+
+
+def haenger_zuletzt(fenster_s=600.0, jetzt=None):
+    """Wie viele Hänger in den letzten fenster_s Sekunden?"""
+    jetzt = time.monotonic() if jetzt is None else jetzt
+    return sum(1 for t in HAENGER_ZEITEN if jetzt - t < fenster_s)
+
+
 def _zeit(t):
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
 
@@ -460,6 +470,8 @@ class Waechter:
         except Exception:
             pass
         kopf = (f"{_zeit(self.haenger['wand'])} HÄNGER {self.name}: Oberfläche steht seit {_sek(ruhe)} s · in {wo}\n")
+        HAENGER_ZEITEN.append(time.monotonic())
+        del HAENGER_ZEITEN[:-20]
         log.warning(f"ZynSimple: {kopf.strip()}")
         self._schreiben(kopf + text)
 
