@@ -1204,13 +1204,21 @@ try:
         _n_voll += 1
         _draw_alt()
     o.draw = _draw_zaehlen
+    # eine vom Zufall davor gehaltene REC-Taste würde hier alle 5 s die Aufnahme umschalten (Leiste neu) – hier nicht prüfen
+    _rht = getattr(o, "_rec_ht", None)
+    _rec_fertig_alt = getattr(_rht, "bei_fertig", None)
+    if _rht is not None:
+        _rht.bei_fertig = lambda: None
     for _schritt in range(24):
         _wahl = random.choice(["mute", "solo", "select", "warn", "frz"])
         _i = random.randrange(1, len(o.strips))
         if _wahl in ("mute", "solo"):
             o.strips[_i][_wahl] = not o.strips[_i][_wahl]
         elif _wahl == "select":
-            o.selected = _i
+            # Spurwahl auf derselben Seite (ein Kanal auf einer anderen Seite blättert um – dann ist alles neu richtig)
+            _pp = max(1, getattr(o, "per_page", 1) or 1)
+            _seite = [k for k in range(1, len(o.strips)) if k // _pp == o.selected // _pp]
+            o.selected = random.choice(_seite) if _seite else o.selected
         elif _wahl == "frz":
             o.strips[o.selected]["freeze"] = not o.strips[o.selected]["freeze"]
         else:
@@ -1223,6 +1231,8 @@ try:
         o.update_dynamic()
         _alles_da(f"Schritt {_schritt} ({_wahl})")
     o.draw = _draw_alt
+    if _rht is not None:
+        _rht.bei_fertig = _rec_fertig_alt
     if _n_voll > 2:
         raise AssertionError(f"Live-Mischer: {_n_voll}× alles neu gezeichnet bei Mute/Solo/Spurwahl (soll: nur Teile)")
     print(f"Live-Mischer: 24 Tipps/Tasten, nichts verschwindet, {_n_voll}× ganz neu gezeichnet ✓")
