@@ -86,18 +86,55 @@ class WlanBaustein:
                 return self.draw_wlanpw()
         if self.mode == "wlan" and v.lan_schluessel() != wl.get("lan"):     # Kabel gesteckt/gezogen (nur /sys, wartet nie)
             return self.draw_wlan()
+        if self.mode == "wlan" and self._wlan_ap_sig() != wl.get("ap_sig"):     # 📡 Wache meldete etwas Neues
+            return self.draw_wlan()
         if v.nr != wl.get("nr"):
             self.draw_wlan() if self.mode == "wlan" else self.draw_wlanpw()
 
     def draw_wlan(self):
-        cv = self.canvas
-        cv.delete("all")
+        """Flüssig (glatt.Zeichnung): ein Tipp ändert nur, was sich ändert – die QR-Codes bleiben einfach stehen."""
+        from . import glatt
         self.trk_hits = []
+        with glatt.Zeichnung(self, "wlan"):
+            self._wlan_inhalt()
+
+    def _wlan_ap(self):
+        """📡 eigenes WLAN: Einstellung (Datei) und was die Wache zuletzt meldete – nur kleine Dateien, kein nmcli."""
+        try:
+            from . import dj
+            m = dj.wlan_ap_modul()
+            return m, m.lesen(), m.stand_lesen()
+        except Exception as e:
+            log.debug(f"Eigenes WLAN: {e}")
+            return None, {}, {}
+
+    def _wlan_qr(self, x0, y0, groesse, text, titel):
+        """QR-Code als wenige Rechtecke (je dunkles Stück einer Zeile eins) auf hellem Grund, Titel darunter."""
+        cv = self.canvas
+        from .qr import qr_matrix, qr_streifen
+        try:
+            m = qr_matrix(text)
+        except ValueError:
+            return
+        n = len(m) + 4                                       # Ruhezone 2 Module je Seite
+        s = max(2, int(groesse // n))
+        b = s * n
+        xa, ya = x0 + (groesse - b) / 2, y0
+        cv.create_rectangle(xa, ya, xa + b, ya + b, fill=P["champ"], outline="")
+        for zeile, von, bis in qr_streifen(m):
+            cv.create_rectangle(xa + (von + 2) * s, ya + (zeile + 2) * s, xa + (bis + 2) * s, ya + (zeile + 3) * s,
+                                fill=P["bg"], outline="")
+        cv.create_text(x0 + groesse / 2, ya + b + 9, text=titel, font=self.f_tiny, fill=P["tx2"])
+
+    def _wlan_inhalt(self):
+        cv = self.canvas
         W, H = self._geom()
         v = self._wlan_v()
         wl = self.wl
         wl["nr"] = v.nr
         st = v.stand
+        apm, ape, aps = self._wlan_ap()
+        wl["ap_sig"] = self._wlan_ap_sig()
         cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
         cv.create_text(16, 24, anchor="w", text="📶 WLAN", font=self.f_big, fill=P["gold"])
         self._tbtn(W - 150, 6, W - 8, 44, "← Zurück", "w_zurueck", font=self.f_small)
@@ -106,12 +143,15 @@ class WlanBaustein:
         ls = v.lan()
         cv.create_text(150, 24, anchor="w", text=self._clip_text(v.lan_zeile(), W - 320, self.f_small), font=self.f_small,
                        fill=P["emerald"] if ls.get("verbunden") else (P["gold"] if ls.get("kabel") else P["tx2"]))
-        # Stand: Netz + Signal, IP groß
+        # Stand: Netz + Signal, alle Adressen, Adresse für Handy-Seite und Zentrale
         w, k = st.get("wlan"), st.get("kabel")
+        ap_an = bool(aps.get("aktiv"))
         if st.get("da") is None:
             zeile, farbe = "schaut, wie der Zynthian verbunden ist …", P["tx2"]
         elif st.get("da") is False:
             zeile, farbe = st.get("grund") or "WLAN-Verwaltung fehlt", P["rose"]
+        elif ap_an and (not w or w.get("hotspot")):
+            zeile, farbe = f"📡 Eigenes WLAN „{ape.get('ssid', 'Zynthian')}“ ist an", P["emerald"]
         elif w and w.get("hotspot"):
             zeile, farbe = f"Eigener Hotspot „{w['ssid']}“ – das Handy kann sich damit verbinden", P["emerald"]
         elif w:
@@ -120,19 +160,49 @@ class WlanBaustein:
             zeile, farbe = "Verbunden über Kabel", P["emerald"]
         else:
             zeile, farbe = "Nicht verbunden", P["rose"]
-        y0, y1 = 50, 128
-        self.rrect(10, y0, W - 170, y1, 12, fill=P["card"], outline=P["line"])
-        cv.create_text(24, y0 + 18, anchor="w", text=self._clip_text(zeile, W - 210, self.f_small), font=self.f_small, fill=farbe)
-        ip = st.get("ip") or ""
-        lan_ip = ip and ip == (st.get("lan") or {}).get("ip")
-        cv.create_text(24, y0 + 50, anchor="w", text=(f"IP  {ip}" + ("  (LAN)" if lan_ip else "")) if ip else "IP: noch keine", font=self.f_big if ip else self.f_small,
-                       fill=P["gold2"] if ip else P["tx2"])
-        if ip:
-            cv.create_text(W - 184, y0 + 52, anchor="e", text="Handy :8090 · PC :8091", font=self.f_tiny, fill=P["tx2"])
-        such = "sucht …" if v.arbeit == "sucht" else "↻ Suchen"
-        self._tbtn(W - 160, y0, W - 10, y1, such, "w_suchen", fill=P["card2"], fg=P["gold"], outline=P["gold_dim"], font=self.f_mid)
+        ips = []
+        for ip, wo in (((apm.ADRESSE if apm and ap_an else ""), "eigenes WLAN"), ((k or {}).get("ip") or ls.get("ip") or "", "LAN"),
+                       ((w or {}).get("ip") or "", "WLAN"), (st.get("ip") or "", "")):
+            if ip and ip not in [i for i, _ in ips]:
+                ips.append((ip, wo))
+        beste = ips[0][0] if ips else ""
+        qr_b = min(146, max(96, (W - 30) // 5))
+        rx = W - 2 * qr_b - 24                                # rechts davon: zwei QR-Codes
+        y0, y1 = 50, 50 + qr_b + 18
+        self.rrect(10, y0, rx, y1, 12, fill=P["card"], outline=P["line"])
+        tb = rx - 34
+        cv.create_text(24, y0 + 16, anchor="w", text=self._clip_text(zeile, tb, self.f_small), font=self.f_small, fill=farbe)
+        cv.create_text(24, y0 + 46, anchor="w", text=f"IP  {beste}" if beste else "IP: noch keine",
+                       font=self.f_big if beste else self.f_small, fill=P["gold2"] if beste else P["tx2"])
+        if beste:
+            cv.create_text(24, y0 + 78, anchor="w", text=self._clip_text(f"Zentrale  http://{beste}:8091", tb, self.f_small),
+                           font=self.f_small, fill=P["champ"])
+            cv.create_text(24, y0 + 100, anchor="w", text=self._clip_text(f"Handy-Seite  http://{beste}:8090", tb, self.f_small),
+                           font=self.f_small, fill=P["champ"])
+        if len(ips) > 1:
+            cv.create_text(24, y0 + 124, anchor="w", font=self.f_tiny, fill=P["tx2"],
+                           text=self._clip_text("auch: " + " · ".join(f"{i} ({wo})" if wo else i for i, wo in ips[1:]), tb, self.f_tiny))
+        if apm:
+            self._wlan_qr(rx + 8, y0, qr_b, apm.wlan_qr_text(ape), "① ins WLAN „%s“" % ape.get("ssid", "Zynthian"))
+        if beste:
+            self._wlan_qr(rx + 16 + qr_b, y0, qr_b, f"http://{beste}:8091/", "② Zentrale öffnen")
+        # 📡 Eigenes WLAN: Schalter (antippen = nächste Stellung), Name, Passwort, was gerade läuft und warum
+        y = y1 + 8
+        if apm:
+            ya1 = y + 58
+            self.rrect(10, y, W - 10, ya1, 12, fill=P["card"], outline=P["gold_dim"] if ap_an else P["line"])
+            cv.create_text(24, y + 16, anchor="w", font=self.f_small, fill=P["gold2"],
+                           text=self._clip_text(f"📡 Eigenes WLAN „{ape.get('ssid', '')}“ · Passwort {ape.get('passwort', '')}",
+                                                W - 300, self.f_small))
+            warum = aps.get("grund") or aps.get("text") or "Wache startet …"
+            if aps.get("fehler"):
+                warum += " · " + aps["fehler"]
+            cv.create_text(24, y + 41, anchor="w", font=self.f_tiny, fill=P["emerald"] if ap_an else P["tx2"],
+                           text=self._clip_text(("● an · " if ap_an else "") + warum, W - 300, self.f_tiny))
+            self._tbtn(W - 270, y + 6, W - 18, ya1 - 6, "Schalter: " + apm.MODUS_TEXT.get(ape.get("modus"), "?") + " ▸", "w_ap",
+                       fill=P["card2"], fg=P["gold"], outline=P["gold_dim"], font=self.f_small)
+            y = ya1 + 6
         # Ergebnis des letzten Verbindens
-        y = y1 + 6
         e = v.ergebnis_frisch()
         if v.arbeit == "verbindet" or v.vorgemerkt():
             cv.create_text(16, y + 12, anchor="w", text=f"verbindet mit „{v.ziel or '…'}“ … der Ton läuft weiter",
@@ -148,21 +218,25 @@ class WlanBaustein:
                                fill=P["emerald"] if e.get("ok") else P["rose"])
             y += 34
         # Netze in der Nähe
-        cv.create_text(16, y + 10, anchor="w", text="NETZE IN DER NÄHE · antippen = verbinden", font=self.f_tiny, fill=P["tx2"])
-        y += 22
+        cv.create_text(16, y + 14, anchor="w", text="NETZE IN DER NÄHE · antippen = verbinden", font=self.f_tiny, fill=P["tx2"])
+        such = "sucht …" if v.arbeit == "sucht" else "↻ Suchen"
+        self._tbtn(W - 150, y, W - 10, y + 28, such, "w_suchen", fill=P["card2"], fg=P["gold"], outline=P["gold_dim"], font=self.f_small)
+        y += 32
         netze = list(v.naehe)
         if v.such_fehler:
             cv.create_text(16, y + 16, anchor="w", text=self._clip_text(v.such_fehler, W - 30, self.f_small), font=self.f_small, fill=P["rose"])
         elif not netze:
             cv.create_text(16, y + 16, anchor="w", text="sucht …" if v.arbeit == "sucht" else "noch nichts gefunden – ↻ Suchen",
                            font=self.f_small, fill=P["tx2"])
-        seiten = max(1, -(-len(netze) // WLAN_ZEILEN))
+        zeilen = max(1, min(WLAN_ZEILEN, int((H - y - 4) // 36)))
+        wl["zeilen"] = zeilen
+        seiten = max(1, -(-len(netze) // zeilen))
         wl["seite"] = max(0, min(wl.get("seite", 0), seiten - 1))
-        rh = max(36, min(52, (H - y - 8) / WLAN_ZEILEN))
+        rh = max(32, min(52, (H - y - 4) / zeilen))
         from . import dj
         wm = dj.wlan_modul()
-        for j, n in enumerate(netze[wl["seite"] * WLAN_ZEILEN:(wl["seite"] + 1) * WLAN_ZEILEN]):
-            i = wl["seite"] * WLAN_ZEILEN + j
+        for j, n in enumerate(netze[wl["seite"] * zeilen:(wl["seite"] + 1) * zeilen]):
+            i = wl["seite"] * zeilen + j
             yy0, yy1 = y + j * rh, y + (j + 1) * rh - 4
             art = wm.tipp_art(n)
             f = P["emerald"] if art == "verbunden" else (P["gold2"] if n.get("bekannt") else (P["tx2"] if art == "geht-nicht" else P["champ"]))
@@ -172,18 +246,19 @@ class WlanBaustein:
                 an = n.get("staerke", 0) >= 20 + b * 22
                 cv.create_rectangle(22 + b * 7, yy1 - 7 - hb, 27 + b * 7, yy1 - 7, fill=f if an else P["line"], outline="")
             cv.create_text(60, (yy0 + yy1) / 2, anchor="w", text=self._clip_text(n["ssid"], W * 0.45, self.f_mid), font=self.f_mid, fill=f)
-            rx = W - (84 if seiten > 1 else 24)
-            cv.create_text(rx, (yy0 + yy1) / 2, anchor="e", text=f"{n.get('staerke', 0)} %   {wm.netz_wert(n)}", font=self.f_small,
+            rx2 = W - (84 if seiten > 1 else 24)
+            cv.create_text(rx2, (yy0 + yy1) / 2, anchor="e", text=f"{n.get('staerke', 0)} %   {wm.netz_wert(n)}", font=self.f_small,
                            fill=f if art == "verbunden" else P["tx2"])
             self.trk_hits.append((10, yy0, W - (70 if seiten > 1 else 10), yy1, "w_netz", i))
         if seiten > 1:
-            self._tbtn(W - 64, y, W - 10, y + 2 * rh - 4, "▲", "w_seite", -1, font=self.f_mid, on=wl["seite"] > 0)
-            self._tbtn(W - 64, y + 3 * rh, W - 10, y + 5 * rh - 4, "▼", "w_seite", 1, font=self.f_mid, on=wl["seite"] < seiten - 1)
-            cv.create_text(W - 37, y + 2.5 * rh, text=f"{wl['seite'] + 1}/{seiten}", font=self.f_tiny, fill=P["tx2"])
+            hh = zeilen * rh
+            self._tbtn(W - 64, y, W - 10, y + hh / 2 - 4, "▲", "w_seite", -1, font=self.f_mid, on=wl["seite"] > 0)
+            self._tbtn(W - 64, y + hh / 2 + 14, W - 10, y + hh - 4, "▼", "w_seite", 1, font=self.f_mid, on=wl["seite"] < seiten - 1)
+            cv.create_text(W - 37, y + hh / 2 + 5, text=f"{wl['seite'] + 1}/{seiten}", font=self.f_tiny, fill=P["tx2"])
 
     def _wlan_blaettern(self, schritt):
         v = self._wlan_v()
-        seiten = max(1, -(-len(v.naehe) // WLAN_ZEILEN))
+        seiten = max(1, -(-len(v.naehe) // max(1, self.wl.get("zeilen", WLAN_ZEILEN))))
         alt = self.wl.get("seite", 0)
         self.wl["seite"] = max(0, min(seiten - 1, alt + schritt))
         if self.wl["seite"] != alt:
@@ -211,6 +286,17 @@ class WlanBaustein:
         elif art == "w_seite":
             self._wlan_blaettern(extra)
             return
+        elif art == "w_ap":
+            from . import dauertest
+            if dauertest.gesperrt("Eigenes WLAN"):
+                return
+            m, e, _ = self._wlan_ap()
+            if m is None:
+                return
+            neu = m.modus_weiter(e.get("modus"))
+            import threading
+            threading.Thread(target=self._wlan_ap_setzen, args=(m, neu), daemon=True, name="zs-eigenes-wlan").start()
+            self._flash(f"📡 Eigenes WLAN: {m.MODUS_TEXT[neu]} – der Ton läuft weiter")
         elif art == "w_pw":
             n = next((x for x in v.naehe if x["ssid"] == extra), {"ssid": extra, "sicherheit": ""})
             return self.open_wlanpw(n)
@@ -235,6 +321,29 @@ class WlanBaustein:
             else:
                 return self.open_wlanpw(n)
         self.draw_wlan()
+
+    def _wlan_ap_setzen(self, m, modus):
+        """Im Hintergrund-Faden: Schalter speichern (kleine Datei); die Wache im Dienst der Zentrale schaltet."""
+        try:
+            m.modus_setzen(modus)
+        except Exception as e:
+            log.warning(f"ZynSimple: Eigenes WLAN – {e}")
+
+    def _wlan_ap_sig(self):
+        """Ändert sich, wenn der Schalter umgestellt wurde oder die Wache etwas meldet (nur zwei Dateizeiten)."""
+        import os
+        try:
+            from . import dj
+            m = dj.wlan_ap_modul()
+        except Exception:
+            return None
+        sig = []
+        for pfad in (m.DATEI, m.STAND):
+            try:
+                sig.append(os.path.getmtime(pfad))
+            except OSError:
+                sig.append(None)
+        return tuple(sig)
 
     def wlan_zurueck(self):
         """BACK in der Liste: zurück in die Einstellungen (Reiter System)."""

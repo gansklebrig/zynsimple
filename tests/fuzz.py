@@ -35,6 +35,8 @@ os.environ.update(ZS_KLANG_DATEI=os.path.join(_kl_tmp, "klangteppich.json"), ZS_
                   ZS_KLANG_ANTWORT=os.path.join(_kl_tmp, "a.sock"))
 # Datenordner, den es nicht gibt: „⇄ Apps“ lädt dann nichts von GitHub und legt nichts unter /zynthian an
 os.environ["ZS_MEIN"] = os.path.join(tempfile.mkdtemp(), "kein-zynthian")
+_ap_tmp = tempfile.mkdtemp()                                                     # 📡 eigenes WLAN: nie die echten Dateien
+os.environ.update(ZG_EIGENES_WLAN=os.path.join(_ap_tmp, "eigenes-wlan.json"), ZG_EIGENES_WLAN_STAND=os.path.join(_ap_tmp, "stand.json"))
 os.environ.setdefault("HOME", tempfile.mkdtemp())
 # Hotkeys: Übungsdatei mit Kombinationen (2–3 Tasten, Tasten + Regler, einzelne Taste) – so läuft der Erkenner mit
 os.environ["ZS_KOMBIS"] = os.path.join(tempfile.mkdtemp(), "tasten-kombis.json")

@@ -10,6 +10,8 @@ os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(tempfile.mkdtemp(), "stems-
 os.environ.setdefault("ZS_AUFTRITT", os.path.join(tempfile.mkdtemp(), "auftritt-modus"))       # nie die echte 🎤-Datei
 _zg_t = tempfile.mkdtemp()                                                                     # gemeinsame Bibliothek: Testordner
 os.environ.setdefault("ZG_DATEN", _zg_t)
+os.environ.setdefault("ZG_EIGENES_WLAN", os.path.join(_zg_t, "eigenes-wlan.json"))
+os.environ.setdefault("ZG_EIGENES_WLAN_STAND", os.path.join(_zg_t, "eigenes-wlan-stand.json"))
 os.environ.setdefault("ZG_MIDI_WEG", os.path.join(_zg_t, "midi-weg.json"))
 os.environ.setdefault("ZG_MIDI_AKTIV", os.path.join(_zg_t, "aktiv.json"))
 os.environ.setdefault("ZG_CHECK_LOG", os.path.join(_zg_t, "check.log"))

@@ -263,6 +263,11 @@ def wlan_modul():
     return _dj_modul("wlan")
 
 
+def wlan_ap_modul():
+    """dj/wlan_ap.py – 📡 eigenes WLAN des Zynthian (zyngemeinsam.netz_ap): Schalter, Passwort, Stand der Wache."""
+    return _dj_modul("wlan_ap")
+
+
 def bluetooth_verwalter_modul():
     """dj/bluetooth_verwalter.py – 🎧 Bluetooth: Verwalter (Hintergrund-Faden, ruft bluetooth.py als eigenen Prozess),
     gemeinsam mit dem DJ-Pult-Menü."""

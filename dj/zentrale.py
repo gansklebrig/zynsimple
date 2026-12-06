@@ -40,6 +40,7 @@ import bluetooth as bt  # noqa: E402   Musik zusätzlich über Bluetooth (alle P
 import steuerung_bib  # noqa: E402   Belegungen (Hotkeys, Pads, Regler …) unter Namen speichern und laden
 import bandcamp as bc  # noqa: E402          Bandcamp-Abgleich (Netz-Befehle laufen als eigener Prozess)
 import wlan  # noqa: E402                    WLAN-Netze verwalten (nmcli)
+import wlan_ap  # noqa: E402                 📡 eigenes WLAN des Zynthian (Zugangspunkt, feste Adresse 10.42.0.1)
 import stems_pc  # noqa: E402                Stems am PC rechnen lassen (dj/pc/zynstems.py)
 import analyse_pc  # noqa: E402              Tempo/Tonart/Lautheit am PC rechnen lassen (dj/pc/zynanalyse.py)
 import stems_liste  # noqa: E402             eingereihte Titel für die Stems (Liste statt Verknüpfungen)
@@ -248,6 +249,8 @@ def status():
     _mixxx_anzeige(warten=0)
     m = modus()
     d = {"version": version(), "modus": m, "zeit": int(time.time()), "geraet": geraet(), "auftritt": os.path.exists(AUFTRITT)}
+    ap = wlan_ap.stand_lesen()                                          # 📡 nur eine kleine Datei, kein nmcli
+    d["eigenes_wlan"] = {"aktiv": bool(ap.get("aktiv")), "ssid": ap.get("ssid", ""), "adresse": wlan_ap.ADRESSE}
     # läuft der Dauertest? (für das Band oben auf jeder Seite – im Hintergrund gefragt, systemctl kann hängen)
     d["dauertest"] = _frisch("dauertest", _dauertest_kurz, alter=5.0, warten=0, sonst=None)
     try:
@@ -1272,6 +1275,56 @@ def wlan_befehl(d):
     if was == "verbinden":
         return wlan.verbinden(str(d.get("netz", "")))
     raise ValueError("unbekannt")
+
+
+CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type"}
+HANDY_PORT = 8090
+
+
+def _adressen():
+    """Eigene IPv4-Adressen, höchstens 10 s alt (ip -4 läuft in einem Faden, hängt es, kommt der letzte Stand)."""
+    return _frisch("adressen", wlan_ap.adressen, alter=10.0, warten=1.0, sonst=[]) or []
+
+
+def ping(port):
+    """Kurz und ohne PIN: Ist hier ein Zynthian? Unter welchen Adressen? (für die Suche der Zentrale am Handy)
+    Verrät nichts Geheimes – kein Passwort, keine PIN."""
+    st = wlan_ap.stand_lesen()
+    liste = _adressen()
+    return {"zynthian": True, "app": "Zynthian-Zentrale", "name": socket.gethostname(), "version": version(), "port": port,
+            "handy_port": HANDY_PORT, "adressen": [a["ip"] for a in liste],
+            "beste": wlan_ap.beste_adresse(liste, bool(st.get("aktiv"))),
+            "eigenes_wlan": {"ssid": st.get("ssid") or wlan_ap.SSID, "aktiv": bool(st.get("aktiv")), "adresse": wlan_ap.ADRESSE,
+                             "modus": st.get("modus", "")}}
+
+
+def eigenes_wlan_stand(port=8091):
+    """Alles für die Karte „📡 Eigenes WLAN“ der Zentrale (mit Passwort – liegt hinter der PIN)."""
+    e = wlan_ap.lesen()
+    st = wlan_ap.stand_lesen()
+    liste = _adressen()
+    beste = wlan_ap.beste_adresse(liste, bool(st.get("aktiv")))
+    return {"modus": e["modus"], "modus_text": wlan_ap.MODUS_TEXT[e["modus"]], "modi": wlan_ap.MODUS_TEXT,
+            "gleichzeitig": e["gleichzeitig"], "ssid": e["ssid"], "passwort": e["passwort"],
+            "qr_wlan": wlan_ap.wlan_qr_text(e), "aktiv": bool(st.get("aktiv")), "text": st.get("text") or "Wache startet …",
+            "grund": st.get("grund", ""), "geraet": st.get("geraet", ""), "teilen": st.get("teilen", ""),
+            "funke": st.get("funke", []), "fehler": st.get("fehler", ""), "adresse": wlan_ap.ADRESSE, "adressen": liste, "beste": beste,
+            "zentrale": f"http://{beste}:{port}/" if beste else "", "handy": f"http://{beste}:{HANDY_PORT}/" if beste else ""}
+
+
+def eigenes_wlan_befehl(d):
+    modus = str(d.get("modus", ""))
+    if modus not in wlan_ap.MODI and "gleichzeitig" not in d:
+        raise ValueError("Eigenes WLAN: aus, automatisch, immer an oder immer an + Internet teilen")
+    marke = os.environ.get("ZS_DT_MARKE", "/run/zynsimple-dauertest.laeuft")
+    if os.path.exists(marke) and time.time() - os.path.getmtime(marke) < 90:
+        raise ValueError("Während des Dauertests bleibt das Netz, wie es ist")
+    text = wlan_ap.modus_setzen(modus) if modus in wlan_ap.MODI else wlan_ap.gleichzeitig_setzen(bool(d.get("gleichzeitig")))
+    w = wlan_ap.wache()
+    if w is not None:
+        w.anstossen()
+    return text
 
 
 def _dj_modul():
@@ -2610,6 +2663,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET()
 
+    def do_OPTIONS(self):
+        """Vorab-Anfrage des Browsers (CORS, „Private Network Access“) – nur /api/ping ist für fremde Seiten offen."""
+        if urlparse(self.path).path == "/api/ping":
+            return self.antwort(204, b"", "text/plain", dict(CORS, **{"Access-Control-Allow-Private-Network": "true",
+                                                                       "Access-Control-Max-Age": "600"}))
+        return self.antwort(405, b"", "text/plain")
+
     def do_GET(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
@@ -2622,6 +2682,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.antwort(200, f.read(), "text/html; charset=utf-8")
             if p in ("/manifest.webmanifest", "/zentrale-icon.svg", "/qr.js"):
                 return self.seite(p.lstrip("/"))
+            if p == "/sw.js":                       # Service Worker: Zentrale startet am Handy auch ohne Verbindung
+                with open(os.path.join(WWW, "sw.js"), "rb") as f:
+                    return self.antwort(200, f.read(), "text/javascript; charset=utf-8",
+                                        {"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
+            if p == "/api/ping":                    # „Bist du ein Zynthian?“ – für die Suche am Handy, ohne PIN, mit CORS
+                return self.antwort(200, ping(self.server.server_port), kopf=CORS)
             if p == "/fern/ich":
                 return self.antwort(200, self.ich())
             if p in ("/pc/zynstems.py", "/pc/lauf.cmd", "/pc/stemdatei.py", "/pc/starten.cmd", "/pc/link.ps1"):          # das Programm „Stems am PC“ (nichts Geheimes, darum ohne PIN)
@@ -2662,6 +2728,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, midiweg_stand())
             if p == "/api/wlan":
                 return self.antwort(200, wlan_stand(q.get("suchen", [""])[0] == "1"))
+            if p == "/api/eigenes-wlan":
+                return self.antwort(200, eigenes_wlan_stand(self.server.server_port))
             if p == "/api/duplikate":
                 return self.antwort(200, duplikate_stand())
             if p == "/api/musik":
@@ -2778,6 +2846,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": midiweg_befehl(d)})
             if p == "/api/wlan":
                 return self.antwort(200, {"ok": True, "text": wlan_befehl(d)})
+            if p == "/api/eigenes-wlan":
+                return self.antwort(200, {"ok": True, "text": eigenes_wlan_befehl(d), "stand": eigenes_wlan_stand(self.server.server_port)})
             if p == "/api/usb":
                 return self.antwort(200, {"ok": True, "text": usb_befehl(d), "stand": usbspeicher.status()})
             if p == "/api/duplikate":
@@ -3462,6 +3532,8 @@ def main():
         mixxx_korrektur.faden_starten()                         # korrigiertes Mixxx 2.6 holen, sobald gebaut
         fern.wache_starten()                                    # Fernzugriff öffnen/schließen (Einstellung, Auftritt)
     aussen_starten()                                            # Eingang für draußen (nur 127.0.0.1:8092)
+    if not os.environ.get("ZS_OHNE_FAEDEN"):
+        wlan_ap.wache_starten(lambda t: print(t, flush=True))   # 📡 eigenes WLAN: aus · an · automatisch (ein Faden, sparsam)
     def pflegen():                                             # Stem-Titel markieren, Reste von „Stems erzeugen“ austragen
         try:
             with _lock:

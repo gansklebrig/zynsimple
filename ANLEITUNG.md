@@ -86,6 +86,59 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.09 – Eigenes WLAN des Zynthian: Zentrale und Handy-Seite ohne Internet
+
+Für Orte ohne WLAN und ohne Internet (Proberaum): Der Zynthian spannt sein eigenes WLAN **„Zynthian“** auf und ist darin
+immer unter **10.42.0.1** erreichbar – Zentrale `http://10.42.0.1:8091`, Handy-Seite `http://10.42.0.1:8090`.
+Kein Handy-Hotspot, kein `zynthian.local`, keine wechselnde Adresse.
+
+**So geht es am Testort (3 Schritte):**
+1. Zynthian einschalten. Findet er etwa 60 s lang kein bekanntes WLAN, geht sein eigenes WLAN von selbst auf
+   (Schalter „automatisch“, Standard).
+2. Am Zynthian: Einstellungen → 📶 WLAN → QR-Code ① mit der Handy-Kamera scannen (oder WLAN „Zynthian“ wählen, Passwort
+   steht daneben). Fragt das Handy „Kein Internet – verbunden bleiben?“: **Ja**.
+3. Zentrale-App öffnen (findet ihn von selbst) oder QR-Code ② scannen bzw. `10.42.0.1:8091` im Browser.
+
+**Der Schalter** (Mischpult: Einstellungen → 📶 WLAN → „Schalter: …“ antippen, reihum; Zentrale: 📶 WLAN → 📡 Eigenes WLAN):
+
+| Stellung | Was passiert |
+|---|---|
+| aus | nie ein eigenes WLAN |
+| automatisch (Standard) | nur, wenn kein bekanntes WLAN verbunden ist (≈ 60 s nach dem Start bzw. nachdem das Netz weg ist). Ein LAN-Kabel stört nicht – dann läuft es neben dem LAN. Alle 15 min (nur wenn kein Handy dranhängt, keine Musik läuft und der Auftritts-Modus aus ist) schaut er bis zu 45 s, ob ein bekanntes WLAN da ist. |
+| immer an | immer. Neben LAN immer; neben einer WLAN-Verbindung nur mit USB-WLAN-Stick – ohne Stick übernimmt das eigene WLAN den eingebauten Chip, die WLAN-Verbindung (z. B. Handy-Hotspot) endet. |
+| immer an + Internet teilen | wie „immer an“, dazu kommen Handys über LAN/WLAN des Zynthian ins Internet. Sonst sperrt er das Weiterleiten (Handys nutzen ihr Mobilnetz). |
+
+Dazu in der Zentrale **„Ein Chip für beides (Versuch)“** (Standard aus): eigenes WLAN *und* WLAN-Verbindung auf dem eingebauten
+Chip über eine zweite Schnittstelle `uap0`, nur auf dem Kanal des verbundenen Netzes. Klappt es nicht, geht er von selbst
+auf den sicheren Weg zurück und versucht es 30 Minuten nicht wieder. **USB-WLAN-Stick:** Steckt einer, der einen
+Zugangspunkt kann, macht der Stick das eigene WLAN und der eingebaute Chip bleibt im WLAN – beides gleichzeitig, sicher.
+Im Bild steht immer, was gerade läuft und **warum** (z. B. „aus – mit dem bekannten WLAN ‚Handy-Hotspot‘ verbunden“ oder
+„übernimmt den eingebauten Chip – ‚Handy-Hotspot‘ endet, weil kein USB-WLAN-Stick steckt“).
+
+**Neu im Mischpult (Einstellungen → 📶 WLAN):** oben alle Adressen des Zynthian groß (eigenes WLAN, LAN, WLAN), die Adressen
+für Zentrale und Handy-Seite, QR-Code ① „ins WLAN“ und ② „Zentrale öffnen“, darunter die Zeile 📡 mit Name, Passwort,
+Zustand und Grund und dem Schalter. Die Seite zeichnet jetzt flüssig (nur Geändertes). Bedienung wie bisher: Regler/Pfeile
+wählen, SEL tippt, BACK zurück.
+
+**Neu in der Zentrale:** Leiste oben „verbunden mit Zynthian 10.42.0.1“; antwortet er nicht mehr, sucht die Seite ihn
+selbst (zuletzt bekannte Adressen, 10.42.0.1, das eigene Netz, Hotspot-Netze 192.168.43.x / 172.20.10.x / 10.42.0.x über
+`/api/ping`) und wechselt hin – sonst steht dort „nicht gefunden – mit WLAN ‚Zynthian‘ verbinden (Passwort …)“. Am Handy
+schmal mit großen Knöpfen; Übersicht mit „📱 Am Handy“ (Mischpult-Fernbedienung :8090, MIDI-Weg, Bühnen-Check, eigenes WLAN),
+im Menü „📱 Handy-Seite“. Alles kommt vom Zynthian selbst, nichts aus dem Internet. Manifest + Service Worker sind dabei;
+Browser erlauben das Offline-Zwischenspeichern aber nur über https (Fernzugriff) – im eigenen Netz über http ist die
+**Zentrale-App für Android** der Weg, der ohne Internet startet.
+
+**Zentrale-App (Android) 1.2:** findet den Zynthian jetzt auch im eigenen WLAN „Zynthian“ (fragt gezielt über das WLAN, auch
+wenn Android es mangels Internet links liegen lässt, und bindet sich daran) und im Hotspot dieses Handys (der Hotspot steht
+bei Android nicht unter den Netzen – darum fand sie ihn dort bisher nicht). Neuer Knopf „📡 Mit 10.42.0.1 verbinden“.
+
+**Ton:** Das Umschalten macht nur der Funk (NetworkManager, eigener Prozess mit nice 10, ein Hintergrund-Faden im Dienst der
+Zentrale). Am Ton-Weg (JACK, ALSA, Soundkarte) ändert sich nichts; im Leerlauf schaut die Wache alle 2 s auf eine Datei und
+/sys, nmcli höchstens alle 30 s. Während des Dauertests ändert die Zentrale den Schalter nicht.
+
+Für Fachleute: `zyngemeinsam.netz_ap` (API 2.6), Einstellung `/zynthian/zynthian-my-data/eigenes-wlan.json`, Stand der
+Wache `/run/zynsimple-eigenes-wlan.json`, NetworkManager-Profil „Zynthian-WLAN“ (ipv4 shared, 10.42.0.1/24, WPA2), Sperre
+fürs Weiterleiten in der nft-Tabelle `zynthian_ap`. Test: `tests/eigenes_wlan_test.py`.
 ## Neu in Version 11.08 – Handpan-Audio kommt an: Eingang prüfen und mit einem Tipp öffnen
 
 **Das blinkende „M“ oben rechts ist kein Stumm.** Es ist Zynthians MIDI-Lämpchen: Es leuchtet bei jeder MIDI-Note auf,

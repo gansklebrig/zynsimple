@@ -5,6 +5,7 @@ import android.net.ConnectivityManager;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -12,11 +13,16 @@ import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -24,8 +30,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Findet den Zynthian im WLAN: zuerst die zuletzt benutzte Adresse, dann „zynthian.local“, dann das ganze eigene
- * Netz (/24, 48 Anfragen gleichzeitig, je 400 ms). Erkannt wird er an der Zentrale auf Port 8091.
+ * Findet den Zynthian: zuerst die zuletzt benutzte Adresse und die feste Adresse seines eigenen WLANs (10.42.0.1),
+ * dann „zynthian.local“, dann die Netze des Handys (/24, 48 Anfragen gleichzeitig, je 400 ms) – auch den eigenen
+ * Hotspot des Handys (der steht nicht unter den „Netzen“ von Android, nur unter den Anschlüssen) und typische
+ * Hotspot-Netze. Erkannt wird er an der Zentrale auf Port 8091.
+ *
+ * WLAN ohne Internet (das eigene WLAN „Zynthian“): Android schickt dann alles über den Mobilfunk. Deshalb fragt die
+ * Suche über jedes WLAN einzeln und bindet die App an das WLAN, in dem der Zynthian antwortet (nur wenn es kein
+ * Internet hat – sonst bleibt alles, wie es ist). Eine neue Suche und „von unterwegs“ lösen die Bindung wieder.
  */
 final class Sucher {
 
@@ -79,16 +91,27 @@ final class Sucher {
         }
     }
 
+    /** feste Adresse des Zynthian in seinem eigenen WLAN „Zynthian“ */
+    static final String EIGENES_WLAN = "10.42.0.1";
+    /** typische Hotspot-Netze (ältere Android-Handys, iPhone, NetworkManager) – falls das Handy sie nicht selbst meldet */
+    private static final String[] HOTSPOT_NETZE = {"192.168.43.", "172.20.10.", "10.42.0."};
+
     static boolean istZentrale(String host, int zeitMs) {
+        return istZentrale(null, host, zeitMs);
+    }
+
+    /** Antwortet unter dieser Adresse die Zynthian-Zentrale? net = über dieses Netz fragen (null = wie Android will) */
+    static boolean istZentrale(Network net, String host, int zeitMs) {
         // erst nur den Anschluss prüfen (schnell), dann die Seite
-        try (Socket s = new Socket()) {
+        try (Socket s = net != null ? net.getSocketFactory().createSocket() : new Socket()) {
             s.connect(new InetSocketAddress(host, PORT), zeitMs);
         } catch (Exception e) {
             return false;
         }
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL("http://" + host + ":" + PORT + "/manifest.webmanifest").openConnection();
+            URL u = new URL("http://" + host + ":" + PORT + "/manifest.webmanifest");
+            c = (HttpURLConnection) (net != null ? net.openConnection(u) : u.openConnection());
             c.setConnectTimeout(zeitMs * 3);
             c.setReadTimeout(zeitMs * 5);
             if (c.getResponseCode() != 200) {
@@ -112,40 +135,158 @@ final class Sucher {
         }
     }
 
-    /** Eigene IPv4-Adressen im WLAN/LAN (mit Präfixlänge). */
-    private List<LinkAddress> eigeneNetze() {
-        List<LinkAddress> erg = new ArrayList<>();
+    private ConnectivityManager cm() {
+        return (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+    }
+
+    /** Bindung an ein WLAN ohne Internet lösen (neue Suche, „von unterwegs“, App-Update) */
+    void bindungLoesen() {
         try {
-            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
-            Network[] netze = cm.getAllNetworks();
-            for (Network n : netze) {
-                LinkProperties lp = cm.getLinkProperties(n);
-                if (lp == null) {
-                    continue;
-                }
-                String name = lp.getInterfaceName() == null ? "" : lp.getInterfaceName();
-                if (name.startsWith("rmnet") || name.startsWith("ccmni")) {
-                    continue;                                   // Mobilfunk: dort ist kein Zynthian
-                }
-                for (LinkAddress la : lp.getLinkAddresses()) {
-                    if (la.getAddress() instanceof Inet4Address && !la.getAddress().isLoopbackAddress()) {
-                        erg.add(la);
-                    }
+            cm().bindProcessToNetwork(null);
+        } catch (Exception ignoriert) {
+            // ohne Rechte/alt – nichts zu lösen
+        }
+    }
+
+    /** Hat der Zynthian über ein WLAN ohne Internet geantwortet: die App an dieses WLAN binden (sonst geht alles in den Mobilfunk). */
+    private void binden(Network net) {
+        if (net == null) {
+            return;
+        }
+        try {
+            NetworkCapabilities nc = cm().getNetworkCapabilities(net);
+            if (nc != null && !nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                cm().bindProcessToNetwork(net);
+            }
+        } catch (Exception ignoriert) {
+            // dann eben ohne Bindung
+        }
+    }
+
+    private static boolean mobilfunk(String name) {
+        return name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("dummy") || name.startsWith("tun")
+                || name.startsWith("lo") || name.startsWith("p2p") || name.startsWith("ipsec") || name.startsWith("clat");
+    }
+
+    private static String basis(InetAddress a) {
+        byte[] b = a.getAddress();
+        return (b[0] & 255) + "." + (b[1] & 255) + "." + (b[2] & 255) + ".";
+    }
+
+    /** WLAN-/LAN-Netze von Android (mit Network, um gezielt darüber zu fragen) */
+    private List<Network> wlanNetze() {
+        List<Network> erg = new ArrayList<>();
+        try {
+            for (Network n : cm().getAllNetworks()) {
+                NetworkCapabilities nc = cm().getNetworkCapabilities(n);
+                if (nc != null && (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        || nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) {
+                    erg.add(n);
                 }
             }
         } catch (Exception ignoriert) {
-            // ohne Netzinfo: nur die Namen versuchen
+            // ohne Netzinfo: nur über den Standardweg
         }
         return erg;
     }
 
+    /** Zu durchsuchende /24-Netze → über welches Network (null = Standardweg, z. B. der eigene Hotspot des Handys). */
+    private Map<String, Network> eigeneNetze(List<String> eigen) {
+        Map<String, Network> erg = new LinkedHashMap<>();
+        try {
+            for (Network n : wlanNetze()) {
+                LinkProperties lp = cm().getLinkProperties(n);
+                if (lp == null) {
+                    continue;
+                }
+                for (LinkAddress la : lp.getLinkAddresses()) {
+                    if (la.getAddress() instanceof Inet4Address && !la.getAddress().isLoopbackAddress()) {
+                        erg.put(basis(la.getAddress()), n);
+                        eigen.add(la.getAddress().getHostAddress());
+                    }
+                }
+            }
+        } catch (Exception ignoriert) {
+            // weiter mit den Anschlüssen
+        }
+        // Der eigene Hotspot des Handys ist kein „Netz“ für Android – er steht nur unter den Anschlüssen (ap0, swlan0, wlan1 …)
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                String name = ni.getName() == null ? "" : ni.getName();
+                if (!ni.isUp() || ni.isLoopback() || mobilfunk(name)) {
+                    continue;
+                }
+                for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                    InetAddress a = ia.getAddress();
+                    if (a instanceof Inet4Address && !a.isLoopbackAddress() && a.isSiteLocalAddress()) {
+                        if (!erg.containsKey(basis(a))) {
+                            erg.put(basis(a), null);
+                        }
+                        eigen.add(a.getHostAddress());
+                    }
+                }
+            }
+        } catch (Exception ignoriert) {
+            // Anschlüsse nicht lesbar – dann die typischen Hotspot-Netze
+        }
+        for (String h : HOTSPOT_NETZE) {
+            if (!erg.containsKey(h)) {
+                erg.put(h, null);
+            }
+        }
+        return erg;
+    }
+
+    /** schnell: diese Adresse über jedes WLAN einzeln und über den Standardweg → Network (oder null) bzw. Exception-frei false */
+    private boolean schnellPruefen(String host, List<Network> netze, AtomicReference<Network> ueber) {
+        for (Network n : netze) {
+            if (abbrechen) {
+                return false;
+            }
+            if (istZentrale(n, host, 700)) {
+                ueber.set(n);
+                return true;
+            }
+        }
+        if (istZentrale(null, host, 700)) {
+            ueber.set(null);
+            return true;
+        }
+        return false;
+    }
+
+    /** Adresse von Hand: über jedes WLAN einzeln fragen und bei Erfolg (WLAN ohne Internet) daran binden. Nicht im UI-Faden. */
+    boolean pruefenUndBinden(String host) {
+        bindungLoesen();
+        AtomicReference<Network> ueber = new AtomicReference<>();
+        if (schnellPruefen(host, wlanNetze(), ueber)) {
+            binden(ueber.get());
+            return true;
+        }
+        return false;
+    }
+
     void suchen(final String zuletzt, final Ergebnis e) {
         abbrechen = false;
+        bindungLoesen();
         new Thread(() -> {
+            List<Network> wlans = wlanNetze();
+            AtomicReference<Network> ueber = new AtomicReference<>();
+            List<String> schnell = new ArrayList<>();
             if (zuletzt != null && !zuletzt.isEmpty()) {
-                e.stand("Versuche " + zuletzt + " …", 0, 0);
-                if (istZentrale(zuletzt, 900)) {
-                    e.gefunden(zuletzt);
+                schnell.add(zuletzt);
+            }
+            if (!schnell.contains(EIGENES_WLAN)) {
+                schnell.add(EIGENES_WLAN);
+            }
+            for (String h : schnell) {
+                e.stand("Versuche " + h + (h.equals(EIGENES_WLAN) ? " (eigenes WLAN „Zynthian“)" : "") + " …", 0, 0);
+                if (schnellPruefen(h, wlans, ueber)) {
+                    binden(ueber.get());
+                    e.gefunden(h);
+                    return;
+                }
+                if (abbrechen) {
                     return;
                 }
             }
@@ -166,20 +307,16 @@ final class Sucher {
                     // Name im Netz unbekannt – dann durchsuchen
                 }
             }
-            List<LinkAddress> netze = eigeneNetze();
-            if (netze.isEmpty()) {
-                e.nichts("Kein WLAN – das Handy muss im selben WLAN sein wie der Zynthian.");
-                return;
-            }
-            List<String> ziele = new ArrayList<>();
-            for (LinkAddress la : netze) {
-                byte[] b = la.getAddress().getAddress();
-                String eigen = la.getAddress().getHostAddress();
-                String basis = (b[0] & 255) + "." + (b[1] & 255) + "." + (b[2] & 255) + ".";
+            List<String> eigen = new ArrayList<>();
+            Map<String, Network> netze = eigeneNetze(eigen);
+            final List<String> ziele = new ArrayList<>();
+            final Map<String, Network> wege = new LinkedHashMap<>();
+            for (Map.Entry<String, Network> n : netze.entrySet()) {
                 for (int i = 1; i < 255; i++) {
-                    String h = basis + i;
-                    if (!h.equals(eigen) && !ziele.contains(h)) {
+                    String h = n.getKey() + i;
+                    if (!eigen.contains(h) && !wege.containsKey(h) && !schnell.contains(h)) {
                         ziele.add(h);
+                        wege.put(h, n.getValue());
                     }
                 }
             }
@@ -192,12 +329,14 @@ final class Sucher {
                     if (abbrechen || treffer.get() != null) {
                         return;
                     }
-                    if (istZentrale(h, 400)) {
-                        treffer.compareAndSet(null, h);
+                    if (istZentrale(wege.get(h), h, 400)) {
+                        if (treffer.compareAndSet(null, h)) {
+                            ueber.set(wege.get(h));
+                        }
                     }
                     int n = geprueft.incrementAndGet();
                     if (n % 16 == 0) {
-                        e.stand("Durchsuche das WLAN …", n, gesamt);
+                        e.stand("Durchsuche WLAN und Hotspot …", n, gesamt);
                     }
                 });
             }
@@ -216,9 +355,12 @@ final class Sucher {
                 return;
             }
             if (treffer.get() != null) {
+                binden(ueber.get());
                 e.gefunden(treffer.get());
             } else {
-                e.nichts("Kein Zynthian gefunden. Ist er an und im selben WLAN? (Die Zentrale läuft auf Port 8091.)");
+                e.nichts("Kein Zynthian gefunden. Ohne WLAN (z. B. im Proberaum): das Handy mit dem WLAN „Zynthian“ verbinden – "
+                        + "Passwort und QR-Code stehen am Zynthian unter Einstellungen → 📶 WLAN. Er ist dann immer unter "
+                        + EIGENES_WLAN + " erreichbar.");
             }
         }, "zentrale-suche").start();
     }

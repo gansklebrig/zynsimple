@@ -149,6 +149,47 @@
   }
 input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
 
+  /* 📡 Verbindung am Handy: Leiste oben, Suche, eigenes WLAN */
+  #verbindung { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--tx2); margin: -6px 0 10px; }
+  #verbindung .punkt { width: 10px; height: 10px; border-radius: 50%; background: #5e554c; flex: none; }
+  #verbindung.an .punkt { background: var(--gruen); box-shadow: 0 0 8px rgba(61, 214, 140, .5); }
+  #verbindung.sucht .punkt { background: var(--gold); animation: vb-puls 1s ease-in-out infinite alternate; }
+  #verbindung.weg .punkt { background: var(--rot); }
+  #verbindung b { color: var(--tx); font-weight: 700; }
+  @keyframes vb-puls { from { opacity: .35; } to { opacity: 1; } }
+  #weg .weg-box { max-width: 520px; padding: 18px; }
+  #weg .weg-box p { margin: 8px 0; }
+  #weg .weg-box .gross { font-size: 22px; color: var(--gold2); font-weight: 800; letter-spacing: .5px; }
+  #weg .weg-box button { margin-top: 10px; pointer-events: auto; }
+  .ap-wahl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0; }
+  @media (max-width: 760px) { .ap-wahl { grid-template-columns: repeat(2, 1fr); } }
+  .ap-wahl button.an .klein { color: #3a2a10; }
+  .ap-wahl button { padding: 12px 6px; font-weight: 700; }
+  .ap-wahl button.an { background: var(--gold); color: #000; border-color: var(--gold); }
+  .ap-qr { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+  .ap-qr figure { margin: 0; text-align: center; }
+  .ap-qr .qr { background: #f3e9d8; padding: 8px; border-radius: 8px; display: inline-block; line-height: 0; }
+  .ap-qr figcaption { font-size: 12px; color: var(--tx2); margin-top: 4px; max-width: 170px; }
+  .pw { font: 700 18px ui-monospace, Menlo, Consolas, monospace; color: var(--gold2); letter-spacing: .5px; user-select: all; }
+  .handy-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-top: 8px; }
+  .handy-links a, .handy-links button { display: block; text-align: center; text-decoration: none; padding: 14px 8px; border-radius: 10px;
+    background: var(--panel2); border: 1px solid var(--line2); color: var(--tx); font-weight: 700; }
+  @media (max-width: 760px) {
+    button, select { min-height: 44px; padding: 10px 14px; font-size: 15px; }
+    input { min-height: 44px; font-size: 16px; }
+    nav button { min-height: 40px; order: 9; }
+    nav button[data-s="uebersicht"] { order: 1; } nav button[data-s="midiweg"] { order: 2; } nav a.nav-handy { order: 3; }
+    nav button[data-s="wlan"] { order: 4; } nav #auftritt-knopf { order: 5; }
+    .raster { grid-template-columns: 1fr; }
+    .reihe button { flex: 1 1 auto; }
+    h1 { font-size: 20px; }
+    #k-handy { order: -1; }
+    #s-uebersicht .raster { display: flex; flex-direction: column; }
+  }
+  nav a.nav-handy { display: block; text-decoration: none; color: var(--tx); background: transparent; border: 1px solid transparent;
+    border-radius: 8px; padding: 7px 12px; white-space: nowrap; }
+  nav a.nav-handy:hover { border-color: var(--gold); }
+
   /* 🛟 Notfall */
   nav button.nf-nav { color: rgb(255,144,0); font-weight: 700; }
   nav button.nf-nav.an { color: rgb(255,144,0); border-color: rgb(255,144,0); }
@@ -224,18 +265,30 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <button data-s="stabil">📈 Stabilität</button>
     <button data-s="pruefen">🩺 Alles prüfen</button>
     <button data-s="wlan">📶 WLAN</button>
+    <a class="nav-handy" id="nav-handy" href="#" title="Die Handy-Seite des Mischpults (Port 8090): Kanäle, Effekte, Wechseln">📱 Handy-Seite</a>
     <button data-s="bluetooth">🎧 Bluetooth</button>
     <button data-s="fern">🌐 Fernzugriff</button>
     <button data-s="system">⚙ System &amp; Updates</button>
     <div class="rest" id="fuss"></div>
   </nav>
   <main>
+    <div id="verbindung" class="sucht"><span class="punkt"></span><span id="vb-text">verbinde …</span></div>
     <div id="dt-band" hidden><span class="dt-punkt"></span><b>🧪 Dauertest läuft</b> <span id="dt-band-text"></span>
       <span style="flex:1"></span><button data-geh="stabil">Ansehen</button><button class="gefahr" id="dt-band-stopp">■ Beenden</button></div>
     <!-- ÜBERSICHT -->
     <section class="seite an" id="s-uebersicht">
       <h1>Übersicht</h1>
       <div class="raster">
+        <div class="karte" id="k-handy">
+          <h2>📱 Am Handy</h2>
+          <div class="klein" id="hd-text">…</div>
+          <div class="handy-links">
+            <a id="hd-handy" href="#">🎚 Mischpult-Fernbedienung</a>
+            <button data-geh="midiweg">🎹 MIDI-Weg</button>
+            <button data-geh="midiweg" data-ziel="bc-karte">🎤 Bühnen-Check</button>
+            <button data-geh="wlan">📡 Eigenes WLAN</button>
+          </div>
+        </div>
         <div class="karte" id="k-modus">
           <h2>Was läuft</h2>
           <div class="reihe" style="margin-bottom:10px"><span>Gerade:</span> <span class="modus" id="modus">…</span></div>
@@ -574,6 +627,29 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <section class="seite" id="s-wlan">
       <h1>WLAN</h1>
       <div class="raster">
+        <div class="karte" id="ap-karte">
+          <h2>📡 Eigenes WLAN des Zynthian</h2>
+          <p class="klein">Für Orte ohne WLAN und ohne Internet: Der Zynthian spannt sein eigenes WLAN auf und ist darin immer unter
+            <b>10.42.0.1</b> erreichbar – kein Handy-Hotspot, kein Internet nötig.</p>
+          <div class="ap-wahl" id="ap-wahl">
+            <button data-ap="aus">aus</button><button data-ap="auto">automatisch<br><span class="klein">wenn kein bekanntes WLAN</span></button>
+            <button data-ap="an">immer an</button><button data-ap="teilen">immer an<br><span class="klein">+ Internet teilen</span></button>
+          </div>
+          <div id="ap-stand">…</div>
+          <div id="ap-grund" class="klein"></div>
+          <label class="klein" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ap-gleich">
+            Ein Chip für beides (Versuch): eigenes WLAN neben einer WLAN-Verbindung, z. B. im Handy-Hotspot. Sicherer: USB-WLAN-Stick.</label>
+          <p style="margin:10px 0 0">Name <b id="ap-ssid">Zynthian</b> · Passwort <span class="pw" id="ap-pw">…</span></p>
+          <div class="ap-qr">
+            <figure><div class="qr" id="ap-qr-wlan"></div><figcaption>① Mit der Handy-Kamera scannen = ins WLAN „Zynthian“</figcaption></figure>
+            <figure><div class="qr" id="ap-qr-url"></div><figcaption id="ap-qr-url-t">② Zentrale öffnen</figcaption></figure>
+          </div>
+          <div id="ap-adressen" class="klein" style="margin-top:8px"></div>
+          <p class="klein">„automatisch“: Findet der Zynthian etwa 60 s lang kein bekanntes WLAN, macht er sein eigenes auf (ein LAN-Kabel
+            stört nicht). Ein bekanntes WLAN hat Vorrang – solange kein Handy verbunden ist und keine Musik läuft, schaut er alle 15 Minuten kurz danach.
+            „immer an“: neben LAN immer; neben einem WLAN nur mit USB-WLAN-Stick (sonst übernimmt das eigene WLAN den eingebauten Chip).
+            „+ Internet teilen“: Handys im eigenen WLAN kommen über den Zynthian ins Internet (sonst nicht). Der Ton läuft beim Umschalten weiter.</p>
+        </div>
         <div class="karte">
           <h2>Gespeicherte Netze</h2>
           <p class="klein">Der Zynthian verbindet sich von selbst mit dem bevorzugten Netz, das in Reichweite ist. Wechseln und Löschen: zweimal tippen.</p>
@@ -1000,7 +1076,16 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
   <input id="pin" inputmode="numeric" autocomplete="off">
   <div class="reihe" style="margin-top:14px; justify-content:flex-end"><button class="haupt" id="pin-ok">OK</button></div>
 </dialog>
-<div id="weg"><div>🔌 Keine Verbindung zum Zynthian …<br><span class="klein">Er startet vielleicht gerade neu. Die Seite verbindet sich von selbst wieder.</span></div></div>
+<div id="weg"><div class="weg-box"><div id="weg-titel">🔌 Keine Verbindung zum Zynthian …</div>
+  <div id="weg-text" class="klein">Er startet vielleicht gerade neu. Die Seite verbindet sich von selbst wieder.</div>
+  <div id="weg-ap" hidden>
+    <p>Nicht gefunden – das Handy mit dem WLAN verbinden:</p>
+    <p class="gross">„<span id="weg-ssid">Zynthian</span>“</p>
+    <p>Passwort <span class="pw" id="weg-pw">steht am Zynthian: Einstellungen → 📶 WLAN</span></p>
+    <p class="klein">Danach findet die Zentrale ihn von selbst unter <b>10.42.0.1</b>. Fragt das Handy „Kein Internet – verbunden bleiben?“: Ja.
+      Das eigene WLAN geht auf, wenn der Zynthian etwa eine Minute lang kein bekanntes WLAN findet (oder am Zynthian: Einstellungen → 📶 WLAN → an).</p>
+  </div>
+  <button id="weg-suchen">↻ Jetzt suchen</button></div></div>
 <div id="toast"></div>
 
 <script>
@@ -1077,20 +1162,29 @@ function geh(s) {
   if (s === "bluetooth") btLaden();
   if (s === "stabil") midiLaden();
   if (s === "midiweg") mwLaden();
+  if (s === "wlan") apLaden();
   if (s === "fern") fernLaden();
   if (s === "notfall") notfallLaden();
   $("#auswahl").classList.toggle("da", s === "musik" && WAHL.size > 0);
 }
 $$("nav button").forEach(b => b.onclick = () => geh(b.dataset.s));
 window.addEventListener("hashchange", () => { const s = location.hash.slice(1); if ($("#s-" + s) && !$("#s-" + s).classList.contains("an")) geh(s); });
-document.addEventListener("click", e => { const g = e.target.closest("[data-geh]"); if (g) geh(g.dataset.geh); });
+document.addEventListener("click", e => { const g = e.target.closest("[data-geh]"); if (!g) return; geh(g.dataset.geh);
+  if (g.dataset.ziel) setTimeout(() => { const z = $("#" + g.dataset.ziel); if (z) z.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); });
 
 // ---- Übersicht
 async function statusLaden() {
   try {
     ST = await api("/api/status");
     $("#weg").classList.remove("da");
-  } catch (e) { if (e.message !== "PIN nötig") $("#weg").classList.add("da"); return; }
+    verbundenZeigen();
+  } catch (e) {
+    if (e.message !== "PIN nötig") {
+      $("#weg").classList.add("da");
+      if (++VB.fehl >= 2) zynthianSuchen(); else vbZeigen("weg", "keine Antwort vom Zynthian …");
+    }
+    return;
+  }
   const m = ST.modus;
   const dtl = ST.dauertest && ST.dauertest.laeuft;
   $("#dt-band").hidden = !dtl;
@@ -2518,6 +2612,103 @@ $("#dt-band-stopp").onclick = e => doppelt(e.currentTarget, "Nochmal tippen = Da
 $("#dt-stopp").onclick = async () => { await tu("/api/dauertest", { was: "stopp" }); setTimeout(stabilLaden, 1500); };
 
 // ---- Start
+// ---- 📡 Verbindung am Handy: Leiste oben, Zynthian selbst suchen, eigenes WLAN
+// Die Seite kommt vom Zynthian selbst (kein Internet nötig). Ändert sich seine Adresse (anderes Netz, eigenes WLAN),
+// sucht sie ihn: zuletzt bekannte Adressen, 10.42.0.1 (eigenes WLAN), das Netz dieser Seite, typische Hotspot-Netze –
+// über /api/ping (ohne PIN, mit CORS). Gefundene Adressen merkt sie sich.
+const ZPORT = location.port || "8091";
+const VB = { fehl: 0, sucht: false, gefunden: "" };
+const istIP = h => /^\d+\.\d+\.\d+\.\d+$/.test(h);
+function vbZeigen(art, html) { const v = $("#verbindung"); v.className = art; $("#vb-text").innerHTML = html; }
+function adressen() { try { return JSON.parse(localStorage.getItem("zs_adressen") || "[]").filter(istIP); } catch (e) { return []; } }
+function adresseMerken(h) { if (!istIP(h)) return; const a = [h, ...adressen().filter(x => x !== h)].slice(0, 8); localStorage.setItem("zs_adressen", JSON.stringify(a)); }
+async function zPing(host, ms) {
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
+  try {
+    const r = await fetch(`http://${host}:${ZPORT}/api/ping`, { signal: c.signal, cache: "no-store", mode: "cors" });
+    const j = await r.json(); return j && j.zynthian ? j : null;
+  } catch (e) { return null; } finally { clearTimeout(t); }
+}
+function suchListe() {
+  const vorn = [], netz = [];
+  const plus = (l, h) => { if (!vorn.includes(h) && !netz.includes(h)) l.push(h); };
+  if (istIP(location.hostname)) plus(vorn, location.hostname);
+  adressen().forEach(h => plus(vorn, h));
+  plus(vorn, "10.42.0.1");
+  const reihe = (basis, von, bis) => { for (let i = von; i <= bis; i++) plus(netz, basis + i); };
+  if (istIP(location.hostname)) reihe(location.hostname.replace(/\d+$/, ""), 1, 254);
+  reihe("192.168.43.", 1, 254); reihe("172.20.10.", 1, 15); reihe("10.42.0.", 2, 30);
+  return { vorn, netz };
+}
+async function zynthianSuchen() {
+  if (VB.sucht || location.protocol === "https:") return;      // unterwegs (Fernzugriff): keine Suche im Netz
+  VB.sucht = true; $("#weg-ap").hidden = true;
+  const { vorn, netz } = suchListe();
+  let treffer = null;
+  const melden = t => { $("#weg-titel").textContent = "🔎 Suche den Zynthian …"; $("#weg-text").textContent = t; vbZeigen("sucht", esc(t)); };
+  melden("Versuche " + vorn.join(", ") + " …");
+  const erste = await Promise.all(vorn.map(h => zPing(h, 1800).then(j => j ? h : null)));
+  treffer = erste.find(Boolean) || null;
+  for (let i = 0; !treffer && i < netz.length; i += 24) {
+    melden(`Durchsuche das Netz … ${Math.round(i / netz.length * 100)} %`);
+    const teil = await Promise.all(netz.slice(i, i + 24).map(h => zPing(h, 900).then(j => j ? h : null)));
+    treffer = teil.find(Boolean) || null;
+  }
+  VB.sucht = false;
+  if (treffer) {
+    adresseMerken(treffer);
+    if (treffer === location.hostname) { VB.fehl = 0; statusLaden(); return; }
+    melden("Gefunden unter " + treffer + " – wechsle …");
+    location.replace(`http://${treffer}:${ZPORT}/${location.hash}`);
+    return;
+  }
+  const ap = JSON.parse(localStorage.getItem("zs_ap") || "{}");
+  $("#weg-titel").textContent = "📡 Zynthian nicht gefunden";
+  $("#weg-text").textContent = "";
+  $("#weg-ssid").textContent = ap.ssid || "Zynthian";
+  if (ap.passwort) $("#weg-pw").textContent = ap.passwort;
+  $("#weg-ap").hidden = false;
+  vbZeigen("weg", `nicht gefunden – mit WLAN „${esc(ap.ssid || "Zynthian")}“ verbinden${ap.passwort ? " (Passwort " + esc(ap.passwort) + ")" : ""}`);
+}
+$("#weg-suchen").onclick = () => zynthianSuchen();
+function verbundenZeigen() {
+  VB.fehl = 0;
+  const h = location.hostname, ew = ST.eigenes_wlan || {};
+  if (istIP(h)) adresseMerken(h);
+  const imAp = h === (ew.adresse || "10.42.0.1");
+  vbZeigen("an", `verbunden mit <b>Zynthian ${esc(h)}</b>${imAp ? ` · eigenes WLAN „${esc(ew.ssid || "Zynthian")}“` : ew.aktiv ? " · eigenes WLAN ist an (10.42.0.1)" : ""}`);
+  const handy = location.protocol === "https:" ? "" : `http://${h}:8090/`;
+  $("#nav-handy").hidden = !handy; $("#nav-handy").href = handy || "#";
+  $("#hd-handy").hidden = !handy; $("#hd-handy").href = handy || "#";
+  $("#hd-text").innerHTML = handy ? `Zentrale <b>http://${esc(h)}:${esc(ZPORT)}</b> · Handy-Seite <b>${esc(handy.replace("http://", "").replace(/\/$/, ""))}</b>`
+    + (ew.aktiv && !imAp ? ` · im eigenen WLAN: 10.42.0.1` : "") : "Unterwegs über den Fernzugriff.";
+}
+// eigenes WLAN (Karte unter 📶 WLAN)
+async function apLaden() {
+  let d; try { d = await api("/api/eigenes-wlan"); } catch (e) { return; }
+  localStorage.setItem("zs_ap", JSON.stringify({ ssid: d.ssid, passwort: d.passwort }));
+  $$("#ap-wahl [data-ap]").forEach(b => b.classList.toggle("an", b.dataset.ap === d.modus));
+  $("#ap-stand").innerHTML = `<b style="color:${d.aktiv ? "var(--gruen)" : "var(--tx2)"}">${d.aktiv ? "● " : ""}${esc(d.text)}</b>`
+    + (d.geraet ? ` <span class="klein">(${esc(d.geraet)})</span>` : "");
+  $("#ap-grund").textContent = [d.grund, d.teilen, d.fehler].filter(Boolean).join(" · ");
+  $("#ap-gleich").checked = !!d.gleichzeitig;
+  $("#ap-ssid").textContent = d.ssid; $("#ap-pw").textContent = d.passwort;
+  const qr = (id, text) => { const el = $(id); if (!el || typeof qrcode !== "function" || el.dataset.t === text) return;
+    const q = qrcode(0, "M"); q.addData(text); q.make(); el.innerHTML = q.createSvgTag(4, 0); el.dataset.t = text; };
+  qr("#ap-qr-wlan", d.qr_wlan);
+  const url = d.aktiv ? `http://${d.adresse}:${ZPORT}/` : (d.zentrale || location.href.split("#")[0]);
+  qr("#ap-qr-url", url); $("#ap-qr-url-t").textContent = "② Zentrale öffnen: " + url.replace("http://", "").replace(/\/$/, "");
+  $("#ap-adressen").innerHTML = "Adressen des Zynthian: " + ((d.adressen || []).map(a =>
+    `<b>${esc(a.ip)}</b> <span class="klein">(${esc(a.geraet)})</span>`).join(" · ") || "–")
+    + (d.handy ? ` · Handy-Seite <a href="${esc(d.handy)}">${esc(d.handy.replace("http://", ""))}</a>` : "");
+}
+$("#ap-wahl").onclick = async e => {
+  const b = e.target.closest("[data-ap]"); if (!b) return;
+  await tu("/api/eigenes-wlan", { modus: b.dataset.ap }); apLaden(); setTimeout(apLaden, 4000);
+};
+$("#ap-gleich").onchange = async e => { await tu("/api/eigenes-wlan", { gleichzeitig: e.target.checked }); apLaden(); setTimeout(apLaden, 4000); };
+setInterval(() => { if (!document.hidden && $("#s-wlan").classList.contains("an")) apLaden(); }, 5000);
+if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
 function laden() { statusLaden(); const s = (location.hash || "#uebersicht").slice(1); geh($("#s-" + s) ? s : "uebersicht"); }
 laden();
 setInterval(() => { if (!document.hidden) statusLaden(); }, 3000);

@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install pyflakes numpy
+      - run: pip install pyflakes numpy qrcode playwright
       - run: sudo apt-get install -y -q --no-install-recommends ffmpeg g++ >/dev/null || true
       - name: JACK für den Klangkern-Test (Dummy-Treiber)
         run: |
@@ -73,6 +73,7 @@ jobs:
           bash tests/mixxx_nachstellen.sh
           node tests/mapping_test.js
           python3 tests/wlan_test.py
+          python3 tests/eigenes_wlan_test.py
           python3 tests/wlan_kein_scan_test.py
           python3 tests/lan_test.py
           python3 tests/wlan_speicher_test.py

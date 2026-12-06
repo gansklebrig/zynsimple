@@ -1,9 +1,12 @@
 {
+  "id": "/",
   "name": "Zynthian-Zentrale",
   "short_name": "Zentrale",
   "description": "Musik, Aufnahmen, Speicher, Updates und Fernbedienung für den Zynthian",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#0b0908",
   "theme_color": "#0b0908",
   "icons": [{ "src": "/zentrale-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]

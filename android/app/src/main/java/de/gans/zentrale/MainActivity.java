@@ -263,6 +263,7 @@ public class MainActivity extends Activity {
 
     private void fernVersuchen(final String url) {
         sucher.abbrechen();
+        sucher.bindungLoesen();                        // unterwegs braucht Internet – nie über das WLAN „Zynthian“
         new Thread(() -> {
             if (Sucher.istZentraleFern(url, 6000)) {
                 merker.edit().putString("unterwegs", url).apply();
@@ -350,7 +351,7 @@ public class MainActivity extends Activity {
             }
             sucher.abbrechen();
             new Thread(() -> {
-                if (Sucher.istZentrale(h, 1500)) {
+                if (sucher.pruefenUndBinden(h)) {
                     verbinden(h);
                 } else {
                     rufen("window.sucheNichts && window.sucheNichts(" + js("Unter „" + h + "“ antwortet keine Zynthian-Zentrale.") + ")");

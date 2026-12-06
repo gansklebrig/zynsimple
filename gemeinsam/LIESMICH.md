@@ -53,6 +53,7 @@ Die Bibliothek aktualisiert sich **vor** den Apps: Zentrale → „Alles aktuali
 | `midi` | `DinLeser(…)`, `Anmeldung(…)`, `Zerleger`, `thru_umschreiben`, `din_baud_einstellen`, `tty_benutzer`, `ttymidi_liest`, `stand_lesen`, `verteiler_schalten` | DIN-Buchse und Verteiler |
 | `netz` / `netz_lan` | `Verwalter(protokoll)` → `.auffrischen()`, `.suchen()`, `.verbinden(ssid, pw, sicherheit)`, `.kurz()`, `.ip()`, `.verbunden()`, `.fuer_handy()`, `.nr`; `Passwort(ssid)`; `netz_lan.stand()/.text()` | WLAN/LAN (vorher `dj/wlan.py`, Kopien in Tekk/Bard Hero) |
 | `bluetooth` | `stand()`, `suchen()`, `verbinden(mac)`, `im_hintergrund(…)` | Musik zusätzlich über Bluetooth; `doktor()` prüft und repariert jede Schicht |
+| `netz_ap` | `lesen()`, `modus_setzen(aus·auto·an·teilen)`, `gleichzeitig_setzen()`, `stand_lesen()`, `wlan_qr_text()`, `adressen()`, `Wache().schritt()` / `wache_starten()` | 📡 eigenes WLAN „Zynthian“ (10.42.0.1); die Wache läuft im Dienst der Zentrale, Apps lesen nur (ab API 2.6) |
 | `netzton` | `suchen()`, `abspielen(ip)`, `lautstaerke(ip, …)`, `kopplungs_modus(ip)`, `server()` | Musik übers WLAN an WiiM & Co. (in der Bluetooth-Geräteliste als „wlan:…“) |
 | `kanaele` | wie API 1 (`laden`, `speichern`, `zeilen`, `weiter`, `thru_regeln`) – jetzt eine Sicht auf den MIDI-Weg | für Apps mit den alten Namen |
 | `einstellungen` | `lesen`, `schreiben`, `aendern`, `Einstellungen(pfad, standard, migration)` | JSON atomar |

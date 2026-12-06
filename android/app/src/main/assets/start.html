@@ -46,6 +46,15 @@
     </div>
   </div>
 
+  <div class="karte" id="ap-karte">
+    <b style="color:var(--gold2)">📡 Ohne WLAN (z. B. im Proberaum)</b>
+    <div class="klein" style="margin:6px 0">Findet der Zynthian etwa eine Minute lang kein bekanntes WLAN, macht er sein eigenes auf:
+      <b>„Zynthian“</b>. Das Handy damit verbinden (Passwort und QR-Code stehen am Zynthian unter Einstellungen → 📶 WLAN),
+      dann hier tippen – er ist dort immer unter <b>10.42.0.1</b>. Fragt Android „Kein Internet – trotzdem verbunden bleiben?“: Ja.
+      Hängt der Zynthian im Hotspot dieses Handys, findet ihn „↻ Neu suchen“ ebenfalls.</div>
+    <div class="reihe"><button class="haupt" id="ap-los">📡 Mit 10.42.0.1 verbinden</button></div>
+  </div>
+
   <div class="karte" id="fern-karte">
     <div class="reihe" style="justify-content:space-between"><b style="color:var(--gold2)">🌍 Von unterwegs</b><span class="klein" id="fern-adr"></span></div>
     <div class="klein" id="fern-text" style="margin:6px 0">Über den Fernzugriff des Zynthian (Tailscale). Die Adresse merkt sich die App von selbst,
@@ -106,6 +115,7 @@ $("#neu").onclick = suchen;
 $("#los").onclick = () => { const a = $("#adresse").value.trim(); if (a) { stand("Verbinde mit " + a + " …"); $("#fehler").textContent = ""; A && A.adresse(a); } };
 const zuletzt = A ? A.zuletzt() : "";
 if (zuletzt) { $("#adresse").value = zuletzt; $("#wieder").hidden = false; $("#wieder").textContent = "Wieder verbinden (" + zuletzt + ")"; }
+$("#ap-los").onclick = () => { document.body.classList.remove("still"); $("#fehler").textContent = ""; stand("Verbinde mit 10.42.0.1 (WLAN „Zynthian“) …"); A && A.adresse("10.42.0.1"); };
 $("#wieder").onclick = () => { stand("Verbinde mit " + zuletzt + " …"); A && A.adresse(zuletzt); };
 if (q.get("wahl")) { document.body.classList.add("still"); stand(zuletzt ? "Verbunden war: " + zuletzt : "Nicht verbunden"); }
 else { if (q.get("weg")) $("#fehler").textContent = "Die Verbindung war weg – ich suche neu."; suchen(); }

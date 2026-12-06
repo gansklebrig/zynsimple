@@ -23,6 +23,7 @@ Module (alle nur Standardbibliothek, nichts davon blockiert eine Oberfläche):
   auftritt       Auftritts-Modus (EIN Begriff), Update-Sperre, Dauertest-Vertrag, „spielt gerade“
   netz           WLAN/LAN-Verwalter (nmcli, Hintergrund-Faden) – vorher dj/wlan.py in ZynSimple; netz_lan: Kabel
   soundkarte     Audio-EINGANG der Soundkarte (ALSA): Eingangswahl, Capture-Schalter, Pegel – Prüfung „zu“, öffnen
+  netz_ap        eigenes WLAN des Zynthian (Zugangspunkt, feste Adresse 10.42.0.1), Wache im Dienst der Zentrale
   zg_laden       installierte Bibliothek oder Ersatzkopie der App laden – immer die neuere (laden())
 
 Regel für Apps (Rückfall): siehe zg_laden.py (Ersatzkopie, immer die neuere) oder kurz:
@@ -35,7 +36,7 @@ Regel für Apps (Rückfall): siehe zg_laden.py (Ersatzkopie, immer die neuere) o
 import os
 
 API_VERSION = 2          # 2: midiweg, zustand, auftritt, netz, BuehnenCheck, Grund-Karte, Teil-/Git-Update – alles aus 1 bleibt
-API_UNTERVERSION = 5     # 2.1: tasten.HalteTaste / REC_HALTEN_S · 2.3: MIDI-Weg Thru nur vom Nutzer aus, Dauertest ändert ihn nicht – rein ergänzend
+API_UNTERVERSION = 6     # 2.1: tasten.HalteTaste / REC_HALTEN_S · 2.3: MIDI-Weg Thru nur vom Nutzer aus, Dauertest ändert ihn nicht – rein ergänzend
                          # 2.5: soundkarte (Eingang der Soundkarte: Stand, Prüfung „zu“, öffnen, Menüzeilen),
                          #      BuehnenCheck(eingang_weg=…) und Soundkarten-Prüfung im Punkt „Eingang“ –
                          #      prüfen mit getattr(zyngemeinsam, "HAT_SOUNDKARTE", False)
@@ -43,6 +44,7 @@ API_UNTERVERSION = 5     # 2.1: tasten.HalteTaste / REC_HALTEN_S · 2.3: MIDI-We
                          #      alle_zeigen, anpinnen/verbergen), Zuordnung Handpan/Keytar (eingang_setzen), Takt-Schalter
                          #      (takt_stellungen) – prüfen mit getattr(zyngemeinsam.midiweg, "HAT_AUSWAHLBLATT", False)
                          #      getattr(zyngemeinsam.tasten, "HAT_HALTETASTE", False)
+                         # 2.6: netz_ap – eigenes WLAN (Zugangspunkt 10.42.0.1): aus/auto/an/teilen, USB-Stick, Versuch uap0
                          # 2.2: tasten.MenueWeiche / menue_durchreichen / menue_karte (Hotkeys gelten auch in Menüs) –
                          #      prüfen mit getattr(zyngemeinsam.tasten, "HAT_MENUE_DURCHREICHEN", False)
 HAT_SOUNDKARTE = True    # 2.5
