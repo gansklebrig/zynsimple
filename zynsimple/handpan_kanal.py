@@ -15,6 +15,7 @@ import logging
 
 log = logging.getLogger("zynsimple")
 
+SIGNAL_DB = -45.0                      # Spitze darüber: hier kommt ein Instrument an (Rauschen eines leeren Eingangs liegt drunter)
 KLANGTEPPICH = "Klangteppich"          # eigene Spur des Klangteppichs (hört absichtlich auf keinen Eingang)
 
 
@@ -63,6 +64,12 @@ def diagnose(spuren, roh=None, sk=None):
         if not set(an) & set(hp["inputs"]):
             return ("rot", f"Ton kommt an Eingang {'+'.join(map(str, an))}, die Spur hört auf {'+'.join(map(str, hp['inputs']))}",
                     "„Eingang öffnen“ antippen – stellt die Spur auf den Eingang mit Ton")
+        ton = [k + 1 for k, w in enumerate(roh) if w > SIGNAL_DB]
+        leer = [i for i in hp["inputs"] if i not in ton and i <= len(roh)]
+        if ton and leer:                    # ein Eingang ohne Instrument hört mit: er bringt nur Rauschen
+            return ("gelb", f"Eingang {'+'.join(map(str, leer))} hört mit, ohne Instrument – rauscht nur",
+                    "„Eingang öffnen“ antippen (während du spielst) – die Spur hört dann nur auf Eingang "
+                    + "+".join(map(str, ton)))
     return "gruen", f"Spur „{hp['name']}“ hört auf Eingang {'+'.join(map(str, hp['inputs']))}", ""
 
 
@@ -99,7 +106,16 @@ def reparieren(b, roh=None, soundkarte=None):
         getan.append(f"Fader „{hp['name']}“ hoch")
     if roh is not None and getattr(b, "tracks", None) is not None:
         an = [k + 1 for k, w in enumerate(roh) if w > STILL_DB]
-        if an and not set(an) & set(hp["inputs"]):
+        ton = [k + 1 for k, w in enumerate(roh) if w > SIGNAL_DB]
+        if ton and sorted(ton) != sorted(hp["inputs"]):
+            # Während gespielt wird: nur die Eingänge, an denen wirklich ein Instrument ankommt. Ein leerer Eingang
+            # bringt nur Rauschen (06.12.: dauerndes Rauschen, Spur hörte auf 1+2, Kabel nur in 1).
+            try:
+                b.tracks.set_inputs(hp["id"], sorted(ton))
+                getan.append(f"„{hp['name']}“ hört jetzt nur auf Eingang {'+'.join(map(str, ton))} (der Rest rauschte nur)")
+            except Exception as e:
+                getan.append(f"Eingang umstellen ging nicht: {e}")
+        elif an and not set(an) & set(hp["inputs"]):
             try:
                 b.tracks.set_inputs(hp["id"], sorted(set(hp["inputs"]) | set(an)))
                 getan.append(f"„{hp['name']}“ hört jetzt auch auf Eingang {'+'.join(map(str, an))}")

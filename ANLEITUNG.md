@@ -86,6 +86,18 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.26 – Kein Rauschen mehr vom leeren Eingang
+
+- **Fehler:** Dauerndes Rauschen, auch ohne Anschlag. Die Spur „Handpan“ hörte auf Eingang 1 **und** 2, das Kabel
+  steckt aber nur in einem. Der leere Eingang brachte nur Rauschen. Seit 11.19 ist der Eingang wirklich angeschlossen,
+  darum war es jetzt zu hören.
+- **Jetzt:**
+  - Der Bühnen-Check meldet gelb: „Eingang 2 hört mit, ohne Instrument – rauscht nur“.
+  - **„Eingang öffnen“ antippen, während du spielst**: Die Spur hört dann nur noch auf den Eingang, an dem wirklich
+    ein Instrument ankommt.
+  - Als „Instrument da“ gilt jetzt eine Spitze über −45 dB. Rauschen liegt darunter und zählt nicht mehr als Ton.
+- Von Hand geht es auch: Spur antippen → bei „Eingang“ nur die 1 gewählt lassen.
+
 ## Neu in Version 11.25 – Klang live bearbeiten · Töne ausnehmen · weniger Rauschen
 
 - **Klang 1 s halten = live bearbeiten.** In der Auswahl einen Klang 1 s gedrückt halten: Er spielt, und die Seite

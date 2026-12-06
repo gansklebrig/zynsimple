@@ -297,7 +297,15 @@ b._chain(5).audio_in = [2]
 pruef("Diagnose: Fader unten", "Fader" in hk.diagnose(hk.kanaele(b), [-20.0, -120.0])[1])
 hk.reparieren(b, [-20.0, -120.0], None)
 pruef("reparieren: Fader hoch", b._chain(5).z["level"].value >= 0.5)
-pruef("reparieren: Spur hört auch auf Eingang 1 (dort ist Ton)", b._chain(5).audio_in == [1, 2], b._chain(5).audio_in)
+pruef("reparieren: Spur hört auf Eingang 1 (dort ist Ton) – nicht mehr auf den leeren", b._chain(5).audio_in == [1], b._chain(5).audio_in)
+# leerer Eingang hört mit → gelb, reparieren hängt ihn ab (dauerndes Rauschen, 06.12.)
+b._chain(5).audio_in = [1, 2]
+d = hk.diagnose(hk.kanaele(b), [-20.0, -62.0])
+pruef("Diagnose: Eingang 2 ohne Instrument hört mit → gelb (rauscht)", d[0] == "gelb" and "rauscht" in d[1], d)
+hk.reparieren(b, [-20.0, -62.0], None)
+pruef("reparieren: nur noch Eingang 1", b._chain(5).audio_in == [1], b._chain(5).audio_in)
+hk.reparieren(b, [-120.0, -120.0], None)
+pruef("reparieren ohne Spiel ändert die Eingänge nicht", b._chain(5).audio_in == [1], b._chain(5).audio_in)
 # keine Spur
 b2 = _Bridge([_Chain(3, "Klangteppich", [1])])
 pruef("Diagnose: keine Spur → rot", hk.diagnose(hk.kanaele(b2), None)[0] == "rot")
