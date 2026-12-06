@@ -75,6 +75,7 @@ class Geraete:
         self.ddj_namen = set()        # DJ-Controller: seine Tasten sind keine gespielten Töne
         self._neuer_kanal = {}        # Keytar spielt plötzlich auf anderem Kanal: kanal → [zeiten]
         self.hinweis = None           # Text für den Bildschirm (holt screen.tick ab)
+        self.hp_kanal = None          # zuletzt gespielter MIDI-Kanal der Handpan
         self.thru = None              # eigener MIDI-Ausgang: Handpan → externer Synth
         self._thru_kanaele = (0, 0)   # (nur dieser Kanal rein, Kanal raus) – 0 = alle / wie gekommen; aus den Einstellungen
         self._hp = None               # Name des Handpan-Geräts, solange weitergegeben wird
@@ -684,6 +685,8 @@ class Geraete:
     def _handpan_pruefen(self, geraet, kanal):
         """Teilt die Handpan ihren Eingang mit der Keytar (mehrere Kanäle), klingt ein Ton nur, wenn eine Spur auf ihrem
         Kanal hört. Fehlt die, sagt es der Bildschirm (höchstens alle 60 s) – statt stumm zu bleiben."""
+        if geraet == self.settings.get("handpan_geraet"):
+            self.hp_kanal = kanal                     # neue Synth-Spuren hören auf diesen Kanal (spielen mit der Handpan)
         if geraet != self.settings.get("handpan_geraet") or geraet != self.settings.get("keytar_geraet") \
                 or self.settings.get("keytar_kanal") is None:
             return

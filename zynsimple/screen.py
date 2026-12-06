@@ -297,6 +297,26 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
             self.mode = "mix"
         super().hide()
 
+    def _synth_aktiv_halten(self):
+        """Die Handpan (und jedes Keyboard im Zynthian-Standard) spielt die AKTIVE Spur des Zynthian. Die Auswahl im
+        Mischpult setzte die bisher nie – getippt wurde eine Synth-Spur, gespielt eine andere. Jetzt: ist eine
+        Synth-Spur gewählt, wird sie die aktive. Eine Audio-Spur wählen (z. B. Handpan-Eingang, um Effekte zu ändern)
+        lässt den zuletzt gewählten Synth weiterspielen."""
+        try:
+            if not self.strips or self.mode not in ("mix", "start"):
+                return
+            s = self.strips[self.selected]
+            if s.get("kind") != "synth":
+                return
+            if not self.bridge.zynthian_bereit():
+                return
+            cm = self.bridge.cm
+            akt = getattr(cm, "active_chain", None)
+            if getattr(akt, "chain_id", None) != s["id"] and s["id"] in cm.chains:
+                cm.set_active_chain_by_id(s["id"])
+        except Exception as e:
+            log.debug(f"ZynSimple: aktive Spur: {e}")
+
     def tick(self):
         self.timer = None
         if not self.shown:
@@ -334,6 +354,8 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
                 txt_, k_.hinweis = k_.hinweis, None
                 self._flash(txt_)
                 self.kl_sig = None
+            if self.edit_tick2 % 6 == 3:
+                self._synth_aktiv_halten()
             if self.edit_tick2 % 15 == 1:
                 try:
                     from . import helfer

@@ -86,6 +86,19 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.20 – Synths klingen mit der Handpan
+
+- **„🎹 Synth“** bei „+ Spur“ legt einen Synth **im Zynthian** an. Er klingt am normalen Ausgang (Klinke), die
+  Handpan oder ein Keyboard spielt ihn. Er schickt nichts per MIDI hinaus. Die Beschreibung sagte bisher
+  missverständlich „spielt über MIDI mit“.
+- **Die gewählte Synth-Spur ist jetzt auch die, die die Handpan spielt.** Der Zynthian schickt die Töne an seine
+  „aktive“ Spur. Die Auswahl im Mischpult hat die bisher nie umgestellt.
+  - Tippst du eine Synth-Spur an, spielt die Handpan genau diese.
+  - Wählst du eine Audio-Spur, z. B. den Handpan-Eingang, um Effekte zu ändern, spielt der zuletzt gewählte Synth
+    weiter.
+- **Ein neuer Synth hört auf den Kanal der Handpan.** Er klingt also auch dann mit, wenn sich Keytar und Handpan
+  denselben DIN-Eingang teilen. In dem Fall hört jede Spur nur auf ihren eigenen Kanal.
+
 ## Neu in Version 11.19 – Handpan-Eingang: der Weg in JACK wird geprüft und repariert
 
 - **Fehler:** Der Ton der Neotone kam an der Buchse an, die Spur hörte auf den richtigen Eingang – und trotzdem war

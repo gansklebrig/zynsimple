@@ -19,7 +19,7 @@ NEW_TRACKS = [
     ("handpan", "🪘", "Handpan", "Low-Cut, Kompressor, Delay im Takt, Hall", "Handpan"),
     ("vocal", "🎙", "Gesang", "Low-Cut, Kompressor, Platten-Hall", "Gesang"),
     ("instrument", "🎸", "Instrument", "Low-Cut und etwas Raum", "Instrument"),
-    ("synth", "🎹", "Synth", "spielt über MIDI mit", ""),
+    ("synth", "🎹", "Synth", "klingt am Ausgang · Handpan oder Keyboard spielt ihn", ""),
     ("looper", "🔁", "Looper", "Schichten aufnehmen und übereinanderlegen", "Looper"),
     ("beatstep", "🎛", "BeatStep Pro", "Bass auf Kanal 1, Melodie auf Kanal 2 – auf einmal", ""),
     ("keytar", "🎸", "Keytar", "eine Taste drücken – Kanal wird erkannt, Töne am Display", ""),

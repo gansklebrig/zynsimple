@@ -326,7 +326,7 @@ class MischerBaustein:
         tiles = [("handpan", "Handpan", "Low-Cut, Kompressor,\nDelay im Takt, Hall"),
                  ("vocal", "Mikro / Gesang", "Kompressor und\nPlatten-Hall"),
                  ("instrument", "Instrument", "Gitarre, Didgeridoo …\nmit etwas Raum"),
-                 ("synth", "Synth", "spielt über MIDI\nmit dem Keyboard"),
+                 ("synth", "Synth", "klingt am Ausgang ·\nHandpan spielt ihn"),
                  ("looper", "Looper", "Schichten aufnehmen\nund übereinanderlegen"),
                  ("audio", "Leerer Eingang", "ohne Effekte –\nselbst zusammenstellen")]
         cols, rows = 3, 2

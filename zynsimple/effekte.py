@@ -354,8 +354,11 @@ class EffekteBaustein:
             try:
                 if synth:
                     kanal = b.get("kanal")
-                    result["chain"] = self.x.create_synth(
-                        eng, int(kanal if kanal is not None else self.settings.get("synth_midi_chan", 0)), b.get("titel"))
+                    if kanal is None:                  # spielt mit der Handpan: auf ihrem Kanal (hört sie auch, wenn
+                        kanal = getattr(getattr(self.bridge, "geraete", None), "hp_kanal", None)   # die Keytar den
+                    if kanal is None:                  # Eingang teilt und jede Spur nur ihren Kanal hört)
+                        kanal = self.settings.get("synth_midi_chan", 0)
+                    result["chain"] = self.x.create_synth(eng, int(kanal), b.get("titel"))
                 else:
                     result["fx"] = self.x.try_fx(self.bridge._chain(cid), eng)
             except Exception as e:
