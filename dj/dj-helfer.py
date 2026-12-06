@@ -917,7 +917,7 @@ def main():
     except Exception:
         letzter = 27
     log("bereit:", letzter + 1, "Schalter,", npots, "Drehregler")
-    seit = {}
+    seit = {}                       # gedrückte Tasten (idx → seit wann) – auch für ADMIN + REC
     erledigt = set()
     notaus = set()
     gesperrt = set()
@@ -932,7 +932,8 @@ def main():
             n_ = ids.index("aufnahme")
             v.send(0xB0, 119, n_)
             v.send(0xB0, 120, n_)
-    rec = rec_halten.RecHalten(rec_an_mixxx, hud=an_hud, darf=lambda: not dauertest_laeuft())
+    rec = rec_halten.RecHalten(rec_an_mixxx, hud=an_hud, darf=lambda: not dauertest_laeuft(),
+                               partner=lambda: any(TASTEN.get(i_ - 3) == "MENU" for i_ in seit))
     rec_led = {"taste": "REC", "t": 0.0, "n": 0}
     # „Der Beat bleibt in der Hand“: bei offenem DJ-Menü gehören nur ▲ ▼ ◀ ▶, SEL, BACK, MENU und Regler 1 dem Menü –
     # alles andere (F1–F4, ALT …, PLAY, STOP, TEMPO, REC, Ebenen-Tasten gehalten, Regler 2–4) wirkt weiter auf Mixxx.

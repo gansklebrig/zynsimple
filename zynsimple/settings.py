@@ -41,7 +41,7 @@ SPEC = [
     ("auftritt_schutz", "Auftritts-Modus schützt das Mischpult", "bool", None,
      "an: im Auftritts-Modus nur Fader, Mute, Szenen und Panik (früher „🔒 Sperre“) · aus: nur Updates gesperrt"),
     ("auftritt_auto_rec", "Auftritt automatisch aufnehmen", "bool", None,
-     "nimmt ab dem Einschalten den ganzen Mix auf · REC 5 s halten beendet · danach auch auf den USB-Stick (Ordner „Auftritte“)"),
+     "nimmt ab dem Einschalten den ganzen Mix auf · ADMIN + REC 5 s halten beendet · danach auch auf den USB-Stick (Ordner „Auftritte“)"),
     ("dj_schutz", "Übersteuerungs-Schutz", "bool", None,
      "übersteuert der Ausgang, nimmt das DJ-Pult die Lautstärke selbst etwas zurück"),
     ("dj_lautstaerke", "DJ-Lautstärke (Zynthian-Ausgang)", "choice",

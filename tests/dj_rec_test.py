@@ -25,8 +25,19 @@ UHR = [10.0]
 aus = []
 hud = []
 darf = [True]
-r = rec_halten.RecHalten(lambda: aus.append(UHR[0]), hud=hud.append, darf=lambda: darf[0], uhr=lambda: UHR[0])
+ADMIN = [False]
+r = rec_halten.RecHalten(lambda: aus.append(UHR[0]), hud=hud.append, darf=lambda: darf[0], uhr=lambda: UHR[0],
+                         partner=lambda: ADMIN[0])
 pruef("HalteTaste aus der Bibliothek geladen", r.ht is not None and r.ht.sekunden == 5.0)
+# REC allein (ohne ADMIN) nimmt nie auf – auch nicht nach 6 s (seit 11.21)
+r.druck("REC")
+for _ in range(120):
+    UHR[0] += 0.05
+    r.tick()
+pruef("REC allein 6 s: keine Aufnahme, Hinweis ADMIN + REC", r.los() == "abgebrochen" and not aus and "ADMIN + REC" in hud[-1],
+      (aus, hud[-1:]))
+hud.clear()
+ADMIN[0] = True                                       # ab hier hält ADMIN
 
 
 def halten(sek, schritt=0.05, andere_bei=None, regler_bei=None):
@@ -83,7 +94,7 @@ UHR[0] += 10
 r.druck("REC")
 pruef("REC selbst bricht sich nicht ab", r.andere("REC") is False)
 UHR[0] += 0.2
-pruef("antippen: nichts, Hinweis „5 s gedrückt halten“", r.los() == "antippen" and len(aus) == 2 and "5 s gedrückt halten" in hud[-1])
+pruef("antippen: nichts, Hinweis „ADMIN + REC 5 s halten“", r.los() == "antippen" and len(aus) == 2 and "ADMIN + REC 5 s halten" in hud[-1])
 darf[0] = False
 UHR[0] += 10
 erg, _ = halten(5.5)

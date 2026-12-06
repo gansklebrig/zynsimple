@@ -74,17 +74,28 @@ class RecHaltenBaustein:
             k = halte_klasse()
             if k is None:
                 return None
-            ht = self._rec_ht = k("REC", rec_halten_s(), self._rec_fertig, uhr=lambda: self._halte_uhr())
+            try:                                        # seit Bibliothek 2.7: ADMIN + REC zusammen halten
+                ht = k("REC", rec_halten_s(), self._rec_fertig, uhr=lambda: self._halte_uhr(),
+                       partner=self._admin_gehalten)
+            except TypeError:                           # ältere HalteTaste ohne Partner
+                ht = k("REC", rec_halten_s(), self._rec_fertig, uhr=lambda: self._halte_uhr())
+            self._rec_ht = ht
             self._rec_idx = None
             self._rec_takt = None
             self._rec_items = []
         return ht
+
+    def _admin_gehalten(self):
+        """Wird gerade ADMIN gehalten (Taste oben links, „OPT / ADMIN“, Funktion MENU)? (tasten_eingabe.switch merkt es)"""
+        return bool(getattr(self, "_admin_unten", False))
 
     def rec_halten_start(self, quelle="taste", idx=None):
         """REC (bzw. der Knopf oder der Hotkey) wurde gedrückt."""
         ht = self.rec_ht()
         if ht is None:
             return
+        if self._admin_gehalten():
+            self._admin_benutzt = True                  # ADMIN öffnet beim Loslassen dann nicht das Menü
         ht.druck()
         self._rec_idx = idx
         self._rec_quelle = quelle
@@ -98,12 +109,27 @@ class RecHaltenBaustein:
         durch_andere = bool(ht.abgebrochen)              # andere Taste: das wurde schon gemeldet
         erg = ht.los()
         self._rec_idx = None
-        if erg == "abgebrochen" and not durch_andere:
-            self._flash("● REC zu früh losgelassen – Aufnahme unverändert (5 s halten)")
+        ohne = bool(getattr(ht, "ohne_partner", False))
+        if erg == "abgebrochen" and ohne:
+            self._flash("● Aufnahme nur mit " + ht.hinweis(bool(self.rec_on)))
+        elif erg == "abgebrochen" and not durch_andere:
+            self._flash("● REC zu früh losgelassen – Aufnahme unverändert (" + self._rec_satz() + ")")
         elif erg == "antippen" and getattr(self, "_rec_quelle", "") != "taste":
-            self._flash("● Aufnahme: dafür 5 s gedrückt halten – " + ("beenden" if self.rec_on else "starten"))
+            self._flash("● Aufnahme: " + self._rec_satz())
         self._rec_bild()
         return erg
+
+    @staticmethod
+    def _rec_ohne_admin(ht):
+        """REC wird ohne ADMIN gehalten (länger als ein Antippen): dann zeigt der Ring, wie es geht."""
+        return bool(getattr(ht, "ohne_partner", False)) and ht.gedrueckt() and ht.vorlauf <= ht.dauer() < 4.0
+
+    def _rec_satz(self):
+        """„ADMIN + REC 5 s halten = Aufnahme starten“ – oder ohne Partner (ältere Bibliothek) „REC 5 s halten …“"""
+        ht = self.rec_ht()
+        if ht is not None and hasattr(ht, "hinweis"):
+            return ht.hinweis(bool(self.rec_on))
+        return "REC 5 s halten = Aufnahme " + ("beenden" if self.rec_on else "starten")
 
     def rec_halten_andere(self, idx=None):
         """Andere Taste oder Regler während des Haltens: abbrechen."""
@@ -145,7 +171,7 @@ class RecHaltenBaustein:
             self._rec_bild()
         except Exception as e:
             log.warning(f"REC halten: {e}")
-        if ht.gehalten() or ht.blinkt():
+        if ht.gehalten() or ht.blinkt() or (getattr(ht, "ohne_partner", False) and ht.gedrueckt() and ht.dauer() < 4.5):
             self._rec_takt_planen()
 
     def _rec_fertig(self):
@@ -167,7 +193,7 @@ class RecHaltenBaustein:
         cv = self.canvas
         ht = getattr(self, "_rec_ht", None)
         items = getattr(self, "_rec_items", [])
-        zeigen = ht is not None and ht.zeigt()
+        zeigen = ht is not None and (ht.zeigt() or self._rec_ohne_admin(ht))
         if not zeigen:
             for i in items:
                 try:

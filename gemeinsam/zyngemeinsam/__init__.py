@@ -36,7 +36,7 @@ Regel für Apps (Rückfall): siehe zg_laden.py (Ersatzkopie, immer die neuere) o
 import os
 
 API_VERSION = 2          # 2: midiweg, zustand, auftritt, netz, BuehnenCheck, Grund-Karte, Teil-/Git-Update – alles aus 1 bleibt
-API_UNTERVERSION = 6     # 2.1: tasten.HalteTaste / REC_HALTEN_S · 2.3: MIDI-Weg Thru nur vom Nutzer aus, Dauertest ändert ihn nicht – rein ergänzend
+API_UNTERVERSION = 7     # 2.7: ADMIN + REC (tasten.HAT_PARTNER) · 2.1: tasten.HalteTaste / REC_HALTEN_S · 2.3: MIDI-Weg Thru nur vom Nutzer aus, Dauertest ändert ihn nicht – rein ergänzend
                          # 2.5: soundkarte (Eingang der Soundkarte: Stand, Prüfung „zu“, öffnen, Menüzeilen),
                          #      BuehnenCheck(eingang_weg=…) und Soundkarten-Prüfung im Punkt „Eingang“ –
                          #      prüfen mit getattr(zyngemeinsam, "HAT_SOUNDKARTE", False)

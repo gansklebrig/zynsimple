@@ -175,7 +175,7 @@ class TastenlichtBaustein:
                            rgb if f.get("on") else (rgb[0] // 8, rgb[1] // 8, rgb[2] // 8))
             else:
                 k[name] = ("Effekt wählen", dim)
-        k["REC"] = ("❄ Freeze · 5 s halten: Aufnahme", (170, 150, 120) if s and s.get("freeze") else (40, 30, 20))
+        k["REC"] = ("❄ Freeze · mit ADMIN 5 s: Aufnahme", (170, 150, 120) if s and s.get("freeze") else (40, 30, 20))
         k["PLAY"] = ("↯ Echo-Wurf (halten)", (230, 170, 20) if s and s.get("throw") else (40, 26, 4))
         k["STOP"] = ("Panik", (90, 0, 10))
         for t_, text in (("UP", "Tiefe +"), ("DOWN", "Tiefe −"), ("LEFT", "Kanal ◀"), ("RIGHT", "Kanal ▶")):

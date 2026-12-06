@@ -32,6 +32,9 @@ Farben: GLUT (Bild) und die festen LED-Farben (Bedeutung immer gleich) – siehe
          rec.led(laeuft) → Farbe für REC (füllt sich matt → hellrot, blinkt beim Auslösen, pulsiert bei laufender
          Aufnahme) oder None (dann gilt die eigene Farbe der App). In karte_erben: zustand={"aufnahme": …, "rec_halte": rec}.
      Antippen (< 0,45 s) bleibt frei für etwas anderes (Mischpult: ❄ Freeze).
+     Seit API 2.7 (tasten.HAT_PARTNER): ADMIN + REC zusammen 5 s halten – HalteTaste(…, partner=lambda: admin_gehalten).
+     REC ohne ADMIN (oder ADMIN zu früh los) löst nie aus; rec.ohne_partner sagt es, rec.hinweis() den Satz dazu. Die App
+     sorgt selbst dafür, dass ADMIN (MENU) beim Loslassen dann nicht auch noch das Menü öffnet.
 
   5. Seit API 2.2 (tasten.HAT_MENUE_DURCHREICHEN): „Der Beat bleibt in der Hand“ – ist ein Menü/eine Liste offen, gelten
      weiter die Tasten und Regler der zuletzt benutzten normalen Seite. Dem Menü gehören nur MENUE_TASTEN (Pfeile, SEL,
@@ -91,6 +94,11 @@ HAT_HALTETASTE = True          # Apps prüfen: getattr(tasten, "HAT_HALTETASTE",
 REC_HALTEN_S = 5.0             # so lange REC halten = Aufnahme starten/stoppen
 ANTIPPEN_S = 0.45              # kürzer = Antippen (bleibt frei für die eigene Funktion der Taste, z. B. Freeze)
 ROT_HELL = (235, 25, 15)       # REC voll / Auslösen (Rot-Familie, nie Blau)
+# Seit API 2.7: Aufnahme nur mit ADMIN + REC (beide 5 s halten). ADMIN ist die Taste oben links (Aufdruck „OPT / ADMIN“,
+# Funktion MENU). Die App gibt HalteTaste(partner=lambda: <ADMIN gerade gedrückt?>) mit; REC allein nimmt nie auf.
+HAT_PARTNER = True
+REC_PARTNER = "MENU"           # physische Taste (Name wie in tasten.py der Apps)
+REC_PARTNER_NAME = "ADMIN"     # so heißt sie im Bild
 
 
 _GRUND = {}
@@ -123,7 +131,7 @@ class HalteTaste:
     PULS_S = 1.2               # Pulsdauer bei laufender Aufnahme
 
     def __init__(self, name="REC", sekunden=REC_HALTEN_S, bei_fertig=None, uhr=None, vorlauf=ANTIPPEN_S,
-                 was=("Aufnahme starten", "Aufnahme stoppen")):
+                 was=("Aufnahme starten", "Aufnahme stoppen"), partner=None, partner_name=REC_PARTNER_NAME):
         self.name = name
         self.sekunden = max(0.1, float(sekunden))
         self.bei_fertig = bei_fertig
@@ -135,13 +143,27 @@ class HalteTaste:
         self.abgebrochen = False   # in diesem Druck abgebrochen (andere Taste)
         self.ausgeloest = None     # Zeitpunkt des letzten Auslösens (für das Blinken)
         self.fehler = None
+        self.partner = partner     # None oder Funktion → True, solange die zweite Taste (ADMIN) gehalten wird
+        self.partner_name = partner_name
+        self.ohne_partner = False  # in diesem Druck fehlte (oder fiel weg) die zweite Taste
 
     def _j(self, jetzt):
         return self.uhr() if jetzt is None else jetzt
 
+    def _partner_da(self):
+        if self.partner is None:
+            return True
+        try:
+            return bool(self.partner())
+        except Exception:
+            return False
+
     def druck(self, jetzt=None):
         self.seit = self._j(jetzt)
         self.erledigt = self.abgebrochen = False
+        self.ohne_partner = not self._partner_da()
+        if self.ohne_partner:              # REC allein: nichts – kein Fortschritt, kein Auslösen
+            self.abgebrochen = True
 
     def gedrueckt(self):
         return self.seit is not None
@@ -175,6 +197,9 @@ class HalteTaste:
         """Im Takt der App aufrufen. → True genau in dem Aufruf, der auslöst."""
         if not self.gehalten():
             return False
+        if not self._partner_da():         # ADMIN vorher losgelassen: abbrechen
+            self.abgebrochen = self.ohne_partner = True
+            return False
         j = self._j(jetzt)
         if j - self.seit + 1e-9 < self.sekunden:
             return False
@@ -198,6 +223,8 @@ class HalteTaste:
         d = j - self.seit
         if self.erledigt:
             erg = "fertig"
+        elif self.ohne_partner and d < self.vorlauf:    # REC allein kurz getippt: bleibt Antippen (Freeze …)
+            erg = "antippen"
         elif self.abgebrochen or d >= self.vorlauf:
             erg = "abgebrochen"
         else:
@@ -217,7 +244,14 @@ class HalteTaste:
 
     def text(self, laeuft=False, jetzt=None):
         """„weiter halten → Aufnahme starten (3 s)“ – laeuft: läuft die Aufnahme schon (dann „stoppen“)."""
+        if self.partner is not None and self.ohne_partner:
+            return self.hinweis(laeuft)
         return f"weiter halten → {self.was[1] if laeuft else self.was[0]} ({self.rest(jetzt)} s)"
+
+    def hinweis(self, laeuft=False):
+        """„ADMIN + REC 5 s halten = Aufnahme starten“ (ohne Partner: „REC 5 s halten …“)."""
+        tasten = f"{self.partner_name} + {self.name}" if self.partner is not None else self.name
+        return f"{tasten} {self.sekunden:.0f} s halten = {self.was[1] if laeuft else self.was[0]}"
 
     def balken(self, n=10, jetzt=None):
         """Fortschritt als Textbalken (für Hinweisleisten ohne Grafik): ▰▰▰▱▱▱▱▱▱▱"""

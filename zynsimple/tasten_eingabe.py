@@ -131,8 +131,25 @@ class TastenEingabeBaustein:
         elif not alt and da:
             erk.druck("ALT", False)
 
+    def _ist_admin(self, i):
+        """Ist Taste i die Taste oben links (Aufdruck „OPT / ADMIN“, Funktion MENU)?"""
+        try:
+            from . import dj
+            return dj.kombis_modul().NUMMER.get(i - 3) == "MENU"
+        except Exception:
+            return False
+
     def switch(self, i, t):
         self._rollen_stopp()                                  # loslassen oder jede andere Taste: Rollen hält an
+        if i >= 4 and self._ist_admin(i):                     # ADMIN + REC = Aufnahme (rec_halten.py)
+            if t == "P":
+                self._admin_unten, self._admin_benutzt = True, False
+            else:
+                self._admin_unten = False
+                if getattr(self, "_admin_benutzt", False):    # war Teil von ADMIN + REC: kein Menü öffnen
+                    self._admin_benutzt = False
+                    self.rec_halten_los()
+                    return True
         if t == "P":
             self.rec_halten_andere(i)                         # andere Taste, während REC gehalten wird: abbrechen
         if self.mode == "hklernen" and i >= 4:
@@ -421,7 +438,7 @@ class TastenEingabeBaustein:
                 if t == "P":
                     self.rec_halten_start("taste", i)
                 elif self.rec_halten_los() == "antippen":
-                    self._flash("● REC 5 s gedrückt halten = Aufnahme an/aus · ❄ Freeze wirkt im Mischer")
+                    self._flash("● " + self._rec_satz() + " · ❄ Freeze wirkt im Mischer")
                 return True
             if role in ("TAP", "REC", "PLAY") or role.startswith("F"):
                 # Nie an den Zynthian weiterreichen: der würde sonst eigene Ansichten öffnen (Tempo, Pads …)
@@ -477,7 +494,7 @@ class TastenEingabeBaustein:
                 elif self.rec_halten_los() == "antippen" and chain is not None:
                     an_ = not self.x.is_frozen(chain)
                     self.x.set_freeze(chain, an_)
-                    self._flash("❄ Freeze an · REC 5 s halten = Aufnahme" if an_ else "❄ Freeze aus")
+                    self._flash("❄ Freeze an · " + self._rec_satz() if an_ else "❄ Freeze aus")
             elif role == "PLAY" and chain is not None:    # ↯ Echo-Wurf: solange gedrückt
                 b.action(chain.chain_id, "throw", t == "P")
             elif role == "TAP":                           # Tap-Tempo auf der METRONOM-Taste

@@ -49,7 +49,7 @@ def halte_modul():
 class RecHalten:
     """ausloesen(): Aufnahme in Mixxx umschalten · hud(text): Hinweisleiste · darf(): False = gesperrt (Dauertest)."""
 
-    def __init__(self, ausloesen, hud=None, darf=None, uhr=None):
+    def __init__(self, ausloesen, hud=None, darf=None, uhr=None, partner=None):
         m = halte_modul()
         self.uhr = uhr or time.monotonic
         self.ausloesen = ausloesen
@@ -58,7 +58,12 @@ class RecHalten:
         self.laeuft = False                # läuft die Aufnahme? (meldet Mixxx über die REC-LED)
         self.idx = None
         self._text = None
-        self.ht = m.HalteTaste("REC", getattr(m, "REC_HALTEN_S", 5.0), self._fertig, uhr=self.uhr) if m else None
+        self.ht = None
+        if m:
+            try:                           # seit Bibliothek 2.7: ADMIN + REC zusammen halten
+                self.ht = m.HalteTaste("REC", getattr(m, "REC_HALTEN_S", 5.0), self._fertig, uhr=self.uhr, partner=partner)
+            except TypeError:
+                self.ht = m.HalteTaste("REC", getattr(m, "REC_HALTEN_S", 5.0), self._fertig, uhr=self.uhr)
 
     def druck(self, idx=None, jetzt=None):
         if self.ht is None:
@@ -73,11 +78,16 @@ class RecHalten:
         durch_andere = bool(self.ht.abgebrochen)
         erg = self.ht.los(jetzt)
         self.idx = None
-        if erg == "antippen":
-            self.hud("T|● REC: 5 s gedrückt halten = Aufnahme " + ("beenden" if self.laeuft else "starten"))
+        if erg == "antippen" or (erg == "abgebrochen" and getattr(self.ht, "ohne_partner", False)):
+            self.hud("T|● Aufnahme: " + self.satz())
         elif erg == "abgebrochen" and not durch_andere:
-            self.hud("T|● REC zu früh losgelassen – Aufnahme unverändert (5 s halten)")
+            self.hud("T|● REC zu früh losgelassen – Aufnahme unverändert (" + self.satz() + ")")
         return erg
+
+    def satz(self):
+        if self.ht is not None and hasattr(self.ht, "hinweis"):
+            return self.ht.hinweis(self.laeuft)
+        return "REC 5 s gedrückt halten = Aufnahme " + ("beenden" if self.laeuft else "starten")
 
     def andere(self, idx=None, jetzt=None):
         """Andere Taste oder Regler: Halten abbrechen."""

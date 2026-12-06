@@ -1672,6 +1672,20 @@ try:
     o.switch(REC_I, "P"); zeit(0.15); o.switch(REC_I, "S")
     if _XX.frz:
         raise AssertionError("REC nochmal antippen schaltet Freeze nicht aus")
+    # 1b) REC ALLEIN 6 s: keine Aufnahme – nur ADMIN + REC (seit 11.21), Hinweis im Bild
+    o.switch(REC_I, "P")
+    for _ in range(4):
+        zeit(0.5)
+    _svg_allein = o.canvas.svg()
+    for _ in range(8):
+        zeit(0.5)
+    o.switch(REC_I, "L")
+    if _recs() != n0 or _XX.frz:
+        raise AssertionError(f"REC allein 6 s gehalten: Aufnahmen {_recs() - n0}, Freeze {_XX.frz} (soll: nichts)")
+    if "ADMIN + REC" not in _svg_allein:
+        raise AssertionError("REC allein gehalten: kein Hinweis „ADMIN + REC 5 s halten“")
+    ADMIN_I = next(i_ for i_ in range(4, 36) if o._ist_admin(i_))
+    o.switch(ADMIN_I, "P")                                # ab hier hält ADMIN (bis zum Ende dieses Teils)
     # 2) 4,9 s halten: nichts (kein Freeze, keine Aufnahme), Ring und Licht zeigen den Fortschritt
     _ws = type("WS", (), {"wsleds": [0] * 20, "num_leds": 20, "create_color": staticmethod(lambda r, g, b: (r, g, b))})()
     o.switch(REC_I, "P")
@@ -1770,6 +1784,9 @@ try:
             erwartet += 1
         if _recs() != erwartet:
             raise AssertionError(f"Zufall REC: {dauer} s, andere Taste {andere}: {_recs()} Aufnahmen statt {erwartet}")
+    o.switch(ADMIN_I, "S")                                # ADMIN los: war Teil von ADMIN + REC → kein Menü
+    if o.mode != "mix" or o._admin_gehalten():
+        raise AssertionError(f"ADMIN nach ADMIN + REC losgelassen öffnet etwas ({o.mode})")
     o._halte_uhr = _echt_uhr
     o.bridge.action = _echt_action
     o._rec_ht = None

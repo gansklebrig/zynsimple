@@ -223,7 +223,7 @@ class StartseiteBaustein:
         # ● Aufnehmen – 5 s halten
         y2 = y0 + kh + g
         self._start_kachel(x0, y2, x0 + kw, y1, "●", "Aufnehmen", "alles, was rauskommt · Finger 5 s drauf = an/aus",
-                           taste="REC 5 s", stand="● läuft – 5 s halten = stopp" if self.rec_on else "bereit",
+                           taste="ADMIN+REC 5 s", stand="● läuft – ADMIN+REC 5 s = stopp" if self.rec_on else "bereit",
                            stand_farbe=P["rose"] if self.rec_on else None, art="rec", rand=P["rose"] if self.rec_on else None)
         # ✥ Live-Effekte auf der gewählten Spur
         s = self._sel_strip()

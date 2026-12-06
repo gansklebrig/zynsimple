@@ -86,6 +86,16 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.21 – Aufnahme nur mit ADMIN + REC
+
+- **Eine Aufnahme startet oder stoppt nur noch, wenn ADMIN und REC zusammen 5 Sekunden gehalten werden.** ADMIN ist
+  die Taste oben links (Aufdruck „OPT / ADMIN“).
+  - So geht es: erst ADMIN halten, dann REC dazu, beide 5 s halten. Der Ring füllt sich wie bisher.
+  - REC allein nimmt nie auf. Hältst du REC ohne ADMIN, steht kurz „ADMIN + REC 5 s halten = Aufnahme starten“.
+  - REC kurz antippen bleibt im Mischer ❄ Freeze.
+  - ADMIN öffnet nach ADMIN + REC beim Loslassen nicht das Menü.
+- Das gilt im Mischpult, im DJ-Pult (gemeinsame Bibliothek 2.7) und für den ● REC-Knopf und den Hotkey „Aufnahme“.
+
 ## Neu in Version 11.20 – Synths klingen mit der Handpan
 
 - **„🎹 Synth“** bei „+ Spur“ legt einen Synth **im Zynthian** an. Er klingt am normalen Ausgang (Klinke), die
