@@ -38,6 +38,7 @@ jobs:
           python3 tests/steuerung_bib_test.py
           python3 tests/bluetooth_test.py
           python3 tests/bluetooth_arten_test.py
+          python3 tests/netzton_test.py
           python3 tests/din_thru_test.py
           python3 tests/gemeinsam_test.py
           python3 tests/gemeinsam_midi_test.py

@@ -26,7 +26,13 @@ Befehle (für alle Oberflächen); jede Antwort ist EINE Zeile JSON, Fehler stehe
   bluetooth.py latenz knapp|sicher   Puffer der Brücke
   bluetooth.py lauter | leiser | lautstaerke PROZENT
   bluetooth.py einrichten            fehlende Pakete holen (bluez-alsa-utils, zita-ajbridge) – einmalig, braucht Internet
+  bluetooth.py doktor                alles prüfen und reparieren, was geht (Funkchip, Adresse, Dienst, Einstellungen,
+                                     Sichtbarkeit, bluez-alsa) → Bericht im Diagnose-Ordner
+  bluetooth.py koppelhilfe IP        WiiM übers WLAN in den Bluetooth-Kopplungs-Modus schalten
   bluetooth.py dienst                der Dienst (zynsimple-bluetooth.service)
+
+Netz-Lautsprecher (WiiM & Co., zyngemeinsam.netzton) stehen in derselben Geräteliste („wlan:<kennung>“) wie USB-Sender
+(„usb:<karte>“): antippen = die Musik geht übers WLAN dorthin, ohne Koppeln, in voller Qualität (ca. 1–2 s Verzögerung).
 
 Gemerkt in /zynthian/zynthian-my-data/zynsimple/bluetooth.json: {"an", "ziel", "name", "latenz", "zuletzt": {mac: zeit}}.
 Für Tests: ZS_BT_CTL (bluetoothctl), ZS_BT_ALSA_CLI (bluealsa-cli), ZS_BT_ALSA_BIN (bluealsa), ZS_BT_APLAY (aplay),
@@ -44,6 +50,7 @@ import threading
 import time
 
 from . import einstellungen as _einst
+from . import netzton as _netz
 
 CTL = os.environ.get("ZS_BT_CTL", "bluetoothctl")
 KONF = os.environ.get("ZS_BT_KONF", "/zynthian/zynthian-my-data/zynsimple/bluetooth.json")
@@ -64,6 +71,15 @@ AVRCP_UUIDS = ("0000110c", "0000110e")
 PAKETE = ("bluez-alsa-utils", "zita-ajbridge")
 PINS = ("0000", "1234")
 HINWEIS_BUEHNE = "Bluetooth ist für zuhause und unterwegs – nie für die Bühne (es hinkt immer hinterher)"
+SYS_BT = os.environ.get("ZS_BT_SYS", "/sys/class/bluetooth")
+MAIN_CONF = os.environ.get("ZS_BT_MAIN_CONF", "/etc/bluetooth/main.conf")
+BTMGMT = os.environ.get("ZS_BT_BTMGMT", "btmgmt")
+DIAG = os.environ.get("ZS_DIAG_ORDNER", "/zynthian/zynthian-my-data/dj/MUSIK gekauft/_Diagnose")
+AUFTRITT = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus")
+# Ab Werk eingebrannte Platzhalter-Adressen der Broadcom-Chips: damit meldet sich der Funkchip gar nicht als Gerät
+STANDARD_ADRESSEN = {"43:45:C0:00:1F:AC", "AA:AA:AA:AA:AA:AA", "00:00:00:00:00:00", "20:70:3A:00:00:00", "43:43:A1:12:1F:AC",
+                     "43:43:A0:12:1F:AC", "43:24:B3:00:00:00"}
+AUDIO_QUELLE = "0000110a"        # A2DP-Quelle: meldet bluez-alsa an, wenn alles steht
 
 # ---- Latenz: Puffer der Brücke (Periode, Anzahl) ----
 STUFEN = {"knapp": (256, 2), "mittel": (512, 2), "sicher": (1024, 3)}
@@ -349,6 +365,7 @@ ARTEN = {
     "ohrhoerer": ("🎧", "Ohrhörer (True Wireless)"), "kopfhoerer": ("🎧", "Kopfhörer"), "lautsprecher": ("🔊", "Lautsprecher"),
     "auto": ("🚗", "Autoradio"), "empfaenger": ("📻", "Bluetooth-Empfänger"), "soundbar": ("📺", "Soundbar / Streamer"),
     "usb": ("🔌", "Bluetooth-Sender (USB)"), "audio": ("🔈", "Audio-Gerät"), "anderes": ("•", "kein Audio-Gerät"),
+    "netz": ("📶", "Netz-Lautsprecher (WLAN)"),
 }
 _N_OHR = re.compile(r"(?i)buds|pods|earbud|\btws\b|in-?ear|\bear\b|freebuds|galaxy buds|wf-|jabra elite|soundcore (life|liberty)")
 _N_AUTO = re.compile(r"(?i)\bcar\b|auto|radio|kfz|my ?car|vw|volkswagen|bmw|audi|mercedes|ford|opel|skoda|seat|toyota|"
@@ -365,6 +382,8 @@ def art_erkennen(g):
     """Gerätetyp aus Symbol (Icon), Geräteklasse (Class of Device) und Name. → Schlüssel aus ARTEN"""
     if str(g.get("mac", "")).startswith("usb:"):
         return "usb"
+    if str(g.get("mac", "")).startswith("wlan:"):
+        return "netz"
     name, icon = g.get("name", ""), str(g.get("icon", ""))
     kl = g.get("klasse") or 0
     haupt, neben = (kl >> 8) & 0x1F, (kl >> 2) & 0x3F
@@ -446,6 +465,12 @@ def geraete(mit_usb=True):
         for u in usb_sender():
             erg.append(_art_setzen({"mac": "usb:" + u["karte"], "name": u["name"], "gekoppelt": True, "verbunden": True,
                                     "vertraut": True, "audio": True, "usb": True}))
+    ds = _dienst_stand()
+    for kennung, n in (konf().get("netz") or {}).items():
+        mac = "wlan:" + kennung
+        erg.append(_art_setzen({"mac": mac, "name": n.get("name") or n.get("ip") or kennung, "gekoppelt": True,
+                                "verbunden": bool(ds.get("ziel") == mac and ds.get("verbunden")), "vertraut": True,
+                                "audio": True, "netz": True, "ip": n.get("ip", "")}))
     erg.sort(key=lambda d: (not d["verbunden"], -float(zuletzt.get(d["mac"], 0)), not d["audio"], not d["gekoppelt"],
                             d["name"].lower()))
     return erg
@@ -467,7 +492,7 @@ def stand(mit_geraeten=True):
          "hinweis": HINWEIS_BUEHNE}
     stufe = k.get("stufe_ist") or d["latenz"]
     d["stufe"] = stufe
-    usb = d["ziel"].startswith("usb:")
+    usb = d["ziel"].startswith(("usb:", "wlan:"))
     if not d["da"] and not usb:
         d["grund"] = "Bluetooth-Werkzeug (bluetoothctl) fehlt"
         if mit_geraeten:
@@ -477,6 +502,8 @@ def stand(mit_geraeten=True):
         d["geraete"] = geraete()
         z = next((g for g in d["geraete"] if g["mac"] == d["ziel"]), None)
         d["verbunden"] = bool(z and z["verbunden"])
+    elif d["ziel"].startswith("wlan:"):
+        d["verbunden"] = bool(_dienst_stand().get("verbunden"))
     elif usb:
         d["verbunden"] = any("usb:" + u["karte"] == d["ziel"] for u in usb_sender())
     else:
@@ -494,6 +521,11 @@ def stand(mit_geraeten=True):
         d["verzoegerung_ms"], d["verzoegerung_text"] = ms, verzoegerung_text(ms)
     if ds.get("meldung"):
         d["meldung"] = ds["meldung"]
+    if d["ziel"].startswith("wlan:"):
+        d["verzoegerung_text"] = _netz.VERZOEGERUNG_TEXT
+        d["codec"] = "MP3 320 kbit/s übers WLAN"
+    if k.get("doktor"):
+        d["doktor"] = k["doktor"]
     return d
 
 
@@ -501,6 +533,8 @@ def _mac(mac):
     mac = str(mac or "").strip()
     if mac.lower().startswith("usb:") and len(mac) > 4:
         return "usb:" + mac[4:]
+    if mac.lower().startswith("wlan:") and re.fullmatch(r"[0-9a-z]{1,40}", mac[5:].lower()):
+        return "wlan:" + mac[5:].lower()
     mac = mac.upper()
     if not MAC.match(mac):
         raise Fehler("Ungültige Geräte-Adresse")
@@ -512,11 +546,69 @@ def einschalten():
     _ctl("power", "on", zeit=5)
 
 
-def suchen(sek=8):
+def sichtbar(sek=180):
+    """Der Zynthian zeigt sich anderen Geräten (Name „Zynthian“), nimmt Kopplungen ohne PIN an – für `sek` Sekunden."""
+    _ctl("system-alias", "Zynthian", zeit=5)
+    _ctl("pairable", "on", zeit=5)
+    _ctl("discoverable-timeout", int(sek), zeit=5)
+    _ctl("discoverable", "on", zeit=5)
+
+
+def netz_merken(funde):
+    """Gefundene Netz-Lautsprecher merken (Kennung → Name, IP); eine geänderte IP wird nachgezogen."""
+    if not funde:
+        return
+    def aendern(d):
+        d = d if isinstance(d, dict) else {}
+        n = dict(d.get("netz") or {})
+        for f in funde:
+            n[f["uuid"]] = {"name": f["name"], "ip": f["ip"], "modell": f.get("modell", ""), "t": int(time.time())}
+        d["netz"] = n
+        return d
+    _einst.aendern(KONF, aendern, vorgabe=dict)
+
+
+def suchen(sek=12):
+    """Bluetooth (Zynthian dabei sichtbar) und Netz-Lautsprecher im WLAN gleichzeitig suchen."""
     einschalten()
-    sek = max(3, min(20, int(sek)))
+    sichtbar()
+    sek = max(3, min(25, int(sek)))
+    funde = []
+    bekannt = [n.get("ip") for n in (konf().get("netz") or {}).values()]
+    t = threading.Thread(target=lambda: funde.extend(_netz.suchen(2.5, bekannt)), daemon=True)
+    t.start()
     _ctl("--timeout", sek, "scan", "on", zeit=sek + 5)
+    t.join(8)
+    netz_merken(funde)
     return stand()
+
+
+def netz_ip(mac):
+    n = (konf().get("netz") or {}).get(mac[5:]) or {}
+    return n.get("ip") or ""
+
+
+def koppelhilfe(ip=None):
+    """WiiM (oder anderer LinkPlay) übers WLAN in den Bluetooth-Kopplungs-Modus bringen, dann suchen.
+    Ohne IP: alle bekannten Netz-Lautsprecher, die gerade nichts spielen."""
+    ziele = [ip] if ip else [n.get("ip") for n in (konf().get("netz") or {}).values()]
+    geschaltet = []
+    for i in ziele:
+        if not i or not _netz.heimnetz(i):
+            continue
+        try:
+            if not ip and str(_netz.status(i).get("status", "")) == "play":
+                continue                                    # spielt gerade etwas – nicht dazwischenfunken
+            _netz.kopplungs_modus(i)
+            geschaltet.append(i)
+        except _netz.Fehler:
+            pass
+    if not geschaltet:
+        raise Fehler("Kein Netz-Lautsprecher erreichbar (oder er spielt gerade) – am Gerät: Eingang Bluetooth, "
+                     "„Kopplungs-Modus“ in der WiiM-App; ein verbundenes Handy vorher trennen")
+    time.sleep(2)
+    suchen(15)
+    return "✓ Kopplungs-Modus an " + ", ".join(geschaltet) + " – jetzt in der Liste antippen (oder lieber den 📶-Eintrag: übers WLAN)"
 
 
 def mit_pin_koppeln(mac, pin, zeit=25):
@@ -618,6 +710,20 @@ def verbinden(mac):
         zuletzt[mac] = time.time()
         konf_setzen(an=True, ziel=mac, name=u["name"], zuletzt=zuletzt)
         return f"✓ Bluetooth-Sender (USB) „{u['name']}“ – die Musik kommt in ein paar Sekunden auch dort"
+    if mac.startswith("wlan:"):
+        n = (k.get("netz") or {}).get(mac[5:])
+        if not n:
+            raise Fehler("Diesen Netz-Lautsprecher kenne ich nicht mehr – „Geräte suchen“ tippen")
+        i = _netz.geraet_info(n.get("ip", ""))
+        if not i:
+            funde = _netz.suchen(2.5, [n.get("ip")])
+            netz_merken(funde)
+            i = next((f for f in funde if f["uuid"] == mac[5:]), None)
+        if not i:
+            raise Fehler(f"„{n.get('name')}“ antwortet nicht im WLAN – eingeschaltet und im selben Netz?")
+        zuletzt[mac] = time.time()
+        konf_setzen(an=True, ziel=mac, name=i["name"], zuletzt=zuletzt)
+        return f"✓ „{i['name']}“ übers WLAN – die Musik kommt in ein paar Sekunden dort an (ca. 1–2 s Verzögerung)"
     einschalten()
     bis = time.monotonic() + 60
     i = _info(mac)
@@ -634,7 +740,12 @@ def verbinden(mac):
 
 def trennen():
     k = konf()
-    if k.get("ziel") and not k["ziel"].startswith("usb:"):
+    if k.get("ziel", "").startswith("wlan:"):
+        try:
+            _netz.stoppen(netz_ip(k["ziel"]))
+        except _netz.Fehler:
+            pass
+    elif k.get("ziel") and not k["ziel"].startswith("usb:"):
         _ctl("disconnect", k["ziel"], zeit=10)
     konf_setzen(an=False)
     return "✓ Bluetooth getrennt – Musik nur noch über den Kabelausgang"
@@ -642,7 +753,15 @@ def trennen():
 
 def vergessen(mac):
     mac = _mac(mac)
-    if not mac.startswith("usb:"):
+    if mac.startswith("wlan:"):
+        def weg(d):
+            d = d if isinstance(d, dict) else {}
+            n = dict(d.get("netz") or {})
+            n.pop(mac[5:], None)
+            d["netz"] = n
+            return d
+        _einst.aendern(KONF, weg, vorgabe=dict)
+    elif not mac.startswith("usb:"):
         _ctl("remove", mac, zeit=10)
     k = konf()
     z = dict(k.get("zuletzt") or {})
@@ -674,6 +793,13 @@ def lautstaerke(wert=None, schritt=0):
     """Lautstärke am Gerät (AVRCP über bluez-alsa), sonst in Software (bluez-alsa „soft-volume“). wert 0–100 oder schritt ±."""
     k = konf()
     mac = k.get("ziel") or ""
+    if mac.startswith("wlan:"):
+        try:
+            neu = _netz.lautstaerke(netz_ip(mac), wert, schritt)
+        except _netz.Fehler as e:
+            raise Fehler(str(e))
+        konf_setzen(lautstaerke=neu)
+        return f"✓ Lautstärke {neu} % (am Netz-Lautsprecher)"
     if not mac or mac.startswith("usb:"):
         raise Fehler("Lautstärke geht nur bei einem verbundenen Bluetooth-Gerät")
     cli, pfad = alsa_cli(), pcm_pfad(mac)
@@ -702,6 +828,9 @@ def einrichten():
     """Fehlende Pakete holen. Erst probeweise (apt-get -s): würde etwas entfernt (z. B. das Bluetooth des Zynthian),
     bricht es ab, statt etwas kaputtzumachen. Danach bluez-alsa passend einstellen (nur A2DP, Codecs, SBC-XQ)."""
     fehlen = [p for p in PAKETE if _lauf(["dpkg", "-s", p], 10)[0] != 0]
+    if not any(os.path.isfile(p) for p in ("/usr/libexec/bluetooth/bluetoothd", "/usr/local/libexec/bluetooth/bluetoothd")) \
+            and _lauf(["dpkg", "-s", "bluez"], 10)[0] != 0:
+        fehlen.insert(0, "bluez")                           # der Zynthian bringt bluetoothd nicht immer mit
     if not fehlen:
         _alsa_dienst()
         return "✓ Bluetooth-Ton ist eingerichtet · " + alsa_einstellen()
@@ -717,6 +846,339 @@ def einrichten():
         raise Fehler("Installieren ging nicht: " + (t.strip().splitlines() or ["?"])[-1][:160])
     _alsa_dienst()
     return "✓ Bluetooth-Ton eingerichtet (" + ", ".join(fehlen) + ") · " + alsa_einstellen()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Doktor: jede Schicht prüfen und reparieren, was sicher geht
+# ---------------------------------------------------------------------------------------------------------
+def funkchips():
+    """Funkchips, die der Kernel kennt (hci0 …) – auch die, die bluetoothd (noch) nicht benutzt."""
+    try:
+        return sorted(n for n in os.listdir(SYS_BT) if re.fullmatch(r"hci\d+", n))
+    except OSError:
+        return []
+
+
+def controller():
+    """bluetoothctl list → [Adresse] (nur Funkchips, die bluetoothd wirklich benutzt)"""
+    c, t = _ctl("list", zeit=6)
+    return [m.group(1).upper() for m in re.finditer(r"Controller\s+([0-9A-Fa-f:]{17})", t)]
+
+
+def adapter_zeigen():
+    c, t = _ctl("show", zeit=6)
+    d = {"roh": t, "uuids": [x.lower() for x in re.findall(r"\(([0-9a-fA-F-]{36})\)", t)]}
+    for k in ("Address", "Name", "Alias", "Powered", "Discoverable", "Pairable", "PowerState", "Discovering"):
+        m = re.search(rf"^\s*{k}:\s*(.+)$", t, re.M)
+        if m:
+            d[k.lower()] = m.group(1).strip()
+    return d
+
+
+def dt_adresse():
+    """Adresse, die die Firmware des Raspberry Pi in den Gerätebaum schreibt (local-bd-address, rückwärts gespeichert)."""
+    basis = os.environ.get("ZS_BT_DT", "/proc/device-tree")
+    for wurzel, ordner, dateien in os.walk(basis):
+        if wurzel.count(os.sep) - basis.count(os.sep) > 6:
+            ordner[:] = []
+            continue
+        if "local-bd-address" in dateien:
+            try:
+                with open(os.path.join(wurzel, "local-bd-address"), "rb") as f:
+                    b = f.read()[:6]
+            except OSError:
+                continue
+            if len(b) == 6 and any(b):
+                a = ":".join(f"{x:02X}" for x in reversed(b))
+                if a not in STANDARD_ADRESSEN:
+                    return a
+    return None
+
+
+def wunsch_adresse():
+    """Eine feste, eindeutige Adresse für den Funkchip: aus dem Gerätebaum, sonst WLAN-Adresse + 1 (so vergibt sie
+    Raspberry Pi auch ab Werk: Bluetooth = WLAN-Adresse + 1)."""
+    a = dt_adresse()
+    if a:
+        return a
+    for netz in ("wlan0", "eth0"):
+        try:
+            with open(f"/sys/class/net/{netz}/address", encoding="utf-8") as f:
+                w = f.read().strip().upper()
+        except OSError:
+            continue
+        if MAC.match(w) and w != "00:00:00:00:00:00":
+            z = (int(w.replace(":", ""), 16) + 1) & 0xFFFFFFFFFFFF
+            h = f"{z:012X}"
+            return ":".join(h[i:i + 2] for i in range(0, 12, 2))
+    return None
+
+
+def _mgmt_adresse_setzen(index, adresse):
+    """Fallback ohne btmgmt: Befehl „Set Public Address“ (0x0039) direkt über die Bluetooth-Verwaltung des Kernels."""
+    import ctypes
+    import socket
+    import struct
+    s = socket.socket(31, socket.SOCK_RAW, 1)                     # AF_BLUETOOTH, BTPROTO_HCI
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        adr = struct.pack("<HHH", 31, 0xFFFF, 3)                   # sockaddr_hci: Familie, HCI_DEV_NONE, HCI_CHANNEL_CONTROL
+        if libc.bind(s.fileno(), ctypes.c_char_p(adr), len(adr)) != 0:
+            raise OSError(ctypes.get_errno(), "bind")
+        bd = bytes(int(x, 16) for x in reversed(adresse.split(":")))
+        s.send(struct.pack("<HHH", 0x0039, index, 6) + bd)
+        s.settimeout(3)
+        antwort = s.recv(64)
+        return len(antwort) >= 9 and antwort[8] == 0               # Command Complete, Status 0
+    finally:
+        s.close()
+
+
+def adresse_setzen(adresse, chip="hci0"):
+    index = int(chip[3:]) if chip[3:].isdigit() else 0
+    if shutil.which(BTMGMT) or os.path.isfile(BTMGMT):
+        c, t = _lauf([BTMGMT, "--index", str(index), "public-addr", adresse], 10)
+        if c == 0 and "fail" not in t.lower():
+            return True
+    try:
+        return _mgmt_adresse_setzen(index, adresse)
+    except (OSError, ValueError):
+        return False
+
+
+def dienst_aktiv(name="bluetooth"):
+    return _lauf([SYSTEMCTL, "is-active", name], 5)[1].strip() == "active"
+
+
+def main_conf_einstellen(pfad=None):
+    """/etc/bluetooth/main.conf: klassisches Bluetooth UND Bluetooth LE (ControllerMode = dual – nur „le“ findet keine
+    Lautsprecher), schnelles Verbinden, „Just Works“ auch beim erneuten Koppeln, Funkchip nach dem Start an.
+    → (geändert, [was])"""
+    pfad = pfad or MAIN_CONF
+    soll = {"General": {"ControllerMode": "dual", "FastConnectable": "true", "JustWorksRepairing": "always",
+                        "Name": "Zynthian"},
+            "Policy": {"AutoEnable": "true"}}
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            zeilen = f.read().splitlines()
+    except OSError:
+        zeilen = []
+    alt = list(zeilen)
+    geaendert = []
+    for abschnitt, werte in soll.items():
+        start = next((i for i, z in enumerate(zeilen) if z.strip() == f"[{abschnitt}]"), None)
+        if start is None:
+            zeilen += ["", f"[{abschnitt}]"]
+            start = len(zeilen) - 1
+        ende = next((i for i in range(start + 1, len(zeilen)) if zeilen[i].strip().startswith("[")), len(zeilen))
+        for k, v in werte.items():
+            treffer = None
+            for i in range(start + 1, ende):
+                m = re.match(rf"^\s*#?\s*{k}\s*=\s*(.*)$", zeilen[i])
+                if m:
+                    aktiv = not zeilen[i].lstrip().startswith("#")
+                    if aktiv or treffer is None:
+                        treffer = (i, aktiv, m.group(1).strip())
+            if treffer and treffer[1] and treffer[2].lower() == v.lower():
+                continue
+            if k == "Name" and treffer and treffer[1]:
+                continue                                    # einen selbst gewählten Namen nicht überschreiben
+            if treffer:
+                zeilen[treffer[0]] = f"{k} = {v}"
+            else:
+                zeilen.insert(ende, f"{k} = {v}")
+                ende += 1
+            geaendert.append(f"{k} = {v}")
+    if zeilen == alt:
+        return False, []
+    try:
+        if os.path.exists(pfad) and not os.path.exists(pfad + ".vor-zynsimple"):
+            shutil.copy2(pfad, pfad + ".vor-zynsimple")
+        os.makedirs(os.path.dirname(pfad), exist_ok=True)
+        with open(pfad + ".neu", "w", encoding="utf-8") as f:
+            f.write("\n".join(zeilen) + "\n")
+        os.replace(pfad + ".neu", pfad)
+    except OSError as e:
+        return False, [f"nicht schreibbar: {e}"]
+    return True, geaendert
+
+
+def _boot_conf():
+    for p in (os.environ.get("ZS_BT_BOOT_CONF", ""), "/boot/firmware/config.txt", "/boot/config.txt"):
+        if p and os.path.isfile(p):
+            return p
+    return None
+
+
+def doktor(reparieren=True):
+    """Prüft jede Schicht von unten nach oben und repariert, was gefahrlos geht. Im Auftritts-Modus nur prüfen.
+    → {"ok", "text", "schritte": [(zeichen, text)], "bericht"}"""
+    auftritt = os.path.exists(AUFTRITT)
+    rep_ok = reparieren and not auftritt
+    schritte, roh = [], []
+
+    def merk(zeichen, text):
+        schritte.append((zeichen, text))
+        roh.append(f"{zeichen} {text}")
+
+    def zeig(titel, args, zeit=8):
+        c, t = _lauf(args, zeit)
+        roh.append(f"\n--- {titel} ({' '.join(args)}) → {c}\n{t.strip()[:4000]}")
+        return c, t
+
+    if auftritt:
+        merk("⚠", "Auftritts-Modus ist an – ich prüfe nur und ändere nichts")
+    # 1 · Funkchip
+    chips = funkchips()
+    if not chips:
+        bc = _boot_conf()
+        aus = False
+        if bc:
+            with open(bc, encoding="utf-8", errors="replace") as f:
+                aus = bool(re.search(r"(?m)^\s*dtoverlay\s*=\s*(pi3-)?disable-bt", f.read()))
+        merk("✗", "Kein Bluetooth-Funkchip zu sehen" + (" – in der Startdatei abgeschaltet (dtoverlay=disable-bt). "
+             "Das bleibt so, weil es dort jemand bewusst eingetragen hat; ein Bluetooth-Stick am USB geht immer" if aus
+             else " – ein Bluetooth-Stick am USB hilft, oder einmal neu starten"))
+    else:
+        merk("✓", "Funkchip da: " + ", ".join(chips))
+    # 2 · Funk gesperrt?
+    c, t = zeig("rfkill", ["rfkill", "list", "bluetooth"])
+    if re.search(r"Hard blocked:\s*yes", t):
+        merk("✗", "Funk ist hart gesperrt (Schalter/Firmware) – das kann nur ein Neustart lösen")
+    elif re.search(r"Soft blocked:\s*yes", t):
+        if rep_ok:
+            _lauf(["rfkill", "unblock", "bluetooth"], 5)
+            merk("✓", "Funk war gesperrt → entsperrt")
+        else:
+            merk("⚠", "Funk ist gesperrt (rfkill)")
+    # 3 · Programme da?
+    bluetoothd = next((p for p in ("/usr/libexec/bluetooth/bluetoothd", "/usr/local/libexec/bluetooth/bluetoothd",
+                                    "/usr/lib/bluetooth/bluetoothd") if os.path.isfile(p)), None)
+    if not werkzeug_da() or not bluetoothd:
+        merk("✗", "Das Bluetooth-Programm (BlueZ) fehlt – „Bluetooth-Ton einrichten“ holt es (Internet nötig)")
+    else:
+        c, t = zeig("bluetoothd --version", [bluetoothd, "--version"], 5)
+        merk("✓", f"BlueZ {t.strip() or '?'} da")
+    # 4 · Einstellungen von BlueZ (klassisches Bluetooth für Lautsprecher, schnelles Verbinden)
+    conf_neu = False
+    if rep_ok:
+        conf_neu, was = main_conf_einstellen()
+        if conf_neu:
+            merk("✓", "Bluetooth-Einstellungen verbessert: " + ", ".join(was))
+        elif was:
+            merk("⚠", "Bluetooth-Einstellungen: " + was[0])
+    try:
+        with open(MAIN_CONF, encoding="utf-8") as f:
+            roh.append("\n--- main.conf (aktive Zeilen)\n" + "\n".join(z for z in f.read().splitlines() if z.strip() and not z.lstrip().startswith("#")))
+    except OSError:
+        pass
+    # 5 · Dienst bluetoothd
+    if bluetoothd:
+        if conf_neu and dienst_aktiv() and rep_ok:
+            _lauf([SYSTEMCTL, "restart", "bluetooth"], 20)
+            time.sleep(2)
+        if not dienst_aktiv():
+            if rep_ok:
+                _lauf([SYSTEMCTL, "start", "bluetooth"], 20)
+                time.sleep(2)
+            merk("✓" if dienst_aktiv() else "✗", "Bluetooth-Dienst " + ("gestartet" if dienst_aktiv() else
+                 "startet nicht – siehe Bericht (journalctl -u bluetooth)"))
+        else:
+            merk("✓", "Bluetooth-Dienst läuft")
+        zeig("journalctl bluetooth", ["journalctl", "-u", "bluetooth", "-n", "40", "--no-pager"], 10)
+    # 6 · Benutzt bluetoothd den Funkchip? (sonst: Platzhalter-Adresse – Chip bleibt „unkonfiguriert“)
+    if chips and dienst_aktiv():
+        ctrl = controller()
+        if not ctrl:
+            wunsch = wunsch_adresse()
+            if rep_ok and wunsch:
+                ok = adresse_setzen(wunsch, chips[0])
+                time.sleep(2)
+                if ok and not controller():
+                    _lauf([SYSTEMCTL, "restart", "bluetooth"], 20)
+                    time.sleep(3)
+                ctrl = controller()
+                merk("✓" if ctrl else "✗", (f"Funkchip hatte keine gültige Adresse → {wunsch} gesetzt, jetzt benutzbar" if ctrl else
+                     f"Funkchip bleibt unbenutzt, auch mit Adresse {wunsch} – siehe Bericht"))
+                if ctrl:
+                    konf_setzen(adresse_fix=wunsch)
+            else:
+                merk("✗", "Der Funkchip ist da, wird aber nicht benutzt (vermutlich keine gültige Adresse)")
+        else:
+            a = ctrl[0]
+            if a in STANDARD_ADRESSEN:
+                merk("⚠", f"Funkchip läuft mit der Platzhalter-Adresse {a} – manche Geräte verweigern das")
+                wunsch = wunsch_adresse()
+                if rep_ok and wunsch and adresse_setzen(wunsch, chips[0]):
+                    konf_setzen(adresse_fix=wunsch)
+                    merk("✓", f"Adresse {wunsch} gesetzt")
+            else:
+                merk("✓", f"Funkchip benutzt ({a})")
+    zeig("btmgmt info", [BTMGMT, "info"], 6)
+    # 7 · an, sichtbar, koppelbar
+    if dienst_aktiv() and controller():
+        if rep_ok:
+            einschalten()
+            sichtbar(300)
+        a = adapter_zeigen()
+        roh.append("\n--- bluetoothctl show\n" + a["roh"].strip())
+        if a.get("powered") != "yes":
+            merk("✗", "Funkchip lässt sich nicht einschalten (" + (a.get("powerstate") or "?") + ")")
+        else:
+            merk("✓", f"An und für 5 Minuten sichtbar als „{a.get('alias') or a.get('name') or 'Zynthian'}“, koppelbar ohne PIN")
+        # 8 · bluez-alsa (die Musik) hat sich angemeldet?
+        if alsa_programm():
+            alsa_d = os.path.basename(alsa_programm()) + ".service"
+            if not dienst_aktiv(alsa_d[:-8]) and rep_ok:
+                _alsa_dienst()
+                time.sleep(2)
+            if not any(u.startswith(AUDIO_QUELLE) for u in adapter_zeigen()["uuids"]) and rep_ok:
+                _lauf([SYSTEMCTL, "restart", alsa_d], 20)
+                time.sleep(3)
+            if any(u.startswith(AUDIO_QUELLE) for u in adapter_zeigen()["uuids"]):
+                merk("✓", "Musik-Profil (A2DP) angemeldet – der Zynthian kann an Lautsprecher senden")
+            else:
+                merk("✗", "Musik-Profil (A2DP) fehlt – bluez-alsa meldet sich nicht an (siehe Bericht)")
+            zeig("bluez-alsa", [SYSTEMCTL, "status", alsa_d, "--no-pager", "-n", "20"], 8)
+        else:
+            merk("⚠", "Bluetooth-Ton (bluez-alsa) ist noch nicht eingerichtet – „Bluetooth-Ton einrichten“")
+    # 9 · Netz-Lautsprecher (WiiM & Co.) – der Weg ohne Bluetooth
+    funde = _netz.suchen(2.5, [n.get("ip") for n in (konf().get("netz") or {}).values()])
+    netz_merken(funde)
+    if funde:
+        merk("✓", "Im WLAN gefunden: " + ", ".join(f"{f['name']} ({f['ip']})" for f in funde) +
+             " – in der Liste als 📶 antippen: Musik übers WLAN, ohne Koppeln")
+    zeig("Kernel", ["sh", "-c", "dmesg 2>/dev/null | grep -i -E 'bluetooth|hci|btbcm' | tail -n 30"], 8)
+    zeig("Pakete", ["sh", "-c", "dpkg -l 'bluez*' zita-ajbridge 2>/dev/null | grep -E '^(ii|rc)' | cut -c1-90"], 8)
+    # Ergebnis
+    schlecht = [t for z, t in schritte if z == "✗"]
+    text = ("✓ Bluetooth geprüft – alles in Ordnung" if not schlecht else "✗ " + schlecht[0])
+    bericht = None
+    try:
+        os.makedirs(DIAG, exist_ok=True)
+        bericht = os.path.join(DIAG, time.strftime("bluetooth-doktor-%Y-%m-%d_%H-%M-%S.txt"))
+        with open(bericht, "w", encoding="utf-8") as f:
+            f.write("Bluetooth-Doktor " + time.strftime("%F %T") + "\n" + "\n".join(roh) + "\n")
+    except OSError:
+        bericht = None
+    konf_setzen(doktor={"t": int(time.time()), "text": text, "schritte": schritte[-12:]})
+    return {"ok": not schlecht, "text": text, "schritte": schritte, "bericht": bericht}
+
+
+def adresse_beim_start():
+    """Beim Start des Dienstes: hat der Funkchip wieder keine gültige Adresse (sie gilt nur bis zum Neustart), die
+    gemerkte setzen – nur wenn der Doktor sie einmal gebraucht hat. Kostet nichts, wenn alles stimmt."""
+    fix = konf().get("adresse_fix")
+    chips = funkchips()
+    if not fix or not chips or not dienst_aktiv():
+        return
+    if controller():
+        return
+    if adresse_setzen(fix, chips[0]):
+        _protokoll(f"Funkchip-Adresse {fix} gesetzt")
+        time.sleep(2)
+        if not controller():
+            _lauf([SYSTEMCTL, "restart", "bluetooth"], 20)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -803,6 +1265,10 @@ class Dienst:
         self.lautstaerke_art = None
         self.meldung_dauer, self.meldung_bis = "", 0.0
         self.alsa_geprueft = False
+        self.strom = None                 # Netz-Lautsprecher: der Strom-Server (ffmpeg → HTTP)
+        self.netz_geprueft, self.netz_da = 0.0, False
+        self.netz_gespielt = None         # für welches Ziel „abspielen“ schon geschickt wurde
+        self.info_t = 0.0
 
     def _stderr_lesen(self, proz):
         try:
@@ -812,7 +1278,33 @@ class Dienst:
         except (OSError, ValueError):
             pass
 
+    def strom_stoppen(self):
+        p, self.strom = self.strom, None
+        if p is not None:
+            try:
+                p.terminate()
+                p.wait(5)
+            except Exception:
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+
+    def _netz(self, k, ziel):
+        """Netz-Lautsprecher erreichbar? (höchstens alle 30 s nachfragen)"""
+        if self.uhr() - self.netz_geprueft > 30:
+            self.netz_geprueft = self.uhr()
+            ip = ((k.get("netz") or {}).get(ziel[5:]) or {}).get("ip", "")
+            self.netz_da = bool(_netz.geraet_info(ip)) if ip else False
+            if not self.netz_da:
+                funde = _netz.suchen(2.0, [ip] if ip else [])
+                netz_merken(funde)
+                self.netz_da = any(f["uuid"] == ziel[5:] for f in funde)
+        return self.netz_da, ("" if self.netz_da else f"„{k.get('name') or ziel}“ antwortet nicht im WLAN – versucht es weiter")
+
     def bruecke_stoppen(self, grund=""):
+        self.strom_stoppen()
+        self.netz_gespielt = None
         p, self.proz = self.proz, None
         if p is None:
             return
@@ -834,14 +1326,14 @@ class Dienst:
     def _verbunden_bt(self, k, ziel):
         """verbunden? sonst mit Abstand neu verbinden; ein anderes, früher benutztes Gerät, das sich selbst verbunden hat,
         wird übernommen (zuletzt benutztes zuerst)"""
+        if self.uhr() < self.naechster:                      # zwischen den Versuchen nicht dauernd nachfragen
+            return False, ""
         i = _info(ziel)
         if i["verbunden"]:
             self.versuche, self.naechster = 0, 0.0
             if not i["vertraut"]:
                 _ctl("trust", ziel, zeit=5)
             return True, ""
-        if self.uhr() < self.naechster:
-            return False, ""
         einschalten()
         if not i["vertraut"] and i["gekoppelt"]:
             _ctl("trust", ziel, zeit=5)
@@ -880,8 +1372,13 @@ class Dienst:
             except Exception as e:
                 _protokoll(f"bluez-alsa einstellen: {e}")
         verbunden = False
+        netz = ziel.startswith("wlan:")
+        if netz:
+            stufe = "sicher"                                 # WLAN puffert ohnehin – die Brücke nimmt den sicheren Puffer
         if an and ziel:
-            if usb:
+            if netz:
+                verbunden, meldung = self._netz(k, ziel)
+            elif usb:
                 verbunden = any("usb:" + u["karte"] == ziel for u in usb_sender())
                 if not verbunden:
                     meldung = "Der Bluetooth-Sender am USB ist nicht eingesteckt"
@@ -891,7 +1388,7 @@ class Dienst:
                 ziel = k.get("ziel") or ziel
         soll = an and verbunden
         # Codec aushandeln (einmal je Verbindung und Latenz-Wahl)
-        if soll and not usb and (self.codec_fuer != (ziel, wahl)):
+        if soll and not usb and not netz and (self.codec_fuer != (ziel, wahl)):
             try:
                 c = codec_aushandeln(ziel, wahl)
                 self.codec, self.geraet_ms, self.codec_fuer = c["codec"], c["delay_ms"], (ziel, wahl)
@@ -925,8 +1422,15 @@ class Dienst:
             prog, self.art = bruecken_programm()
             if prog is None:
                 meldung = "Bluetooth-Ton ist noch nicht eingerichtet (Einstellungen → System → 🎧 Bluetooth oder Zentrale → Einrichten)"
-            else:
-                if usb:
+            elif netz and not _netz.loopback_laden():
+                meldung = "Die Ton-Schleife für das WLAN (snd-aloop) lässt sich nicht laden"
+                self.start_fehler += 1
+                prog = None
+            if prog is not None:
+                if netz:
+                    geraet = _netz.SCHREIBEN
+                    stufe = "sicher"
+                elif usb:
                     geraet = f"hw:CARD={ziel[4:]},DEV=0"
                 else:
                     geraet = f"bluealsa:DEV={ziel},PROFILE=a2dp"
@@ -937,6 +1441,11 @@ class Dienst:
                     threading.Thread(target=self._stderr_lesen, args=(self.proz,), daemon=True, name="bt-stderr").start()
                     self.ziel_vorher, self.stufe_vorher = ziel, stufe
                     _protokoll(f"Brücke ({self.art}, „{stufe}“) zu {k.get('name') or ziel} gestartet")
+                    if netz:
+                        time.sleep(1.0)                    # erst schreibt die Brücke, dann liest ffmpeg (gleiches Format)
+                        self.strom = subprocess.Popen([sys.executable, "-m", "zyngemeinsam.netzton", "strom", str(_netz.PORT)],
+                                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                                      env=dict(os.environ, PYTHONPATH=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
                 except OSError as e:
                     meldung = f"Brücke startet nicht: {e}"
                     self.start_fehler += 1
@@ -947,14 +1456,27 @@ class Dienst:
                 spiegeln()
             except Exception as e:
                 _protokoll(f"Spiegeln: {e}")
+            if netz and self.strom is not None:
+                if self.strom.poll() is not None:
+                    _protokoll("Strom-Server beendet – startet neu")
+                    self.bruecke_stoppen("Strom-Server weg")
+                elif self.netz_gespielt != ziel and self.uhr() - self.bruecke_seit > 2.5:
+                    ip = ((k.get("netz") or {}).get(ziel[5:]) or {}).get("ip", "")
+                    try:
+                        url = _netz.abspielen(ip)
+                        self.netz_gespielt = ziel
+                        self._hinweis(f"„{k.get('name') or ziel}“ spielt jetzt mit ({url})")
+                    except _netz.Fehler as e:
+                        meldung = f"Netz-Lautsprecher: {e}"
         elif self.start_fehler >= 6:
             meldung = "Die Bluetooth-Brücke startet nicht – Gerät aus- und einschalten, dann neu verbinden"
         if not meldung and self.meldung_bis > self.uhr():
             meldung = self.meldung_dauer
-        ms = verzoegerung(stufe, self.codec or ("FASTSTREAM" if usb else "SBC"), 40 if usb else self.geraet_ms) if ziel else None
+        ms = (1500 if netz else verzoegerung(stufe, self.codec or ("FASTSTREAM" if usb else "SBC"), 40 if usb else self.geraet_ms)) if ziel else None
         d = dict(an=an, ziel=ziel, verbunden=verbunden, bruecke=self.proz is not None and self.proz.poll() is None,
                  art=self.art or "", meldung=meldung, stufe=stufe, latenz=wahl, codec=(self.codec or ("USB-Sender" if usb else None)),
-                 lautstaerke_art=self.lautstaerke_art, verzoegerung_ms=ms, verzoegerung_text=verzoegerung_text(ms) if ms else "")
+                 lautstaerke_art="am Netz-Lautsprecher" if netz else self.lautstaerke_art, verzoegerung_ms=ms,
+                 verzoegerung_text=(_netz.VERZOEGERUNG_TEXT if netz else verzoegerung_text(ms)) if ms else "")
         _stand_schreiben(**d)
         return d
 
@@ -963,13 +1485,22 @@ def dienst():
     """Hält die Brücke, solange „an“ und das Gerät verbunden ist; verbindet nach einem Abriss mit Pausen neu
     (30 s, 1, 2, 5 min) – nie dauernd, das Funkteil teilt sich der Bluetooth mit dem WLAN."""
     d = Dienst()
+    try:
+        k = konf()
+        if k.get("ziel") and not k["ziel"].startswith(("usb:", "wlan:")) and werkzeug_da() and not dienst_aktiv():
+            _lauf([SYSTEMCTL, "start", "bluetooth"], 20)    # der Zynthian startet bluetoothd sonst nur für BLE-MIDI
+            time.sleep(2)
+        adresse_beim_start()
+    except Exception as e:
+        _protokoll(f"Start: {e}")
     while True:
         try:
             st = d.schritt()
         except Exception as e:
             _protokoll(f"Dienst: {type(e).__name__}: {e}")
             st = {}
-        time.sleep(2 if st.get("an") and st.get("verbunden") else 5)
+        # sparsam: läuft Musik hin, alle 2 s spiegeln; sonst selten nachsehen (bluetoothctl kostet jedes Mal Rechenzeit)
+        time.sleep(2 if st.get("an") and st.get("verbunden") else (5 if st.get("an") else 20))
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -979,7 +1510,12 @@ def befehl(args):
         if was == "stand":
             return stand()
         if was == "suchen":
-            return suchen(int(args[1]) if len(args) > 1 else 8)
+            return suchen(int(args[1]) if len(args) > 1 else 12)
+        if was == "doktor":
+            d = doktor()
+            return {"ok": True, "text": d["text"], "schritte": d["schritte"], "bericht": d["bericht"]}
+        if was == "koppelhilfe":
+            return {"ok": True, "text": koppelhilfe(args[1] if len(args) > 1 else None)}
         if was == "verbinden":
             return {"ok": True, "text": verbinden(args[1] if len(args) > 1 else "")}
         if was == "trennen":
@@ -995,7 +1531,9 @@ def befehl(args):
         if was == "lautstaerke":
             return {"ok": True, "text": lautstaerke(int(args[1]) if len(args) > 1 else None)}
         if was == "einrichten":
-            return {"ok": True, "text": einrichten()}
+            t = einrichten()
+            d = doktor()
+            return {"ok": True, "text": t + " · " + d["text"]}
         return {"fehler": "Unbekannter Befehl"}
     except Fehler as e:
         return {"fehler": str(e)}

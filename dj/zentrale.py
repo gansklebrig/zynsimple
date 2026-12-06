@@ -3145,19 +3145,25 @@ def bluetooth_stand():
 
 def bluetooth_befehl(d):
     was = str(d.get("was", ""))
-    if was not in ("suchen", "verbinden", "trennen", "vergessen", "an", "aus", "einrichten", "latenz", "lauter", "leiser"):
+    if was not in ("suchen", "verbinden", "trennen", "vergessen", "an", "aus", "einrichten", "latenz", "lauter", "leiser",
+                   "doktor", "koppelhilfe"):
         raise ValueError("Unbekannter Befehl")
     if _bt["laeuft"]:
         return "Läuft noch: " + _bt["laeuft"]
     args = [was] + ([str(d.get("mac", ""))] if was in ("verbinden", "vergessen") else []) + \
-        ([str(d.get("wahl", "sicher"))] if was == "latenz" else [])
-    _bt.update(laeuft={"suchen": "sucht Geräte …", "verbinden": "verbindet …", "einrichten": "richtet ein (kann ein paar Minuten dauern) …"}
-               .get(was, "…"), text="", fehler=False)
+        ([str(d.get("wahl", "sicher"))] if was == "latenz" else []) + \
+        ([str(d.get("ip", ""))] if was == "koppelhilfe" and d.get("ip") else [])
+    _bt.update(laeuft={"suchen": "sucht Geräte (Bluetooth und WLAN) …", "verbinden": "verbindet …",
+                       "einrichten": "richtet ein (kann ein paar Minuten dauern) …",
+                       "doktor": "prüft Bluetooth von Grund auf und repariert …",
+                       "koppelhilfe": "schaltet den Lautsprecher in den Kopplungs-Modus und sucht …"}.get(was, "…"),
+               text="", fehler=False, schritte=[])
 
     def lauf():
         r = bt.befehl(args)
         _frisch_stand.pop("bluetooth", None)
-        _bt.update(laeuft="", text=r.get("fehler") or r.get("text") or ("✓ fertig" if was == "suchen" else ""), fehler=bool(r.get("fehler")))
+        _bt.update(laeuft="", text=r.get("fehler") or r.get("text") or ("✓ fertig" if was == "suchen" else ""), fehler=bool(r.get("fehler")),
+                   schritte=r.get("schritte") or [])
     threading.Thread(target=lauf, daemon=True, name="zentrale-bluetooth").start()
     return _bt["laeuft"]
 

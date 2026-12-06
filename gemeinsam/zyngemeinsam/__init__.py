@@ -12,6 +12,7 @@ Module (alle nur Standardbibliothek, nichts davon blockiert eine Oberfläche):
   kanaele        gemeinsame MIDI-Kanal-Einstellungen (Eingang je Quelle, Thru rein/raus) + fertige Menüzeilen
   midi           MIDI-Verteiler (ein Dienst besitzt alle Eingänge, Apps melden sich an) + Zerleger, Thru, DIN-Buchse
   bluetooth      Musik zusätzlich über Bluetooth (Stand, Suchen, Verbinden, Spiegeln)
+  netzton        Musik übers WLAN an WiiM & andere LinkPlay-Lautsprecher (finden, abspielen, Strom-Server)
   tasten         Tasten-/Regler-/LED-Helfer (libzyncore), Farbtabelle „Glut“, feste LED-Farben, LED-Sender
   update         Updater-Kern (VERSION, Kanäle stabil/main, ZIP .teil, Prüfung, install.sh losgelöst, Fortsetzen, Aufräumen)
   buehne         Bühnen-Check: BuehnenCheck (ganze Kette als Prüfpunkte) + Einzelmessungen (MIDI kam? Clock, CPU …)

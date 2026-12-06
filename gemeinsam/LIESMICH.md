@@ -49,7 +49,8 @@ Die Bibliothek aktualisiert sich **vor** den Apps: Zentrale → „Alles aktuali
 | `update` | `App(…)`, `pruefen(app)`, `Updater(app, teilweise=True).starten(v)`, `bestand`, `aufraeumen`, `GitWeg(ordner, repo, zweig).aktualisieren()/.zurueck()`, `bibliothek_aktualisieren()`, `dateiliste`, `sparsam_holen`, `blob_sha` | Updates: ZIP, sparsam, Git-Weg, Bibliothek zuerst |
 | `midi` | `DinLeser(…)`, `Anmeldung(…)`, `Zerleger`, `thru_umschreiben`, `din_baud_einstellen`, `tty_benutzer`, `ttymidi_liest`, `stand_lesen`, `verteiler_schalten` | DIN-Buchse und Verteiler |
 | `netz` / `netz_lan` | `Verwalter(protokoll)` → `.auffrischen()`, `.suchen()`, `.verbinden(ssid, pw, sicherheit)`, `.kurz()`, `.ip()`, `.verbunden()`, `.fuer_handy()`, `.nr`; `Passwort(ssid)`; `netz_lan.stand()/.text()` | WLAN/LAN (vorher `dj/wlan.py`, Kopien in Tekk/Bard Hero) |
-| `bluetooth` | `stand()`, `suchen()`, `verbinden(mac)`, `im_hintergrund(…)` | Musik zusätzlich über Bluetooth |
+| `bluetooth` | `stand()`, `suchen()`, `verbinden(mac)`, `im_hintergrund(…)` | Musik zusätzlich über Bluetooth; `doktor()` prüft und repariert jede Schicht |
+| `netzton` | `suchen()`, `abspielen(ip)`, `lautstaerke(ip, …)`, `kopplungs_modus(ip)`, `server()` | Musik übers WLAN an WiiM & Co. (in der Bluetooth-Geräteliste als „wlan:…“) |
 | `kanaele` | wie API 1 (`laden`, `speichern`, `zeilen`, `weiter`, `thru_regeln`) – jetzt eine Sicht auf den MIDI-Weg | für Apps mit den alten Namen |
 | `einstellungen` | `lesen`, `schreiben`, `aendern`, `Einstellungen(pfad, standard, migration)` | JSON atomar |
 | `zg_laden` | `laden(mindest_api, ersatz_pfad)`, `wahl(…)` | neuere Fassung laden |

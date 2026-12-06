@@ -27,10 +27,10 @@ AUFTRITT = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-mo
 
 # Zeitgrenzen je Befehl (Sekunden) – bluetooth.py hat eigene, kürzere; das hier ist das Netz darunter
 ZEITEN = {"stand": 40, "suchen": 70, "verbinden": 160, "latenz": 20, "lauter": 20, "leiser": 20, "trennen": 30, "vergessen": 30, "an": 20, "aus": 20,
-          "einrichten": 1800}
+          "einrichten": 1800, "doktor": 240, "koppelhilfe": 150}
 # Was die Oberfläche währenddessen zeigt
 WORTE = {"latenz": "stellt um", "lauter": "stellt lauter", "leiser": "stellt leiser", "suchen": "sucht", "verbinden": "verbindet", "trennen": "trennt", "vergessen": "vergisst", "an": "schaltet",
-         "aus": "schaltet", "einrichten": "richtet ein"}
+         "aus": "schaltet", "einrichten": "richtet ein", "doktor": "prüft", "koppelhilfe": "schaltet den Lautsprecher um"}
 STAND_ALTER = 12.0          # so oft wird der Stand höchstens von selbst gefragt (nur solange die Seite offen ist)
 ERGEBNIS_FRISCH = 25.0      # so lange steht eine Meldung oben
 
@@ -210,7 +210,13 @@ class Verwalter:
             self.nr += 1
 
     def suchen(self):
-        return self._starten(["suchen", 8])
+        return self._starten(["suchen", 12])
+
+    def doktor(self):
+        return self._starten(["doktor"])
+
+    def koppelhilfe(self, ip=""):
+        return self._starten(["koppelhilfe"] + ([ip] if ip else []))
 
     def verbinden(self, mac, name=""):
         return self._starten(["verbinden", mac], name or mac)
@@ -283,6 +289,8 @@ def knoepfe(v):
                   ("⚡ Latenz: knapp" if st.get("latenz") == "knapp" else "🛡 Latenz: sicher"), True))
     if v.stand is not None and st.get("da") is not False and not st.get("eingerichtet"):
         k.append(("einrichten", "richtet ein …" if v.arbeit == "richtet ein" else "⚙ Bluetooth-Ton einrichten", True))
+    elif v.stand is not None:
+        k.append(("doktor", "prüft …" if v.arbeit == "prüft" else "🩺 Prüfen & reparieren", True))
     return k
 
 
@@ -294,6 +302,8 @@ def arbeit_zeile(v):
         return f"verbindet mit „{v.ziel_name or '…'}“ … (bis zu einer Minute) – der Ton läuft weiter"
     if v.arbeit == "sucht":
         return "sucht Geräte (etwa 10 s) – Gerät in den Kopplungs-Modus bringen"
+    if v.arbeit == "prüft":
+        return "prüft Bluetooth von Grund auf und repariert (bis zu einer Minute) – der Ton läuft weiter"
     if v.arbeit == "richtet ein":
         return "richtet Bluetooth-Ton ein (lädt Pakete, einige Minuten) – der Ton läuft weiter"
     return f"Bluetooth {v.arbeit} …"
@@ -303,6 +313,8 @@ def geraet_wert(g, ziel=""):
     """Rechte Spalte einer Geräte-Zeile."""
     if g.get("usb"):
         return "USB-Sender" + (" · gewählt" if g.get("mac") == ziel else "")
+    if g.get("netz"):
+        return "WLAN · " + ("spielt" if g.get("verbunden") else "gewählt" if g.get("mac") == ziel else "ohne Koppeln")
     if g.get("verbunden"):
         return "verbunden"
     if g.get("mac") == ziel:
@@ -320,6 +332,8 @@ def antippen(v, g):
     if dauertest_laeuft():
         return False, ""
     if v.verbinden(g.get("mac"), geraet_name(g)):
+        if g.get("netz"):
+            return True, f"📶 schickt die Musik übers WLAN an „{geraet_name(g)}“ … (ca. 1–2 s Verzögerung)"
         return True, f"🎧 verbindet mit „{geraet_name(g)}“ … der Ton läuft weiter"
     return False, (v.ergebnis or {}).get("text", "")
 
@@ -340,6 +354,8 @@ def knopf(v, schluessel):
     if schluessel == "latenz":
         neu = "sicher" if (v.stand or {}).get("latenz") == "knapp" else "knapp"
         return v.latenz(neu), f"🎧 Latenz „{neu}“ …"
+    if schluessel == "doktor":
+        return v.doktor(), "🩺 prüft Bluetooth von Grund auf …"
     if schluessel == "einrichten":
         ok = v.einrichten()
         return ok, ("🎧 richtet Bluetooth-Ton ein – dauert einige Minuten" if ok else (v.ergebnis or {}).get("text", ""))

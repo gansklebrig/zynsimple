@@ -85,6 +85,26 @@ In Listen und Einstellungen: Drehregler oder Pfeile wählen, SEL tippt an, BACK 
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 10.93 – Bluetooth: Doktor, sichtbarer Zynthian, WiiM übers WLAN
+
+- **🩺 Prüfen & reparieren** (Bluetooth-Seite am Gerät, in der Zentrale und im DJ-Pult-Menü) geht jede Schicht von unten
+  durch und repariert, was gefahrlos geht: Funkchip da? Funk gesperrt (rfkill) → entsperren. BlueZ da? Dienst läuft → sonst
+  starten. Hat der Funkchip nur die Platzhalter-Adresse 43:45:C0:00:1F:AC (dann benutzt ihn BlueZ gar nicht) → eine feste
+  Adresse setzen (aus der Firmware, sonst WLAN-Adresse + 1; nach jedem Neustart wieder). Einstellungen von BlueZ: klassisches
+  Bluetooth *und* LE („dual“ – nur „le“ findet keine Lautsprecher), schnelles Verbinden, Koppeln ohne PIN. Eingeschaltet,
+  sichtbar als „Zynthian“, Musik-Profil (A2DP) angemeldet? Am Ende ein Bericht im Diagnose-Ordner (geht mit den
+  Fehlerberichten hoch). Im Auftritts-Modus wird nur geprüft. „Bluetooth-Ton einrichten“ ruft den Doktor danach von selbst auf
+  und holt, wenn nötig, auch BlueZ selbst.
+- **Suchen** dauert jetzt 12 s, und der Zynthian ist dabei 5 Minuten lang selbst sichtbar („wird auch nicht selbst erkannt“).
+- **📶 Netz-Lautsprecher:** Die Suche findet WiiM (und andere LinkPlay-Geräte wie Arylic, Audio Pro) auch im WLAN. Antippen =
+  die Musik geht übers WLAN hin – ohne Koppeln, in voller Qualität (MP3 320 kbit/s), ca. 1–2 s Verzögerung, also nur zum
+  Anhören. Lautstärke ± regelt den WiiM selbst, Trennen stoppt ihn. Technisch: Ausgang → zita-j2a → ALSA-Loopback → ffmpeg →
+  `http://<zynthian>:8095/zynthian.mp3`, der WiiM holt sich das ab.
+- **WiiM per Bluetooth koppeln:** Der WiiM bleibt an seinem zuletzt gekoppelten Handy hängen und ist dann für andere unsichtbar.
+  In der Zentrale schaltet „🎧 koppeln“ neben dem WiiM ihn selbst in den Kopplungs-Modus (Eingang kurz WLAN, dann
+  Bluetooth) und sucht. Vorher am Handy Bluetooth aus. Ohne Zentrale: WiiM-App → Eingang Bluetooth → „Enter Pairing Mode“.
+- Der Bluetooth-Dienst fragt im Leerlauf nur noch alle 20 s nach (vorher alle 5 s) – spart Rechenzeit.
+
 ## Neu in Version 10.92 – MIDI-Weg: Einstellungen aus Barden Beats richtig übernommen
 
 - Die einmalige Übernahme alter Einstellungen in den gemeinsamen MIDI-Weg las bei Barden Beats den falschen Schlüssel

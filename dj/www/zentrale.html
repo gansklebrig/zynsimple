@@ -612,7 +612,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
             <button id="bt-an" hidden>▶ Musik auch über Bluetooth</button>
             <button id="bt-trennen" hidden>■ Trennen</button>
             <button id="bt-einrichten" hidden>⚙ Bluetooth-Ton einrichten</button>
+            <button id="bt-doktor" title="Prüft Funkchip, Adresse, Dienst, Einstellungen, Sichtbarkeit und bluez-alsa – repariert, was geht, und legt einen Bericht in den Diagnose-Ordner">🩺 Prüfen &amp; reparieren</button>
           </div>
+          <div id="bt-schritte" class="klein" style="margin-top:6px"></div>
           <div class="reihe" style="margin-top:8px" id="bt-latenz-reihe">
             <label class="klein">Latenz:</label>
             <button id="bt-sicher">🛡 sicher</button>
@@ -632,7 +634,10 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
         <div class="karte">
           <h2>Geräte</h2>
           <p class="klein">Lautsprecher oder Anlage in den Kopplungs-Modus bringen (meist die Bluetooth-Taste lange drücken), dann „Geräte suchen“
-            und das Gerät antippen. Vergessen: zweimal tippen.</p>
+            und das Gerät antippen. Vergessen: zweimal tippen. Beim Suchen ist der Zynthian 5 Minuten lang selbst als „Zynthian“ sichtbar.</p>
+          <p class="klein"><b>📶 WiiM &amp; andere Netz-Lautsprecher</b> findet die Suche auch im WLAN. Antippen = die Musik geht übers WLAN hin –
+            ohne Koppeln, volle Qualität, ca. 1–2 s Verzögerung. Lieber Bluetooth? „🎧 koppeln“ schaltet den WiiM selbst in den
+            Kopplungs-Modus (vorher ein verbundenes Handy trennen – sonst verbindet sich der WiiM wieder mit dem Handy).</p>
           <div id="bt-geraete"></div>
         </div>
       </div>
@@ -2110,12 +2115,16 @@ async function btLaden() {
   $("#bt-knapp").classList.toggle("haupt", d.latenz === "knapp");
   $("#bt-job").textContent = j.laeuft || j.text || "";
   $("#bt-job").style.color = j.fehler ? "var(--rot)" : "";
-  $$("#bt-suchen, #bt-an, #bt-trennen, #bt-einrichten, #bt-sicher, #bt-knapp, #bt-lauter, #bt-leiser").forEach(b => b.disabled = !!j.laeuft || !d.da);
+  $("#bt-doktor").hidden = !d.eingerichtet && d.da;
+  $("#bt-schritte").innerHTML = (j.schritte || []).map(([z, t]) =>
+    `<div style="color:${z === "✓" ? "var(--gruen)" : z === "✗" ? "var(--rot)" : "var(--gold)"}">${esc(z)} ${esc(t)}</div>`).join("");
+  $$("#bt-suchen, #bt-an, #bt-trennen, #bt-einrichten, #bt-doktor, #bt-sicher, #bt-knapp, #bt-lauter, #bt-leiser").forEach(b => b.disabled = !!j.laeuft || (!d.da && b.id !== "bt-doktor"));
   $("#bt-geraete").innerHTML = (d.geraete || []).length ? d.geraete.map(g =>
     `<div class="reihe" style="align-items:center; border-top:1px solid var(--line); padding:6px 0">
        <span style="flex:1; min-width:150px" title="${esc(g.art_text || "")}">${esc(g.symbol || (g.audio ? "🔊" : "•"))} ${esc(g.name)}${g.mac === d.ziel ? " ✓" : ""}</span>
-       <span class="klein">${esc(g.art_text || "")} · ${g.usb ? "steckt" : g.verbunden ? "verbunden" : g.gekoppelt ? "gekoppelt" : "gefunden"}</span>
-       <button data-btver="${esc(g.mac)}" ${j.laeuft ? "disabled" : ""}>${g.verbunden && g.mac === d.ziel ? "↻ Neu verbinden" : "Verbinden"}</button>
+       <span class="klein">${esc(g.art_text || "")} · ${g.usb ? "steckt" : g.netz ? (g.ip ? esc(g.ip) + " · " : "") + "ohne Koppeln" : g.verbunden ? "verbunden" : g.gekoppelt ? "gekoppelt" : "gefunden"}</span>
+       <button data-btver="${esc(g.mac)}" ${j.laeuft ? "disabled" : ""}>${g.netz ? (g.mac === d.ziel && d.an ? "↻ Nochmal abspielen" : "▶ Übers WLAN") : g.verbunden && g.mac === d.ziel ? "↻ Neu verbinden" : "Verbinden"}</button>
+       ${g.netz && g.ip ? `<button data-btkoppel="${esc(g.ip)}" title="Schaltet den Lautsprecher auf Bluetooth-Eingang in den Kopplungs-Modus und sucht ihn dann per Bluetooth" ${j.laeuft ? "disabled" : ""}>🎧 koppeln</button>` : ""}
        ${g.gekoppelt ? `<button class="gefahr" data-btweg="${esc(g.mac)}" ${j.laeuft ? "disabled" : ""}>✕</button>` : ""}
      </div>`).join("") : '<p class="klein">Noch keine – „Geräte suchen“ tippen.</p>';
   clearTimeout(BT_UHR);
@@ -2126,13 +2135,15 @@ $("#bt-suchen").onclick = () => btBefehl({ was: "suchen" });
 $("#bt-an").onclick = () => btBefehl({ was: "an" });
 $("#bt-trennen").onclick = () => btBefehl({ was: "trennen" });
 $("#bt-einrichten").onclick = () => btBefehl({ was: "einrichten" });
+$("#bt-doktor").onclick = () => btBefehl({ was: "doktor" });
 $("#bt-sicher").onclick = () => btBefehl({ was: "latenz", wahl: "sicher" });
 $("#bt-knapp").onclick = () => btBefehl({ was: "latenz", wahl: "knapp" });
 $("#bt-lauter").onclick = () => btBefehl({ was: "lauter" });
 $("#bt-leiser").onclick = () => btBefehl({ was: "leiser" });
 $("#bt-geraete").onclick = e => {
-  const v = e.target.closest("[data-btver]"), w = e.target.closest("[data-btweg]");
+  const v = e.target.closest("[data-btver]"), w = e.target.closest("[data-btweg]"), kp = e.target.closest("[data-btkoppel]");
   if (v) btBefehl({ was: "verbinden", mac: v.dataset.btver });
+  if (kp) btBefehl({ was: "koppelhilfe", ip: kp.dataset.btkoppel });
   if (w) doppelt(w, "Nochmal tippen = vergessen", () => btBefehl({ was: "vergessen", mac: w.dataset.btweg }));
 };
 async function wlanLaden(suchen) {
