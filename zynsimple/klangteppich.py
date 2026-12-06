@@ -43,18 +43,18 @@ ANTWORT = os.environ.get("ZS_KLANG_ANTWORT", "/tmp/zs-klang-antwort.sock")
 SPUR_TITEL = "Klangteppich"
 KERN_NAME = "klangkern"
 
-SEITEN = ["auswahl", "wuerfel", "morph", "steuerung", "uebersicht", "eingang", "ausgang"]
-SEITEN_TEXT = {"auswahl": "Klänge", "wuerfel": "Würfeln", "morph": "Morph", "steuerung": "Gesten", "uebersicht": "Übersicht",
+SEITEN = ["auswahl", "wuerfel", "morph", "steuerung", "uebersicht", "eingang", "ausgang", "toene", "bearbeiten"]
+SEITEN_TEXT = {"bearbeiten": "Bearbeiten", "toene": "Töne", "auswahl": "Klänge", "wuerfel": "Würfeln", "morph": "Morph", "steuerung": "Gesten", "uebersicht": "Übersicht",
                "eingang": "Eingang", "ausgang": "Ausgang"}
 # Drei Aufbauten zum Vergleichen (Einstellung „klang_aufbau“, 11.11): je Reiter (Schlüssel, Beschriftung, Seiten).
 # Dieselbe Reiter-Taste nochmal = nächste Seite dieses Reiters; ZS3 = nächster Reiter.
 AUFBAU = {
     "a": [("klaenge", "≈ Klänge", ["auswahl"]), ("wuerfel", "⚄ Würfeln", ["wuerfel"]), ("morph", "✥ Morph", ["morph"]),
-          ("gesten", "✋ Gesten", ["steuerung"])],
-    "b": [("eingang", "① Eingang", ["eingang"]), ("klang", "② Klang", ["auswahl", "wuerfel"]),
+          ("gesten", "✋ Gesten", ["steuerung", "toene"])],
+    "b": [("eingang", "① Eingang", ["eingang", "toene"]), ("klang", "② Klang", ["auswahl", "wuerfel"]),
           ("bewegung", "③ Bewegung", ["morph", "steuerung"]), ("ausgang", "④ Ausgang", ["ausgang"])],
     "c": [("uebersicht", "◉ Übersicht", ["uebersicht"]), ("klaenge", "≈ Klänge", ["auswahl"]),
-          ("wuerfel", "⚄ Würfeln", ["wuerfel"]), ("morph", "✥ Morph", ["morph"]), ("gesten", "✋ Gesten", ["steuerung"])],
+          ("wuerfel", "⚄ Würfeln", ["wuerfel"]), ("morph", "✥ Morph", ["morph"]), ("gesten", "✋ Gesten", ["steuerung", "toene"])],
 }
 
 
@@ -119,6 +119,7 @@ REGLER_GRUND = {
     "uebersicht": ["lautstaerke", "hall", "hell", "jeder"],
     "eingang": ["lautstaerke", "jeder", "anschlag", "hall"],
     "ausgang": ["lautstaerke", "hall", "echo", "raum"],
+    "toene": ["jeder", "anschlag", "lautstaerke", "hall"],
 }
 WAEHL_REGLER = {"auswahl": ["eintrag", "richtung"], "steuerung": ["zeile"]}
 # Reihenfolge beim Durchschalten (grobe vorn)
@@ -152,6 +153,9 @@ GRUNDSTAND = {
     "ueberblenden": 2.5,
     "wildheit": 0.4,
     "regler": {},                        # eigene Belegung der Drehregler je Seite
+    "jeder": 1,                          # Ausdünnen: nur jeder x-te Handpan-Ton spielt den Teppich an
+    "anschlag": 0,                       # … und nur ab dieser Anschlagstärke
+    "aus_noten": [],                     # diese Handpan-Töne (MIDI-Nummern) spielen den Teppich nie an
     "verlauf": [],
     "eigene": [],
     "morph": {"ecken": [{"ref": [1, 3]}, {"ref": [2, 3]}, {"ref": [0, 7]}, {"ref": [6, 4]}],
@@ -555,7 +559,9 @@ class Klangteppich:
                     st["morph"].update(v)
                 elif k in st:
                     st[k] = v
-        st["seite"] = st.get("seite") if st.get("seite") in SEITEN else "auswahl"
+        st["seite"] = st.get("seite") if st.get("seite") in SEITEN and st.get("seite") != "bearbeiten" else "auswahl"
+        if not isinstance(st.get("aus_noten"), list):
+            st["aus_noten"] = []
         if st["morph"].get("modus") not in MORPH_MODI:
             st["morph"]["modus"] = "lenken"
         if not isinstance(st["morph"].get("ecken"), list) or len(st["morph"]["ecken"]) != 4:
@@ -719,6 +725,103 @@ class Klangteppich:
             self.merken()
         return v["name"]
 
+    # ---- Klang live bearbeiten (klang_bearbeiten.py) ----------------------------------------------------------------
+    def bearb_start(self, zurueck=None):
+        """Den gerade spielenden Klang bearbeiten: feste Kopie als „aktuell“, Original merken, Seite „Bearbeiten“."""
+        from . import klang_bearbeiten as KB
+        v = self.aktuell()
+        if not v:
+            return None
+        if self.st["quelle"] != "einzeln":
+            return None
+        with self._lock:
+            kopie = KB.kopie(v)
+            self.st["bearb"] = {"original": copy.deepcopy(kopie), "ziel": self.st.get("bearb", {}).get("ziel", "s0"),
+                                "zurueck": zurueck or self.st.get("seite", "auswahl")}
+            self.st["aktuell"] = kopie
+        self.seite("bearbeiten")
+        return kopie.get("name")
+
+    def bearb(self):
+        return self.st.get("bearb") or {}
+
+    def bearb_ziel(self, ziel=None, d=0):
+        from . import klang_bearbeiten as KB
+        b = self.st.setdefault("bearb", {})
+        z = b.get("ziel", "s0")
+        if ziel in KB.ZIELE:
+            z = ziel
+        elif d:
+            z = KB.ZIELE[(KB.ZIELE.index(z) + d) % len(KB.ZIELE)] if z in KB.ZIELE else "s0"
+        b["ziel"] = z
+        return z
+
+    def bearb_wirken(self, ziel):
+        """Eine Änderung hörbar machen – sofort, ohne Überblenden."""
+        v = self.aktuell()
+        if not v:
+            return
+        if ziel == "raum":
+            self._fx_senden(sofort=True)
+        else:
+            self._platz_belegen(self.platz, v)
+        self.merken()
+
+    def bearb_drehen(self, key, d, ziel=None):
+        from . import klang_bearbeiten as KB
+        z = ziel or self.bearb().get("ziel", "s0")
+        v = self.st.get("aktuell")
+        if not isinstance(v, dict) or v.get("ref") or key not in KB.tabelle(z):
+            return None
+        with self._lock:
+            KB.drehen(v, z, key, d)
+        self.bearb_wirken(z)
+        return KB.text(v, z, key)
+
+    def bearb_grund(self, key, ziel=None):
+        """Regler drücken: dieser Wert wie im Original."""
+        from . import klang_bearbeiten as KB
+        z = ziel or self.bearb().get("ziel", "s0")
+        v, o = self.st.get("aktuell"), self.bearb().get("original")
+        if not isinstance(v, dict) or not isinstance(o, dict) or key not in KB.tabelle(z):
+            return None
+        with self._lock:
+            KB.setzen(v, z, key, KB.wert(o, z, key))
+        self.bearb_wirken(z)
+        return KB.text(v, z, key)
+
+    def bearb_original(self):
+        o = self.bearb().get("original")
+        if not isinstance(o, dict):
+            return None
+        with self._lock:
+            self.st["aktuell"] = copy.deepcopy(o)
+        self._platz_belegen(self.platz, self.st["aktuell"])
+        self._fx_senden(sofort=True)
+        self.merken()
+        return o.get("name")
+
+    def bearb_speichern(self):
+        """Als eigenen Klang ablegen; gibt es den Namen dort schon, wird er ersetzt."""
+        from . import dauertest
+        if dauertest.gesperrt("Klangteppich: bearbeiteten Klang speichern"):
+            return None
+        v = self.st.get("aktuell")
+        if not isinstance(v, dict) or v.get("ref"):
+            return None
+        with self._lock:
+            neu = copy.deepcopy(v)
+            neu["kurz"] = "bearbeitet"
+            eig = [e for e in self.st["eigene"] if e.get("name") != neu.get("name")]
+            self.st["eigene"] = (eig + [neu])[-24:]
+            self.st.setdefault("bearb", {})["original"] = copy.deepcopy(neu)
+            self.merken()
+        return neu.get("name")
+
+    def bearb_ende(self):
+        z = self.bearb().get("zurueck") or "auswahl"
+        self.seite(z if z != "bearbeiten" else "auswahl")
+
     def eigen_loeschen(self, i):
         from . import dauertest
         if dauertest.gesperrt("Klangteppich: Eigenen löschen"):
@@ -855,6 +958,9 @@ class Klangteppich:
 
     def regler(self, was, d):
         """Feinstellungen in kleinen Schritten (Drehregler)."""
+        if str(was).startswith("b:"):
+            self.bearb_drehen(was[2:], d)
+            return
         if was not in EINSTELLUNGEN:
             return
         e = EINSTELLUNGEN[was]
@@ -866,11 +972,18 @@ class Klangteppich:
         self._setzen(was, v)
 
     def regler_grundwert(self, was):
-        """Regler drücken: zurück auf den Grundwert."""
+        """Regler drücken: zurück auf den Grundwert (beim Bearbeiten: auf den Wert des Originals)."""
+        if str(was).startswith("b:"):
+            self.bearb_grund(was[2:])
+            return
         if was in EINSTELLUNGEN:
             self._setzen(was, EINSTELLUNGEN[was]["grund"])
 
     def regler_text(self, was):
+        if str(was).startswith("b:"):
+            from . import klang_bearbeiten as KB
+            z = self.bearb().get("ziel", "s0")
+            return KB.text(self.st.get("aktuell"), z, was[2:]) if was[2:] in KB.tabelle(z) else ""
         if was not in EINSTELLUNGEN:
             return ""
         e, v = EINSTELLUNGEN[was], self._wert(was)
@@ -888,6 +1001,10 @@ class Klangteppich:
 
     def regler_wert(self, was):
         """0..1 für den Bogen im Bild."""
+        if str(was).startswith("b:"):
+            from . import klang_bearbeiten as KB
+            z = self.bearb().get("ziel", "s0")
+            return KB.anteil(self.st.get("aktuell"), z, was[2:]) if was[2:] in KB.tabelle(z) else 0.0
         if was not in EINSTELLUNGEN:
             return 0.0
         e, v = EINSTELLUNGEN[was], self._wert(was)
@@ -895,8 +1012,20 @@ class Klangteppich:
             return math.log(v / e["min"]) / math.log(e["max"] / e["min"])
         return (v - e["min"]) / (e["max"] - e["min"])
 
+    def _bearb_regler(self):
+        """Bearbeiten: Grundbelegung und Auswahl hängen vom Ziel ab (Schicht · Geräusch · Raum)."""
+        from . import klang_bearbeiten as KB
+        z = self.bearb().get("ziel", "s0")
+        opts = ["b:" + k for k in KB.schluessel(z)]
+        art = "s" if z.startswith("s") else z
+        return opts, opts[:4], "bearbeiten-" + art
+
     def regler_belegung(self, seite):
         """Was die vier Regler auf dieser Seite einstellen (Grund + eigene Umbelegung)."""
+        if seite == "bearbeiten":
+            opts, grund, merk = self._bearb_regler()
+            eigen = (self.st.get("regler") or {}).get(merk) or []
+            return [eigen[i] if i < len(eigen) and eigen[i] in opts else grund[i] for i in range(4)]
         grund = list(REGLER_GRUND.get(seite, REGLER_GRUND["auswahl"]))
         eigen = (self.st.get("regler") or {}).get(seite) or []
         return [eigen[i] if i < len(eigen) and eigen[i] in regler_auswahl(seite) else grund[i] for i in range(4)]
@@ -905,6 +1034,8 @@ class Klangteppich:
         """Regler gedrückt halten und drehen: nächste Einstellung auf diesen Regler legen (gemerkt je Seite)."""
         bel = self.regler_belegung(seite)
         opts = regler_auswahl(seite)
+        if seite == "bearbeiten":
+            opts, _, seite = self._bearb_regler()
         k = opts.index(bel[i]) if bel[i] in opts else 0
         bel[i] = opts[(k + (1 if d > 0 else -1)) % len(opts)]
         st = self.st.setdefault("regler", {})
@@ -913,6 +1044,8 @@ class Klangteppich:
         return bel[i]
 
     def regler_umbelegt(self, seite, i):
+        if seite == "bearbeiten":
+            return self.regler_belegung(seite)[i] != self._bearb_regler()[1][i]
         return self.regler_belegung(seite)[i] != REGLER_GRUND.get(seite, REGLER_GRUND["auswahl"])[i]
 
     def seite(self, s):
@@ -1214,6 +1347,26 @@ class Klangteppich:
     def _ausduennen_senden(self):
         self._senden(f"D {int(self._wert('jeder'))}")
         self._senden(f"G {int(self._wert('anschlag'))}")
+        m = [0] * 8                                    # 128 Töne als 8 × 16 Bit (der Kern liest Zahlen als float)
+        for n in self.st.get("aus_noten") or []:
+            if isinstance(n, int) and 0 <= n < 128:
+                m[n // 16] |= 1 << (n % 16)
+        self._senden("E " + " ".join(str(x) for x in m))
+
+    def note_ausnehmen(self, note):
+        """Ein Handpan-Ton spielt den Teppich nicht mehr an (nochmal = wieder an). → True, wenn jetzt ausgenommen."""
+        note = int(note)
+        with self._lock:
+            aus = [n for n in self.st.get("aus_noten") or [] if isinstance(n, int)]
+            jetzt = note not in aus
+            self.st["aus_noten"] = sorted(set(aus) | {note}) if jetzt else [n for n in aus if n != note]
+        self._ausduennen_senden()
+        self.merken()
+        return jetzt
+
+    def gelernte_noten(self):
+        """Die Töne, die die Handpan wirklich spielt (mindestens 2× gehört), aufsteigend."""
+        return sorted(int(k) for k, n in (self.st.get("noten") or {}).items() if str(k).isdigit() and n >= 2)
 
     def _platz_belegen(self, platz, vibe):
         v = K.anpassen(vibe, self.st.get("hell", 1.0), self.st.get("oktave", 0), self.st.get("atmo", 1.0))

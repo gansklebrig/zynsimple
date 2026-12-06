@@ -312,6 +312,7 @@ static int leiter_schritt(int n, int von, int bis, int vorgabe) {
 }
 
 static int jeder = 1, mindest_vel = 0;            /* Ausdünnen (Befehle D und G) */
+static unsigned aus_maske[8];                     /* ausgenommene Töne (Befehl E) */
 static unsigned noten_zaehler = 0;
 
 static void note_an(int n, int vel) {
@@ -388,6 +389,7 @@ static void note_an(int n, int vel) {
    übrigen klingt nur jeder x-te (1 = alle). note_aus kommt immer; eine nie gestartete Stimme ist davon nicht betroffen. */
 static void handpan_ton(int n, int vel) {
     if (vel < mindest_vel) return;
+    if (n >= 0 && n < 128 && (aus_maske[n >> 4] >> (n & 15) & 1u)) return;      /* ausgenommener Ton: zählt gar nicht */
     if ((noten_zaehler++ % (unsigned)(jeder > 0 ? jeder : 1)) == 0) note_an(n, vel);
 }
 
@@ -804,6 +806,9 @@ static void befehl(const char *z) {
     case 'K': if (nw >= 1) kanal = (int)w[0]; break;
     case 'D': if (nw >= 1) jeder = (int)klemme(w[0], 1.f, 16.f); break;          /* nur jeder x-te Handpan-Ton */
     case 'G': if (nw >= 1) mindest_vel = (int)klemme(w[0], 0.f, 127.f); break;   /* nur ab dieser Anschlagstärke */
+    case 'E':                                                                       /* diese Töne nie: 8 × 16 Bit */
+        for (int k = 0; k < 8; k++) aus_maske[k] = k < nw ? (unsigned)klemme(w[k], 0.f, 65535.f) : 0u;
+        break;
     case 'N': if (nw >= 2) note_an((int)w[0], (int)w[1]); break;
     case 'H': if (nw >= 2) handpan_ton((int)w[0], (int)w[1]); break;              /* wie vom MIDI-Eingang */
     case 'O': if (nw >= 1) note_aus((int)w[0]); break;

@@ -86,6 +86,32 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.25 – Klang live bearbeiten · Töne ausnehmen · weniger Rauschen
+
+- **Klang 1 s halten = live bearbeiten.** In der Auswahl einen Klang 1 s gedrückt halten: Er spielt, und die Seite
+  „Bearbeiten“ geht auf.
+  - **F1–F3** wählen Schicht 1–3, **F4** schaltet zwischen Geräusch und Raum.
+  - Je Schicht: Lautstärke, Oktave, Spielweise (folgen, Bordun, funkeln, Akkord …), Helligkeit, Einschwingen,
+    Ausklang, Haltezeit, Hall, Echo, Vibrato, Breite.
+  - Geräusch: Art, Lautstärke, Farbe, Bewegung, wie stark es auf Schläge reagiert.
+  - Raum: Hall, Größe, Dämpfung, Echo, Echo-Zeit, Wiederholung, Stereo-Breite.
+  - So stellst du ein:
+    - ▲▼ wählt die Zeile, ◀▶ oder − / + ändert sie.
+    - Die vier Regler liegen auf den ersten Werten (gedrückt halten + drehen = umbelegen).
+    - Regler drücken = Wert wie im Original.
+  - Alles klingt sofort.
+  - **↶ Original** holt den Stand von vorher zurück. **★ Speichern** legt den Klang unter Auswahl → Eigene ab, ein
+    gleicher Name wird ersetzt.
+  - **BACK / ✓ Fertig** führt zurück zur Auswahl.
+- **Töne ausnehmen:** Neue Seite „Töne“, zweite Seite des Reiters „✋ Gesten“ bzw. „① Eingang“ (ZS3 nochmal).
+  - Dort stehen die Töne, die deine Handpan spielt. Einen antippen = dieser Ton lässt den Teppich in Ruhe, nochmal
+    antippen = wieder an.
+  - Darunter stehen „Jeder x-te Ton“ und „Nur ab Anschlag“ zum Antippen.
+- **Rauschen:** Echte Instrument-Aufnahmen wurden bis zum 6-Fachen lauter gezogen, damit sie so laut sind wie die
+  anderen. Bei leisen Aufnahmen (Sitar, Didgeridoo, Bass-Bordun …) kam ihr Grundrauschen mit. Jetzt höchstens das
+  Doppelte. Manche Klänge sind dadurch etwas leiser; nachregeln geht mit „Lautstärke“ oder beim Bearbeiten.
+- Die Einstellungen „Jeder x-te Ton“ und „Nur ab Anschlag“ bleiben jetzt auch nach einem Neustart erhalten.
+
 ## Neu in Version 11.24 – Klangteppich ausdünnen: nicht mehr jeder Ton
 
 - Viele Klangteppiche wurden zum Brei, weil jeder Handpan-Ton neue Stimmen anstößt. Zwei neue Einstellungen

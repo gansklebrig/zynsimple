@@ -210,12 +210,56 @@ kl2 = KT.Klangteppich(Bruecke(), {})
 pruefe(kl2.st["quelle"] == "morph" and len(kl2.st["eigene"]) == 1 and kl2.ecke(2)["name"] == n1, "Zustand übersteht den Neustart")
 kl.eigen_loeschen(0)
 import time  # noqa: E402
+from zynsimple import klang_bearbeiten as KB  # noqa: E402
 for _ in range(50):
-    if os.path.isdir(os.path.join(T, "papierkorb")):
+    if os.path.isdir(os.path.join(T, "papierkorb")) and os.listdir(os.path.join(T, "papierkorb")):
         break
     time.sleep(0.05)
 pruefe(not kl.st["eigene"] and any(x.startswith("klangteppich-") for x in os.listdir(os.path.join(T, "papierkorb"))),
        "Eigenes löschen legt es in den Papierkorb")
+# Töne ausnehmen + Klang live bearbeiten
+gesendet = []
+kl._senden = lambda b_: (gesendet.append(b_), True)[1]
+pruefe(kl.note_ausnehmen(57) and 57 in kl.st["aus_noten"] and any(b_.startswith("E ") and b_.split()[4] != "0" for b_ in gesendet),
+       "Ton ausnehmen: gemerkt und als Maske an den Kern (E)")
+pruefe(not kl.note_ausnehmen(57) and 57 not in kl.st["aus_noten"], "nochmal antippen = wieder an")
+pruefe(set(kl.gelernte_noten()) >= {50, 57, 69}, "gelernte Töne für die Töne-Seite")
+kl.morph_um(False)
+kl.waehlen(3, 1)
+n_ = kl.bearb_start("auswahl")
+pruefe(n_ == "Klangschale" and kl.st["seite"] == "bearbeiten" and not kl.st["aktuell"].get("ref"),
+       "1 s halten → Bearbeiten: feste Kopie, Original gemerkt")
+del gesendet[:]
+v0 = KB.wert(kl.st["aktuell"], "s0", "pegel")
+kl.bearb_drehen("pegel", 1)
+pruefe(KB.wert(kl.st["aktuell"], "s0", "pegel") > v0 and any(b_.startswith("L ") for b_ in gesendet), "Wert drehen klingt sofort (L)")
+del gesendet[:]
+kl.bearb_ziel("raum")
+kl.regler(kl.regler_belegung("bearbeiten")[0], 1)
+pruefe(any(b_.startswith("F ") for b_ in gesendet) and kl.regler_belegung("bearbeiten")[0] == "b:hall", "Raum: Regler 1 = Hall, sendet F")
+kl.bearb_ziel("atmo")
+KB.setzen(kl.st["aktuell"], "atmo", "typ", 0)
+kl.st["aktuell"]["atmo"]["pegel"] = 0.0
+kl.bearb_drehen("typ", 1)
+pruefe(kl.st["aktuell"]["atmo"]["typ"] != "aus" and kl.st["aktuell"]["atmo"]["pegel"] > 0, "Geräusch wählen macht es hörbar")
+kl.regler_grundwert("b:typ")
+pruefe(KB.wert(kl.st["aktuell"], "atmo", "typ") == KB.wert(kl.bearb()["original"], "atmo", "typ"), "Regler drücken = wie im Original")
+kl.bearb_ziel("s2")
+kl.bearb_drehen("pegel", 1)
+pruefe(len(kl.st["aktuell"]["schichten"]) == 3, "leere dritte Schicht lässt sich anlegen")
+pruefe(kl.bearb_original() == "Klangschale" and KB.wert(kl.st["aktuell"], "s0", "pegel") == v0, "↶ Original holt alles zurück")
+kl.bearb_drehen("okt", 1, ziel="s0")
+kl.bearb_speichern()
+kl.bearb_speichern()
+pruefe(sum(1 for e in kl.st["eigene"] if e["name"] == "Klangschale") == 1, "Speichern legt ihn unter Eigene ab (gleicher Name ersetzt)")
+kl.bearb_ende()
+pruefe(kl.st["seite"] == "auswahl", "Fertig = zurück zur Auswahl")
+for z_ in KB.ZIELE:
+    for k_ in KB.schluessel(z_):
+        for d_ in (1, -1) * 30:
+            KB.drehen(kl.st["aktuell"], z_, k_, d_)
+        t_ = KB.text(kl.st["aktuell"], z_, k_)
+        pruefe(0.0 <= KB.anteil(kl.st["aktuell"], z_, k_) <= 1.0 and t_, f"{z_}/{k_}: in Grenzen ({t_})") if k_ == "pegel" else None
 kl.stoppen()
 kl2.stoppen()
 
@@ -239,10 +283,14 @@ if shutil.which("gcc"):
         # Ausdünnen (D = jeder x-te Ton, G = nur ab Anschlag) wirkt auf Handpan-Töne (H), wie vom MIDI-Eingang
         import numpy as _np
 
-        def _energie(d, g, vel=100):
+        def _energie(d, g, vel=100, aus=()):
             v_ = dict(proben[1])
             v_["atmo"] = None                          # nur die Schichten, die auf Töne reagieren
+            m_ = [0] * 8
+            for n_ in aus:
+                m_[n_ // 16] |= 1 << (n_ % 16)
             bef = ["0 V 0.5", "0 W 1 0 0 0 0.02"] + ["0 " + b_ for b_ in K.befehle(v_, 0, 1.0, {})] + [f"0 D {d}", f"0 G {g}"]
+            bef += ["0 E " + " ".join(str(x) for x in m_)]
             bef += [f"{0.3 + i * 0.35:.2f} H {57 + (i % 5) * 2} {vel}" for i in range(12)]
             bp_ = os.path.join(T, "d.txt")
             with open(bp_, "w") as f:
@@ -255,6 +303,9 @@ if shutil.which("gcc"):
         print(f"  (Energie: alle {e1:.3g} · jeder 4. {e4:.3g} · ab 110 {eg:.3g})")
         pruefe(e1 > 0 and e4 < 0.5 * e1, f"Jeder 4. Ton: deutlich weniger Teppich ({e4 / max(e1, 1):.2f} der Energie)")
         pruefe(eg < 0.05 * e1, f"Nur ab Anschlag 110: Anschläge mit 100 spielen nichts an ({eg / max(e1, 1):.3f})")
+        ea, eh = _energie(1, 0, aus=(57, 59, 61, 63, 65)), _energie(1, 0, aus=(57, 59))
+        pruefe(ea < 0.05 * e1 and 0.3 * e1 < eh < 0.85 * e1,
+               f"Töne ausnehmen: alle aus = still ({ea / max(e1, 1):.3f}), zwei von fünf aus = weniger ({eh / max(e1, 1):.2f})")
     # Echte Aufnahmen: drei Instrumente vorbereiten (von der Bühne auf dem Gerät – hier von GitHub), Tonhöhe prüfen
     if r.returncode == 0 and shutil.which("ffmpeg"):
         from zynsimple import klang_proben as KP

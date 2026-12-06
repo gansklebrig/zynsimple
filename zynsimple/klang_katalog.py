@@ -570,6 +570,12 @@ KLANG_LAUT_PROBE = {
 }
 
 
+# Echte Aufnahmen höchstens so weit hochziehen (+6 dB): leise Aufnahmen (Sitar, Didgeridoo, Bass-Bordun …) wurden bis
+# zum 6-Fachen verstärkt – mit ihnen ihr Grundrauschen. Das klang wie ein „viel zu hoher Gain“ (06.12.). Lieber etwas
+# leiser als rauschen; nachregeln geht mit der Lautstärke des Klangs.
+PROBE_HOCH_MAX = 2.0
+
+
 def lautheit(vibe, bereit=None):
     """Ausgleichs-Faktor: Sortiment = gemessen (mit echten Aufnahmen bzw. gerechnet, je nachdem, was gerade spielt);
     Gewürfeltes = Mittel der Grundklänge (mehr Schichten = etwas leiser)."""
@@ -578,14 +584,14 @@ def lautheit(vibe, bereit=None):
     echt = bool(bereit) and any(s.get("probe") in bereit for s in sch)
     tab = LAUT_PROBE if echt else LAUT
     if not v.get("gewuerfelt") and v.get("name") in tab:
-        return tab[v["name"]]
+        return min(tab[v["name"]], PROBE_HOCH_MAX) if echt else tab[v["name"]]
     import math
     if not sch:
         return 0.8
 
     def faktor(s):
         if bereit and s.get("probe") in bereit:
-            return KLANG_LAUT_PROBE.get(s.get("_klang"), 1.0)
+            return min(KLANG_LAUT_PROBE.get(s.get("_klang"), 1.0), PROBE_HOCH_MAX)
         return KLANG_LAUT.get(s.get("_klang"), 1.0)
     summe = sum(float(s.get("pegel", 0.7)) for s in sch)
     log_mittel = sum(float(s.get("pegel", 0.7)) * math.log(faktor(s)) for s in sch) / summe

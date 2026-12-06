@@ -30,6 +30,11 @@ def regler_name(was):
     from .klangteppich import EINSTELLUNGEN
     if was in WAEHLEN:
         return WAEHLEN[was][0]
+    if str(was).startswith("b:"):
+        from . import klang_bearbeiten as KB
+        for tab in (KB.SCHICHT, KB.ATMO, KB.RAUM):
+            if was[2:] in tab:
+                return tab[was[2:]]["titel"]
     return EINSTELLUNGEN.get(was, {}).get("titel", was)
 ART_ZEICHEN = {"instrument": "♪", "vibe": "≈", "geraeusch": "∿"}
 
@@ -126,7 +131,7 @@ class KlangSeiteBaustein:
         self._kl_stand = st
         aufbau = self._kl_aufbau()
         from .klangteppich import reiter_von
-        if reiter_von(aufbau, st["seite"]) < 0:          # Seite gehört nicht zu diesem Aufbau: erste Seite des Aufbaus
+        if reiter_von(aufbau, st["seite"]) < 0 and st["seite"] != "bearbeiten":   # nicht in diesem Aufbau: erste Seite
             from .klangteppich import reiter
             kl.seite(reiter(aufbau)[0][2][0])
             st = kl.stand()
@@ -156,17 +161,23 @@ class KlangSeiteBaustein:
             self._kl_eingang(st, x0, y0, x1, y1)
         elif seite == "ausgang":
             self._kl_ausgang(st, x0, y0, x1, y1)
+        elif seite == "toene":
+            self._kl_toene(st, x0, y0, x1, y1)
+        elif seite == "bearbeiten":
+            self._kl_bearbeiten(st, x0, y0, x1, y1)
         else:
             self._kl_gesten(st, x0, y0, x1, y1)
 
     def _kl_hilfe(self, seite):
-        return {"auswahl": "💡 Klang antippen = spielen · Richtung oben wählen",
+        return {"auswahl": "💡 Klang antippen = spielen · 1 s halten = live bearbeiten · Richtung oben wählen",
                 "wuerfel": "💡 Würfeln baut einen neuen Klang · ★ Merken legt ihn unter „Eigene“",
                 "morph": "💡 Dein Spiel schiebt den Punkt · Ecke antippen = nächster Klang",
                 "steuerung": "💡 Zeile antippen, dann die Geste vorspielen",
                 "uebersicht": "💡 Karte antippen oder F1–F4 · ZS3 blättert",
                 "eingang": "💡 Eingang antippen = er lenkt den Klangteppich",
                 "ausgang": "💡 Spielt in die Spur „Klangteppich“ im Mischpult",
+                "toene": "💡 Ton antippen = er spielt den Teppich nicht mehr an (nochmal = wieder an)",
+                "bearbeiten": "💡 F1–F3 Schicht · F4 Geräusch/Raum · ▲▼ Zeile · ◀▶ Wert · klingt sofort · BACK = fertig",
                 }.get(seite, "") + "   ·   Regler drücken = Grundwert · halten + drehen = umbelegen"
 
     def _kl_farbe(self, st=None):
@@ -503,6 +514,105 @@ class KlangSeiteBaustein:
         self._kl_knopf(x0, y1 - 34, x0 + 260, y1, "⇄ alle Ein- & Ausgänge", "anschluesse", None, fill=P["bg"],
                        outline=P["gold_dim"], fg=P["gold"], font=self.f_small)
 
+    # -- Töne: welche Handpan-Töne den Teppich anspielen ----------------------------------------------------------------
+    def _kl_toene(self, st, x0, y0, x1, y1):
+        from .klangteppich import notenname
+        cv = self.canvas
+        kl = self.kl
+        cv.create_text(x0 + 4, y0 + 10, anchor="w", font=self.f_small, fill=P["champ"],
+                       text="Welche Töne der Handpan spielen den Teppich an?")
+        cv.create_text(x0 + 4, y0 + 28, anchor="w", font=self.f_tiny, fill=P["tx2"], width=x1 - x0 - 8,
+                       text="Antippen = dieser Ton lässt den Teppich in Ruhe. Die Handpan selbst klingt immer.")
+        noten = kl.gelernte_noten()
+        aus = set(kl.st.get("aus_noten") or [])
+        for n in sorted(aus):                         # ausgenommene immer zeigen, auch wenn gerade nicht gelernt
+            if n not in noten:
+                noten.append(n)
+        noten.sort()
+        ya = y0 + 46
+        if not noten:
+            cv.create_text((x0 + x1) / 2, ya + 40, text="Spiel ein paar Töne auf der Handpan – sie erscheinen hier",
+                           font=self.f_small, fill=P["tx2"], width=x1 - x0 - 20, justify="center")
+        cols = 6
+        cw = (x1 - x0 - (cols - 1) * 6) / cols
+        ch = 40
+        for k, n in enumerate(noten[:18]):
+            cx, cy = x0 + (k % cols) * (cw + 6), ya + (k // cols) * (ch + 6)
+            weg = n in aus
+            self.rrect(cx, cy, cx + cw, cy + ch, 10, fill=P["card"] if weg else "#2e2414",
+                       outline=P["line"] if weg else P["gold"], width=1 if weg else 2)
+            cv.create_text(cx + cw / 2, cy + ch / 2, text=("✕ " if weg else "") + notenname(n), font=self.f_mid,
+                           fill=P["tx2"] if weg else P["champ"])
+            self.kl_hits.append((cx, cy, cx + cw, cy + ch, "ton_aus", n))
+        # Ausdünnen gut sichtbar zum Antippen
+        yb = y1 - 2 * 38
+        for i, was in enumerate(("jeder", "anschlag")):
+            yy = yb + i * 38
+            cv.create_text(x0 + 4, yy + 16, anchor="w", text=regler_name(was), font=self.f_small, fill=P["champ"])
+            cv.create_text(x0 + 200, yy + 16, anchor="w", text=kl.regler_text(was), font=self.f_small, fill=P["gold"])
+            self._kl_knopf(x1 - 96, yy + 2, x1 - 52, yy + 32, "−", "schritt", (was, -1), fill=P["card2"], font=self.f_mid, r=6)
+            self._kl_knopf(x1 - 46, yy + 2, x1 - 2, yy + 32, "+", "schritt", (was, 1), fill=P["card2"], font=self.f_mid, r=6)
+
+    # -- Bearbeiten: einen Klang live nachstellen -----------------------------------------------------------------------
+    def _kl_bearbeiten(self, st, x0, y0, x1, y1):
+        from . import klang_bearbeiten as KB
+        cv = self.canvas
+        kl = self.kl
+        v = kl.st.get("aktuell") if isinstance(kl.st.get("aktuell"), dict) else {}
+        ziel = kl.bearb().get("ziel", "s0")
+        # Ziele: Schicht 1–3, Geräusch, Raum
+        n = len(KB.ZIELE)
+        tw = (x1 - x0 - (n - 1) * 4) / n
+        tasten = ["F1", "F2", "F3", "F4", "F4"]
+        for i, z in enumerate(KB.ZIELE):
+            tx = x0 + i * (tw + 4)
+            an = z == ziel
+            nm = KB.ziel_name(v, z)
+            kurz = nm.split(" · ")
+            self.rrect(tx, y0, tx + tw, y0 + 42, 8, fill=P["gold"] if an else P["card2"], outline=P["gold"] if an else P["line"])
+            cv.create_text(tx + tw / 2, y0 + 13, text=kurz[0] + "  " + tasten[i], font=self.f_tiny,
+                           fill=P["black"] if an else P["tx2"])
+            cv.create_text(tx + tw / 2, y0 + 30, text=self._clip_text(kurz[-1] if len(kurz) > 1 else "", tw - 8, self.f_tiny),
+                           font=self.f_tiny, fill=P["black"] if an else P["champ"])
+            self.kl_hits.append((tx, y0, tx + tw, y0 + 42, "b_ziel", z))
+        # Werte: zwei Spalten
+        keys = KB.schluessel(ziel)
+        zeile = getattr(self, "kl_b_zeile", 0) % len(keys)
+        ya = y0 + 50
+        unten = 38
+        rows = (len(keys) + 1) // 2
+        rh = min(40, (y1 - unten - ya) / max(1, rows))
+        cw = (x1 - x0 - 8) / 2
+        for k, key in enumerate(keys):
+            cx = x0 + (k // rows) * (cw + 8)
+            cy = ya + (k % rows) * rh
+            fokus = k == zeile
+            self.rrect(cx, cy + 1, cx + cw, cy + rh - 2, 6, fill=P["card2"] if fokus else P["card"],
+                       outline=P["gold2"] if fokus else P["line"], width=2 if fokus else 1)
+            e = KB.tabelle(ziel)[key]
+            cv.create_text(cx + 8, cy + rh * 0.32, anchor="w", text=self._clip_text(e["titel"], cw * 0.5, self.f_tiny),
+                           font=self.f_tiny, fill=P["champ"])
+            cv.create_text(cx + 8, cy + rh * 0.70, anchor="w", text=self._clip_text(KB.text(v, ziel, key), cw - 80, self.f_tiny),
+                           font=self.f_tiny, fill=P["gold"])
+            bx0, bx1 = cx + cw * 0.5, cx + cw - 70
+            by = cy + rh * 0.32
+            cv.create_rectangle(bx0, by - 2, bx1, by + 2, fill=P["black"], outline="")
+            cv.create_rectangle(bx0, by - 2, bx0 + (bx1 - bx0) * KB.anteil(v, ziel, key), by + 2, fill=P["gold"], outline="")
+            self._kl_knopf(cx + cw - 64, cy + 4, cx + cw - 34, cy + rh - 6, "−", "b_schritt", (key, -1), fill=P["bg"],
+                           font=self.f_small, r=6)
+            self._kl_knopf(cx + cw - 30, cy + 4, cx + cw - 2, cy + rh - 6, "+", "b_schritt", (key, 1), fill=P["bg"],
+                           font=self.f_small, r=6)
+            self.kl_hits.append((cx, cy, cx + cw - 66, cy + rh, "b_zeile", k))
+        # unten: Original · Speichern · Fertig
+        yb = y1 - unten + 6
+        bw = (x1 - x0 - 12) / 3
+        self._kl_knopf(x0, yb, x0 + bw, y1, "↶ Original", "b_original", None, fill=P["bg"], outline=P["gold_dim"],
+                       fg=P["gold"], font=self.f_small)
+        self._kl_knopf(x0 + bw + 6, yb, x0 + 2 * bw + 6, y1, "★ Speichern (Eigene)", "b_speichern", None, fill=P["bg"],
+                       outline=P["gold_dim"], fg=P["emerald"], font=self.f_small)
+        self._kl_knopf(x0 + 2 * bw + 12, yb, x1, y1, "✓ Fertig  BACK", "b_fertig", None, fill=P["gold"], fg=P["black"],
+                       font=self.f_small)
+
     # -- Ausgang (Aufbau B) --------------------------------------------------------------------------------------------
     def _kl_ausgang(self, st, x0, y0, x1, y1):
         cv = self.canvas
@@ -775,6 +885,9 @@ class KlangSeiteBaustein:
                 self._kl_feld_setzen(ev.x, ev.y)
                 return
             self._kl_aktion(art, extra)
+            if art == "eintrag":                       # 1 s halten = diesen Klang bearbeiten (live)
+                self._kl_halten_stopp()
+                self.kl_halte_timer = self.canvas.after(1000, self._kl_halten_fertig)
         except Exception as e:
             log.warning(f"Klangteppich Touch {art}: {e}")
             self._flash(f"Klangteppich: {e}")
@@ -789,6 +902,22 @@ class KlangSeiteBaustein:
 
     def klang_release(self, ev):
         self.kl_drag = None
+        self._kl_halten_stopp()
+
+    def _kl_halten_stopp(self):
+        t, self.kl_halte_timer = getattr(self, "kl_halte_timer", None), None
+        if t is not None:
+            try:
+                self.canvas.after_cancel(t)
+            except Exception:
+                pass
+
+    def _kl_halten_fertig(self):
+        self.kl_halte_timer = None
+        if self.mode != "klang" or self.kl is None:
+            return
+        self._kl_aktion("bearbeiten", None)
+        self._kl_neu()
 
     def _kl_feld_setzen(self, x, y):
         f = getattr(self, "kl_feld", None)
@@ -872,6 +1001,35 @@ class KlangSeiteBaustein:
             r = getattr(self, "kl_wuerfel_r", None)
             r = 0 if r is None else (r + 1 if r + 1 < len(K.RICHTUNGEN) else None)
             self.kl_wuerfel_r = r
+        elif art == "ton_aus":
+            from .klangteppich import notenname
+            weg = kl.note_ausnehmen(extra)
+            self._flash(f"{notenname(extra)}: spielt den Teppich " + ("nicht mehr an" if weg else "wieder an"))
+        elif art == "bearbeiten":
+            n = kl.bearb_start()
+            self._flash(f"✎ „{n}“ bearbeiten – alles klingt sofort" if n else "Erst einen Klang spielen (nicht im Morph)")
+        elif art == "b_ziel":
+            kl.bearb_ziel(extra)
+            self.kl_b_zeile = 0
+        elif art == "b_zeile":
+            self.kl_b_zeile = extra
+        elif art == "b_schritt":
+            from . import klang_bearbeiten as KB
+            key, d = extra
+            keys = KB.schluessel(kl.bearb().get("ziel", "s0"))
+            if key in keys:
+                self.kl_b_zeile = keys.index(key)
+            t = kl.bearb_drehen(key, d)
+            if t is not None:
+                self._flash(f"{KB.tabelle(kl.bearb().get('ziel', 's0'))[key]['titel']}: {t}")
+        elif art == "b_original":
+            n = kl.bearb_original()
+            self._flash(f"↶ wieder wie vorher: „{n}“" if n else "Kein Original")
+        elif art == "b_speichern":
+            n = kl.bearb_speichern()
+            self._flash(f"★ „{n}“ gespeichert – Auswahl → Eigene" if n else "Nichts zum Speichern")
+        elif art == "b_fertig":
+            kl.bearb_ende()
         elif art == "merken":
             n = kl.merken_eigen()
             self._flash(f"★ „{n}“ gemerkt – unter Auswahl → Eigene" if n else "Nichts zum Merken")
@@ -948,8 +1106,14 @@ class KlangSeiteBaustein:
                     self._kl_aktion(["wuerfeln", "w_zurueck", "w_richtung", "merken"][n], None)
                 elif seite == "uebersicht":
                     self._kl_aktion("seite", ["auswahl", "wuerfel", "morph", "steuerung"][n])
-                elif seite in ("eingang", "ausgang"):
+                elif seite in ("eingang", "ausgang", "toene"):
                     pass
+                elif seite == "bearbeiten":
+                    if n < 3:
+                        kl.bearb_ziel("s%d" % n)
+                    else:
+                        kl.bearb_ziel("raum" if kl.bearb().get("ziel") == "atmo" else "atmo")
+                    self.kl_b_zeile = 0
                 elif seite == "morph":
                     if alt:
                         v = kl.aktuell()
@@ -991,6 +1155,14 @@ class KlangSeiteBaustein:
                     self.kl_zeile = (getattr(self, "kl_zeile", 0) + d) % len(AKTIONEN)
                 elif seite == "wuerfel" and role in ("LEFT", "RIGHT"):
                     self._kl_aktion("w_zurueck" if d < 0 else "wuerfeln", None)
+                elif seite == "bearbeiten":
+                    from . import klang_bearbeiten as KB
+                    keys = KB.schluessel(kl.bearb().get("ziel", "s0"))
+                    z_ = getattr(self, "kl_b_zeile", 0) % len(keys)
+                    if role in ("UP", "DOWN"):
+                        self.kl_b_zeile = (z_ + d) % len(keys)
+                    else:
+                        self._kl_aktion("b_schritt", (keys[z_], d))
                 return self._kl_neu()
         except Exception as e:
             log.warning(f"Klangteppich Taste {role}: {e}")
@@ -1106,6 +1278,9 @@ class KlangSeiteBaustein:
         if kl is not None and kl.lern_aktion:
             kl.geste_lernen_abbrechen()
             return self._kl_neu()
+        if kl is not None and kl.st.get("seite") == "bearbeiten":     # BACK beim Bearbeiten = fertig, zurück zur Auswahl
+            kl.bearb_ende()
+            return self._kl_neu()
         self.mode = "mix"
         self.sig = None
         return True
@@ -1163,8 +1338,12 @@ class KlangSeiteBaustein:
                      rs[rr[0]]["led"] if rr and rr[0] < len(rs) else (120, 110, 90), 0.15 + 0.85 * g)
             elif seite == "uebersicht":
                 setz(name, ["≈ Klänge", "⚄ Würfeln", "✥ Morph", "✋ Gesten"][n], gold, 0.6)
-            elif seite in ("eingang", "ausgang"):
+            elif seite in ("eingang", "ausgang", "toene"):
                 setz(name, "", aus)
+            elif seite == "bearbeiten":
+                z_ = kl.bearb().get("ziel", "s0")
+                an_ = (z_ == "s%d" % n) if n < 3 else z_ in ("atmo", "raum")
+                setz(name, ["Schicht 1", "Schicht 2", "Schicht 3", "Geräusch / Raum"][n], gold, 1.0 if an_ else 0.3)
             else:
                 setz(name, ["Gesten an/aus", "Geste löschen", "anlernen", "Standard"][n],
                      [gruen if st.get("gesten_an") else rot, rot, gold, gold][n], 0.8 if n == 0 else 0.45)
@@ -1176,7 +1355,7 @@ class KlangSeiteBaustein:
         setz("SEL", "antippen", (120, 110, 90))
         setz("BACK", "zurück", (150, 60, 20), 0.7)
         setz("ALT", "zweite Belegung", violett, 1.0 if alt else 0.3)
-        pf = 0.6 if seite in ("auswahl", "morph", "steuerung") else 0.25
+        pf = 0.6 if seite in ("auswahl", "morph", "steuerung", "bearbeiten") else 0.25
         for t_ in ("UP", "DOWN", "LEFT", "RIGHT"):
             setz(t_, {"UP": "▲", "DOWN": "▼", "LEFT": "◀", "RIGHT": "▶"}[t_], gold, pf)
         setz("TEMPO", "Tap-Tempo", (140, 120, 0), 0.35)
