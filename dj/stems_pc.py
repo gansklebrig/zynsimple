@@ -8,7 +8,9 @@ hier Titel aus der Stems-Warteschlange, trennt sie und liefert vier Spuren zurü
 
 Ablauf:  naechster() → Titel reservieren · quelle() → Datei für den PC · spur_ziel()/spur_fertig() → Spuren annehmen
 Solange sich der PC meldet (Datei AKTIV, jünger als 150 s), rechnet der Zynthian selbst keine Stems.
-Rücksicht wie überall: im Auftritts-Modus, bei „Pausieren“ und solange gespielt wird, bekommt der PC nichts."""
+Rücksicht wie überall: im Auftritts-Modus, bei „Pausieren“ und solange gespielt wird, bekommt der PC nichts – außer im
+Dauertest: dann spielt nur der Test, und der Zynthian schickt bloß Titel hin und legt die fertige Stem-Datei ab (die baut
+der PC selbst zusammen; vier lose Spuren einer alten PC-Fassung bleiben bis nach dem Test liegen)."""
 import hashlib
 import importlib.util
 import json
@@ -66,6 +68,14 @@ def version():
 def aktiv():
     try:
         return time.time() - os.path.getmtime(AKTIV) < AKTIV_S
+    except OSError:
+        return False
+
+
+def dauertest_laeuft():
+    """Dauertest (Marke jünger als 90 s): dann spielt nur der Test – der PC darf weiterrechnen."""
+    try:
+        return time.time() - os.path.getmtime(os.environ.get("ZS_DT_MARKE", "/run/zynsimple-dauertest.laeuft")) < 90
     except OSError:
         return False
 
@@ -295,7 +305,7 @@ def naechster(wer="", nur_melden=False, starter=""):
     if bis is not None:
         antwort["pause"] = a.hand_pause_text(bis) + " (Zentrale → Im Hintergrund)"
         return antwort
-    if a.wird_gespielt():
+    if a.wird_gespielt() and not dauertest_laeuft():
         antwort["pause"] = "am Zynthian wird gerade gespielt"
         return antwort
     knapp = a.platz_knapp()

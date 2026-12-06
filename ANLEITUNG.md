@@ -85,6 +85,13 @@ In Listen und Einstellungen: Drehregler oder Pfeile wählen, SEL tippt an, BACK 
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 10.95 – Stems am PC auch während des Dauertests
+
+- Der PC baut die fertige Stem-Datei schon selbst zusammen und schickt nur diese eine Datei – der Zynthian legt sie bloß
+  ab. Darum rechnet der PC jetzt auch während des Dauertests Stems weiter (wie die Analyse seit 10.94). Nur vier lose
+  Spuren von einer alten PC-Fassung würde der Zynthian selbst zusammenbauen – die warten bis nach dem Test.
+- Der Dauertest-Bericht nennt jetzt auch, ob nebenher Stems vom PC kamen.
+
 ## Neu in Version 10.94 – Analyse am PC läuft auch während des Dauertests
 
 - **Der PC analysiert weiter, während der Dauertest läuft.** Bisher hieß es „am Zynthian wird gerade gespielt“, weil der Test
@@ -99,7 +106,6 @@ SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die kla
   Sammeldatei, die bei jedem Titel komplett neu geschrieben wurde) – schont die Karte bei einer ganzen Nacht Analyse. Eine
   alte Sammeldatei wird beim nächsten Einspielen übernommen.
 - Der Dauertest-Bericht sagt, ob nebenher ein PC analysiert hat (wichtig, falls es Aussetzer gab).
-- Stems am PC warten im Dauertest weiterhin – deren fertige Datei baut der Zynthian selbst zusammen, das ist echte Rechenarbeit.
 
 ## Neu in Version 10.93 – Bluetooth: Doktor, sichtbarer Zynthian, WiiM übers WLAN
 

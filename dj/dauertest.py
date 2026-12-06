@@ -1418,17 +1418,22 @@ def versionen(liste_=None):
 
 
 def _pc_nebenher(beginn):
-    """Hat ein PC während des Tests Titel analysiert? (verteilt Dateien übers WLAN – fürs Lesen der Aussetzer wichtig)"""
-    p = os.environ.get("ZS_ANALYSE_PC_AKTIV", "/run/zynsimple-analyse-pc")
-    try:
-        if os.path.getmtime(p) >= beginn:
-            with open(p, encoding="utf-8") as f:
-                wer = f.read().strip() or "ein PC"
-            return [f"Nebenher: {wer} hat Titel analysiert (der Zynthian verteilte Dateien und nahm Ergebnisse an; "
-                    "eingetragen werden sie erst nach dem Zurückspielen)", ""]
-    except OSError:
-        pass
-    return []
+    """Hat ein PC während des Tests Titel analysiert oder Stems gerechnet? (Dateien gingen übers WLAN hin und her –
+    fürs Lesen der Aussetzer wichtig)"""
+    z = []
+    for umg, vorgabe, was in (("ZS_ANALYSE_PC_AKTIV", "/run/zynsimple-analyse-pc", "Titel analysiert (eingetragen erst nach "
+                                                                                     "dem Zurückspielen)"),
+                              ("ZS_STEMS_PC_AKTIV", "/run/zynsimple-stems-pc", "Stems gerechnet (fertige Stem-Dateien "
+                                                                              "abgelegt)")):
+        p = os.environ.get(umg, vorgabe)
+        try:
+            if os.path.getmtime(p) >= beginn:
+                with open(p, encoding="utf-8") as f:
+                    wer = f.read().strip() or "ein PC"
+                z.append(f"Nebenher: {wer} hat {was} – der Zynthian hat dafür nur Dateien verschickt und angenommen")
+        except OSError:
+            pass
+    return z + ([""] if z else [])
 
 
 def bericht(liste, beginn, ende, grund, nur=None):

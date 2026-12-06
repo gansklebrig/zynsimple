@@ -19,7 +19,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 T = tempfile.mkdtemp()
 os.environ.update(ZS_MEIN=os.path.join(T, "mein"), ZS_SICHERUNGEN=os.path.join(T, "mein", "sicherungen"),
                   ZS_STEMS_PC=os.path.join(T, "pc-eingang"), ZS_STEMS_PC_AKTIV=os.path.join(T, "pc-aktiv"),
-                  ZS_STEMS_PC_BEKANNT=os.path.join(T, "pc-bekannt.json"),
+                  ZS_STEMS_PC_BEKANNT=os.path.join(T, "pc-bekannt.json"), ZS_DT_MARKE=os.path.join(T, "dauertest.laeuft"),
                   ZS_AUFTRITT=os.path.join(T, "auftritt"), ZS_SPIELT=os.path.join(T, "spielt"),
                   ZS_HAND_PAUSE=os.path.join(T, "hand-pause"), ZS_STEMS_GEMERKT=os.path.join(T, "gemerkt.json"),
                   ZS_STEMS_VENV=os.path.join(T, "kein-venv"), ZS_BANDCAMP=os.path.join(T, "bc"))
@@ -112,6 +112,11 @@ pruef("von Hand pausiert → Pause", "pausiert" in sp.naechster("pc")["pause"])
 os.remove(a.HAND_PAUSE)
 open(a.SPIELT, "w").close()
 pruef("es wird gespielt → Pause", "gespielt" in sp.naechster("pc")["pause"])
+open(os.environ["ZS_DT_MARKE"], "w").close()
+r_ = sp.naechster("pc")
+pruef("Dauertest: der PC rechnet trotzdem weiter", not r_["pause"] and bool(r_["auftrag"]))
+sp.abgeben(r_["auftrag"])
+os.remove(os.environ["ZS_DT_MARKE"])
 os.remove(a.SPIELT)
 pruef("bei Pause wird nichts reserviert", not sp.auftraege())
 
@@ -437,6 +442,17 @@ r = subprocess.run([sys.executable, os.path.join(pc_ordner, "zynstems.py"), ADR]
 pruef("andere Version am Zynthian → PC-Programm will sich erneuern", r.returncode == 3)
 r = subprocess.run([sys.executable, os.path.join(pc_ordner, "zynstems.py"), "127.0.0.1:9"], capture_output=True, text=True, env=umg, timeout=60)
 pruef("Zynthian nicht erreichbar → klare Meldung, kein Absturz", r.returncode == 1 and "nicht erreichbar" in r.stdout and "Traceback" not in r.stderr)
+
+# ---- Dauertest: nur fertige Stem-Dateien ablegen, vier lose Spuren (alte PC-Fassung) warten bis danach ----
+lose = os.path.join(a.PC_EINGANG, "aaaabbbbccccdddd")
+os.makedirs(lose, exist_ok=True)
+with open(os.path.join(lose, "auftrag.json"), "w") as f:
+    json.dump({"quelle": os.path.join(M, "gibt-es-nicht.mp3"), "schluessel": "x", "t": 1}, f)
+open(os.path.join(lose, "fertig"), "w").close()
+open(os.environ["ZS_DT_MARKE"], "w").close()
+pruef("Dauertest: lose Spuren werden nicht zusammengebaut", a.pc_eingang_abarbeiten([]) is False and os.path.isdir(lose))
+os.remove(os.environ["ZS_DT_MARKE"])
+pruef("nach dem Test kommt die Lieferung dran", a.pc_eingang_abarbeiten([]) is True and not os.path.isdir(lose))
 
 print("Stems-am-PC-Test: " + ("alles in Ordnung" if not fehler else f"{fehler} Fehler"))
 sys.exit(1 if fehler else 0)

@@ -388,9 +388,20 @@ def pc_fertige():
     return sorted(erg, key=lambda x: x[1].get("t", 0))
 
 
+def dauertest_laeuft():
+    try:
+        return time.time() - os.path.getmtime(os.environ.get("ZS_DT_MARKE", "/run/zynsimple-dauertest.laeuft")) < 90
+    except OSError:
+        return False
+
+
 def pc_eingang_abarbeiten(erledigt_jetzt):
-    """Einen vom PC gelieferten Titel zur Stem-Datei zusammenbauen. → True, wenn einer bearbeitet wurde."""
+    """Einen vom PC gelieferten Titel ablegen (fertige Stem-Datei) bzw. zusammenbauen (alte PC-Fassung: vier Spuren).
+    Im Dauertest nur ablegen – Zusammenbauen ist echte Rechenarbeit und wartet bis nach dem Test. → True, wenn einer
+    bearbeitet wurde."""
     fertige = pc_fertige()
+    if dauertest_laeuft():
+        fertige = [f for f in fertige if os.path.exists(os.path.join(f[0], "stem.mp4"))]
     if not fertige:
         return False
     ordner, auftrag = fertige[0]
