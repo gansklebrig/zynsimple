@@ -90,9 +90,10 @@ os.makedirs(_bbdir)
 for n in ("ALT_MIDI_JSON", "ALT_ZS", "ALT_TEKK", "ALT_BH"):
     setattr(midiweg, n, os.path.join(_bbdir, "fehlt-" + n + ".json"))
 midiweg.ALT_BB = os.path.join(_bbdir, "optionen.json")
-for opt, soll_an, soll_takt in (({"midiThru": False, "thruKanalEin": 2, "thruKanalAus": 9, "takt": "master"}, False, "app"),
+# Seit 11.04: die Übernahme schaltet Thru NIE aus (midiThru=False war oft nur ein Spiegel) – Kanäle und Takt schon
+for opt, soll_an, soll_takt in (({"midiThru": False, "thruKanalEin": 2, "thruKanalAus": 9, "takt": "master"}, True, "app"),
                                 ({"midiThru": True, "takt": "slave"}, True, "extern"),
-                                ({"midiThru": False, "takt": "aus"}, False, "aus"),
+                                ({"midiThru": False, "takt": "aus"}, True, "aus"),
                                 ({"thru": False, "takt": "quatsch"}, None, "extern")):
     schreib(midiweg.ALT_BB, opt)
     d_bb = midiweg._uebernehmen()

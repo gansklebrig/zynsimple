@@ -86,6 +86,35 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.04 – Handpan → Streichfett geht wieder (MIDI-Thru)
+
+**Was war:** Die Handpan kam am Zynthian an (das „M“ blinkte), aber am Streichfett kam nichts an, auch nicht mit allen
+Kanälen. Im MIDI-Weg stand die Linie Handpan → Streichfett auf **aus**, ohne dass du sie ausgeschaltet hattest:
+- Der Dauertest drückt in Tekk-Maschine und Barden Beats wahllos Tasten. Deren Menüzeile „MIDI-Thru“ gilt seit 10.89 für
+  alle Programme (eine Datei `midi-weg.json`), und genau diese Datei hat der Dauertest danach nicht zurückgespielt.
+- Bei der ersten Übernahme der alten Einstellungen konnte ein „Thru aus“ aus Barden Beats oder der Tekk-Maschine
+  gewinnen, weil das Mischpult seinen Schalter vorher gar nicht gespeichert hatte.
+- Bei ausgeschaltetem Thru startete das Mischpult seinen MIDI-Mithörer gar nicht, darum blieb auch das Handpan-Lämpchen
+  im MIDI-Weg dunkel. Kanal rein/raus durchschalten konnte daran nichts ändern.
+
+**Jetzt:**
+- **Thru ist immer an, außer du schaltest es selbst aus** (Linie im MIDI-Weg antippen). Beim ersten Start von 11.04
+  geht ein Thru, das auf „aus“ stand, **einmal von selbst wieder an**; deine Kanäle bleiben, wie sie sind.
+- Die Übernahme alter Einstellungen schaltet Thru nie mehr aus.
+- **Während des Dauertests ändert niemand den MIDI-Weg** (nur erkannte Kanäle werden gemerkt), und der Dauertest sichert
+  `midi-weg.json` vorher und spielt sie danach zurück.
+- Linie oder Kanal im MIDI-Weg umgestellt → das Mischpult verbindet **sofort** neu, ohne Neustart. Beim Öffnen der Seite
+  MIDI-Weg läuft der Mithörer immer, damit die Lämpchen stimmen.
+- Ein verwaistes „Handpan-Töne weitergeben an“ (das Gerät gibt es nicht mehr) macht das Thru nicht mehr stumm, das
+  DIN-Thru springt ein.
+- Neues Protokoll `zynsimple/midi-thru.log` (kommt mit „Alle gespeicherten Meldungen senden“): eine Zeile je Änderung,
+  z. B. „MIDI-Thru: an · Kanal rein alle → raus wie gekommen · Mithörer läuft: ja · verbunden von DIN-5 MIDI
+  (ttymidi:MIDI_in) nach ttymidi:MIDI_out · weitergegeben 128 · letzte Note Kanal 1 Note 62 …“.
+
+**Wenn es trotzdem still bleibt:** PAD → MIDI-Weg: Ist die Linie Handpan → Streichfett glutfarben (an)? Steht beim
+Streichfett „wie gekommen“ oder der Kanal, auf den er hört? Leuchtet bei „Handpan“ (auf „alle“ gestellt) das Lämpchen,
+wenn du anschlägst? Dann in der Zentrale „Alle gespeicherten Meldungen senden“: `midi-thru.log` zeigt, wo es hängt.
+
 ## Neu in Version 11.03 – Das Ruhebild bleibt für immer an
 
 **Fehler:** Nach einer Weile ohne Eingabe wurde das Bild schwarz – der Zynthian wirkte wie im Standby. **Ursache**

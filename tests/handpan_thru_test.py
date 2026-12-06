@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Live-Fehler 06.12.2026 (ZynSimple 11.02/11.03): Handpan (Neotone, DIN-Eingang) → Streichfett (DIN-Ausgang) blieb
+stumm, Kanal rein/raus durchschalten half nicht. Ursache: im MIDI-Weg (midi-weg.json) stand das Thru auf „aus“, ohne
+dass der Nutzer es gewählt hatte – durch die Übernahme fremder App-Schalter (Barden Beats midiThru, Tekk midi_thru) oder
+durch Zufallstasten des Dauertests in Tekk/Barden Beats (midi-weg.json wurde danach nicht zurückgespielt).
+
+Geprüft wird der ganze Weg mit Attrappen: alte Datei heilt sich einmal, Übernahme schaltet nie aus, der Nutzer kann
+danach selbst aus- und einschalten, der Dauertest ändert nichts, der Dauertest sichert midi-weg.json, und das Mischpult
+(geraete.py) gibt eine Neotone-Note Kanal 1 unverändert an ttymidi:MIDI_out weiter."""
+import json
+import os
+import sys
+import tempfile
+import time
+import types
+
+WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+T = tempfile.mkdtemp(prefix="handpan-thru-")
+os.environ.update(ZG_DATEN=os.path.join(T, "zg"), ZG_MIDI_JSON=os.path.join(T, "zg", "midi.json"),
+                  ZG_MIDI_WEG=os.path.join(T, "midi-weg.json"), ZG_MIDI_AKTIV=os.path.join(T, "aktiv.json"),
+                  ZS_JSON=os.path.join(T, "zynsimple.json"), ZG_ALT_TEKK=os.path.join(T, "tekk.json"),
+                  ZG_ALT_BB=os.path.join(T, "bb.json"), ZG_ALT_BH=os.path.join(T, "bh.json"),
+                  ZS_DT_MARKE=os.path.join(T, "dt.laeuft"), ZS_DT_STOPP=os.path.join(T, "dt.stopp"),
+                  ZG_MIDI_STAND=os.path.join(T, "stand.json"), ZS_AUFTRITT=os.path.join(T, "auftritt-modus"),
+                  ZS_MIDI_THRU_LOG=os.path.join(T, "logs", "midi-thru.log"))
+os.makedirs(os.path.join(T, "logs"))
+os.makedirs(os.path.join(T, "zg"))
+sys.path.insert(0, os.path.join(WURZEL, "gemeinsam"))
+sys.path.insert(0, WURZEL)
+from zyngemeinsam import kanaele, midiweg  # noqa: E402
+
+fehler = 0
+
+
+def pruef(text, ok, info=""):
+    global fehler
+    print(("ok   " if ok else "FEHLER ") + text + ("" if ok else f"  ({info})"), flush=True)
+    fehler += 0 if ok else 1
+
+
+def schreib(pfad, d):
+    with open(pfad, "w", encoding="utf-8") as f:
+        json.dump(d, f)
+
+
+def lies(pfad):
+    with open(pfad, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def neu_lesen():
+    midiweg._cache.update(mtime=None, daten=None)
+    return midiweg.lesen()
+
+
+def weg_thru(d):
+    return next(w for w in d["wege"] if (w["von"], w["nach"], w["art"]) == ("handpan", "streichfett", "thru"))
+
+
+def alles_weg():
+    for n in os.listdir(T):
+        p = os.path.join(T, n)
+        if os.path.isfile(p):
+            os.remove(p)
+    for n in os.listdir(os.path.join(T, "zg")):
+        os.remove(os.path.join(T, "zg", n))
+    midiweg._cache.update(mtime=None, daten=None)
+
+
+# 1) Übernahme: zynsimple.json ohne Thru-Schlüssel (vor 10.89 nie gespeichert), Barden Beats und Tekk mit „aus“
+schreib(os.environ["ZS_JSON"], {"handpan_geraet": "DIN-5 MIDI", "handpan_kanal": 0, "thru_ziel": ""})
+schreib(os.environ["ZG_ALT_BB"], {"midiThru": False, "thruKanalEin": 0, "thruKanalAus": 0})
+schreib(os.environ["ZG_ALT_TEKK"], {"midi_thru": False})
+d = neu_lesen()
+pruef("Übernahme: Thru Handpan → Streichfett ist an (fremde App-Schalter schalten nie aus)", weg_thru(d)["an"] is True, d)
+pruef("… alle Kanäle rein, wie gekommen raus", midiweg.thru("din", "din") == {"an": True, "kanal_rein": 0, "kanal_raus": 0})
+pruef("… Mischpult (kanaele.laden) bekommt din_thru an", kanaele.laden()["din_thru"] is True)
+pruef("… Handpan Kanal 1 aus der angelernten Handpan", next(q for q in d["quellen"] if q["id"] == "handpan")["kanal"] == 1)
+pruef("… neue Datei trägt thru_stand 2", lies(os.environ["ZG_MIDI_WEG"]).get("thru_stand") == 2)
+
+# 2) Datei vom Gerät (11.02/11.03): Thru steht auf aus, Kanäle vom Durchschalten verstellt → heilt sich EINMAL
+alles_weg()
+alt = midiweg._sauber(midiweg._uebernehmen())
+alt.pop("thru_stand", None)
+weg_thru(alt)["an"] = False
+weg_thru(alt)["kanal_rein"] = 7
+next(z for z in alt["ziele"] if z["id"] == "streichfett")["kanal"] = 5
+schreib(os.environ["ZG_MIDI_WEG"], alt)
+schreib(os.environ["ZS_JSON"], {"din_thru": False, "thru_kanal_ein": 7, "thru_kanal_aus": 5})
+d = neu_lesen()
+pruef("Alte Datei mit Thru aus → wieder an", weg_thru(d)["an"] is True, weg_thru(d))
+pruef("… Kanäle bleiben, wie eingestellt", midiweg.thru("din", "din", d) == {"an": True, "kanal_rein": 7, "kanal_raus": 5})
+pruef("… geheilt gespeichert (thru_stand 2)", lies(os.environ["ZG_MIDI_WEG"])["thru_stand"] == 2
+      and weg_thru(lies(os.environ["ZG_MIDI_WEG"]))["an"] is True)
+pruef("… nach zynsimple.json gespiegelt (Mischpult liest dort)", lies(os.environ["ZS_JSON"])["din_thru"] is True)
+pruef("… und nach midi.json (Verteiler/install.sh)", lies(os.environ["ZG_MIDI_JSON"])["din_thru"] is True)
+
+# 3) Danach entscheidet der Nutzer: Linie antippen = aus bleibt aus, nochmal = an
+i = next(k for k, w in enumerate(d["wege"]) if w["art"] == "thru")
+midiweg.weiter(f"weg:{i}:an")
+pruef("Nutzer schaltet die Linie aus → bleibt aus (keine zweite Heilung)", neu_lesen() and not midiweg.thru("din", "din")["an"])
+midiweg.weiter(f"weg:{i}:an")
+pruef("… nochmal antippen → an", midiweg.thru("din", "din")["an"] is True)
+
+# 4) Dauertest: Zufallstasten in anderen Programmen ändern den MIDI-Weg nicht
+open(os.environ["ZS_DT_MARKE"], "w").close()
+kanaele.speichern(din_thru=False)                 # so schreiben Tekk/Barden Beats ihren Menü-Schalter
+midiweg.weiter(f"weg:{i}:an")
+midiweg.weiter("ziel:streichfett:kanal")
+pruef("Dauertest: Thru und Kanäle bleiben unverändert", midiweg.thru("din", "din") == {"an": True, "kanal_rein": 7, "kanal_raus": 5},
+      midiweg.thru("din", "din"))
+midiweg._akt["erkennen"]["keytar"] = time.time()
+midiweg._cache.update(mtime=None, daten=None)
+midiweg.lesen()
+midiweg.aktivitaet("din", bytes([0x92, 60, 90]))
+midiweg.aktivitaet_schreiben("Test", erzwingen=True)
+pruef("Dauertest: ein erkannter Kanal wird trotzdem gemerkt",
+      next(q for q in neu_lesen()["quellen"] if q["id"] == "keytar")["kanal"] == 3)
+os.remove(os.environ["ZS_DT_MARKE"])
+
+# 5) Der Dauertest sichert midi-weg.json und spielt sie zurück
+sys.path.insert(0, os.path.join(WURZEL, "dj"))
+try:
+    import dauertest as djdt
+    pruef("Dauertest sichert midi-weg.json", os.environ["ZG_MIDI_WEG"] in djdt.SICHERN, djdt.SICHERN[-3:])
+except Exception as e:
+    pruef("Dauertest-Modul ladbar", False, e)
+
+# 6) Mischpult (geraete.py): Einstellungen wie beim Start (kanaele.laden), Neotone Kanal 1 → ttymidi:MIDI_out
+
+
+class Port:
+    def __init__(self, name, aliases=()):
+        self.name, self.aliases = name, list(aliases)
+
+
+za = types.ModuleType("zynautoconnect")
+za.devices_in = [Port("ttymidi:MIDI_in", ["ttymidi:MIDI_in", "DIN-5 MIDI"]), None]
+za.devices_out = [Port("ttymidi:MIDI_out", ["ttymidi:MIDI_out", "DIN-5 MIDI"])]
+sys.modules["zynautoconnect"] = za
+from zynsimple.geraete import Geraete  # noqa: E402
+
+
+class Jc:
+    def __init__(self):
+        self.verb = set()
+        self.midi_outports = types.SimpleNamespace(register=lambda n: Port("zynsimple_midi:" + n))
+
+    def get_all_connections(self, p):
+        return [Port(n) for (a, n) in self.verb if a == p.name]
+
+    def connect(self, a, b):
+        self.verb.add((a.name if hasattr(a, "name") else a, b if isinstance(b, str) else b.name))
+
+    def disconnect(self, a, b):
+        self.verb.discard((a.name, b if isinstance(b, str) else b.name))
+
+
+class Ein:
+    def __init__(self, ev):
+        self.ev = ev
+
+    def incoming_midi_events(self):
+        return self.ev
+
+
+class Aus:
+    def __init__(self):
+        self.raus = []
+
+    def clear_buffer(self):
+        pass
+
+    def write_midi_event(self, t, dd):
+        self.raus.append(bytes(dd))
+
+
+kanaele.speichern(thru_kanal_ein=0, thru_kanal_aus=0)
+k = kanaele.laden()
+einst = {"handpan_geraet": "DIN-5 MIDI", "handpan_kanal": 0, "thru_ziel": ""}
+for s in ("din_thru", "thru_kanal_ein", "thru_kanal_aus"):
+    einst[s] = k[s]
+g = Geraete(None, einst)
+g.jc = Jc()
+noten = [(0, bytes([0x90, 62, 100])), (5, bytes([0x80, 62, 0])), (9, bytes([0xF8]))]
+g.ports = {"DIN-5 MIDI": Ein(noten)}
+g._thru_pflegen()
+pruef("Mischpult: Thru-Ausgang mit ttymidi:MIDI_out verbunden", g.jc.verb == {("zynsimple_midi:thru_out", "ttymidi:MIDI_out")},
+      g.jc.verb)
+pruef("Mischpult: Quelle = DIN-Eingang", g._hp == "DIN-5 MIDI", g._hp)
+g.thru = Aus()
+g._process(128)
+pruef("Neotone Note an/aus Kanal 1 kommt unverändert am Streichfett an (ohne Clock)",
+      g.thru.raus == [bytes([0x90, 62, 100]), bytes([0x80, 62, 0])], g.thru.raus)
+
+g.thru = Port("zynsimple_midi:thru_out")
+g.letzte_note = ("DIN-5 MIDI", 1, 62, time.time())
+g._protokollieren(erzwingen=True)
+zeile = open(os.environ["ZS_MIDI_THRU_LOG"], encoding="utf-8").read()
+pruef("Protokollzeile für den Fehlerbericht: an, Mithörer, verbunden nach, letzte Note",
+      "MIDI-Thru: an" in zeile and "Mithörer läuft: nein" in zeile and "nach ttymidi:MIDI_out" in zeile
+      and "Kanal 1 Note 62" in zeile and "weitergegeben 2" in zeile, zeile)
+g.lauf = True
+g.start = lambda: None
+g.anstossen()
+pruef("anstossen() weckt die Pflege sofort", g._wecker.is_set())
+
+# 7) Verwaistes „Handpan weitergeben an“ (Ziel gibt es nicht mehr) → nie stumm, DIN-Thru springt ein
+g2 = Geraete(None, dict(einst, thru_ziel="Streichfett USB (alt)"))
+g2.jc = Jc()
+g2.ports = {"DIN-5 MIDI": Ein([])}
+g2._thru_pflegen()
+pruef("Verwaistes eigenes Ziel → DIN-Thru verbunden", g2.jc.verb == {("zynsimple_midi:thru_out", "ttymidi:MIDI_out")}, g2.jc.verb)
+
+print("Handpan-Thru-Test: alles in Ordnung" if not fehler else f"Handpan-Thru-Test: {fehler} FEHLER")
+sys.exit(1 if fehler else 0)

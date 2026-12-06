@@ -21,6 +21,11 @@ Inhalt
   takt     DIE Takt-Quelle, nur hier umstellbar (nie per Taste): {"modus": "extern" | "app" | "aus", "geraet": quelle-id}
              extern = TR-8S (oder das gewählte Gerät) gibt den Takt · app = die App vorne führt · aus
   midi_verteiler  der gemeinsame MIDI-Verteiler (Standard aus) – nur Einstellung, schalten: midi.verteiler_schalten()
+  thru_stand      2 = Thru-Wege geprüft (ZynSimple 11.04). Ältere Dateien (1) konnten ein Thru „aus“ tragen, das der Nutzer
+                  nie gewählt hat (Übernahme fremder App-Schalter, Dauertest) – beim ersten Lesen gehen sie EINMAL wieder an.
+
+Thru ist immer an, außer der Nutzer schaltet es selbst aus (Linie im MIDI-Weg, Menüzeile). Die Übernahme schaltet es nie
+aus, und während des Dauertests ändert niemand den MIDI-Weg (nur erkannte Kanäle und Geräte werden gemerkt).
 
 Für Apps (alles nie blockierend, nur Datei lesen; Schreiben atomar, < 50 ms):
   lesen()                         → ganzes dict (Standard ergänzt, alte Speicher beim ersten Mal übernommen)
@@ -56,6 +61,7 @@ ALT_BB = os.environ.get("ZG_ALT_BB", "/zynthian/zynthian-my-data/imres/optionen.
 ALT_BH = os.environ.get("ZG_ALT_BH", "/zynthian/zynthian-my-data/bardhero/einstellungen.json")
 
 ARTEN = ("thru", "spielt_mit", "takt")
+THRU_STAND = 2                      # siehe Kopf: ab 2 ist jedes „Thru aus“ eine Entscheidung des Nutzers
 TAKT_VON_BB = {"slave": "extern", "master": "app", "aus": "aus"}     # Barden Beats „takt“ → Takt-Modus (umgekehrt zu TAKT_VON_MW dort)
 TAKT_MODI = ("extern", "app", "aus")
 TAKT_TEXT = {"extern": "von außen", "app": "die App führt", "aus": "aus"}
@@ -112,7 +118,8 @@ def _uebernehmen():
     """→ (dict, liste der Herkünfte). Reihenfolge: midi.json (gemeinsam, jüngste) > zynsimple.json > Tekk > Barden Beats.
     Bard Hero gibt nur den Keytar-Kanal. Nichts wird an den alten Dateien geändert."""
     d = {"version": 1, "quellen": _kopie(STANDARD_QUELLEN), "ziele": _kopie(STANDARD_ZIELE), "wege": _kopie(STANDARD_WEGE),
-         "takt": {"modus": "extern", "geraet": "tr8s"}, "midi_verteiler": False, "eingang": {}, "regeln_extra": []}
+         "takt": {"modus": "extern", "geraet": "tr8s"}, "midi_verteiler": False, "eingang": {}, "regeln_extra": [],
+         "thru_stand": THRU_STAND}
     herkunft = []
     thru = None                         # (an, rein, raus)
     takt_da = False                     # Takt-Modus schon aus einer jüngeren Quelle übernommen?
@@ -169,9 +176,11 @@ def _uebernehmen():
             q["kanal"], q["erkennen"], q["erkannt"] = k, False, True
         herkunft.append("Bard Hero")
     if thru is not None:
-        an, rein, raus = thru
+        # Nur die Kanäle übernehmen – nie „aus“: die alten Schalter waren oft nur Spiegel oder fremde App-Schalter
+        # (Barden Beats midiThru, Tekk midi_thru), und ein fehlender Schlüssel heißt sowieso „an“ (Standard seit 10.5).
+        _an, rein, raus = thru
         w = _weg(d, "handpan", "streichfett", "thru")
-        w["an"], w["kanal_rein"] = an, rein
+        w["an"], w["kanal_rein"] = True, rein
         _ziel(d, "streichfett")["kanal"] = raus
     d["uebernommen"] = {"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "aus": herkunft}
     return d
@@ -202,7 +211,11 @@ def _sauber(d):
     """Fehlendes ergänzen, Werte begrenzen – eine kaputte oder alte Datei wird nie zum Fehler."""
     if not isinstance(d, dict):
         d = {}
-    erg = {"version": 1, "midi_verteiler": bool(d.get("midi_verteiler", False)),
+    try:
+        stand = int(d.get("thru_stand", 1) or 1)
+    except (TypeError, ValueError):
+        stand = 1
+    erg = {"version": 1, "midi_verteiler": bool(d.get("midi_verteiler", False)), "thru_stand": stand,
            "eingang": {str(k): _kanal(v) for k, v in (d.get("eingang") or {}).items()} if isinstance(d.get("eingang"), dict) else {},
            "regeln_extra": [r for r in d.get("regeln_extra", []) if isinstance(r, dict)] if isinstance(d.get("regeln_extra"), list) else []}
     qs = [q for q in d.get("quellen", []) if isinstance(q, dict) and q.get("id")] if isinstance(d.get("quellen"), list) else []
@@ -248,6 +261,12 @@ def lesen():
     if mt is not None and mt == _cache["mtime"] and _cache["daten"] is not None:
         return _kopie(_cache["daten"])
     d = _e.lesen(PFAD, None) if mt is not None else None
+    if isinstance(d, dict) and _sauber(d)["thru_stand"] < THRU_STAND:
+        d = _thru_heilen(d)
+        try:
+            mt = os.path.getmtime(PFAD)
+        except OSError:
+            mt = None
     if not isinstance(d, dict):
         d = _sauber(_uebernehmen())
         try:
@@ -262,6 +281,35 @@ def lesen():
     return _kopie(d)
 
 
+def _thru_heilen(roh):
+    """Ältere Datei (thru_stand < 2): jeder Thru-Weg geht EINMAL wieder an (Standard), Kanäle bleiben. Ein „aus“ darin
+    stammte meist nicht vom Nutzer (Übernahme fremder App-Schalter, Dauertest-Tasten). → neues dict (auch wenn das
+    Schreiben scheitert – dann gilt es wenigstens im Speicher)."""
+    vorher = _sauber(roh)
+    neu = _sauber(roh)
+    geheilt = [w for w in neu["wege"] if w["art"] == "thru" and not w["an"]]
+    for w in geheilt:
+        w["an"] = True
+    neu["thru_stand"] = THRU_STAND
+    if not any(w["art"] == "thru" for w in neu["wege"]) and _quelle(neu, "handpan") and _ziel(neu, "streichfett"):
+        _weg(neu, "handpan", "streichfett", "thru")["an"] = True
+        neu = _sauber(neu)
+    try:
+        _e.schreiben(PFAD, neu)
+        _alt_spiegeln(vorher, neu)
+    except OSError:
+        pass
+    if geheilt:
+        try:
+            import logging
+            logging.getLogger("zyngemeinsam").warning(
+                "MIDI-Weg: Thru war aus, ohne dass es der Nutzer gewählt hat – wieder an: "
+                + ", ".join(f"{w['von']} → {w['nach']}" for w in geheilt))
+        except Exception:
+            pass
+    return neu
+
+
 def stand_nr():
     try:
         return os.path.getmtime(PFAD)
@@ -269,9 +317,21 @@ def stand_nr():
         return 0.0
 
 
-def aendern(funktion):
-    """funktion(dict) ändert den MIDI-Weg (unter Sperre) → neuer Stand. Spiegelt die alten Schlüssel (siehe _alt_spiegeln)."""
+def _dauertest():
+    try:
+        from . import auftritt
+        return auftritt.dauertest_laeuft()
+    except Exception:
+        return False
+
+
+def aendern(funktion, im_dauertest=False):
+    """funktion(dict) ändert den MIDI-Weg (unter Sperre) → neuer Stand. Spiegelt die alten Schlüssel (siehe _alt_spiegeln).
+    Während des Dauertests wird nichts geändert (er drückt wahllos Tasten in allen Programmen, und midi-weg.json gilt für
+    alle) – außer im_dauertest=True (erkannte Kanäle, neue USB-Geräte)."""
     vorher = lesen()
+    if not im_dauertest and _dauertest():
+        return vorher
 
     def f(d):
         d = _sauber(d if isinstance(d, dict) else vorher)
@@ -544,7 +604,7 @@ def aktivitaet_schreiben(app="", erzwingen=False):
                     q["kanal"], q["erkennen"], q["erkannt"] = k, False, True
             return d
         try:
-            aendern(f)
+            aendern(f, im_dauertest=True)
         except Exception:
             pass
     if not _akt["quellen"] and not _akt["ziele"]:
@@ -835,7 +895,7 @@ def geraete_erkennen(liste=None):
                                           "erkennen": False})
                     dd["wege"].append({"von": gid, "nach": "app", "art": "spielt_mit", "an": True})
             return dd
-        aendern(f)
+        aendern(f, im_dauertest=True)
     return [n for _, n in neu]
 
 

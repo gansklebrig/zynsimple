@@ -42,6 +42,12 @@ class MidiWegBaustein:
         if mw is None:
             return self._flash("MIDI-Weg braucht die gemeinsame Bibliothek (zyngemeinsam 2) – Einstellungen → Geräte")
         self.mw = {"daten": None, "nr": None, "zeit": 0.0, "laedt": True, "sig": None}
+        g_ = getattr(self.bridge, "geraete", None)
+        if g_ is not None:                  # Lämpchen brauchen den Mithörer – auch wenn Thru gerade aus ist
+            try:
+                g_.start()
+            except Exception:
+                pass
         self.mode = "midiweg"
         self.fokus_i = 0
         self._mw_laden()
@@ -239,10 +245,10 @@ class MidiWegBaustein:
                         st_.apply_live(self.bridge, "takt")
                     except Exception as e:
                         log.warning(f"ZynSimple: Takt anwenden: {e}")
-                g_ = getattr(self.bridge, "geraete", None)
-                if g_ and set(neu) - {"takt"}:
-                    g_.start()
                 log.info(f"ZynSimple: MIDI-Weg übernommen: {neu}")
+            g_ = getattr(self.bridge, "geraete", None)
+            if g_ is not None and (set(neu) - {"takt"} or self.settings.get("din_thru", True)):
+                (g_.anstossen if hasattr(g_, "anstossen") else g_.start)()     # sofort neu verbinden, ohne Neustart
         except Exception as e:
             log.warning(f"ZynSimple: MIDI-Weg spiegeln: {e}")
 

@@ -12,11 +12,15 @@ ZynSimple – MIDI-Geräte: BeatStep Pro, Keytar (oder jeder andere Controller) 
 """
 import collections
 import logging
+import os
 import re
 import threading
 import time
 
 log = logging.getLogger("zynsimple")
+# Eine Zeile je Zustandswechsel des MIDI-Thru (landet mit „Alle Meldungen senden“ im Fehlerbericht: *.log im Datenordner)
+THRU_LOG = os.environ.get("ZS_MIDI_THRU_LOG", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                                            "midi-thru.log"))
 
 RX_BSP = re.compile(r"beat\s*step\s*pro|beatsteppro|\bBSP\b", re.I)
 RX_DDJ = re.compile(r"DDJ-?(FLX\d+|[A-Z]{0,3}\d+)", re.I)     # Pioneer DDJ-200, -400, -FLX4 …
@@ -73,6 +77,10 @@ class Geraete:
         self._extra = collections.deque(maxlen=16)   # Bühnen-Check: Testnote an den DIN-Ausgang (über den Thru-Ausgang)
         self._clock = {}              # Gerät → Zeit der letzten MIDI-Clock (für Leiste und MIDI-Weg)
         self._mw = None               # zyngemeinsam.midiweg (Lämpchen, Selbsterkennung) – None = ohne Bibliothek
+        self._wecker = threading.Event()   # MIDI-Weg umgestellt → sofort neu verbinden (nicht erst nach 3 s)
+        self.thru_n = 0               # so viele Nachrichten gingen an den Thru-Ausgang (nur zählen, im Echtzeit-Faden)
+        self.letzte_note = None       # (gerät, kanal 1–16, note, zeit) – für Protokoll und Bericht
+        self._proto = {"zeile": None, "zeit": 0.0, "n": -1}
 
     # ------------------------------------------------------------------
     def start(self):
@@ -99,6 +107,11 @@ class Geraete:
             threading.Thread(target=self._auswerten, daemon=True).start()
         except Exception as e:
             log.warning(f"ZynSimple: MIDI mithören geht nicht ({e})")
+            try:
+                with open(THRU_LOG, "a", encoding="utf-8") as f:
+                    f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + f"MIDI-Thru: Mithörer startet nicht – JACK: {e}\n")
+            except OSError:
+                pass
         finally:
             self._startet = False
 
@@ -148,6 +161,7 @@ class Geraete:
                             out.write_midi_event(t, bytes(d))
                         else:
                             out.write_midi_event(t, bytes(data))
+                        self.thru_n += 1
                     except Exception:
                         pass
                 if len(data) < 3 or ddj:
@@ -181,7 +195,65 @@ class Geraete:
                 self._thru_pflegen()
             except Exception as e:
                 log.debug(f"ZynSimple: MIDI-Geräte: {e}")
-            time.sleep(3)
+            self._protokollieren()
+            self._wecker.wait(3)
+            self._wecker.clear()
+
+    def anstossen(self):
+        """MIDI-Weg wurde umgestellt: Mithörer starten (falls nicht) und sofort neu verbinden – kein Neustart nötig."""
+        self.start()
+        self._wecker.set()
+
+    def thru_zustand(self):
+        """→ eine Zeile: „MIDI-Thru: an · Mithörer läuft: ja · verbunden von … nach … · letzte Note …“"""
+        an = bool(self.settings.get("din_thru", True))
+        k_ein, k_aus = self._thru_kanaele
+        nach = []
+        try:
+            if self.thru is not None and self.jc is not None:
+                nach = [c.name for c in self.jc.get_all_connections(self.thru)]
+        except Exception:
+            pass
+        von = "–"
+        if self._hp:
+            try:
+                p = self.ports.get(self._hp)
+                ein = [c.name for c in self.jc.get_all_connections(p)] if p is not None and self.jc is not None else []
+                von = f"{self._hp} ({', '.join(ein) or 'nicht verbunden'})"
+            except Exception:
+                von = self._hp
+        ln = self.letzte_note
+        note = f"Kanal {ln[1]} Note {ln[2]} von {ln[0]} um {time.strftime('%H:%M:%S', time.localtime(ln[3]))}" if ln else "keine"
+        return (f"MIDI-Thru: {'an' if an else 'aus'} · Kanal rein {k_ein or 'alle'} → raus {k_aus or 'wie gekommen'} · "
+                f"Mithörer läuft: {'ja' if self.lauf else 'nein'} · hört: {', '.join(self.ports) or 'nichts'} · "
+                f"verbunden von {von} nach {', '.join(nach) or 'nichts'} · weitergegeben {self.thru_n} · letzte Note {note}")
+
+    def _protokollieren(self, erzwingen=False):
+        """Bei jedem Wechsel (und höchstens 1×/min, wenn seither etwas weitergegeben wurde) eine Zeile nach THRU_LOG."""
+        try:
+            z = self.thru_zustand()
+        except Exception as e:
+            z = f"MIDI-Thru: Zustand nicht lesbar ({e})"
+        kern = z.split(" · weitergegeben")[0]
+        jetzt = time.time()
+        p = self._proto
+        if not erzwingen and kern == p["zeile"] and (self.thru_n == p["n"] or jetzt - p["zeit"] < 60):
+            return
+        p.update(zeile=kern, zeit=jetzt, n=self.thru_n)
+        if kern != p.get("geloggt"):
+            p["geloggt"] = kern
+            log.info(f"ZynSimple: {z}")
+        try:
+            if os.path.exists(THRU_LOG) and os.path.getsize(THRU_LOG) > 200_000:
+                with open(THRU_LOG, "rb") as f:
+                    f.seek(-100_000, 2)
+                    rest = f.read()
+                with open(THRU_LOG, "wb") as f:
+                    f.write(rest[rest.find(b"\n") + 1:])
+            with open(THRU_LOG, "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + z + "\n")
+        except OSError:
+            pass
 
     def _anschluss(self, geraet):
         """Gerätename (JACK) → Anschluss im MIDI-Weg: „din“ oder „usb:<schlüssel>“"""
@@ -251,6 +323,8 @@ class Geraete:
             self._mw_melden(geraet, bytes([st, note, vel]))
             kanal = st & 0x0F
             an = (st & 0xF0) == 0x90 and vel > 0
+            if an:
+                self.letzte_note = (geraet, kanal + 1, note, time.time())
             k = (geraet, kanal)
             with self._lock:
                 d = self.aktiv.setdefault(k, {})
@@ -308,6 +382,17 @@ class Geraete:
             return None
         return (quelle, ziele) if quelle and ziele else None
 
+    def _eigenes_ziel_da(self, ziel, hp):
+        """Gibt es das eingestellte „Handpan-Töne weitergeben an“-Ziel und das Handpan-Gerät gerade? Sonst blieb der
+        Thru-Ausgang früher still mit nichts verbunden, und das DIN-Thru war trotzdem abgeschaltet."""
+        try:
+            import zynautoconnect as za
+            raus = any(p is not None and _name(p) == ziel for p in list(za.devices_out))
+            rein = hp in self.ports or any(p is not None and _name(p) == hp for p in list(za.devices_in))
+            return raus and rein
+        except Exception:
+            return True
+
     def _thru_pflegen(self):
         try:
             self._thru_kanaele = (max(0, min(16, int(self.settings.get("thru_kanal_ein", 0) or 0))),
@@ -315,6 +400,8 @@ class Geraete:
         except (TypeError, ValueError):
             self._thru_kanaele = (0, 0)
         ziel, hp = self.settings.get("thru_ziel") or "", self.settings.get("handpan_geraet")
+        if ziel and hp and not self._eigenes_ziel_da(ziel, hp):
+            ziel = ""                       # eigenes Ziel/Gerät gerade nicht da (umbenannt, abgezogen) → nie stumm: DIN-Thru
         din = None if (ziel and hp) else self._din_thru()
         if din is not None:                 # nichts Eigenes eingestellt: DIN-Eingang → DIN-Ausgang
             if self.thru is None:

@@ -82,7 +82,11 @@ SICHERN = ["/zynthian/zynthian-my-data/snapshots/last_state.zss",
            # Auftritts-Modus (die Datei selbst): war er vorher aus, ist er danach wieder aus – und umgekehrt
            os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus"), "/zynthian/zynthian-my-data/dj/.mixxx/mixxx.cfg",
            "/zynthian/zynthian-my-data/dj/regler.json", "/zynthian/zynthian-my-data/dj/uebergang.json",
-           "/zynthian/zynthian-my-data/dj/pads.json"]
+           "/zynthian/zynthian-my-data/dj/pads.json",
+           # MIDI-Weg (ab 11.04): gilt für alle Programme – Zufallstasten in Tekk/Barden Beats schalteten am 06.12. das
+           # Thru Handpan → Streichfett aus, und nur die App-Dateien kamen zurück. Spiegel midi.json gleich mit.
+           os.environ.get("ZG_MIDI_WEG", "/zynthian/zynthian-my-data/midi-weg.json"),
+           os.environ.get("ZG_MIDI_JSON", "/zynthian/zynthian-my-data/zyngemeinsam/midi.json")]
 # Was die Zufalls-Tasten im DJ-Pult an den Titeln selbst ändern können: Sterne (ALT + ▲▼), gespielt-Zähler, Tempo
 # (TEMPO tippen schreibt das Tempo in den Titel), Hotcues (Pads). Diese Spalten werden vorher gemerkt und danach
 # zurückgeschrieben – nur, wenn Mixxx nicht läuft.
