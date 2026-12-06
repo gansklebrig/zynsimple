@@ -244,6 +244,65 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     .gh-zeile .wert, .gh-zeile .tun { grid-column: 2; }
     #gh-kopf .reihe { width: 100%; } #gh-kopf .reihe button { flex: 1; padding: 11px 12px; }
   }
+  /* 📱 Handy: zwei umschaltbare Layouts – A „Fächer unten“ (5 Bereiche + Unterseiten als Knöpfe),
+     B „Start-Kacheln“ (Startseite mit allen Seiten als Kacheln, oben links zurück). Nichts scrollt mehr seitlich. */
+  #mob-kopf, #mob-unter, #mob-faecher, #s-start { display: none; }
+  @media (max-width: 760px) {
+    #app > nav { display: none; }
+    #app { grid-template-rows: 1fr; }
+    #mob-kopf { display: flex; align-items: center; gap: 6px; position: sticky; top: -12px; z-index: 8;
+      margin: -12px -12px 10px; padding: 6px 8px; background: var(--bg); border-bottom: 1px solid var(--line); }
+    #mob-kopf b { flex: 1; min-width: 0; font-size: 17px; color: var(--gold2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #mob-kopf button { min-height: 44px; min-width: 44px; padding: 6px 10px; background: none; border-color: transparent; color: var(--gold);
+      display: flex; align-items: center; gap: 6px; font-size: 13px; }
+    #mob-kopf button[hidden] { display: none; }
+    #mob-layout { color: var(--tx2) !important; border-color: var(--line2) !important; }
+    #mob-kopf svg, #mob-faecher svg, #mob-kacheln svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2;
+      stroke-linecap: round; stroke-linejoin: round; flex: none; }
+    body.mob-faecher #mob-unter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+    #mob-unter button { border-radius: 999px; min-height: 40px; padding: 8px 14px; font-size: 14px; flex: 0 0 auto; }
+    #mob-unter button.an { background: var(--gold); color: #000; border-color: var(--gold); font-weight: 700; }
+    #mob-unter button.auftritt-an { border-color: var(--gruen); color: var(--gruen); }
+    body.mob-faecher #mob-faecher { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; left: 0; right: 0; bottom: 0;
+      z-index: 20; background: var(--panel); border-top: 1px solid var(--line2); padding: 4px 4px calc(6px + env(safe-area-inset-bottom)); }
+    #mob-faecher button { background: none; border: 0; border-radius: 10px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+      font-size: 11px; color: var(--tx2); min-height: 54px; padding: 6px 0; }
+    #mob-faecher button.an { color: var(--gold); background: var(--panel3); }
+    body.mob-faecher main { padding-bottom: 150px; }
+    body.mob-faecher #auswahl { bottom: calc(66px + env(safe-area-inset-bottom)); }
+    body.mob-faecher #spieler { bottom: 150px; }
+    .werkzeug { top: 44px; }
+    body.mob-kacheln #s-start.an { display: block; }
+    .seite > h1 { display: none; }   /* der Name steht schon in der Kopfzeile */
+    .mk-gruppe h2 { text-transform: uppercase; letter-spacing: .08em; font-size: 12px; color: var(--gold); margin: 14px 2px 8px; }
+    .mk-raster { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .mk-raster button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 14px 4px 10px;
+      min-height: 86px; border-radius: 14px; background: var(--panel); border-color: var(--line); font-size: 13px; line-height: 1.2; }
+    .mk-raster button svg { color: var(--gold); width: 26px; height: 26px; }
+    .mk-raster button.auftritt-an { border-color: var(--gruen); color: var(--gruen); }
+    .mk-raster button.auftritt-an svg { color: var(--gruen); }
+    /* Titel und Aufnahmen: Liste mit zwei Zeilen statt breiter Tabelle */
+    #s-musik table, #s-musik tbody, #s-aufnahmen table, #s-aufnahmen tbody { display: block; overflow: visible; }
+    #s-musik thead, #s-aufnahmen thead { display: none; }
+    #s-musik tbody tr, #s-aufnahmen tbody tr { display: grid; grid-template-columns: 30px 34px minmax(0, 1fr) auto; column-gap: 6px;
+      padding: 8px 2px; border-bottom: 1px solid var(--line); align-items: center; }
+    #s-musik td, #s-aufnahmen td { border: 0; padding: 1px 0; max-width: none; background: none !important; }
+    #s-musik tr.an { background: #2a2014; }
+    #s-musik td:nth-child(1), #s-aufnahmen td:nth-child(1) { grid-column: 1; grid-row: 1 / 3; }
+    #s-musik td:nth-child(2), #s-aufnahmen td:nth-child(2) { grid-column: 2; grid-row: 1 / 3; }
+    #s-musik td:nth-child(3), #s-aufnahmen td:nth-child(3) { grid-column: 3; grid-row: 1; font-weight: 600; }
+    #s-musik td:nth-child(4) { grid-column: 3; grid-row: 2; font-size: 12px; color: var(--tx2); }
+    #s-musik td:nth-child(5), #s-musik td:nth-child(6), #s-musik td:nth-child(11) { display: none; }
+    #s-musik td:nth-child(7) { grid-column: 4; grid-row: 1; text-align: right; }
+    #s-musik td:nth-child(8) { grid-column: 4; grid-row: 2; text-align: right; font-size: 12px; color: var(--gold); }
+    #s-musik td:nth-child(9) { grid-column: 3; grid-row: 3; font-size: 16px; }
+    #s-musik td:nth-child(10) { grid-column: 4; grid-row: 3; text-align: right; font-size: 12px; }
+    #s-aufnahmen td:nth-child(4) { grid-column: 3; grid-row: 2; font-size: 12px; }
+    #s-aufnahmen td:nth-child(5) { grid-column: 3; grid-row: 3; font-size: 12px; }
+    #s-aufnahmen td:nth-child(6) { grid-column: 4; grid-row: 1; text-align: right; }
+    #s-aufnahmen td:nth-child(7) { grid-column: 4; grid-row: 2; text-align: right; font-size: 18px; }
+    #s-musik td[colspan], #s-aufnahmen td[colspan] { grid-column: 1 / -1 !important; grid-row: auto !important; white-space: normal; }
+  }
 </style>
 </head>
 <body>
@@ -272,6 +331,17 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <div class="rest" id="fuss"></div>
   </nav>
   <main>
+    <div id="mob-kopf">
+      <button id="mob-zurueck" aria-label="Zurück zu den Kacheln" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <b id="mob-titel">Zynthian-Zentrale</b>
+      <button id="mob-layout" title="Handy-Ansicht wechseln: Fächer unten ⇄ Start-Kacheln"></button>
+    </div>
+    <div id="mob-unter"></div>
+    <!-- 📱 START (nur Handy, Layout „Kacheln“) -->
+    <section class="seite" id="s-start">
+      <h1>Zynthian-Zentrale</h1>
+      <div id="mob-kacheln"></div>
+    </section>
     <div id="verbindung" class="sucht"><span class="punkt"></span><span id="vb-text">verbinde …</span></div>
     <div id="dt-band" hidden><span class="dt-punkt"></span><b>🧪 Dauertest läuft</b> <span id="dt-band-text"></span>
       <span style="flex:1"></span><button data-geh="stabil">Ansehen</button><button class="gefahr" id="dt-band-stopp">■ Beenden</button></div>
@@ -1016,6 +1086,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
       </div>
     </section>
   </main>
+  <div id="mob-faecher" role="navigation" aria-label="Bereiche"></div>
 </div>
 
 <div id="auswahl">
@@ -1159,6 +1230,7 @@ $("#pin-ok").onclick = () => { PIN = $("#pin").value.trim(); localStorage.setIte
 
 // ---- Seiten
 function geh(s) {
+  if (s === "start" && !(HANDY.matches && MOB_LAYOUT === "kacheln")) s = "uebersicht";
   $$("nav button").forEach(b => b.classList.toggle("an", b.dataset.s === s));
   $$(".seite").forEach(x => x.classList.toggle("an", x.id === "s-" + s));
   location.hash = s;
@@ -1179,9 +1251,95 @@ function geh(s) {
   if (s === "fern") fernLaden();
   if (s === "notfall") notfallLaden();
   $("#auswahl").classList.toggle("da", s === "musik" && WAHL.size > 0);
+  if (mobNachGeh(s) && HANDY.matches) $("main").scrollTop = 0;
 }
 $$("nav button").forEach(b => b.onclick = () => geh(b.dataset.s));
 window.addEventListener("hashchange", () => { const s = location.hash.slice(1); if ($("#s-" + s) && !$("#s-" + s).classList.contains("an")) geh(s); });
+// ---- 📱 Handy: zwei umschaltbare Layouts. „faecher“ = A (5 Bereiche unten, Unterseiten oben als Knöpfe),
+// „kacheln“ = B (Startseite mit allen Seiten als Kacheln, ‹ zurück). Gemerkt im Browser (zs_handy_layout).
+const HANDY = window.matchMedia("(max-width: 760px)");
+const MOB_D = {
+  start: "M3 11l9-7 9 7v9H3z", jetzt: "M3 12h4l3-8 4 16 3-8h4", handy: "M7 3h10v18H7z M11 18h2",
+  auftritt: "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3",
+  musik: "M9 18V5l11-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+  bandcamp: "M3 18L9 6h12l-6 12z", hoch: "M12 16V4 M6 10l6-6 6 6 M4 20h16", aufn: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z",
+  spielen: "M4 6h16M4 12h16M4 18h16M8 4v4M15 10v4M10 16v4", tasten: "M3 6h18v12H3z M7 10h2M11 10h2M15 10h2M7 14h10",
+  midi: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M8 12h.01M16 12h.01M12 8h.01M10 15h.01M14 15h.01",
+  netz: "M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M8.5 16.5a5 5 0 0 1 7 0M12 20h.01", bt: "M7 7l10 10-5 5V2l5 5L7 17",
+  fern: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18",
+  geraet: "M4 4h16v12H4z M8 20h8 M12 16v4", upd: "M21 12a9 9 0 1 1-3-6.7 M21 3v6h-6", speicher: "M3 7h18v10H3z M7 12h.01",
+  sichern: "M5 3h11l3 3v15H5z M8 3v6h8V3", stabil: "M3 12h4l3-8 4 16 3-8h4", pruefen: "M5 12l4 4 10-10",
+  notfall: "M12 3l9 16H3z M12 10v4 M12 17h.01", kacheln: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+  faecher: "M4 5h16v10H4z M4 19h3M10.5 19h3M17 19h3"
+};
+const MOB_GRUPPEN = [
+  { k: "start", name: "Start", d: "start", seiten: [["uebersicht", "Übersicht", "jetzt"], ["@handy", "Handy-Seite", "handy"], ["@auftritt", "Auftritt", "auftritt"]] },
+  { k: "musik", name: "Musik", d: "musik", seiten: [["musik", "Titel", "musik"], ["bandcamp", "Bandcamp", "bandcamp"], ["hochladen", "Hochladen", "hoch"], ["aufnahmen", "Aufnahmen", "aufn"]] },
+  { k: "spielen", name: "Spielen", d: "spielen", seiten: [["tasten", "Tasten", "tasten"], ["midiweg", "MIDI-Weg", "midi"]] },
+  { k: "netz", name: "Netz", d: "netz", seiten: [["wlan", "WLAN", "netz"], ["bluetooth", "Bluetooth", "bt"], ["fern", "Fernzugriff", "fern"]] },
+  { k: "geraet", name: "Gerät", d: "geraet", seiten: [["system", "Updates", "upd"], ["speicher", "Speicher", "speicher"], ["sichern", "Sichern", "sichern"],
+    ["stabil", "Stabilität", "stabil"], ["pruefen", "Prüfen", "pruefen"], ["notfall", "Notfall", "notfall"]] }
+];
+let MOB_LAYOUT = "faecher";
+try { MOB_LAYOUT = localStorage.getItem("zs_handy_layout") === "kacheln" ? "kacheln" : "faecher"; } catch (e) {}
+const MOB_LETZTE = {};   // je Bereich die zuletzt offene Seite (Layout A)
+let MOB_SEITE = "uebersicht";
+// flüssig: nur schreiben, was sich wirklich geändert hat (kein Neuaufbau bei jeder Statusabfrage)
+function mobSetzen(sel, html) { const el = $(sel); if (el.dataset.stand !== html) { el.innerHTML = html; el.dataset.stand = html; } }
+const mobSvg = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOB_D[k] || ""}"/></svg>`;
+const mobGruppe = s => MOB_GRUPPEN.find(g => g.seiten.some(x => x[0] === s)) || MOB_GRUPPEN[0];
+const mobName = s => { for (const g of MOB_GRUPPEN) for (const x of g.seiten) if (x[0] === s) return x[1]; return "Zynthian-Zentrale"; };
+function mobSichtbar(x) { return x[0] !== "@handy" || !$("#nav-handy").hidden; }
+function mobKlasse(x, s) {
+  if (x[0] === "@auftritt") return $("#auftritt-knopf").classList.contains("haupt") ? "auftritt-an" : "";
+  return x[0] === s ? "an" : "";
+}
+function mobTippen(ziel) {
+  if (ziel === "@handy") { const a = $("#nav-handy"); if (a.href && !a.hidden) location.href = a.href; return; }
+  if (ziel === "@auftritt") { $("#auftritt-knopf").click(); return; }
+  geh(ziel);
+}
+function mobZeichnen() {
+  const s = MOB_SEITE, g = mobGruppe(s), kacheln = MOB_LAYOUT === "kacheln";
+  document.body.classList.toggle("mob-faecher", !kacheln);
+  document.body.classList.toggle("mob-kacheln", kacheln);
+  $("#mob-titel").textContent = kacheln ? (s === "start" ? "Zynthian-Zentrale" : mobName(s)) : g.name + " · " + mobName(s);
+  $("#mob-zurueck").hidden = !kacheln || s === "start";
+  mobSetzen("#mob-layout", kacheln ? mobSvg("faecher") + "Fächer" : mobSvg("kacheln") + "Kacheln");
+  $("#mob-layout").setAttribute("aria-label", kacheln ? "Ansicht wechseln: Fächer unten" : "Ansicht wechseln: Start-Kacheln");
+  if (!kacheln) {
+    mobSetzen("#mob-unter", g.seiten.filter(mobSichtbar).map(x =>
+      `<button data-mob="${x[0]}" class="${mobKlasse(x, s)}">${esc(x[1])}${x[0] === "@auftritt" && mobKlasse(x, s) ? ": an" : ""}</button>`).join(""));
+    mobSetzen("#mob-faecher", MOB_GRUPPEN.map(x =>
+      `<button data-mobg="${x.k}" class="${x === g ? "an" : ""}" aria-label="${esc(x.name)}">${mobSvg(x.d)}${esc(x.name)}</button>`).join(""));
+  } else {
+    mobSetzen("#mob-kacheln", MOB_GRUPPEN.map(x => `<div class="mk-gruppe"><h2>${esc(x.name)}</h2><div class="mk-raster">` +
+      x.seiten.filter(mobSichtbar).map(y => `<button data-mob="${y[0]}" class="${y[0] === "@auftritt" ? mobKlasse(y, s) : ""}">${mobSvg(y[2])}${esc(y[1])}${y[0] === "@auftritt" && mobKlasse(y, s) ? ": an" : ""}</button>`).join("") +
+      "</div></div>").join(""));
+  }
+}
+function mobNachGeh(s) {   // → true, wenn die Seite gewechselt hat
+  const neu = s !== MOB_SEITE;
+  MOB_SEITE = s;
+  if (s !== "start") MOB_LETZTE[mobGruppe(s).k] = s;
+  mobZeichnen();
+  return neu;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-mob]");
+  if (b) { mobTippen(b.dataset.mob); return; }
+  const f = e.target.closest("[data-mobg]");
+  if (f) { const g = MOB_GRUPPEN.find(x => x.k === f.dataset.mobg); geh(MOB_LETZTE[g.k] || g.seiten[0][0]); }
+});
+$("#mob-zurueck").onclick = () => geh("start");
+$("#mob-layout").onclick = () => {
+  MOB_LAYOUT = MOB_LAYOUT === "kacheln" ? "faecher" : "kacheln";
+  try { localStorage.setItem("zs_handy_layout", MOB_LAYOUT); } catch (e) {}
+  if (MOB_LAYOUT === "kacheln") geh("start"); else if (MOB_SEITE === "start") geh("uebersicht"); else mobZeichnen();
+  $("main").scrollTop = 0;
+};
+// Handy quer gedreht oder Fenster breit gezogen: die Startkacheln gibt es nur am Handy
+HANDY.addEventListener("change", () => { if (!HANDY.matches && MOB_SEITE === "start") geh("uebersicht"); });
 document.addEventListener("click", e => { const g = e.target.closest("[data-geh]"); if (!g) return; geh(g.dataset.geh);
   if (g.dataset.ziel) setTimeout(() => { const z = $("#" + g.dataset.ziel); if (z) z.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); });
 
@@ -2691,7 +2849,7 @@ function verbundenZeigen() {
   const imAp = h === (ew.adresse || "10.42.0.1");
   vbZeigen("an", `verbunden mit <b>Zynthian ${esc(h)}</b>${imAp ? ` · eigenes WLAN „${esc(ew.ssid || "Zynthian")}“` : ew.aktiv ? " · eigenes WLAN ist an (10.42.0.1)" : ""}`);
   const handy = location.protocol === "https:" ? "" : `http://${h}:8090/`;
-  $("#nav-handy").hidden = !handy; $("#nav-handy").href = handy || "#";
+  $("#nav-handy").hidden = !handy; $("#nav-handy").href = handy || "#"; mobZeichnen();
   $("#hd-handy").hidden = !handy; $("#hd-handy").href = handy || "#";
   $("#hd-text").innerHTML = handy ? `Zentrale <b>http://${esc(h)}:${esc(ZPORT)}</b> · Handy-Seite <b>${esc(handy.replace("http://", "").replace(/\/$/, ""))}</b>`
     + (ew.aktiv && !imAp ? ` · im eigenen WLAN: 10.42.0.1` : "") : "Unterwegs über den Fernzugriff.";
@@ -2743,7 +2901,7 @@ if (BT) {
   $("#bt-auto").checked = BT.boteAutomatisch();
   $("#bt-auto").onchange = e => BT.boteAutomatischSetzen(e.target.checked);
 }
-function laden() { statusLaden(); const s = (location.hash || "#uebersicht").slice(1); geh($("#s-" + s) ? s : "uebersicht"); }
+function laden() { statusLaden(); const s = (location.hash || (HANDY.matches && MOB_LAYOUT === "kacheln" ? "#start" : "#uebersicht")).slice(1); geh($("#s-" + s) ? s : "uebersicht"); }
 laden();
 setInterval(() => { if (!document.hidden) statusLaden(); }, 3000);
 
@@ -3039,7 +3197,7 @@ api("/api/notfall/lauf?ab=999999999").then(j => { if (j.lauf && j.lauf.laeuft) {
 async function auftrittLaden() {
   let d; try { d = await api("/api/auftritt"); } catch (e) { return; }
   const k = $("#auftritt-knopf");
-  k.textContent = d.an ? "🎤 Auftritt: AN" : "🎤 Auftritt"; k.classList.toggle("haupt", !!d.an);
+  k.textContent = d.an ? "🎤 Auftritt: AN" : "🎤 Auftritt"; k.classList.toggle("haupt", !!d.an); mobZeichnen();
   k.title = d.an ? `an seit ${d.seit}${d.von ? " (" + d.von + ")" : ""} – keine Updates, nichts im Hintergrund · tippen = aus` : "Auftritts-Modus fürs ganze Gerät: keine Updates, nichts im Hintergrund";
   const r = d.rueckfall;
   if (r && !r.gezeigt_zentrale) { toast(r.text || `Update auf ${r.neu} ging schief – zurück auf ${r.alt}`, true); api("/api/auftritt", { was: "rueckfall_gelesen" }).catch(() => {}); }

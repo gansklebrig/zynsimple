@@ -86,6 +86,24 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.28 – Zentrale am Handy: zwei Ansichten zum Umschalten
+
+Am Handy steht nicht mehr alles in einer langen Leiste oben, durch die man seitlich wischen musste. Oben rechts
+wechselst du zwischen zwei Ansichten. Das Handy merkt sich deine Wahl.
+
+- **Fächer:** Unten liegen fünf Bereiche: **Start, Musik, Spielen, Netz, Gerät**. Oben stehen die Seiten des Bereichs als
+  Knöpfe, die in die nächste Zeile umbrechen. Wechselst du den Bereich, öffnet sich die Seite, die du dort zuletzt hattest.
+  - Start: Übersicht, Handy-Seite, Auftritt
+  - Musik: Titel, Bandcamp, Hochladen, Aufnahmen
+  - Spielen: Tasten, MIDI-Weg
+  - Netz: WLAN, Bluetooth, Fernzugriff
+  - Gerät: Updates, Speicher, Sichern, Stabilität, Prüfen, Notfall
+- **Kacheln:** Die Startseite zeigt alle Seiten als Kacheln, nach denselben Bereichen sortiert. ‹ oben links bringt dich
+  zurück zu den Kacheln. Die Zurück-Taste des Handys geht auch.
+- **Titel und Aufnahmen** stehen am Handy als Liste mit zwei Zeilen statt als breite Tabelle: Titel und Interpret links,
+  BPM, Tonart und Dauer rechts. Nichts muss mehr seitlich gewischt werden.
+- Am Computer bleibt alles, wie es war.
+
 ## Neu in Version 11.27 – ♫ Begleitung: hört dir zu und spielt dazu
 
 Auf der Startseite neben dem Klangteppich: **♫ Begleitung**. Sie hört die letzten 10, 20 oder 30 Anschläge der
