@@ -86,6 +86,15 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.06 – Handpan und Keytar werden nicht mehr verwechselt
+
+- Hängen Handpan und Keytar beide am DIN-Eingang, gehört jeder Ton, der keinem Gerät mit eigenem Kanal zugeordnet ist,
+  **der Handpan** (Lämpchen im MIDI-Weg, Bühnen-Check, „spielt mit“). Die Keytar zählt nur auf ihrem eigenen Kanal.
+- Die **Selbsterkennung wirft keine Zuordnung mehr um:** Teilen sich Geräte einen Anschluss, legt nur ein
+  ausdrücklicher Wunsch den Kanal fest (im MIDI-Weg die Keytar auf „erkennen“ tippen, dann die Keytar anschlagen, oder
+  der Bühnen-Check). Früher nahm die Keytar beim ersten Handpan-Ton deren Kanal, und das Handpan-Lämpchen blieb dunkel.
+- Neue Keytar-Einträge starten auf „alle“ statt „erkennen“.
+
 ## Neu in Version 11.05 – MIDI-Weg zeigt, wo es hängt · Thru direkt in JACK
 
 - **Drei Diagnose-Zeilen im MIDI-Weg** (unter dem Mischpult-Kasten in der Mitte, ohne Internet ablesbar):

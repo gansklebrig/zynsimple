@@ -118,6 +118,36 @@ pruef("Dauertest: ein erkannter Kanal wird trotzdem gemerkt",
       next(q for q in neu_lesen()["quellen"] if q["id"] == "keytar")["kanal"] == 3)
 os.remove(os.environ["ZS_DT_MARKE"])
 
+# 4b) Handpan und Keytar beide am DIN: nichts verwechseln, Selbsterkennung wirft nichts um
+alles_weg()
+schreib(os.environ["ZS_JSON"], {"handpan_geraet": "DIN-5 MIDI", "handpan_kanal": 0})
+d = neu_lesen()
+midiweg._akt["quellen"].clear()
+midiweg._akt["erkennen"].clear()
+midiweg.aktivitaet("din", bytes([0x91, 60, 90]))          # Neotone spielt auf Kanal 2, eingetragen ist Kanal 1
+midiweg.aktivitaet_schreiben("Test", erzwingen=True)
+d = neu_lesen()
+kt = next(q for q in d["quellen"] if q["id"] == "keytar")
+pruef("Keytar übernimmt nicht von selbst den Kanal der Handpan", kt["kanal"] == 0 and not kt.get("erkannt"), kt)
+pruef("Mehrdeutig am DIN → Handpan", midiweg.geraet_fuer("din", 2, d)["id"] == "handpan")
+lampen = {x["id"]: x["lampe"] for x in midiweg.bild_daten("Test", d)["links"]}
+pruef("Lämpchen: Handpan leuchtet, Keytar nicht", lampen["handpan"] == "gruen" and lampen["keytar"] == "aus", lampen)
+midiweg.aendern(lambda dd: [q.update(kanal=5) for q in dd["quellen"] if q["id"] == "keytar"] and dd or dd)
+d = neu_lesen()
+midiweg.aktivitaet("din", bytes([0x94, 64, 90]))          # Keytar auf ihrem eigenen Kanal 5
+lampen = {x["id"]: x["lampe"] for x in midiweg.bild_daten("Test", d)["links"]}
+pruef("Keytar mit eigenem Kanal 5: ihr Lämpchen, nicht das der Handpan", lampen["keytar"] == "gruen"
+      and lampen["handpan"] == "aus" and midiweg.geraet_fuer("din", 5, d)["id"] == "keytar", lampen)
+midiweg.weiter("quelle:keytar:kanal", -1)                 # 5 → 4 (wählen, nicht erkennen)
+midiweg.aendern(lambda dd: [q.update(kanal=0, erkennen=True) for q in dd["quellen"] if q["id"] == "keytar"] and dd or dd)
+midiweg._akt["erkennen"]["keytar"] = time.time()          # ausdrücklich: „erkennen“ gewählt
+midiweg._cache.update(mtime=None, daten=None)
+midiweg.lesen()
+midiweg.aktivitaet("din", bytes([0x92, 60, 90]))
+midiweg.aktivitaet_schreiben("Test", erzwingen=True)
+pruef("Ausdrücklich „erkennen“: der nächste Ton legt den Keytar-Kanal fest",
+      next(q for q in neu_lesen()["quellen"] if q["id"] == "keytar")["kanal"] == 3)
+
 # 5) Der Dauertest sichert midi-weg.json und spielt sie zurück
 sys.path.insert(0, os.path.join(WURZEL, "dj"))
 try:

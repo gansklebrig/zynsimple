@@ -75,7 +75,7 @@ NOTEN = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "H"]
 
 STANDARD_QUELLEN = [
     {"id": "handpan", "name": "Handpan", "sub": "Neotone · DIN", "anschluss": "din", "kanal": 0, "erkennen": False},
-    {"id": "keytar", "name": "Keytar", "sub": "selbstgebaut · DIN", "anschluss": "din", "kanal": 0, "erkennen": True},
+    {"id": "keytar", "name": "Keytar", "sub": "selbstgebaut · DIN", "anschluss": "din", "kanal": 0, "erkennen": False},
     {"id": "beatstep", "name": "BeatStep Pro", "sub": "USB", "anschluss": "usb:arturia-beatstep-pro", "kanal": 0,
      "erkennen": False},
     {"id": "tr8s", "name": "TR-8S", "sub": "USB", "anschluss": "usb:tr-8s", "kanal": 0, "erkennen": False},
@@ -455,13 +455,19 @@ def eingang_kanal(geraet_id, d=None):
 
 
 def geraet_fuer(anschluss, kanal=None, d=None):
-    """Welches Gerät ist das? (Anschluss + Kanal 1–16) → quelle-dict oder None"""
+    """Welches Gerät ist das? (Anschluss + Kanal 1–16) → quelle-dict oder None.
+    1. ein Gerät mit genau diesem Kanal · 2. sonst die Handpan, wenn sie an diesem Anschluss hängt (bei Mehrdeutigkeit –
+    z. B. Handpan und Keytar beide am DIN – ist sie der Standard; die Keytar braucht ihren eigenen Kanal) ·
+    3. sonst das einzige Gerät auf „alle“ · 4. sonst das einzige Gerät am Anschluss."""
     d = d or lesen()
-    am = [q for q in d["quellen"] if q["anschluss"] == anschluss or (anschluss.startswith("usb:") and q["anschluss"] == anschluss)]
+    am = [q for q in d["quellen"] if q["anschluss"] == anschluss]
     if kanal:
         genau = [q for q in am if q["kanal"] == kanal]
         if genau:
             return genau[0]
+    hp = next((q for q in am if q["id"] == "handpan"), None)
+    if hp is not None and len(am) > 1:
+        return hp
     offen = [q for q in am if not q["kanal"]]
     return offen[0] if len(offen) == 1 else (am[0] if len(am) == 1 else None)
 
@@ -575,9 +581,11 @@ def _erkennen_pruefen(anschluss, kanal):
         return
     gewuenscht = [q for q in am if q["id"] in _akt["erkennen"]]
     if not gewuenscht:
-        # von selbst nur, wenn eindeutig: genau ein Gerät an diesem Anschluss wartet aufs Erkennen und keines spielt „alle“
+        # von selbst nur, wenn eindeutig: das Gerät hängt ALLEIN an diesem Anschluss. Teilen sich Geräte den Anschluss
+        # (Handpan und Keytar am DIN), legt nur ein ausdrücklicher Wunsch (erkennen(), Kanal-Wahl „erkennen“, Bühnen-Check)
+        # den Kanal fest – sonst nahm die Keytar beim ersten Handpan-Ton deren Kanal (06.12.2026: „verwechselt“).
         wartend = [q for q in am if q.get("erkennen")]
-        if len(wartend) != 1 or any(not q["kanal"] and not q.get("erkennen") for q in am):
+        if len(wartend) != 1 or len(am) != 1:
             return
         gewuenscht = wartend
     q = gewuenscht[0]
@@ -676,8 +684,12 @@ def lampe(geraet_or_ziel, akt=None, jetzt=None, ist_ziel=False, d=None):
     t = a.get("noten") or a.get("zuletzt") or 0
     if ist_ziel:
         t = a.get("zuletzt") or 0
-    if not ist_ziel and x.get("kanal") and a.get("kanal") and a["kanal"] != x["kanal"]:
-        t = 0                         # am Anschluss spielt ein anderes Gerät (anderer Kanal)
+    if not ist_ziel and a.get("kanal"):
+        wer = geraet_fuer(x["anschluss"], a["kanal"], d) if "id" in x else None
+        if wer is not None and wer.get("id") != x.get("id"):
+            t = 0                     # am Anschluss spielt ein anderes Gerät (dessen Kanal bzw. die Handpan als Standard)
+        elif wer is None and x.get("kanal") and a["kanal"] != x["kanal"]:
+            t = 0
     if not t:
         return "aus", "still"
     n = a.get("note")
@@ -800,6 +812,8 @@ def weiter(schluessel, richtung=1):
             stufe = -1 if q.get("erkennen") and not q["kanal"] else q["kanal"]
             stufe = folge[_rund(folge.index(stufe), richtung, len(folge))]
             q["kanal"], q["erkennen"], q["erkannt"] = max(0, stufe), stufe == -1, False
+            if stufe == -1:
+                _akt["erkennen"][q["id"]] = time.time()      # ausdrücklich gewünscht: der nächste Ton legt fest
         else:
             raise KeyError(schluessel)
         return d
