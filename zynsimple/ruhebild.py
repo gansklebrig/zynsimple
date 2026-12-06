@@ -246,6 +246,8 @@ class RuhebildBaustein:
         self.anim = {"t0": time.monotonic(), "rings": [], "pulses": [], "sparks": [], "last_ring": 0,
                      "last_beat": 0, "beat_n": 0, "crystal": 0.0, "glow": 0.0}
         self.canvas.delete("all")
+        from . import glatt
+        glatt.vergessen(self, "ruhebild")
 
     NACHT = "/zynthian/zynthian-my-data/dj/.nacht-analyse"
     ANALYSE_STAND = "/tmp/zynsimple-analyse.json"
@@ -394,11 +396,18 @@ class RuhebildBaustein:
         return kinds, names, frozen, tiefe
 
     def draw_idle(self):
-        a = self.anim
-        if a is None:
+        """Ruhebild flüssig: gezeichnet wird wie gewohnt, auf dem Bildschirm ändert sich aber nur, was sich bewegt
+        (glatt.Zeichnung). Bis 10.98 wurde 20× pro Sekunde alles gelöscht und neu gebaut – das legte den X-Server
+        lahm, und das Mischpult „stand“ im Ruhebild alle paar Sekunden für 2 s (Diagnose vom 6.12.: die ganze Nacht)."""
+        if self.anim is None:
             return
+        from . import glatt
+        with glatt.Zeichnung(self, "ruhebild"):
+            self._ruhebild_zeichnen()
+
+    def _ruhebild_zeichnen(self):
+        a = self.anim
         cv = self.canvas
-        cv.delete("all")
         W, H = self._geom()
         now = time.monotonic()
         t = now - a["t0"]
@@ -408,7 +417,9 @@ class RuhebildBaustein:
         if main and main.get("meter"):
             lvl = max(0.0, min(1.0, (max(main["meter"][0], main["meter"][1]) - FLOOR) / -FLOOR))
         a["glow"] += (lvl - a["glow"]) * 0.15
-        g = a["glow"]
+        if a["glow"] < 0.004:
+            a["glow"] = 0.0
+        g = round(a["glow"], 2)              # in Stufen: in der Stille bleibt die Glut ganz stehen (keine Neufärbung)
         kinds, names, frozen, tiefe = self._active()
 
         # Glut im Hintergrund – atmet mit der Lautstärke

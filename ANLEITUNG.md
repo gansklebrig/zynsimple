@@ -85,6 +85,25 @@ In Listen und Einstellungen: Drehregler oder Pfeile wählen, SEL tippt an, BACK 
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 10.99 – Fehler aus dem Dauertest vom 6.12. behoben
+
+- **Ruhebild im Mischpult flüssig.** Das Ruhebild (Teich mit Ente) hat bisher 20-mal pro Sekunde das ganze Bild gelöscht
+  und neu gebaut. Der Bildschirm kam nicht hinterher, und das Mischpult „stand“ die ganze Nacht alle paar Sekunden für 2 s
+  (über 400 Hänger-Meldungen). Jetzt bewegt es nur noch, was sich bewegt (Ente, Schilf, Funken), mit 15 Bildern pro Sekunde.
+- **DJ-Pult startet nach dem Mischpult wieder.** Im Dauertest kam das DJ-Pult siebenmal nach 3 min nicht. Der Start wartete,
+  bis das Mischpult weg war, und das konnte ewig dauern. Jetzt gilt:
+  - Der Start beendet das vorige Programm selbst, nach 25 s notfalls hart.
+  - Er kann nicht mehr still abgebrochen werden und versucht es bis zu dreimal.
+  - Jeder Schritt steht in `/tmp/zynsimple-dj-start.log`, und der Dauertest-Bericht zeigt diese Zeilen.
+  - Ruft eine App den Start auf, läuft er losgelöst von ihr, damit er beim Beenden der App nicht mitstirbt.
+- **Mischpult hängt nicht mehr in der Start-Schleife.** Nimmt JACK die Oberfläche nicht an („Failed to initialise
+  zynmidirouter“, die Oberfläche startet dann alle 10 s neu), startet die Wache nach 3 solchen Meldungen JACK und das
+  Mischpult neu. Das passiert höchstens alle 3 min und steht im Wache-Protokoll.
+- **Im Dauertest rechnet der Zynthian keine Stems.** Demucs brauchte während des Tests ständig fast zwei Kerne. Das
+  verfälschte die Messung und bremste die Wechsel. Nach dem Test geht es von selbst weiter, der PC darf im Test weiterrechnen.
+- Der Dauertest-Bericht nennt bei einem Programm, das nicht startet, auch den Zustand der anderen Programme.
+  „deactivating“ heißt: Das Programm hängt beim Beenden. Der zweite Anlauf (10.98) beendet auch solche Programme.
+
 ## Neu in Version 10.98 – Dauertest mit Prüfer: ein hängendes Programm reißt die anderen nicht mehr mit
 
 - **Prüfer während jedes Programms:** Alle 10 s schaut der Dauertest nicht nur, ob das Programm läuft, sondern ob es noch

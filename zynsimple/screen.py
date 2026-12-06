@@ -439,7 +439,7 @@ class zynsimple_screen(RecHaltenBaustein, TastenEingabeBaustein, TastenlichtBaus
                 self.data = self.bridge.snapshot()
                 self.strips = self.data["strips"]
                 self.draw_idle()
-                delay = 50
+                delay = 66                      # 15 Bilder/s reichen für Teich und Ente
         except Exception as e:
             log.exception(f"ZynSimple Bildschirm: {e}")
         try:                                        # REC wird gehalten: Ring über einer eben neu gezeichneten Seite halten

@@ -535,6 +535,17 @@ try:
         raise AssertionError(f"Ruhebild: die hellste Taste wechselt nicht {_hellste}")
     if "ente_x" not in o.anim:
         raise AssertionError("Ruhebild: keine Ente")
+    # flüssig: nach dem ersten Bild wird nur verschoben/umgefärbt, nicht alles neu gebaut (bis 10.98: ~250 neue Elemente
+    # je Bild, 20× pro Sekunde – der X-Server kam nicht nach, das Mischpult „stand“ im Ruhebild alle paar Sekunden)
+    o.draw_idle()
+    _n0, _da0 = o.canvas.n, len(o.canvas.find_all())
+    for _k in range(10):
+        o.anim["t0"] -= 0.066
+        o.draw_idle()
+    _neu = o.canvas.n - _n0
+    if _neu > 10 * 20:
+        raise AssertionError(f"Ruhebild nicht flüssig: {_neu} neue Elemente in 10 Bildern (bei {_da0} Elementen)")
+    print(f"Ruhebild flüssig: {_neu} neue Elemente in 10 Bildern (von {_da0})")
     o.stop_idle()
     open(o.NACHT, "w").close(); o._nacht_cache = None
     if os.path.exists(o.NACHT_AUS):

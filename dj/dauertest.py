@@ -182,6 +182,20 @@ def _lauf(cmd, zeit=8):
         return None
 
 
+DJ_START_LOG = "/tmp/zynsimple-dj-start.log"
+
+
+def _zustand(dienst):
+    """active / activating / deactivating (hängt beim Beenden) / inactive / failed"""
+    r = _lauf(["systemctl", "is-active", dienst], 4)
+    return ((getattr(r, "stdout", "") or "").strip() or "?") if r else "?"
+
+
+def im_weg(dienst):
+    """Läuft noch oder hängt beim Beenden – steht einem neuen Programm also im Weg."""
+    return aktiv(dienst) or _zustand(dienst) in ("activating", "deactivating", "reloading")
+
+
 def aktiv(dienst):
     r = _lauf(["systemctl", "is-active", "--quiet", dienst], 4)
     return bool(r) and r.returncode == 0
@@ -617,6 +631,14 @@ def kontext(ziel, dienst, meldung, t, von, pruefung=None, mit_prozessen=True):
     if ziel == "dj":
         n = mixxx_bericht(t)
         z.append("    Mixxx-Absturzbericht: " + (n + " (im Diagnose-Ordner)" if n else "keiner zu dieser Zeit"))
+        sl = zeilen_im_fenster(DJ_START_LOG, von - 30, t + 15, 12)
+        if sl is not None:
+            z.append("    Start-Protokoll des DJ-Pults:" + ("" if sl else " nichts im Zeitfenster"))
+            z += [f"      {x}" for x in sl]
+    if not aktiv(dienst):
+        # stand ein anderes Programm im Weg? („deactivating“ = hängt beim Beenden)
+        andere = [f"{p[2]}: {_zustand(p[1])}" for p in PROGRAMME if p[1] != dienst]
+        z.append("    Andere Programme: " + " · ".join(andere))
     j = journal(dienst, von - 30, t + 15)
     if j is not None:
         z.append(f"    journalctl -u {dienst}:" + ("" if j else " nichts im Zeitfenster"))
@@ -1285,7 +1307,7 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
             # Prüfer: nach der halben Zeit noch nicht da – meist hängt das alte Programm noch. Alles andere hart beenden,
             # dann ein zweiter Anlauf (statt 3 min zu warten und danach alle weiteren Programme scheitern zu lassen)
             zweiter = True
-            haengen = [p for p in PROGRAMME if p[1] != dienst and aktiv(p[1])]
+            haengen = [p for p in PROGRAMME if p[1] != dienst and im_weg(p[1])]
             for p in haengen:
                 retten(p[1], f"{name} startet nicht, solange es läuft")
             e["zweiter_anlauf"] = ", ".join(p[2] for p in haengen) or "–"

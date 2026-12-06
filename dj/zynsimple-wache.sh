@@ -24,6 +24,13 @@ AUSSETZER="${ZS_AUSSETZER:-/run/zynsimple-aussetzer}"
 : > "$AUSSETZER" 2>/dev/null
 journalctl -u jack2 -f -n 0 -o cat 2>/dev/null | grep --line-buffered -i "xrun" >> "$AUSSETZER" 2>/dev/null &
 AUS_SUMME=0
+# Mischpult kommt nicht hoch, weil JACK keine neuen Teilnehmer annimmt („ZynMidiRouter: Error activating jack client“ –
+# zynthian.sh startet die Oberfläche dann alle 10 s neu, ohne Ende; Dauertest 6.12.: 3 min lang). Jede solche Meldung
+# = eine Zeile hier; ab 3 in einer Minute startet die Wache JACK und die Oberfläche neu (höchstens alle 3 min).
+JACKFEHLER="${ZS_JACKFEHLER:-/run/zynsimple-jackfehler}"
+: > "$JACKFEHLER" 2>/dev/null
+journalctl -u zynthian -f -n 0 -o cat 2>/dev/null | grep --line-buffered -E "Failed to initiali[sz]e zynmidirouter|Error activating jack client" >> "$JACKFEHLER" 2>/dev/null &
+JACK_NEU_AB=0
 dmesg -w -T 2>/dev/null | grep --line-buffered -iE "i2c|mcp23|gpio|under-?voltage|throttl|oom|out of memory|hung_task|blocked for more|soft lockup|mmc|usb .*disconnect|ext4.*error|fat.*error" \
   | while read -r z; do echo "KERNEL $z" >> "$LOG"; done &
 HIER="$(cd "$(dirname "$0")" && pwd)"
@@ -168,6 +175,14 @@ while true; do
              | awk '{ $1 = ""; print }' | head -3 | top_text)
     echo "$(date '+%F %T') AUSSETZER $aus (seit Start $AUS_SUMME) · $(tail -n 1 "$AUSSETZER" | cut -c1-120)${frisch:+ · frisch gestartet: ${frisch% | }}" >> "$LOG"
     : > "$AUSSETZER"
+  fi
+  jf=$(grep -c "zynmidirouter" "$JACKFEHLER" 2>/dev/null); jf=${jf:-0}
+  if [ "$jf" -ge 3 ] && [ "$(date +%s)" -ge "$JACK_NEU_AB" ]; then
+    echo "$(date '+%F %T') JACK nimmt die Oberfläche nicht an (${jf}× „Failed to initialise zynmidirouter“) – JACK und Mischpult neu" >> "$LOG"
+    systemd-run --no-block --collect --quiet /bin/sh -c "systemctl restart jack2; sleep 2; systemctl restart zynthian" 2>/dev/null \
+      || (systemctl restart jack2; sleep 2; systemctl restart zynthian) &
+    JACK_NEU_AB=$(( $(date +%s) + 180 )); : > "$JACKFEHLER"
+  elif [ $((N % 6)) -eq 0 ]; then : > "$JACKFEHLER"
   fi
   # DJ-Pult beendet, ohne dass ein Wechsel bestellt war (/run/zynsimple-dj.ziel schreibt das Menü; nach dem Ende
   # merkt zynsimple-dj den bestellten Wechsel noch 60 s in /run/zynsimple-dj.ziel-zuletzt)?

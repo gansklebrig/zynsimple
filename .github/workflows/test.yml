@@ -58,6 +58,7 @@ jobs:
           python3 tests/klangkern_jack_test.py
           python3 tests/start_test.py
           bash tests/dienst_test.sh
+          bash tests/dj_start_test.sh
           bash tests/wache_top_test.sh
           bash tests/din_uebernahme_test.sh
           bash tests/altlasten_test.sh

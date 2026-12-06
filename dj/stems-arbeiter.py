@@ -337,7 +337,7 @@ def demucs_laufen(quelle, tmp, sekunden):
             p.wait()
             raise ZumPC()
         # Rücksicht: DJ-Pult oder Schalter aus → anhalten
-        stopp = dj_laeuft() or not einstellung_an()
+        stopp = dj_laeuft() or dauertest_laeuft() or not einstellung_an()
         if stopp and pausiert_seit is None:
             os.killpg(p.pid, signal.SIGSTOP)
             pausiert_seit = time.monotonic()
@@ -678,6 +678,13 @@ def main():
         if not einstellung_an():
             schreiben(pause=True, grund=warum_pause(), aktuell="", prozent=0.0, warteschlange=len(warteschlange()))
             time.sleep(30)
+            continue
+        if dauertest_laeuft():
+            # Im Dauertest rechnet der Zynthian keine Stems selbst: Demucs braucht fast zwei Kerne und 2,5 GB – das
+            # verfälschte den Test und bremste die Programmwechsel (Dauertest 6.12.: ständig 170 %). Der PC darf weiter.
+            schreiben(pause=True, grund="Dauertest läuft – Stems am Zynthian danach (der PC darf weiterrechnen)",
+                      aktuell="", prozent=0.0, eta_s=None)
+            time.sleep(20)
             continue
         if not werkzeug_geprueft:
             # einmal beim Start: geht das Werkzeug, kommen früher daran gescheiterte Titel wieder dran;

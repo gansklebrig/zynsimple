@@ -30,6 +30,29 @@ IMPORT_LOG=/tmp/zynsimple-dj-import.log
 IMRES_MODUS=/usr/local/bin/imres-modus
 
 imres_da() { [ -x "$IMRES_MODUS" ]; }
+START_LOG=/tmp/zynsimple-dj-start.log
+start_log() { echo "$(date '+%F %T') $*" >> "$START_LOG" 2>/dev/null; logger -t zynsimple-dj "$*" 2>/dev/null; return 0; }
+# Programme, die dem DJ-Pult Platz machen müssen (wie Conflicts= im Dienst)
+ANDERE="zynthian.service imres-buehne.service bard-hero.service tekk-maschine.service"
+# Platz machen, aber nie ewig warten: hängt ein Programm beim Beenden (Dauertest 6.12.: 7× nach dem Mischpult), wartete
+# der Start bisher ohne Ende (After= im Dienst) – und danach luden auch die anderen Programme nicht mehr.
+platz_machen() {
+  local D Z
+  for D in $ANDERE; do
+    Z=$(systemctl is-active "$D" 2>/dev/null)
+    case "$Z" in active|activating|deactivating|reloading) ;; *) continue ;; esac
+    start_log "beende $D ($Z)"
+    timeout 25 systemctl stop "$D" 2>>"$START_LOG"
+    Z=$(systemctl is-active "$D" 2>/dev/null)
+    case "$Z" in
+      active|activating|deactivating|reloading)
+        start_log "$D hängt beim Beenden ($Z) – hart beenden"
+        systemctl kill -s KILL "$D" 2>>"$START_LOG"
+        timeout 15 systemctl stop "$D" 2>>"$START_LOG" ;;
+    esac
+  done
+  return 0
+}
 # Gewollter Programmwechsel (Merker mit Ablaufzeit, dj/merker.py): die Wache rettet in der Zeit nicht dazwischen und
 # meldet keinen „ungeplanten Wechsel“; der Update-Rückfall zählt ihn nicht als Absturz.
 wechsel_merken() { echo "$(( $(date +%s) + ${2:-60} )) ${1:-wechsel}" > "${ZS_WECHSEL_MERKER:-/run/zynsimple-wechsel}" 2>/dev/null; return 0; }
@@ -112,8 +135,14 @@ case "$1" in
   dj)
     # Nur ein Start zur Zeit: kommen zwei Aufrufe fast gleichzeitig (♪-Knopf, Start nach dem Einschalten, Handy),
     # startet das DJ-Pult genau einmal – läuft es schon oder startet es gerade, ist nichts zu tun.
+    # Losgelöst laufen: der Start beendet gleich das aufrufende Programm (Mischpult, App) – liefe er in dessen Gruppe,
+    # stürbe er mit. Wer schon per systemd-run ruft (Mischpult, Dauertest), ist bereits losgelöst.
+    if [ -z "$ZS_DJ_LOSGELOEST" ] && command -v systemd-run >/dev/null 2>&1 \
+       && grep -qE "(zynthian|imres-buehne|bard-hero|tekk-maschine)\.service" /proc/self/cgroup 2>/dev/null; then
+      exec systemd-run --no-block --collect --quiet --setenv=ZS_DJ_LOSGELOEST=1 "$0" dj
+    fi
     exec 9>/run/zynsimple-dj-start.lock
-    flock -w 20 9 || exit 0
+    flock -w 60 9 || { start_log "ein anderer Start läuft noch – nichts zu tun"; exit 0; }
     case "$(systemctl is-active zynsimple-dj.service 2>/dev/null)" in
       active|activating|reloading) echo "DJ-Pult läuft schon."; exit 0 ;;
     esac
@@ -126,8 +155,25 @@ case "$1" in
     [ -f /etc/samba/smb.conf ] && ! grep -q "zynsimple-dj.conf" /etc/samba/smb.conf && samba_einrichten >/dev/null 2>&1
     # virtueller MIDI-Anschluss für die Zynthian-Tasten → Mixxx
     grep -q VirMIDI /proc/asound/cards 2>/dev/null || modprobe snd-virmidi midi_devs=1 2>/dev/null
-    # Conflicts= im Dienst beendet Zynthian-Oberfläche, Barden-Beats-Bühne und JACK
-    systemctl start zynsimple-dj.service
+    # Conflicts= im Dienst beendet Zynthian-Oberfläche, Barden-Beats-Bühne und JACK – vorher selbst Platz machen (mit
+    # Zeitgrenze), dann starten. „replace-irreversibly“: ein späterer Auftrag (z. B. ein Dienst, der JACK nachzieht)
+    # kann den Start nicht mehr still abbrechen. Klappt es nicht, bis zu dreimal – jeder Versuch steht in $START_LOG.
+    start_log "DJ-Pult starten"
+    for VERSUCH in 1 2 3; do
+      platz_machen
+      wechsel_merken dj
+      if timeout 60 systemctl start --job-mode=replace-irreversibly zynsimple-dj.service 2>>"$START_LOG"; then
+        Z=$(systemctl is-active zynsimple-dj.service 2>/dev/null)
+        case "$Z" in active|activating|reloading) start_log "DJ-Pult gestartet (Versuch $VERSUCH)"; exit 0 ;; esac
+        start_log "Versuch $VERSUCH: Start gemeldet, aber Dienst ist „$Z“"
+      else
+        start_log "Versuch $VERSUCH: Start gescheitert ($(systemctl is-active zynsimple-dj.service 2>/dev/null))"
+      fi
+      systemctl reset-failed zynsimple-dj.service 2>/dev/null
+      sleep 2
+    done
+    start_log "DJ-Pult startete auch im 3. Versuch nicht"
+    exit 1
     ;;
   zynthian)
     wechsel_merken mischpult
