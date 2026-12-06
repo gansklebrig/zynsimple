@@ -85,6 +85,21 @@ In Listen und Einstellungen: Drehregler oder Pfeile wählen, SEL tippt an, BACK 
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 10.98 – Dauertest mit Prüfer: ein hängendes Programm reißt die anderen nicht mehr mit
+
+- **Prüfer während jedes Programms:** Alle 10 s schaut der Dauertest nicht nur, ob das Programm läuft, sondern ob es noch
+  bedienbar ist (Mischpult: die Oberfläche antwortet; DJ-Pult: Mixxx ist da; Barden Beats: die Seite meldet sich noch –
+  zeigt Chromium „Da ist etwas schiefgelaufen“, schweigt sie). Zweimal hintereinander nicht bedienbar → im Bericht
+  „HÄNGT … läuft, aber nicht mehr bedienbar“ mit Begründung, und das Programm wird hart beendet. Der Test geht dann
+  gleich mit dem nächsten Programm weiter.
+- **Prüfer vor jedem Wechsel:** Bevor das nächste Programm drankommt, wird das vordere noch einmal geprüft. Hängt es, wird es
+  hart beendet (erst freundlich, nach 15 s mit KILL), und sein Abschnitt im Bericht bekommt den Vermerk.
+- **Zweiter Anlauf:** Kommt ein Programm nach 90 s nicht, weil das alte noch festhängt, beendet der Test das alte hart und
+  startet das neue noch einmal („erst im zweiten Anlauf gestartet“). Bisher wartete er 3 min, und danach luden oft auch die
+  folgenden Programme nicht mehr.
+- Dazu passt Barden Beats 1.12: dort startet die Brücke Chromium von selbst neu, wenn die Seite 40 s schweigt – auch
+  außerhalb des Dauertests.
+
 ## Neu in Version 10.97 – 📁 Ordner im DJ-Pult: Interpret ▸ Album ▸ Titel
 
 Die Titelliste ist lang – jetzt gibt es sie auch als Ordner:

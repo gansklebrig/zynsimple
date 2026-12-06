@@ -158,6 +158,8 @@ BEFEHL_SOCK = "/tmp/zynsimple-dj-befehl.sock"
 EINHEIT = "zynsimple-dauertest"
 TAKT = 10                      # Sekunden zwischen zwei Messungen
 WECHSEL_GRENZE = 180           # so lange darf ein Wechsel höchstens dauern, sonst gilt er als „hängt“
+PRUEF_FEHLSCHLAEGE = 2         # Prüfer: so oft hintereinander (je TAKT s) nicht bedienbar → das Programm hängt
+SEITE_STILL_S = 30             # Barden Beats: so lange darf die Seite schweigen (Chromium „Da ist etwas schiefgelaufen“)
 TASTEN_AN = True               # wahllos Tasten drücken
 
 # Schlüssel → (Befehl für zynsimple-dj, Dienst, Name)
@@ -274,6 +276,55 @@ def wechseln(ziel):
         pass
 
 
+def retten(dienst, grund=""):
+    """Prüfer: ein Programm, das hängt, hart beenden – sonst startet das nächste nicht (es wartet, bis das alte weg ist).
+    Erst freundlich (stop), nach 15 s mit KILL. Das Programm startet dabei NICHT von selbst das Mischpult (Ziel „aus“)."""
+    notiere(f"Prüfer: {dienst} beenden – {grund}")
+    gesetzt = ziele_setzen()
+    try:
+        _lauf(["systemctl", "stop", "--no-block", dienst], 10)
+        for _ in range(15):
+            if not aktiv(dienst):
+                break
+            time.sleep(1)
+        if aktiv(dienst):
+            _lauf(["systemctl", "kill", "-s", "KILL", dienst], 10)
+            _lauf(["systemctl", "stop", dienst], 30)
+    finally:
+        ziele_weg(gesetzt)
+    return not aktiv(dienst)
+
+
+def vor_dem_wechsel(nach, letzter=None, schlaf=time.sleep):
+    """Prüfer vor jedem Programmwechsel: läuft das Programm, das gerade vorne ist, noch gescheit? Hängt es, wird es
+    hart beendet (und sein Abschnitt im Bericht ergänzt) – sonst bleibt der nächste Wechsel daran hängen."""
+    vorne = jetzt_vorne()
+    if not vorne or vorne == nach:
+        return ""
+    dienst = {p[0]: p[1] for p in PROGRAMME}[vorne]
+    name = {p[0]: p[2] for p in PROGRAMME}[vorne]
+    for _ in range(PRUEF_FEHLSCHLAEGE):
+        if _bereit_sicher(vorne):
+            return ""
+        schlaf(3)
+    pruefung = _pruefen_sicher(vorne)[1]
+    weg = retten(dienst, "hing vor dem Wechsel")
+    text = (f"{name} hing vor dem Wechsel ({pruefung[-1] if pruefung else 'nicht bedienbar'}) – "
+            + ("hart beendet" if weg else "ließ sich nicht beenden"))
+    if letzter is not None and letzter.get("ziel") == vorne:
+        letzter["meldung"] = (letzter.get("meldung") + " · " if letzter.get("meldung") else "") + text
+        letzter["fehler"] = True
+        letzter.setdefault("kontext", []).append(_kontext_sicher(vorne, dienst, text, time.time(), time.time() - 120, pruefung))
+    return text
+
+
+def _bereit_sicher(ziel):
+    try:
+        return bereit(ziel)
+    except Exception:
+        return False
+
+
 def bereit(ziel):
     """Ist das Programm nicht nur gestartet, sondern bedienbar? (soweit sich das von außen sagen lässt)"""
     return bereit_pruefen(ziel)[0]
@@ -333,6 +384,10 @@ def bereit_pruefen(ziel):
         texte.append(f"Brücke /zyn/status: {t}")
         if j is not None:
             texte.append(f"Modus „{j.get('modus')}“, Seite „{j.get('seite') or '–'}“ (gebraucht: Modus imres und eine Seite)")
+        alter = (j or {}).get("seite_alter")          # ab Barden Beats 1.12: wie lange die Seite schon schweigt
+        if isinstance(alter, (int, float)) and alter > SEITE_STILL_S:
+            texte.append(f"die Seite meldet sich seit {alter:.0f} s nicht mehr (Chromium „Da ist etwas schiefgelaufen“?)")
+            return False, texte
         return bool(j) and j.get("modus") == "imres" and bool(j.get("seite")), texte
     return True, texte
 
@@ -1221,13 +1276,28 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
         wechseln(ziel)
     else:
         notiere(f"{name} läuft schon")
+    zweiter = False
     while uhr() - t0 < WECHSEL_GRENZE and not (aktiv(dienst) and bereit(ziel)):
         if os.path.exists(STOPP):
             e["abbruch"] = True
             return e
+        if not zweiter and not aktiv(dienst) and uhr() - t0 >= WECHSEL_GRENZE / 2:
+            # Prüfer: nach der halben Zeit noch nicht da – meist hängt das alte Programm noch. Alles andere hart beenden,
+            # dann ein zweiter Anlauf (statt 3 min zu warten und danach alle weiteren Programme scheitern zu lassen)
+            zweiter = True
+            haengen = [p for p in PROGRAMME if p[1] != dienst and aktiv(p[1])]
+            for p in haengen:
+                retten(p[1], f"{name} startet nicht, solange es läuft")
+            e["zweiter_anlauf"] = ", ".join(p[2] for p in haengen) or "–"
+            notiere(f"Wechsel zu {name}: zweiter Anlauf")
+            wechseln(ziel)
         marke()
         schlaf(1)
     e["wechsel"] = round(uhr() - t0, 1)
+    if zweiter and aktiv(dienst):
+        e["meldung"] = ("erst im zweiten Anlauf gestartet" + (f" (vorher hing noch: {e['zweiter_anlauf']} – hart beendet)"
+                                                              if e["zweiter_anlauf"] != "–" else ""))
+        e["fehler"] = True
     if not aktiv(dienst):
         e["meldung"] = f"HÄNGT: nach {WECHSEL_GRENZE} s nicht gestartet"
         e["fehler"] = True
@@ -1247,6 +1317,8 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
     lasten, temps, freie = [], [], []
     ton = False
     getan = 0
+    pruefen = "nicht bedienbar" not in e["meldung"]     # war es gar nicht erst bedienbar, steht das schon im Bericht
+    schlecht = 0
     start = uhr()
     while uhr() - start < sekunden:
         if os.path.exists(STOPP):
@@ -1293,6 +1365,18 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
                 ton = ton or uhr() - os.path.getmtime(SPIELT) < 30
             except OSError:
                 pass
+        if pruefen and aktiv(dienst):
+            # Prüfer: läuft es noch gescheit? (Dienst aktiv heißt nicht bedienbar – z. B. Chromium zeigt
+            # „Da ist etwas schiefgelaufen“, Mixxx weg, Mischpult-Oberfläche steht)
+            schlecht = 0 if _bereit_sicher(ziel) else schlecht + 1
+            if schlecht >= PRUEF_FEHLSCHLAEGE:
+                pruefung = _pruefen_sicher(ziel)[1]
+                e["meldung"] = (f"HÄNGT nach {int(uhr() - start)} s: läuft, aber nicht mehr bedienbar"
+                                + (f" ({pruefung[-1]})" if pruefung else ""))
+                e["fehler"] = True
+                e["kontext"].append(_kontext_sicher(ziel, dienst, e["meldung"], uhr(), max(start, uhr() - 120), pruefung))
+                e["meldung"] += " – hart beendet" if retten(dienst, "nicht mehr bedienbar") else " – ließ sich nicht beenden"
+                break
         if not aktiv(dienst):
             schlaf(3)
             if not aktiv(dienst):
@@ -1566,6 +1650,10 @@ def lauf(stunden, minuten, nur=None):
                 except Exception as x:
                     print("Zurückspielen:", x)
                 test_hotkeys()
+            try:
+                vor_dem_wechsel(prog[0], liste[-1] if liste else None)
+            except Exception as x:
+                print("Prüfer:", x)
             e = abschnitt(prog, minuten * 60)
             if "wechsel" in e:
                 liste.append(e)

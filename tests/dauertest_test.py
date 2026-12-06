@@ -633,5 +633,84 @@ with tempfile.TemporaryDirectory() as tv:
     pruef("Bericht nennt die Fassungen", b.splitlines()[1] == "Fassungen: ZynSimple 9.7 · Tekk-Maschine 1.0", b[:300])
     pruef("Bericht nennt Ruckler je Art", "3 Ruckler (von der Bühne gemeldet) (im Bühnen-Protokoll je Art: kern 40, ui 2)" in b, b)
 
+# ---- Prüfer: hängt ein Programm (läuft, aber nicht bedienbar), wird es hart beendet – sonst lädt danach nichts mehr ----
+w2 = Welt()
+w2.result = "success"
+gestoppt, haengt_bei_stop = [], set()
+
+
+def lauf_pruefer(cmd, zeit=8):
+    if cmd[:1] == ["systemctl"] and cmd[1] in ("stop", "kill"):
+        gestoppt.append((cmd[1], cmd[-1]))
+        if cmd[1] == "kill" or cmd[-1] not in haengt_bei_stop:
+            w2.an.discard(cmd[-1])
+    return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+
+dt._lauf = lauf_pruefer
+dt.aktiv = lambda d: d in w2.an
+dt.wechseln = w2.wechseln
+dt.ergebnis = lambda d: w2.result
+dt.ziele_setzen = lambda wert="aus": []
+dt.ziele_weg = lambda pfade, wert="aus": None
+dt.messen = lambda: {"last": 1.0, "temp": 40.0, "frei": 6000}
+dt.http = lambda url, daten=None, zeit=6: {}
+dt.kennt_dauertest = lambda ziel: False
+dt._kontext_sicher = lambda *a, **k: ["Kontext"]
+kaputt = set()
+dt.bereit = lambda ziel: ziel not in kaputt
+dt.bereit_pruefen = lambda ziel: (ziel not in kaputt, ["Brücke /zyn/status: Antwort 200",
+                                                      "die Seite meldet sich seit 45 s nicht mehr (Chromium „Da ist etwas schiefgelaufen“?)"])
+
+
+def schlaf_kaputt(s_):
+    w2.schlaf(s_)
+    if "imres-buehne" in w2.an and w2.t - w2.gestartet.get("imres-buehne", w2.t) > 40:
+        kaputt.add("imres")
+
+
+e = dt.abschnitt(dt.PROGRAMME[2], 300, schlaf=schlaf_kaputt, uhr=w2.uhr)
+pruef("Prüfer: Barden Beats läuft, Seite tot → Hänger erkannt", e.get("fehler") and "nicht mehr bedienbar" in e["meldung"]
+      and "schiefgelaufen" in e["meldung"], e.get("meldung"))
+pruef("Prüfer: hängendes Programm hart beendet, Abschnitt endet früh", ("stop", "imres-buehne") in gestoppt
+      and "hart beendet" in e["meldung"] and e["ende"] - e["beginn"] < 120 and "imres-buehne" not in w2.an, e.get("meldung"))
+
+# vor dem Wechsel: das Programm vorne hängt schon (z. B. im Mischpult wurde nichts mehr gezeichnet)
+gestoppt.clear()
+kaputt = {"tekk"}
+w2.an = {"tekk-maschine"}
+letzter = {"ziel": "tekk", "name": "Tekk-Maschine", "meldung": ""}
+t = dt.vor_dem_wechsel("dj", letzter, schlaf=lambda s_: None)
+pruef("vor dem Wechsel: hängendes Programm erkannt und beendet", "hing vor dem Wechsel" in t and ("stop", "tekk-maschine") in gestoppt
+      and letzter.get("fehler") and "hart beendet" in letzter["meldung"], (t, letzter))
+kaputt = set()
+w2.an = {"tekk-maschine"}
+pruef("vor dem Wechsel: gesundes Programm bleibt in Ruhe", dt.vor_dem_wechsel("dj", None, schlaf=lambda s_: None) == "")
+
+# lässt sich ein Programm nicht freundlich beenden → KILL
+gestoppt.clear()
+haengt_bei_stop.add("tekk-maschine")
+pruef("retten: nach freundlichem Stopp KILL", dt.retten("tekk-maschine", "Test") and ("kill", "tekk-maschine") in gestoppt)
+
+# Wechsel bleibt hängen, weil das alte Programm nicht geht → zweiter Anlauf nach der halben Zeit
+gestoppt.clear()
+w2.an = {"tekk-maschine"}
+alt_wechseln = w2.wechseln
+
+
+def wechseln_blockiert(ziel):
+    if "tekk-maschine" in w2.an:          # das alte Programm hängt beim Beenden – das neue kommt nicht
+        w2.befehle.append(ziel)
+        return
+    alt_wechseln(ziel)
+
+
+dt.wechseln = wechseln_blockiert
+w2.befehle.clear()
+e = dt.abschnitt(dt.PROGRAMME[1], 30, schlaf=w2.schlaf, uhr=w2.uhr)
+pruef("zweiter Anlauf: altes Programm hart beendet, neues gestartet", w2.befehle == ["dj", "dj"] and "zynsimple-dj" in w2.an
+      and ("kill", "tekk-maschine") in gestoppt and "zweiten Anlauf" in e["meldung"] and "Tekk-Maschine" in e["meldung"]
+      and e["wechsel"] < dt.WECHSEL_GRENZE, (w2.befehle, e.get("meldung"), e.get("wechsel")))
+
 print("Dauertest-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)
