@@ -12,7 +12,8 @@ ZynSimple DJ-Pult: macht im DJ-Modus aus den Tasten und Reglern des Zynthian V5 
 
   BACK 3 s halten    → DJ-Menü (Updates, Neustart, Ausschalten, Mischpult)
   MENU kurz          → DJ-Menü auf/zu
-  Im Menü: Drehregler oder Pfeile = auswählen · SEL oder Regler drücken = los · BACK = zurück/schließen
+  Im Menü: Regler 1 oder Pfeile = auswählen · SEL oder Regler 1 drücken = los · BACK = zurück/schließen ·
+           MENU = zu · alle anderen Tasten und Regler 2–4 wirken weiter auf Mixxx (zyngemeinsam.tasten.MenueWeiche)
   CTRL halten        → Regler = Effekte (Mixxx) – so lange man will, es wird nie umgeschaltet
                        (fragt nach, wenn Musik läuft)
 
@@ -503,7 +504,28 @@ class Leds:
         self.stand["STOP"] = 3
         self.ueber = {}             # Farbe, die den Mixxx-Code übersteuert (REC: Halte-Fortschritt, Puls bei Aufnahme)
         self.rec_code = 0           # was Mixxx für REC meldet (3 = Aufnahme läuft)
+        self.menue = False          # DJ-Menü offen: Menü-Tasten + alles andere wie in Mixxx (menue_durchreichen)
+        self.gehalten = None        # im Menü gehaltene Ebenen-Taste (dann gilt die ganze Mixxx-Belegung)
+        self.tg = None              # zyngemeinsam.tasten (API 2.2) oder None
         self.zeigen()
+
+    def menue_setzen(self, offen, gehalten=None):
+        if (bool(offen), gehalten) != (self.menue, self.gehalten):
+            self.menue, self.gehalten = bool(offen), gehalten
+            self.zeigen()
+
+    def karte(self):
+        """EINE Quelle für Licht, Tastenkarte und Echo: {FUNKTION: (beschriftung, rgb)} – in Mixxx die Farben, die das
+        Mapping schickt; bei offenem Menü: Menü-Tasten + alles andere wie in Mixxx (zyngemeinsam.tasten)."""
+        texte = tb.FUNKTIONEN.get("dj", {})
+        k = {}
+        for name in LED_NR:
+            f = tb.funktion("dj", name) if name in tb.TASTEN["dj"] else name
+            rgb = self.ueber.get(name) or FARBE.get(self.stand.get(name, 0), (0, 0, 0))
+            k[f] = (texte.get(f, ("",))[0] or {"BACK": "zurück · 3 s Menü", "MENU": "☰ DJ-Menü"}.get(f, f), tuple(rgb))
+        if self.menue and self.tg is not None:
+            k = self.tg.menue_durchreichen(k, {"MENU": ("☰ Menü zu", self.tg.GOLD)}, gehalten=self.gehalten)
+        return k
 
     def ueber_setzen(self, name, rgb):
         """REC 5 s halten: eigene Farbe (oder None = wieder die von Mixxx). Nur Änderungen gehen an die LEDs."""
@@ -524,8 +546,15 @@ class Leds:
         if self.pix is None:
             return
         try:
+            k = self.karte()
+            for f, e in k.items():
+                name = tb.taste("dj", f) if f in tb.TASTEN["dj"] else f
+                if name in LED_NR:
+                    self.pix[LED_NR[name]] = tuple(int(x) for x in e[1][:3])
             for name, i in LED_NR.items():
-                self.pix[i] = self.ueber.get(name) or FARBE.get(self.stand.get(name, 0), (0, 0, 0))
+                f = tb.funktion("dj", name) if name in tb.TASTEN["dj"] else name
+                if f not in k:
+                    self.pix[i] = (0, 0, 0)
             self.pix.show()
         except Exception:
             pass
@@ -742,6 +771,82 @@ def mixxx_lesen(v, clock, leds):
                             clock.je_musik = True
 
 
+MENUE_NAV = {"UP": "UP", "DOWN": "DOWN", "LEFT": "LEFT", "RIGHT": "RIGHT", "SEL": "SEL", "DREH1": "SEL"}
+_ZG_TASTEN = {}
+
+
+def weiche_tg():
+    """zyngemeinsam.tasten mit „Menü durchreichen“ (API 2.2) oder None (dann wie bisher: alles ans Menü)."""
+    if "m" not in _ZG_TASTEN:
+        try:
+            import zg
+            m = zg.modul("tasten", 2)
+            _ZG_TASTEN["m"] = m if getattr(m, "HAT_MENUE_DURCHREICHEN", False) else None
+        except Exception as e:
+            log("Menü-Weiche:", e)
+            _ZG_TASTEN["m"] = None
+    return _ZG_TASTEN["m"]
+
+
+def menue_weiche_laden():
+    tg = weiche_tg()
+    return tg.MenueWeiche() if tg is not None else None
+
+
+class MenueWeg:
+    """Tasten und Regler bei offenem DJ-Menü verteilen (Regel: zyngemeinsam.tasten.MenueWeiche):
+    ▲ ▼ ◀ ▶, SEL, Regler 1 → Menü · alles andere → Mixxx (an_seite) · Ebenen-Taste nur angetippt → nichts (Echo).
+    an_menue(text) schickt ans Menü, an_seite(name, an) an Mixxx, karte() liefert die Beschriftungen fürs Tasten-Echo."""
+
+    def __init__(self, weiche, an_menue_, an_seite, karte):
+        self.weiche, self.an_menue, self.an_seite, self.karte = weiche, an_menue_, an_seite, karte
+
+    def _echo(self, n):
+        try:
+            e = self.karte().get(n)
+        except Exception:
+            e = None
+        if e and e[0]:
+            self.an_menue(f"ECHO:{n}: {e[0]}")
+
+    def druck(self, name):
+        for ziel, n, an in self.weiche.druck(name):
+            if ziel == "menue":
+                if n in MENUE_NAV:
+                    self.an_menue(MENUE_NAV[n])
+            else:
+                self.an_seite(n, True)
+                self._echo(n)
+
+    def los(self, name):
+        for ziel, n, an in self.weiche.los(name):
+            if ziel == "menue" and n in ("UP", "DOWN"):
+                self.an_menue(f"LOS:{n}")           # Pfeil losgelassen: das Menü hört auf zu rollen
+            elif ziel == "seite":
+                self.an_seite(n, False)
+            elif ziel == "angetippt":
+                self.an_menue(f"ECHO:{n}: im Menü nur halten + Taste · MENU schließt das Menü")
+
+    def drehen(self, nr, d, an_regler):
+        """an_regler(nr, d): Regler an Mixxx (über den Hotkey-Erkenner)."""
+        for ziel, n, an in self.weiche.drehen(nr):
+            if ziel == "menue":
+                self.an_menue(f"DREH:{int(d)}")
+            elif n.startswith("DREH"):
+                an_regler(nr, int(d))
+            else:
+                self.an_seite(n, True)              # Druck einer gehaltenen Ebenen-Taste nachholen
+                self._echo(n)
+
+
+def karte_text(karte, gehalten=None):
+    """Tastenkarte fürs DJ-Menü (eine Zeile JSON): {"titel", "tasten": {TASTE: [text, "#rrggbb"]}}"""
+    t = {n: [str(e[0])[:40], "#%02x%02x%02x" % tuple(max(0, min(255, int(x))) for x in e[1][:3])]
+         for n, e in karte.items() if e}
+    return json.dumps({"titel": f"{gehalten} gehalten – so wirken die Tasten" if gehalten else "Tasten", "tasten": t},
+                      ensure_ascii=False)
+
+
 NOTAUSGANG_S = 10.0                  # BACK so lange halten = zurück ins Mischpult, auch wenn etwas hängt
 
 
@@ -829,6 +934,21 @@ def main():
             v.send(0xB0, 120, n_)
     rec = rec_halten.RecHalten(rec_an_mixxx, hud=an_hud, darf=lambda: not dauertest_laeuft())
     rec_led = {"taste": "REC", "t": 0.0, "n": 0}
+    # „Der Beat bleibt in der Hand“: bei offenem DJ-Menü gehören nur ▲ ▼ ◀ ▶, SEL, BACK, MENU und Regler 1 dem Menü –
+    # alles andere (F1–F4, ALT …, PLAY, STOP, TEMPO, REC, Ebenen-Tasten gehalten, Regler 2–4) wirkt weiter auf Mixxx.
+    weiche = menue_weiche_laden()
+    leds.tg = weiche_tg()
+    weiche_idx = set()              # Tasten, deren Druck über die Weiche lief (ihr Loslassen auch)
+    mz = {"offen": False, "t": 0.0, "karte_ab": None, "karte_an": False}
+
+    def an_seite(n, an):
+        """Taste an Mixxx, als wäre das Menü zu (über den Hotkey-Erkenner wie sonst auch)."""
+        if n.startswith("DREH"):
+            v.send(0x90 if an else 0x80, NUMMER[n], 127 if an else 0)
+        else:
+            ausgeben(erk.druck(n, an, time.monotonic()))
+
+    weg = MenueWeg(weiche, an_menue, an_seite, leds.karte) if weiche is not None else None
 
     def ausgeben(ereignisse):
         """Was der Kombi-Erkenner sagt, an Mixxx (oder ans Menü) weitergeben."""
@@ -893,6 +1013,11 @@ def main():
                     if menue_offen() and name != "BACK" and os.path.exists(kombis.LERNEN):
                         an_menue(f"K:{name}:1")         # Hotkey belegen: rohe Tasten ans Menü
                         gesperrt.add(idx)
+                    elif weg is not None and name not in SELBST and menue_offen():
+                        weiche_idx.add(idx)
+                        weg.druck(name)
+                        if weiche.wartend and mz["karte_ab"] is None:
+                            mz["karte_ab"] = jetzt + 0.22  # Ebenen-Taste länger gehalten → Tastenkarte im Menü
                     elif menue_offen():
                         erk.los()
                         if name in NAV:
@@ -908,7 +1033,10 @@ def main():
                 kurz = t0_ is not None and idx not in erledigt
                 erledigt.discard(idx)
                 benutzt.discard(idx)
-                if idx in gesperrt:
+                if idx in weiche_idx:
+                    weiche_idx.discard(idx)
+                    weg.los(name)
+                elif idx in gesperrt:
                     gesperrt.discard(idx)
                     if os.path.exists(kombis.LERNEN):
                         an_menue(f"K:{name}:0")
@@ -962,6 +1090,22 @@ def main():
                 ausgeben(erk.drehen(a1, a2, jetzt))
         if erk.wartet():
             ausgeben(erk.tick(jetzt))
+        if weiche is not None and jetzt - mz["t"] > 0.25:
+            mz["t"] = jetzt
+            offen = os.path.exists(MENUE_SOCK)      # nur nachsehen (kein PING): 4 × je Sekunde
+            if offen != mz["offen"]:
+                mz["offen"] = offen
+                weiche.zuruecksetzen()              # Menü auf/zu: zurückgehaltene Ebenen-Drücke verfallen
+            geh = weiche.ebene_gehalten() if offen else None
+            leds.menue_setzen(offen, geh)
+            if mz["karte_ab"] is not None and jetzt >= mz["karte_ab"] and weiche.wartend and offen and not mz["karte_an"]:
+                mz["karte_an"] = True
+                an_menue("KARTE:" + karte_text(leds.karte(), weiche.ebene_gehalten()))
+            if geh is None:
+                mz["karte_ab"] = None
+                if mz["karte_an"]:
+                    mz["karte_an"] = False
+                    an_menue("KARTE:")
         rec_led["n"] += 1
         if rec_led["n"] % 4 == 0:                   # REC-Licht ≈ 30 × je Sekunde: Fortschritt, Blinken, Puls bei Aufnahme
             if jetzt - rec_led["t"] > 2.0:
@@ -979,6 +1123,8 @@ def main():
                 benutzt.update(seit)                # gedreht, während eine Taste gehalten wird
                 if menue_offen() and os.path.exists(kombis.LERNEN):
                     an_menue(f"KD:{i + 1}:{int(d)}")
+                elif weg is not None and menue_offen():
+                    weg.drehen(i + 1, int(d), lambda nr, dd: ausgeben(erk.drehen(nr, dd, time.monotonic())))
                 elif menue_offen():
                     an_menue(f"DREH:{int(d)}")
                 else:

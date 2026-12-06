@@ -52,6 +52,12 @@ class TastenEingabeBaustein:
             self.hk["lerner"].regler(role + 1)
             self._hk_pruefen()
             return True
+        self._seite_merken()
+        if self.mode in self.MENUE_MODI:
+            # Menü offen: Regler 1 blättert im Menü, Regler 2–4 wirken wie auf der letzten Seite (menue_weiche.py)
+            r = self._menue_regler(i, role, dval)
+            if r is not None:
+                return True
         erk = getattr(self, "_erk", None)
         if self.mode == "mix" and erk is not None and erk.gehalten:
             ev = erk.drehen(role + 1, dval)
@@ -131,6 +137,13 @@ class TastenEingabeBaustein:
             self.rec_halten_andere(i)                         # andere Taste, während REC gehalten wird: abbrechen
         if self.mode == "hklernen" and i >= 4:
             return self._hk_taste(i, t)
+        self._seite_merken()
+        if i >= 4 and self.mode in self.MENUE_MODI:
+            # Menü offen: nur Pfeile, SEL, BACK, MENU gehören dem Menü – alles andere wirkt wie auf der letzten Seite
+            if not (self.mode == "more" and getattr(self, "mehr_apps", False) and self._weiche_name(i) == "CTRL"):
+                r = self._menue_taste(i, t)          # (CTRL in „⇄ Apps“: nochmal CTRL = zu, wie bisher)
+                if r is not None:
+                    return r
         if i < 4 or self.mode != "mix":
             return self._switch_roh(i, t)
         try:
@@ -523,9 +536,8 @@ class TastenEingabeBaustein:
             return True
         self._touch()
         if re.search(r"(^|\s)MENU(\s|$)", txt):
-            if self.mode == "more":
-                self.mode = "mix"
-                self.sig = None
+            if self.mode in self.MENUE_MODI:
+                self._menue_schliessen()             # MENU schließt jedes Menü – zurück auf die letzte Seite
             else:
                 self.mode = "more"
                 self.fokus_i = 0
@@ -576,6 +588,9 @@ class TastenEingabeBaustein:
         self._touch()
         if t not in ("S", "B"):
             return True                                   # lang gedrückt: bewusst nichts
+        self._seite_merken()
+        if self.mode in self.MENUE_MODI and self._menue_regler_druck(i, params) is not None:
+            return True                                   # Regler 2–4 drücken im Menü: wie auf der letzten Seite
         if self.mode == "splash":
             self.stop_splash()
         elif self.mode == "idle":
@@ -598,6 +613,20 @@ class TastenEingabeBaustein:
                 except Exception:
                     pass
         return True
+
+    def _menue_schliessen(self):
+        """Menü zu, zurück auf die zuletzt benutzte normale Seite (Mischer oder Klangteppich)."""
+        if self.letzte_seite() == "klang":
+            self.mode = "klang"
+            self.kl_sig = None
+            try:
+                self.draw_klang()
+            except Exception as e:
+                log.debug(f"Klangteppich: {e}")
+                self.mode = "mix"
+        else:
+            self.mode = "mix"
+        self.sig = None
 
     def _back_lang(self):
         self._back_timer = None

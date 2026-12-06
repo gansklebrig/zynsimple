@@ -44,11 +44,12 @@ from .leiste import LeisteBaustein
 from .midiweg_seite import MidiWegBaustein
 from .buehnencheck_seite import BuehnenCheckBaustein
 from .rec_halten import RecHaltenBaustein
+from .menue_weiche import MenueWeicheBaustein
 
 log = logging.getLogger("zynsimple")
 
 
-class zynsimple_screen(RecHaltenBaustein, TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaustein, EinstellungenBaustein,
+class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaustein, EinstellungenBaustein,
                        SpurenBaustein, EffekteBaustein, MehrBaustein, BeruehrungBaustein, MischerBaustein,
                        WerkzeugBaustein, HilfeBaustein, TastenSeitenBaustein, StickBaustein, PlaylistBaustein, WlanBaustein, BluetoothBaustein,
                        KlangSeiteBaustein, LeisteBaustein, MidiWegBaustein, BuehnenCheckBaustein, FokusBaustein, ZeichenBaustein,

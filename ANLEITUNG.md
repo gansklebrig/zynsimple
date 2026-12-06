@@ -65,8 +65,8 @@ aufs Display passen), Szenen 1–4 (tippen = laden, lang = speichern), Überblen
 
 | Taste | im Mischpult |
 |---|---|
-| MENU | ⋯ Mehr (Einstellungen, Speicher, Hilfe …) |
-| MIXER | alle Effekte · in Menüs: zurück zum Mischer |
+| MENU | ⋯ Mehr (Einstellungen, Speicher, Hilfe …) · in Menüs: schließt das Menü |
+| MIXER | alle Effekte · in Menüs: nur halten + Taste (antippen tut dort nichts) |
 | CTRL | ⇄ Apps (Programme wählen; gestartet wird erst mit Tipp oder SEL) |
 | ZS3 | ≈ Klangteppich |
 | PAD | **MIDI-Weg** · nochmal PAD = **Bühnen-Check** |
@@ -81,9 +81,47 @@ aufs Display passen), Szenen 1–4 (tippen = laden, lang = speichern), Überblen
 | Drehregler 1–4 | die vier LIVE-Regler rechts |
 | BACK | eine Ebene zurück · 3 s halten = System-Menü · 10 s halten = Notausgang ins Mischpult |
 
-In Listen und Einstellungen: Drehregler oder Pfeile wählen, SEL tippt an, BACK zurück. Die frühere Belegung mit
+In Menüs, Listen und Einstellungen: **Regler 1** oder Pfeile wählen, SEL oder Regler 1 drücken tippt an, BACK zurück, MENU
+schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der letzten Seite** (siehe „Neu in Version 11.01“). Die frühere Belegung mit
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
+
+## Neu in Version 11.01 – Der Beat bleibt in der Hand: Hotkeys gelten auch in Menüs · DJ-Menü zeigt, was läuft
+
+**Hotkeys auch in Menüs (Mischpult und DJ-Pult).** Ist ein Menü, eine Liste oder eine Einstellungsseite offen, wirken die
+Tasten und Regler so wie auf der zuletzt benutzten normalen Seite (Mischpult: Mischer oder Klangteppich; DJ-Pult: Mixxx).
+Dem Menü gehören nur die Tasten, die es selbst braucht:
+
+| Taste im Menü | wirkt auf |
+|---|---|
+| ▲ ▼ ◀ ▶ | das Menü (wählen) |
+| SEL | das Menü (antippen) |
+| Regler 1 drehen / drücken | das Menü (wählen / antippen) |
+| BACK | kurz zurück · 3 s System-Menü · 10 s Notausgang – wie immer |
+| MENU | schließt das Menü (zurück auf die letzte Seite) |
+| **alles andere**: F1–F4, ALT + …, PLAY, STOP, TEMPO, REC (5 s halten = Aufnahme), Regler 2–4 (drehen und drücken) | wie auf der letzten Seite |
+| MIXER, CTRL, ZS3, PAD (Fenster-/Ebenen-Tasten) | nur **antippen tut nichts** (kein Fensterwechsel); **halten + Taste** wirkt wie auf der Seite – dann auch Pfeile/SEL als Nummern-Tasten und Regler 1 |
+
+- Beispiele: im ⋯-Menü F1 = Effekt 1 an/aus, PLAY = Echo-Wurf, Regler 3 = dritter Live-Regler; im DJ-Menü PLAY = Deck A
+  ▶/❚❚ (früher: PLAY = SEL), F1–F4 = Pad-Effekte, CTRL halten + Regler = Effekte.
+- **Licht:** im Menü leuchten genau diese Tasten – Pfeile gold, SEL warmweiß, BACK kupfer, der Rest wie auf der letzten
+  Seite; Fenster-Tasten matt. Alles aus *einer* Karte (Mischpult: `karte_mischer()`, `klang_karte()`, `karte_menue()`).
+- **Tastenkarte im Bild:** eine Fenster-Taste im Menü länger als 0,22 s halten zeigt alle Tasten mit ihrer Wirkung.
+- **Tasten-Echo:** was eine Taste im Menü auslöst, steht kurz oben (Mischpult: in der Titelzeile, DJ-Pult: oben rechts).
+- In „⇄ Apps“ schließt CTRL wie bisher (nochmal CTRL = zu). Bildschirm-Tastatur, Hotkey anlernen, Effekt-Regler, MIDI-Weg
+  und Bühnen-Check bleiben wie sie sind (dort brauchen die Tasten ihre eigene Bedeutung).
+- Für alle Apps in der gemeinsamen Bibliothek (API 2.2): `tasten.MenueWeiche`, `tasten.menue_durchreichen`,
+  `tasten.menue_karte` – Tekk-Maschine, Barden Beats und Bard Hero können dieselbe Regel übernehmen
+  (siehe `gemeinsam/LIESMICH.md`).
+
+**DJ-Pult: im ☰-Menü sieht man, was läuft.** Über allen Seiten des DJ-Menüs (dort sind keine Tracks zu sehen) steht jetzt
+oben die „Was spielt gerade“-Leiste (▶, Tempo, Takt-Quelle, Handpan → Streichfett, Ton, CPU/°C, Auftritts-Modus) und
+darunter **je laufendem Deck ein Fortschrittsbalken** mit Titel (kurz) und Restzeit „−1:23“.
+- **Kurz vor dem Ende blinkt der Balken rot** – Standard die letzten 30 s, einstellbar unter ☰ → ⚙ Einstellungen →
+  Ansicht → „Lied-Ende im Menü rot blinken“ (aus · 10 · 20 · 30 · 45 · 60 s).
+- In der Trackansicht (Mixxx) bleibt alles wie bisher.
+- Die Daten kommen wie beim DJ-Helfer aus Mixxx (Länge, Stelle, Play jede Sekunde); dazwischen läuft die Zeit im Bild weiter.
+  Den Titel sucht ein Hintergrund-Faden einmal je Lied in der Bibliothek – nichts wartet.
 
 ## Neu in Version 11.00 – zweiter Dauertest vom 6.12. (9:25–11:08): 10.99 kommt jetzt wirklich aufs Gerät
 

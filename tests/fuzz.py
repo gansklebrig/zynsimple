@@ -954,7 +954,9 @@ try:
         open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "mischpult-bluetooth.svg"), "w").write(o.canvas.svg())
     _ws = type("WS", (), {"wsleds": [9] * 20, "num_leds": 20, "create_color": staticmethod(lambda r, g, b: (r, g, b))})()
     o.paint_leds(_ws)
-    if _ws.wsleds[13] != (0, 140, 40) or _ws.wsleds[15] != (160, 10, 10) or _ws.wsleds[o._led("F1")] != (0, 0, 0) \
+    # F1 gehört nicht der Liste: es wirkt (und leuchtet) wie auf der letzten Seite (Der Beat bleibt in der Hand, 11.01)
+    if _ws.wsleds[13] != (0, 140, 40) or _ws.wsleds[15] != (160, 10, 10) \
+            or _ws.wsleds[o._led("F1")] != tuple(o.karte_mischer()["F1"][1]) \
             or any(c[2] > c[0] and c[2] > c[1] for c in _ws.wsleds):          # nie Blau
         raise AssertionError(f"Tastenlicht auf der Bluetooth-Seite falsch: {_ws.wsleds}")
     _i = next(i for i, g in enumerate(o._bt_v().geraete()) if g["name"] == "Boombox")
@@ -1325,6 +1327,106 @@ try:
           "bricht ab, ● REC-Knopf und Hotkey ebenso, 400 Zufallsfolgen ✓")
 except Exception:
     FEHLER.setdefault("REC 5 s halten: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+    o.mode, o.sig = "mix", None
+
+# ---- „Der Beat bleibt in der Hand“: Menü offen → Hotkeys und Regler 2–4 wirken wie auf der letzten Seite (11.01) ----
+try:
+    _aktionen = []
+    _echt_action2, _fx_vorher = o.bridge.action, o.bridge._fx_procs
+    o.bridge.action = lambda cid, op, v=None: (_aktionen.append((cid, op, v)), _echt_action2(cid, op, v))[1]
+    o.bridge._fx_procs = lambda *a, **k: [1, 2, 3, 4]
+    _nudge = []
+    _pf_vorher = PF.__getattr__
+    o.pf.nudge_slot = lambda c, sl, d: _nudge.append((sl, d))
+    o.zyngui.alt = False
+    o.mode, o.sig = "mix", None
+    o.draw()
+    o.switch(14, "P"); o.switch(14, "S")                  # einmal eine Taste auf dem Mischer: letzte Seite = Mischer
+    for menue in ("more", "settings", "track", "playlists"):
+        {"more": o.open_more, "settings": o.open_settings, "track": lambda: o.open_track(1),
+         "playlists": o.open_playlists}[menue]()
+        if o.mode != menue:
+            raise AssertionError(f"{menue} geht nicht auf ({o.mode})")
+        _aktionen.clear(); _nudge.clear()
+        o.switch(11, "P"); o.switch(11, "S")              # F1 = Effekt 1 des Kanals an/aus
+        if not any(a[1] == "fx" and a[2] == 0 for a in _aktionen) or o.mode != menue:
+            raise AssertionError(f"{menue}: F1 wirkt nicht wie im Mischer ({_aktionen}, {o.mode})")
+        _aktionen.clear()
+        o.switch(14, "P")                                 # PLAY = Echo-Wurf (solange gehalten)
+        o.switch(14, "S")
+        if [a[1:] for a in _aktionen if a[1] == "throw"] != [("throw", True), ("throw", False)] or o.mode != menue:
+            raise AssertionError(f"{menue}: PLAY wirkt nicht wie im Mischer ({_aktionen})")
+        _aktionen.clear()
+        o.switch(13, "P"); o.switch(13, "S")              # STOP = Panik
+        if not any(a[1] == "panic" for a in _aktionen):
+            raise AssertionError(f"{menue}: STOP ist keine Panik")
+        o.zynpot_cb(2, 3)                                 # Regler 3 = dritter Live-Regler des Kanals
+        if _nudge != [(2, 3)] or o.mode != menue:
+            raise AssertionError(f"{menue}: Regler 3 wirkt nicht wie im Mischer ({_nudge}, {o.mode})")
+        _nudge.clear()
+        _f0 = (getattr(o, "fokus_i", 0), getattr(o, "fokus_aktiv", False))
+        o.zynpot_cb(0, 1)                                 # Regler 1 = Menü (wählen), nicht der Mischer
+        if _nudge:
+            raise AssertionError(f"{menue}: Regler 1 geht an den Mischer statt ans Menü")
+        o.switch(TASTE_RUNTER, "P"); o.switch(TASTE_RUNTER, "S")
+        if _nudge or o.mode != menue:
+            raise AssertionError(f"{menue}: ▼ bedient nicht das Menü ({_nudge})")
+        for fenster in (5, 7, 10):                        # MIXER, ZS3, PAD nur antippen: kein Fensterwechsel
+            o.switch(fenster, "P"); o.switch(fenster, "S")
+            if o.mode != menue:
+                raise AssertionError(f"{menue}: Fenster-Taste {fenster} angetippt wechselt das Fenster ({o.mode})")
+        _ws = type("WS", (), {"wsleds": [9] * 20, "num_leds": 20, "create_color": staticmethod(lambda r, g, b: (r, g, b))})()
+        o.paint_leds(_ws)
+        _k = o.karte_menue()
+        if _ws.wsleds[o._led("F1")] != tuple(o.karte_mischer()["F1"][1]) or _ws.wsleds[15] != (140, 60, 20) \
+                or _k["SEL"][1] != (120, 110, 90) or _k["UP"][1] != (150, 100, 20) or "Echo" not in _k["PLAY"][0] \
+                or any(c[2] > c[0] and c[2] > c[1] for c in _ws.wsleds):
+            raise AssertionError(f"{menue}: Licht im Menü ist nicht Menü + Mischer: {_ws.wsleds}")
+        o.switch(16, "P"); o.switch(16, "S")              # BACK bedient das Menü
+        if menue == "more" and o.mode != "mix":
+            raise AssertionError(f"BACK schließt ⋯ nicht ({o.mode})")
+        o.mode, o.sig = "mix", None
+    # Fenster-Taste gehalten + F2 → beide an den Mischer (Hotkey), Tastenkarte im Bild, Loslassen ohne Antippen
+    o.open_more()
+    o.switch(10, "P")                                     # PAD halten
+    zeit(0.3)
+    if "PAD gehalten" not in o.canvas.svg() or "Szene" not in o.canvas.svg() and "Effekt" not in o.canvas.svg():
+        raise AssertionError("Tastenkarte erscheint nicht beim Halten im Menü")
+    _karte_h = o.karte_menue()
+    if _karte_h.get("PAD", ("", None))[1] != (120, 110, 90):
+        raise AssertionError(f"Gehaltene Fenster-Taste leuchtet nicht warmweiß: {_karte_h.get('PAD')}")
+    _aktionen.clear()
+    o.switch(15, "P"); o.switch(15, "S"); o.switch(10, "S")
+    if o.mode != "more" or "PAD gehalten" in o.canvas.svg():
+        raise AssertionError(f"PAD + F2 im Menü wechselt das Fenster oder die Tastenkarte bleibt ({o.mode})")
+    if os.environ.get("ZS_FUZZ_BILDER"):
+        o.switch(10, "P"); zeit(0.3)
+        open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "mischpult-menue-tastenkarte.svg"), "w").write(o.canvas.svg())
+        o.switch(10, "S")
+    # MENU schließt das Menü
+    o.switch(4, "P"); o.switch(4, "S")
+    if o.mode != "mix":
+        raise AssertionError(f"MENU schließt ⋯ nicht ({o.mode})")
+    # Klangteppich als letzte Seite: PLAY im Menü schaltet den Klangteppich, das Menü bleibt
+    o.open_klang("auswahl")
+    _an0 = o.kl.ist_an()
+    o.switch(8, "P"); o.switch(8, "S")                    # ALT gehört dem Zynthian (nicht der Weiche)
+    o.open_more()
+    o.switch(14, "P"); o.switch(14, "S")
+    if o.mode != "more" or o.kl.ist_an() == _an0:
+        raise AssertionError(f"Klangteppich: PLAY im Menü wirkt nicht wie auf dem Klangteppich ({o.mode}, {o.kl.ist_an()})")
+    o.switch(4, "P"); o.switch(4, "S")
+    if o.mode != "klang":
+        raise AssertionError(f"MENU aus dem Menü führt nicht zurück auf den Klangteppich ({o.mode})")
+    if o.kl.ist_an() != _an0:
+        o.switch(14, "P"); o.switch(14, "S")
+    o.mode, o.sig = "mix", None
+    o.bridge.action, o.bridge._fx_procs = _echt_action2, _fx_vorher
+    del o.pf.nudge_slot
+    print("Menü offen: F1/PLAY/STOP/Regler 3 wie im Mischer, Regler 1/▼/BACK/MENU fürs Menü, Fenster-Tasten antippen "
+          "wechseln nicht, Licht = Menü + letzte Seite, Klangteppich als letzte Seite ✓")
+except Exception:
+    FEHLER.setdefault("Menü durchreichen: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
     o.mode, o.sig = "mix", None
 
 print("Modi besucht:", dict(MODI))

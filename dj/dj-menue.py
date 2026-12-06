@@ -5,7 +5,9 @@ ZynSimple DJ-Pult: Start-Menü – übersichtlich und selbsterklärend, liegt ü
 
 Öffnet sich über den ☰-Knopf oben rechts, mit BACK 3 s halten – und von selbst, wenn noch keine Musik da ist.
 Oben steht, was gerade los ist (USB-Stick, Anzahl Titel, Mixxx-Version), darunter große Kacheln:
-Bedienung auch mit den Zynthian-Tasten: Drehregler/Pfeile wählen, SEL oder Regler drücken löst aus, BACK geht zurück.
+Bedienung auch mit den Zynthian-Tasten: Regler 1/Pfeile wählen, SEL oder Regler 1 drücken löst aus, BACK geht zurück –
+alle anderen Tasten und Regler 2–4 wirken weiter auf Mixxx (DJ-Helfer, zyngemeinsam.tasten.MenueWeiche).
+Oben: „Was spielt gerade“ + Balken je laufendem Deck (menue_oben.py).
   Musik:     Auflegen · USB-Stick neu einlesen · Musik übernehmen
   Wechseln:  Zum Mischpult · So geht's
   System:    📶 WLAN · 🎧 Bluetooth (dj/bluetooth_dj.py) · Updates · Neu starten · Ausschalten (WLAN: dj/wlan_dj.py – Mixxx spielt dabei weiter)
@@ -28,6 +30,7 @@ import ordner  # noqa: E402
 import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 import wlan_dj  # noqa: E402   ☰ → SYSTEM → 📶 WLAN (Liste, Bildschirm-Tastatur)
 import bluetooth_dj  # noqa: E402   ☰ → SYSTEM → 🎧 Bluetooth (Musik zusätzlich an Lautsprecher/Anlage)
+import menue_oben  # noqa: E402   oben: „Was spielt gerade“-Leiste + Fortschritt der laufenden Decks (keine Tracks im Menü)
 
 BEFEHL = "/usr/local/bin/zynsimple-dj"
 IMRES = "/usr/local/bin/imres-modus"
@@ -261,10 +264,21 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         self.root = tkinter.Tk()
         self.root.overrideredirect(True)
         W, H = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        self.W, self.H = W, H
         self.root.geometry(f"{W}x{H}+0+0")
         self.root.configure(bg=BG, cursor="none")
-        self.cv = tkinter.Canvas(self.root, width=W, height=H, bg=BG, highlightthickness=0, bd=0)
+        # Oben: „Was spielt gerade“ + je laufendem Deck ein Balken (im Menü sieht man die Tracks nicht) – menue_oben.py
+        self.oben_h = menue_oben.hoehe(H)
+        self.oben_cv = tkinter.Canvas(self.root, width=W, height=self.oben_h, bg=BG, highlightthickness=0, bd=0)
+        self.oben_cv.pack(side="top", fill="x")
+        self.oben = None
+        try:
+            import zg
+            self.oben = menue_oben.Oben(self.oben_cv, W, H, zustand=zg.modul("zustand", 2),
+                                        ende_s=lambda: dje.wert("dj_ende_warnung"))
+        except Exception as e:
+            print("DJ-Menü: Leiste oben:", e, file=sys.stderr)
+        self.W, self.H = W, H - self.oben_h
+        self.cv = tkinter.Canvas(self.root, width=W, height=self.H, bg=BG, highlightthickness=0, bd=0)
         self.cv.pack(fill="both", expand=True)
         self.cv.bind("<ButtonPress-1>", self.druck)
         self.t0 = time.monotonic()
@@ -288,8 +302,55 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         self.root.after(200, self.vorne)
         self.root.after(1000, self.zeit)
         self.root.after(50, self.tasten)
+        self.root.after(60, self.oben_takt)
 
     # ------------------------------------------------------------------
+    def oben_takt(self):
+        """Leiste und Deck-Balken pflegen (4 × je Sekunde; ändert nur, was sich ändert)."""
+        if self.oben is not None:
+            try:
+                self.oben.takt()
+            except Exception as e:
+                print("DJ-Menü: Leiste oben:", e, file=sys.stderr)
+        self.root.after(250, self.oben_takt)
+
+    def tastenkarte(self, daten):
+        """Tastenkarte (vom DJ-Helfer, solange im Menü eine Ebenen-Taste gehalten wird) – leer = weg."""
+        for i in getattr(self, "tk_items", None) or []:
+            self.cv.delete(i)
+        self.tk_items = []
+        if not daten:
+            return
+        try:
+            d = json.loads(daten)
+        except ValueError:
+            return
+        import tastenbelegung as tb_
+        lage = [["MENU", "MIXER", "CTRL", "ZS3"], ["ALT", "TEMPO", "PAD", "F1"], ["REC", "STOP", "PLAY", "F2"],
+                ["BACK", "UP", "SEL", "F3"], ["LEFT", "DOWN", "RIGHT", "F4"]]
+        cv, W, H = self.cv, self.W, self.H
+        it = self.tk_items
+        bw, bh = min(150, W * 0.17), min(56, (H - 60) / 5)
+        x0, y0 = (W - 4 * bw) / 2 - 60, max(34, (H - 5 * bh) / 2)
+        it.append(cv.create_rectangle(x0 - 12, y0 - 32, x0 + 4 * bw + 132, y0 + 5 * bh + 10, fill=BG, outline=GOLD, width=2))
+        it.append(cv.create_text(x0, y0 - 16, anchor="w", text=d.get("titel", ""), font=(SCHRIFT, 10, "bold"), fill=GOLD2))
+        tasten = d.get("tasten", {})
+        for zi, reihe in enumerate(lage):
+            for si, phys in enumerate(reihe):
+                f = tb_.funktion("dj", phys) if phys in tb_.TASTEN["dj"] else phys
+                e = tasten.get(f)
+                bx, by = x0 + si * bw, y0 + zi * bh
+                it.append(cv.create_rectangle(bx + 2, by + 2, bx + bw - 2, by + bh - 2, fill=e[1] if e else CARD, outline=LINIE))
+                it.append(cv.create_text(bx + 6, by + 5, anchor="nw", text=tb_.ANZEIGE.get(phys, phys), font=(SCHRIFT, 7),
+                                         fill=CHAMP))
+                if e:
+                    it.append(cv.create_text(bx + bw / 2, by + bh * 0.62, text=e[0], font=(SCHRIFT, 7), width=bw - 10,
+                                             fill="#ffffff"))
+        for k in range(4):
+            e = tasten.get(f"DREH{k + 1}")
+            it.append(cv.create_text(x0 + 4 * bw + 10, y0 + 10 + k * bh * 1.2, anchor="nw", text=f"R{k + 1}: {e[0] if e else '–'}",
+                                     font=(SCHRIFT, 8), width=112, fill=GOLD if e else TX2))
+
     def vorne(self):
         try:
             self.root.lift()
@@ -314,10 +375,17 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         """Ereignisse der Zynthian-Tasten und Drehregler abholen."""
         while self.sock:
             try:
-                ev = self.sock.recv(64).decode(errors="replace")
+                ev = self.sock.recv(8192).decode(errors="replace")
             except (BlockingIOError, OSError):
                 break
             if ev == "PING":
+                continue
+            if ev.startswith("ECHO:"):                  # Tasten-Echo: was eine Taste gerade in Mixxx ausgelöst hat
+                if self.oben is not None:
+                    self.oben.echo(ev[5:])
+                continue
+            if ev.startswith("KARTE:"):                 # Ebenen-Taste im Menü gehalten: Tastenkarte zeigen / weg
+                self.tastenkarte(ev[6:])
                 continue
             self.t0 = time.monotonic()
             self.rollen_stopp()                         # ▲ ▼ losgelassen oder jede andere Taste: Rollen hält an
@@ -518,18 +586,18 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             return
         if self.seite == "ordner":
             self.cv.create_text(self.W / 2, self.H - 4, anchor="s", font=(SCHRIFT, 8), fill=TX2,
-                                text="Regler/↑↓ wählen · ▶ SEL öffnen · ◀ zu · Titel: ◀ Deck A · ▶ Deck B · SEL freies Deck")
+                                text="Regler 1/↑↓ wählen · ▶ SEL öffnen · ◀ zu · Titel: ◀ Deck A · ▶ Deck B · SEL freies Deck")
             return
         if self.seite == "einstellungen":
             self.cv.create_text(self.W - 18, self.H - 6, anchor="se", font=(SCHRIFT, 8), fill=TX2,
-                                text="Regler/↑↓ wählen · ◀ ▶ Wert · SEL ändern/öffnen · BACK zurück")
+                                text="Regler 1/↑↓ wählen · ◀ ▶ Wert · SEL ändern/öffnen · BACK zurück")
             return
         if self.hits:
             self.fokus = min(self.fokus, len(self.hits) - 1)
             x0, y0, x1, y1, _ = self.hits[self.fokus]
             self.rrect(x0 - 4, y0 - 4, x1 + 4, y1 + 4, 16, fill="", outline=GOLD2, width=4, tags="fokusrahmen")
             self.cv.create_text(self.W - 18, self.H - 6, anchor="se", font=(SCHRIFT, 8), fill=TX2,
-                                text="Drehregler/Pfeile: wählen · SEL oder Regler drücken: los · BACK: zurück")
+                                text="Regler 1/Pfeile: wählen · SEL oder Regler 1 drücken: los · BACK: zurück · andere Tasten wirken auf Mixxx")
 
     def _zeichnen(self):
         cv, W, H = self.cv, self.W, self.H

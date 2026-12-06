@@ -87,6 +87,8 @@ class KlangSeiteBaustein:
     # Zeichnen
     def draw_klang(self):
         """Flüssig: es wird wie immer alles „gezeichnet“, aber glatt.py ändert auf dem Bildschirm nur, was anders ist."""
+        if getattr(self, "_durchreichen", False):
+            return                      # Taste im Menü wirkt auf den Klangteppich – das Menü bleibt stehen
         kl = self.kl
         if kl is None:
             self.mode = "mix"
@@ -841,25 +843,25 @@ class KlangSeiteBaustein:
     # ------------------------------------------------------------------------------------------------------------------
     # Tastenlicht – eine Quelle: was die Tasten hier tun
     def klang_leds(self, ws, col):
+        """LEDs der Klangteppich-Seite – aus klang_karte() (dieselbe Quelle wie Tastenkarte und Menü-Licht)."""
+        if self.kl is None:
+            return
+        k = self.klang_karte()
+        self._karte_malen(ws, col, k, nur=set(k))
+
+    def klang_karte(self):
+        """karte() der Klangteppich-Seite: {TASTE: (beschriftung, rgb)} plus DREH1–DREH4."""
         kl = self.kl
         if kl is None:
-            return
-        from . import dj
-        try:
-            nr = dj.tasten_modul().LED_NR
-        except Exception:
-            nr = {"MENU": 0, "MIXER": 1, "CTRL": 2, "ZS3": 3, "F1": 4, "PAD": 5, "TEMPO": 6, "ALT": 7, "REC": 8, "STOP": 9,
-                  "PLAY": 10, "F2": 11, "F3": 12, "SEL": 13, "UP": 14, "BACK": 15, "LEFT": 16, "DOWN": 17, "RIGHT": 18,
-                  "F4": 19}
+            return {}
         try:
             alt = bool(self.zyngui.get_alt_mode())
         except Exception:
             alt = False
+        k = {}
 
-        def setz(name, rgb, f=1.0):
-            led = self._led(name) if name in self.LED_INDEX else nr.get(name)
-            if led is not None and led < ws.num_leds:
-                ws.wsleds[led] = col(int(rgb[0] * f), int(rgb[1] * f), int(rgb[2] * f))
+        def setz(name, text, rgb, f=1.0):
+            k[name] = (text, (int(rgb[0] * f), int(rgb[1] * f), int(rgb[2] * f)))
         aus = (10, 6, 2)
         gold, gruen, rot, orange, violett = (150, 100, 20), (0, 140, 40), (160, 10, 10), (160, 60, 0), (110, 20, 140)
         st = kl.st
@@ -875,30 +877,42 @@ class KlangSeiteBaustein:
                 r = rs[cur["r"]]
                 if ei < len(r["eintraege"]):
                     spielt = ref and ref[0] == cur["r"] and ref[1] == ei
-                    setz(name, r["led"], 1.0 if spielt else 0.18)
+                    e_ = r["eintraege"][ei]
+                    setz(name, str(e_.get("name", e_) if isinstance(e_, dict) else e_), r["led"], 1.0 if spielt else 0.18)
                 else:
-                    setz(name, aus)
+                    setz(name, "", aus)
             elif seite == "wuerfel":
-                setz(name, [orange, gold, gold, gruen][n], 1.0 if n == 0 else 0.5)
+                setz(name, ["⚄ würfeln", "◀ zurück", "Richtung", "★ merken"][n], [orange, gold, gold, gruen][n],
+                     1.0 if n == 0 else 0.5)
             elif seite == "morph":
                 e = kl.ecke(n) or {}
                 rr = e.get("ref")
                 from .klangteppich import morph_gewichte
                 g = morph_gewichte(*kl.lenker.pos)[n] if st["quelle"] == "morph" else 0.0
-                setz(name, rs[rr[0]]["led"] if rr and rr[0] < len(rs) else (120, 110, 90), 0.15 + 0.85 * g)
+                setz(name, f"Ecke {n + 1}" + (" · ALT: setzen" if alt else " · würfeln"),
+                     rs[rr[0]]["led"] if rr and rr[0] < len(rs) else (120, 110, 90), 0.15 + 0.85 * g)
             else:
-                setz(name, [gruen if st.get("gesten_an") else rot, rot, gold, gold][n], 0.8 if n == 0 else 0.45)
-        setz("REC", (120, 110, 90), 1.0 if kl.halten else 0.12)
-        setz("PLAY", gruen if kl.ist_an() else rot, 1.0 if kl.ist_an() else 0.25)
-        setz("STOP", (90, 0, 10))
-        setz("ZS3", gold)
-        setz("PAD", orange, 0.8)
-        setz("SEL", (120, 110, 90))
-        setz("BACK", (150, 60, 20), 0.7)
-        setz("ALT", violett, 1.0 if alt else 0.3)
+                setz(name, ["Gesten an/aus", "Geste löschen", "anlernen", "Standard"][n],
+                     [gruen if st.get("gesten_an") else rot, rot, gold, gold][n], 0.8 if n == 0 else 0.45)
+        setz("REC", "❄ Halten", (120, 110, 90), 1.0 if kl.halten else 0.12)
+        setz("PLAY", "Klangteppich an/aus", gruen if kl.ist_an() else rot, 1.0 if kl.ist_an() else 0.25)
+        setz("STOP", "Panik", (90, 0, 10))
+        setz("ZS3", "Seite weiter", gold)
+        setz("PAD", "⚄ würfeln", orange, 0.8)
+        setz("SEL", "antippen", (120, 110, 90))
+        setz("BACK", "zurück", (150, 60, 20), 0.7)
+        setz("ALT", "zweite Belegung", violett, 1.0 if alt else 0.3)
         pf = 0.6 if seite in ("auswahl", "morph", "steuerung") else 0.25
-        for k in ("UP", "DOWN", "LEFT", "RIGHT"):
-            setz(k, gold, pf)
+        for t_ in ("UP", "DOWN", "LEFT", "RIGHT"):
+            setz(t_, {"UP": "▲", "DOWN": "▼", "LEFT": "◀", "RIGHT": "▶"}[t_], gold, pf)
+        setz("TEMPO", "Tap-Tempo", (140, 120, 0), 0.35)
+        try:
+            bel = kl.regler_belegung(seite)
+            for i in range(4):
+                k[f"DREH{i + 1}"] = (regler_name(bel[i]), gold)
+        except Exception:
+            pass
+        return k
 
 
 MORPH_UNTER = {"lenken": "die Handpan lenkt", "treiben": "treibt von selbst", "fest": "steht fest"}

@@ -80,8 +80,8 @@ class HilfeBaustein:
 
     # Tasten, die man im Mischer nicht umbelegen kann (der Rest kommt aus der Tastenbelegung)
     TASTEN_FEST = {
-        "MENU": ("⋯ Menü", "", ""),
-        "MIXER": ("alle Effekte auf einen Blick · in Menüs: zurück zum Mischer", "", ""),
+        "MENU": ("⋯ Menü · im Menü: schließt es", "", ""),
+        "MIXER": ("alle Effekte auf einen Blick · im Menü: nur halten + Taste", "", ""),
         "CTRL": ("⇄ Apps (Programme wählen)", "", ""),
         "ZS3": ("≈ Klangteppich (Hintergrundklänge)", "", ""),
         "PAD": ("MIDI-Weg · nochmal: Bühnen-Check", "", ""),

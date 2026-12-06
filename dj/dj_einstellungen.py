@@ -45,6 +45,8 @@ ZEILEN = [
       ("OpenKey", "Open Key (8m)")], "neustart", ("mixxx", "[Key]", "KeyNotation")),
     ("dj_mx_zeit", "Ansicht", "Zeit an den Decks", "Restzeit wie am CDJ oder schon gespielte Zeit",
      [("1", "Restzeit"), ("0", "gespielt"), ("2", "beides")], "neustart", ("mixxx", "[Controls]", "PositionDisplay")),
+    ("dj_ende_warnung", "Ansicht", "Lied-Ende im Menü rot blinken", "so lange vor dem Ende blinkt der Balken des Decks oben im ☰-Menü",
+     [(0, "aus"), (10, "10 s"), (20, "20 s"), (30, "30 s"), (45, "45 s"), (60, "60 s")], "sofort", None),
     # --- Tempo und Tonart
     ("dj_mx_tempo", "Tempo & Tonart", "Tempo-Bereich", "wie weit der Tempo-Regler reicht – klein = feiner",
      [("6", "± 6 %"), ("8", "± 8 %"), ("10", "± 10 %"), ("16", "± 16 %"), ("24", "± 24 %"), ("50", "± 50 %")],
@@ -105,7 +107,7 @@ ZEILEN = [
 ]
 
 # Standardwerte, wenn noch nichts eingestellt ist (Mixxx-Werte: was Mixxx ohne Eintrag nimmt)
-STANDARD = {"dj_ansicht": "pult", "dj_keylock": False, "dj_quantize": False, "dj_lautstaerke": 100, "dj_schutz": True,
+STANDARD = {"dj_ansicht": "pult", "dj_ende_warnung": 30, "dj_keylock": False, "dj_quantize": False, "dj_lautstaerke": 100, "dj_schutz": True,
             "dj_handpan_fx": False, "dj_lautheit": "1", "dj_zielpegel": str(ZIELPEGEL_NORMAL),
             "dj_limiter": True, "dj_auto_rec": False, "dj_analyse": True, "dj_stems": True, "dj_uebergang": 8,
             "dj_mx_tonart": "Traditional", "dj_mx_zeit": "1", "dj_mx_tempo": "8", "dj_mx_keylock_art": "0",

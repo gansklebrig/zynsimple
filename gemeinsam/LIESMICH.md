@@ -8,8 +8,9 @@ Einstellungen. Ein Fix hier wirkt sofort in jeder App. **Nur Logik und Daten –
 Installiert wird sie von ZynSimple (`install.sh`) nach `/usr/local/lib/zyngemeinsam`; je eine `zyngemeinsam.pth` in
 System-Python und Zynthian-venv macht `import zyngemeinsam` überall möglich. Version: `zyngemeinsam/VERSION`
 (= ZynSimple-Version). Schnittstelle: `zyngemeinsam.API_VERSION` = **2** (abwärtskompatibel zu 1: alles aus 1 gibt es
-unverändert weiter), `API_UNTERVERSION` = **1** (2.1: `tasten.HalteTaste` für „REC 5 s halten“ – rein ergänzend; prüfen mit
-`getattr(tasten, "HAT_HALTETASTE", False)`).
+unverändert weiter), `API_UNTERVERSION` = **2** (2.1: `tasten.HalteTaste` für „REC 5 s halten“ – rein ergänzend; prüfen mit
+`getattr(tasten, "HAT_HALTETASTE", False)`; 2.2: `tasten.MenueWeiche` / `menue_durchreichen` / `menue_karte` – „Hotkeys
+gelten auch in Menüs“, prüfen mit `getattr(tasten, "HAT_MENUE_DURCHREICHEN", False)`).
 
 ## Laden – immer die neuere Fassung (Ersatzkopie)
 
@@ -45,7 +46,7 @@ Die Bibliothek aktualisiert sich **vor** den Apps: Zentrale → „Alles aktuali
 | `zustand` | `zustand(app)` → Felder, `melden(feld, wert, dauer)`, `HOEHE` (52) | „Was spielt gerade“-Leiste |
 | `auftritt` | `an()`, `setzen(wert, von)`, `umschalten()`, `info()`, `zeile()`, `updates_gesperrt()`, `darf_hintergrund()`, `dauertest_laeuft()`, `dauertest_sperrt(was)`, `dauertest_stoppen()`, `spielt_melden()`, `spielt_gerade()` | Auftritts-Modus = EIN Begriff (statt Bühnen-/Mischpult-Sperre) |
 | `buehne` | `BuehnenCheck(app, senden=, testton=, ton_pegel=, eingang_pegel=)` → `.starten()`, `.antwort(klingt)`, `.note_gesehen()`, `.takt_tick()`, `.punkte()`, `.urteil()`, `.wartet_auf_antwort()`, `.als_text()`; dazu (API 1) `midi_von`, `clock_da`, `testnote`, `cpu`, `waerme`, `updates_sperren/gesperrt`, `check()` | Bühnen-Check |
-| `tasten` | `HalteTaste(name, sekunden, bei_fertig)`, `REC_HALTEN_S`, `HAT_HALTETASTE`, `rec_led(…)`, `grund_karte(fenster, aktiv, zustand)`, `karte_erben(eigene, fenster, aktiv, zustand, ausnahmen)`, `abweichungen(belegung)`, `Licht(led_sock).karte(k)`, Tasten-Helfer `python3 -m zyngemeinsam.tasten …`, Farben `GOLD GRUEN ROT ORANGE VIOLETT GELB ROSA WARMWEISS MATT KUPFER`, `GLUT` | Tasten, LEDs, Grund-Karte (`tasten-grund.json`) |
+| `tasten` | `MenueWeiche()`, `menue_durchreichen(karte_letzte_seite, menue_tasten)`, `menue_karte()`, `gehoert_menue()`, `HAT_MENUE_DURCHREICHEN`, `HalteTaste(name, sekunden, bei_fertig)`, `REC_HALTEN_S`, `HAT_HALTETASTE`, `rec_led(…)`, `grund_karte(fenster, aktiv, zustand)`, `karte_erben(eigene, fenster, aktiv, zustand, ausnahmen)`, `abweichungen(belegung)`, `Licht(led_sock).karte(k)`, Tasten-Helfer `python3 -m zyngemeinsam.tasten …`, Farben `GOLD GRUEN ROT ORANGE VIOLETT GELB ROSA WARMWEISS MATT KUPFER`, `GLUT` | Tasten, LEDs, Grund-Karte (`tasten-grund.json`) |
 | `update` | `App(…)`, `pruefen(app)`, `Updater(app, teilweise=True).starten(v)`, `bestand`, `aufraeumen`, `GitWeg(ordner, repo, zweig).aktualisieren()/.zurueck()`, `bibliothek_aktualisieren()`, `dateiliste`, `sparsam_holen`, `blob_sha` | Updates: ZIP, sparsam, Git-Weg, Bibliothek zuerst |
 | `midi` | `DinLeser(…)`, `Anmeldung(…)`, `Zerleger`, `thru_umschreiben`, `din_baud_einstellen`, `tty_benutzer`, `ttymidi_liest`, `stand_lesen`, `verteiler_schalten` | DIN-Buchse und Verteiler |
 | `netz` / `netz_lan` | `Verwalter(protokoll)` → `.auffrischen()`, `.suchen()`, `.verbinden(ssid, pw, sicherheit)`, `.kurz()`, `.ip()`, `.verbunden()`, `.fuer_handy()`, `.nr`; `Passwort(ssid)`; `netz_lan.stand()/.text()` | WLAN/LAN (vorher `dj/wlan.py`, Kopien in Tekk/Bard Hero) |
@@ -192,6 +193,42 @@ rec = tasten.HalteTaste("REC", tasten.REC_HALTEN_S, bei_fertig=aufnahme_umschalt
 - Ältere installierte Bibliothek ohne `HAT_HALTETASTE`: die Ersatzkopie der App laden (zg_laden wählt ohnehin die neuere).
 - Umgesetzt in ZynSimple (`zynsimple/rec_halten.py`: Taste, ● REC-Knopf, Hotkey), DJ-Pult (`dj/rec_halten.py`) und auf
   der Handy-Seite (Halte-Knopf mit Balken). Tests: `tests/gemeinsam2_test.py` (7b), `tests/dj_rec_test.py`, `tests/fuzz.py`.
+
+### tasten.MenueWeiche – „Der Beat bleibt in der Hand“ (globale Regel, seit 2.2)
+
+Ist ein Menü, eine Liste oder eine Einstellungsseite offen, wirken alle Tasten und Regler wie auf der **zuletzt benutzten
+normalen Seite**. Dem Menü gehören nur `MENUE_TASTEN` (▲ ▼ ◀ ▶, SEL, BACK, MENU) und `MENUE_REGLER` (Regler 1: drehen =
+wählen, drücken = antippen). BACK bleibt überall BACK (kurz zurück, 3 s System, 10 s Notausgang), MENU schließt das Menü.
+Ebenen-/Fenster-Tasten (`EBENEN_TASTEN`: ALT, PAD, CTRL, MIXER, ZS3) nur antippen tut im Menü **nichts** (kein
+Fensterwechsel); gehalten + eine andere Taste oder ein Regler wirken sie wie auf der Seite (dann auch Pfeile/SEL als
+Nummern-Tasten und Regler 1).
+
+```python
+weiche = tasten.MenueWeiche()                      # eine je App; uhr=… für Tests
+# solange das Menü offen ist – jede Taste/jeder Regler:
+for ziel, name, an in weiche.druck("F1"):          # Taste gedrückt (Namen wie in tasten.LAGE, Regler-Tasten "DREH1"…)
+    if ziel == "menue": menue_bedienen(name)       #   Pfeile, SEL, BACK, MENU, DREH1
+    else:               seite_taste(name, an)      #   "seite": wie auf der letzten Seite (auch nachgeholter Ebenen-Druck)
+for ziel, name, an in weiche.los("F1"): …          # losgelassen: geht immer dorthin, wo der Druck hinging;
+                                                   #   "angetippt" = Ebenen-Taste nur angetippt → nichts (höchstens Echo)
+for ziel, name, _ in weiche.drehen(3): …           # Regler: "menue" (Regler 1) oder "seite" ("DREH3")
+weiche.ebene_gehalten()                            # gehaltene Ebenen-Taste → Tastenkarte nach 0,22 s zeigen
+weiche.zuruecksetzen(alles=True)                   # wenn das Menü auf- oder zugeht
+
+# EINE Karte für LEDs, Tastenkarte und Echo im Menü:
+karte = tasten.menue_durchreichen(karte_letzte_seite(), tasten.menue_karte({"SEL": "öffnen"}),
+                                  gehalten=weiche.ebene_gehalten())
+licht.karte(karte)
+```
+
+- `karte_letzte_seite` ist die normale `karte()` der Seite – gern mit `"DREH1"`…`"DREH4"` für die Regler-Beschriftungen.
+- Menü-Tasten leuchten: Pfeile gold, SEL warmweiß, BACK kupfer, MENU gold; Ebenen-Tasten matt mit „(halten + Taste)“;
+  mit gehaltener Ebene gilt die ganze Seite, die gehaltene Taste warmweiß.
+- Ein verlorenes Loslassen heilt sich nach 20 s (`VERFALL_S`).
+- Umgesetzt in ZynSimple (`zynsimple/menue_weiche.py`: Mischer und Klangteppich als letzte Seite) und im DJ-Pult
+  (`dj/dj-helfer.py` → `MenueWeg`, Licht aus `Leds.karte()`). Tests: `tests/menue_weiche_test.py`, `tests/fuzz.py`.
+- Für Tekk-Maschine, Barden Beats, Bard Hero: im Tasten-Eingang vor die Menü-Bedienung setzen, „seite“ an die
+  Hotkey-Auswertung der zuletzt offenen Hauptansicht geben, ohne deren Bild neu zu zeichnen.
 
 ## Beispiele je Oberfläche
 

@@ -607,6 +607,8 @@ class MischerBaustein:
         self.__dict__["_dyn_merker"] = {}
 
     def update_dynamic(self):
+        if getattr(self, "_durchreichen", False):
+            return                      # Taste im Menü wirkt auf den Mischer – das Menü bleibt stehen (menue_weiche.py)
         now = time.monotonic()
         cv = self.canvas
         if len(self.__dict__.get("_dyn_merker") or ()) > 4000:      # Sicherung: Merker wächst nie unbegrenzt

@@ -32,6 +32,12 @@ Farben: GLUT (Bild) und die festen LED-Farben (Bedeutung immer gleich) – siehe
          rec.led(laeuft) → Farbe für REC (füllt sich matt → hellrot, blinkt beim Auslösen, pulsiert bei laufender
          Aufnahme) oder None (dann gilt die eigene Farbe der App). In karte_erben: zustand={"aufnahme": …, "rec_halte": rec}.
      Antippen (< 0,45 s) bleibt frei für etwas anderes (Mischpult: ❄ Freeze).
+
+  5. Seit API 2.2 (tasten.HAT_MENUE_DURCHREICHEN): „Der Beat bleibt in der Hand“ – ist ein Menü/eine Liste offen, gelten
+     weiter die Tasten und Regler der zuletzt benutzten normalen Seite. Dem Menü gehören nur MENUE_TASTEN (Pfeile, SEL,
+     BACK, MENU) und MENUE_REGLER (Regler 1). Ebenen-Tasten nur antippen tut im Menü nichts.
+         weiche = tasten.MenueWeiche()                      # druck(name) / los(name) / drehen(nr) → [(ziel, name, an)]
+         karte  = tasten.menue_durchreichen(karte_letzte_seite, menue_tasten, gehalten=weiche.ebene_gehalten())
 """
 import ctypes
 import os
@@ -307,6 +313,189 @@ def karte_erben(eigene=None, fenster=None, aktiv=None, zustand=None, ausnahmen=N
         rgb_h = z["rec_halte"].led(z.get("aufnahme"))
         k["REC"] = (text, rgb_h if rgb_h is not None else rgb)
     return k
+
+
+# ---------------------------------------------------------------------------------------------------------
+# „Der Beat bleibt in der Hand“ (seit API 2.2): Hotkeys gelten auch, während ein Menü / eine Liste offen ist
+# ---------------------------------------------------------------------------------------------------------
+HAT_MENUE_DURCHREICHEN = True  # Apps prüfen: getattr(tasten, "HAT_MENUE_DURCHREICHEN", False)
+MENUE_TASTEN = ("UP", "DOWN", "LEFT", "RIGHT", "SEL", "BACK", "MENU")   # diese Tasten gehören im Menü dem Menü
+MENUE_REGLER = (1,)                                                      # … und dieser Regler (drehen und drücken)
+EBENEN_TASTEN = ("ALT", "PAD", "CTRL", "MIXER", "ZS3")                   # antippen im Menü = nichts, halten = Ebene
+REGLER_NAMEN = ("DREH1", "DREH2", "DREH3", "DREH4")
+ALLE_TASTEN = tuple(t for reihe in LAGE for t in reihe)
+
+
+def menue_karte(texte=None):
+    """Die Grund-Belegung der Menü-Tasten {TASTE: (beschriftung, rgb)}: Pfeile gold (wählen), SEL warmweiß (antippen),
+    BACK kupfer (zurück), MENU gold (schließt), Regler 1 = wählen. texte={TASTE: "…"} ändert nur die Beschriftung."""
+    k = {"UP": ("▲ wählen", GOLD), "DOWN": ("▼ wählen", GOLD), "LEFT": ("◀ wählen", GOLD), "RIGHT": ("▶ wählen", GOLD),
+         "SEL": ("antippen", WARMWEISS), "BACK": ("zurück · 3 s System", KUPFER), "MENU": ("Menü zu", GOLD),
+         "DREH1": ("wählen · drücken = antippen", GOLD)}
+    for t, text in (texte or {}).items():
+        if t in k and text:
+            k[t] = (text, k[t][1])
+    return k
+
+
+def gehoert_menue(name, menue_tasten=MENUE_TASTEN, menue_regler=MENUE_REGLER, ebene_gehalten=False):
+    """Gehört diese Taste (oder „DREHn“ / Regler-Nummer n) im offenen Menü dem Menü? Ist eine Ebenen-Taste gehalten,
+    gehört alles außer MENU und BACK der Seite (Ebene + Nummern-Taste wirkt wie auf der Seite) – BACK bleibt immer der
+    Rückweg (kurz zurück, 3 s System, 10 s Notausgang)."""
+    if isinstance(name, int):
+        name = f"DREH{name}"
+    if name in ("MENU", "BACK") and name in tuple(menue_tasten) + ("MENU",):
+        return True
+    if ebene_gehalten:
+        return False
+    if name in REGLER_NAMEN:
+        return int(name[4:]) in tuple(menue_regler)
+    return name in tuple(menue_tasten)
+
+
+def menue_durchreichen(karte_letzte_seite, menue_tasten=None, menue_regler=MENUE_REGLER, ebenen=EBENEN_TASTEN,
+                       gehalten=None):
+    """karte() bei offenem Menü = Menü-Tasten aus menue_tasten (Standard: menue_karte()) + ALLES andere wie auf der zuletzt
+    benutzten normalen Seite (F1–F4, ALT …, PLAY, STOP, TEMPO, REC, Regler 2–4 …).
+
+    karte_letzte_seite: {TASTE: (beschriftung, rgb)} – auch "DREH1"…"DREH4" für die Regler-Beschriftungen.
+    menue_tasten: {TASTE: (beschriftung, rgb)} – nur die Tasten, die das Menü selbst braucht (fehlende = menue_karte()).
+    ebenen: Ebenen-/Fenster-Tasten: antippen tut im Menü nichts → matt, Beschriftung „… (halten + Taste)“.
+    gehalten: die gerade gehaltene Ebenen-Taste (oder None) – dann gilt die ganze Seite (Ebene + Nummer), die gehaltene
+              Taste leuchtet warmweiß.  → {TASTE: (beschriftung, rgb)}"""
+    seite = dict(karte_letzte_seite or {})
+    if gehalten:
+        k = dict(seite)
+        alt = k.get(gehalten)
+        k[gehalten] = ((alt[0] if alt else gehalten) + " (gehalten)", WARMWEISS)
+        mk = menue_karte()
+        mk.update(menue_tasten or {})
+        k["MENU"], k["BACK"] = mk["MENU"], mk["BACK"]
+        return k
+    mk = menue_karte()
+    mk.update(menue_tasten or {})
+    k = {}
+    for t, e in seite.items():
+        if gehoert_menue(t, tuple(x for x in mk if x not in REGLER_NAMEN), menue_regler):
+            continue
+        if t in ebenen and e:
+            text = str(e[0])
+            k[t] = (text if "halten" in text else f"{text} (halten + Taste)", matt(e[1], 0.3))
+        else:
+            k[t] = e
+    for t, e in mk.items():
+        if t in REGLER_NAMEN and int(t[4:]) not in tuple(menue_regler):
+            continue
+        if e is not None:
+            k[t] = e
+    return k
+
+
+class MenueWeiche:
+    """Verteilt Tasten und Regler, solange ein Menü offen ist: was dem Menü gehört (Pfeile, SEL, BACK, MENU, Regler 1),
+    geht ans Menü – alles andere an die zuletzt benutzte normale Seite, als wäre das Menü zu. Reine Logik, kein Faden.
+
+        w = tasten.MenueWeiche()
+        Taste gedrückt:  for ziel, name, an in w.druck("F1"): …      ziel = "menue" | "seite"
+        Taste los:       for ziel, name, an in w.los("F1"): …        ziel = "menue" | "seite" | "angetippt"
+        Regler gedreht:  w.drehen(3) → [("seite", "DREH3", None)] (bzw. "menue"; davor ggf. nachgeholte Ebenen-Drücke)
+
+    Ebenen-Tasten (ALT, PAD, CTRL, MIXER, ZS3): der Druck wird zurückgehalten. Kommt, solange sie gehalten wird, eine andere
+    Taste oder ein Regler, geht erst der zurückgehaltene Druck an die Seite, dann die Taste – Ebene + Nummer wirkt wie auf der
+    Seite, auch mit Pfeilen/SEL (Nummern-Tasten) und Regler 1. Nur angetippt → ("angetippt", name, False): das Fenster wechselt
+    nicht (die App zeigt höchstens ein Echo). Das Loslassen geht immer dorthin, wo der Druck hinging."""
+
+    VERFALL_S = 20.0               # so lange gilt eine gehaltene Ebenen-Taste höchstens (verlorenes Loslassen heilt sich)
+
+    def __init__(self, menue_tasten=MENUE_TASTEN, menue_regler=MENUE_REGLER, ebenen=EBENEN_TASTEN, uhr=None):
+        self.menue_tasten = tuple(menue_tasten)
+        self.menue_regler = tuple(menue_regler)
+        self.ebenen = tuple(ebenen)
+        self.uhr = uhr or time.monotonic
+        self.wartend = []          # gedrückte Ebenen-Tasten, deren Druck noch zurückgehalten wird
+        self.weiter = set()        # Ebenen-Tasten, deren Druck schon an die Seite ging
+        self.ziel = {}             # Taste → wohin ihr Druck ging (das Loslassen folgt)
+        self.seit = {}             # Ebenen-Taste → wann gedrückt
+
+    def _aufraeumen(self):
+        """Ebenen-Tasten, deren Loslassen nie kam (älter als VERFALL_S), gelten als losgelassen."""
+        j = self.uhr()
+        for e in [e for e, t0 in self.seit.items() if j - t0 > self.VERFALL_S]:
+            self.seit.pop(e, None)
+            if e in self.wartend:
+                self.wartend.remove(e)
+            self.weiter.discard(e)
+            self.ziel.pop(e, None)
+
+    def ebene_gehalten(self):
+        """Die gehaltene Ebenen-Taste (zuerst gedrückte) oder None."""
+        if self.wartend:
+            return self.wartend[0]
+        return sorted(self.weiter)[0] if self.weiter else None
+
+    def _nachholen(self):
+        ev = [("seite", e, True) for e in self.wartend]
+        for e in self.wartend:
+            self.weiter.add(e)
+            self.ziel[e] = "seite"
+        self.wartend = []
+        return ev
+
+    def druck(self, name):
+        self._aufraeumen()
+        if name in self.ebenen:
+            self.seit[name] = self.uhr()
+        if name in self.ebenen and name not in self.wartend and name not in self.weiter:
+            if self.wartend or self.weiter:                  # zweite Ebenen-Taste: beide wirken auf der Seite
+                ev = self._nachholen()
+                self.weiter.add(name)
+                self.ziel[name] = "seite"
+                return ev + [("seite", name, True)]
+            self.wartend.append(name)
+            return []
+        gehalten = bool(self.wartend or self.weiter)
+        if gehoert_menue(name, self.menue_tasten, self.menue_regler, ebene_gehalten=gehalten):
+            self.ziel[name] = "menue"
+            return [("menue", name, True)]
+        ev = self._nachholen()
+        self.ziel[name] = "seite"
+        return ev + [("seite", name, True)]
+
+    def los(self, name):
+        self.seit.pop(name, None)
+        if name in self.wartend:
+            self.wartend.remove(name)
+            self.ziel.pop(name, None)
+            return [("angetippt", name, False)]
+        self.weiter.discard(name)
+        ziel = self.ziel.pop(name, None)
+        if ziel is None:                                    # Druck kam vor dem Menü: nach der Regel entscheiden
+            ziel = "menue" if gehoert_menue(name, self.menue_tasten, self.menue_regler) else "seite"
+        return [(ziel, name, False)]
+
+    def drehen(self, nr):
+        self._aufraeumen()
+        name = f"DREH{int(nr)}"
+        if gehoert_menue(name, self.menue_tasten, self.menue_regler, ebene_gehalten=bool(self.wartend or self.weiter)):
+            return [("menue", name, None)]
+        return self._nachholen() + [("seite", name, None)]
+
+    def zuruecksetzen(self, alles=False):
+        """Menü ist zu: zurückgehaltene Drücke verfallen (ihr Loslassen tut nichts); was schon an der Seite ist, bleibt.
+        alles=True (Menü geht neu auf): die Weiche vergisst alles – das Loslassen alter Drücke geht dann nach der Regel."""
+        if alles:
+            self.wartend, self.weiter, self.ziel, self.seit = [], set(), {}, {}
+            return
+        for e in self.wartend:
+            self.ziel[e] = "nichts"
+            self.seit.pop(e, None)
+        self.wartend = []
+
+
+def menue_durchreichen_text():
+    """Ein Satz für Anleitung/Hilfe: was im Menü dem Menü gehört."""
+    return ("Im Menü: Pfeile, SEL, BACK, MENU und Regler 1 bedienen das Menü – alle anderen Tasten und Regler wirken wie "
+            "auf der letzten Seite. Ebenen-Tasten nur halten (antippen wechselt kein Fenster).")
 
 
 def rec_regel_text():

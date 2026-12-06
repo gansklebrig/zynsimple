@@ -137,6 +137,62 @@ class TastenlichtBaustein:
         return tg.karte_erben(eigene, fenster=fenster, aktiv="PAD", ausnahmen=ausnahmen,
                               zustand={"aufnahme": bool(self.rec_on), "rec_halte": self.rec_ht()})
 
+    # Tasten, deren Licht der Mischer selbst setzt (die anderen zeigt der Zynthian wie gewohnt)
+    MISCHER_LEDS = {"F1", "F2", "F3", "F4", "REC", "PLAY", "STOP", "UP", "DOWN", "LEFT", "RIGHT", "ZS3"}
+
+    def karte_mischer(self):
+        """karte() des Mischers: {TASTE: (beschriftung, rgb)} plus DREH1–DREH4 – Quelle für Licht, Tastenkarte, Echo und
+        für das Licht in Menüs (dort gelten die Hotkeys des Mischers weiter)."""
+        k = {}
+        dim = (28, 12, 2)
+        try:
+            alt = bool(self.zyngui.get_alt_mode())
+        except Exception:
+            alt = False
+        s = self._sel_strip()
+        kinds_rgb = {"reverb": (200, 120, 10), "delay": (220, 170, 10), "comp": (150, 90, 40), "eq": (170, 70, 20),
+                     "other": (120, 0, 120)}
+        for n in range(1, 5):
+            name = f"F{n}"
+            if alt:
+                sc = (self.data.get("scenes") or {}).get(str(n + 0))
+                if self.data.get("last_scene") == str(n):
+                    k[name] = (f"Szene {n} (zuletzt)", (230, 150, 20))
+                elif sc:
+                    k[name] = (f"Szene {n} laden · lang = speichern", (110, 0, 110))
+                else:
+                    k[name] = (f"Szene {n} leer · lang = speichern", dim)
+            elif s and n - 1 < len(s["fx"]):
+                f = s["fx"][n - 1]
+                rgb = kinds_rgb.get(f.get("kind"), (0, 160, 60))
+                k[name] = (f"{f.get('name', 'Effekt')} {'an' if f.get('on') else 'aus'} · lang = Regler",
+                           rgb if f.get("on") else (rgb[0] // 8, rgb[1] // 8, rgb[2] // 8))
+            else:
+                k[name] = ("Effekt wählen", dim)
+        k["REC"] = ("❄ Freeze · 5 s halten: Aufnahme", (170, 150, 120) if s and s.get("freeze") else (40, 30, 20))
+        k["PLAY"] = ("↯ Echo-Wurf (halten)", (230, 170, 20) if s and s.get("throw") else (40, 26, 4))
+        k["STOP"] = ("Panik", (90, 0, 10))
+        for t_, text in (("UP", "Tiefe +"), ("DOWN", "Tiefe −"), ("LEFT", "Kanal ◀"), ("RIGHT", "Kanal ▶")):
+            k[t_] = (text, (60, 35, 5))
+        k["ZS3"] = ("≈ Klangteppich", (0, 140, 40) if self._klang_sig() else (90, 60, 12))
+        k["TEMPO"] = ("Tap-Tempo", (49, 42, 0))
+        k["MIXER"] = ("alle Effekte", (45, 30, 6))
+        k["CTRL"] = ("⇄ Apps", (45, 30, 6))
+        k["PAD"] = ("MIDI-Weg", (45, 30, 6))
+        k["ALT"] = ("Szenen auf F1–F4", (110, 20, 100) if alt else (33, 6, 30))
+        k["SEL"] = ("stumm · doppelt = Solo", (120, 110, 90))
+        k["BACK"] = ("zurück · 3 s System", (140, 60, 20))
+        k["MENU"] = ("⋯ Mehr", (150, 100, 20))
+        ch = self._sel_chain()
+        if ch is not None:
+            try:
+                for i, sl in enumerate(self.pf.live_slots(ch)[:4]):
+                    inf = self.pf.slot_info(ch, sl)
+                    k[f"DREH{i + 1}"] = (f"{inf.get('name', '')} {inf.get('text', '')}".strip(), (150, 100, 20))
+            except Exception:
+                pass
+        return k
+
     def _grund_leds(self, ws, col):
         k = self.karte_seite()
         try:
@@ -182,47 +238,21 @@ class TastenlichtBaustein:
                 ws.wsleds[i] = col(int(c[0] * f), int(c[1] * f), int(c[2] * f))
             return
         if self.mode in ("wlan", "wlanpw", "bluetooth"):          # 🎧 Bluetooth: dieselbe Listen-Beleuchtung wie WLAN
-            return self._wlan_leds(ws, col)
+            self._wlan_leds(ws, col)
+            if self.mode != "wlanpw" and self._menue_weiche() is not None:
+                # Liste offen: die Tasten, die nicht der Liste gehören, wirken (und leuchten) wie auf der letzten Seite
+                tg = self._zg2("tasten")
+                k = self.karte_menue()
+                self._karte_malen(ws, col, k, nur={t for t in k if not tg.gehoert_menue(t)} - {"MENU"})
+            return
         if self.mode == "klang":                                   # Klangteppich: eigene Karte (klang_seite.py)
             return self.klang_leds(ws, col)
         if self.mode in ("midiweg", "buehnencheck"):              # Grund-Karte der Bibliothek (gleich in jeder App)
             return self._grund_leds(ws, col)
-        dim = col(28, 12, 2)
-        try:
-            alt = bool(self.zyngui.get_alt_mode())
-        except Exception:
-            alt = False
-        s = self._sel_strip()
-        kinds_rgb = {"reverb": (200, 120, 10), "delay": (220, 170, 10), "comp": (150, 90, 40), "eq": (170, 70, 20),
-                     "other": (120, 0, 120)}
-        for n in range(1, 5):
-            led = self._led(f"F{n}")
-            if alt:
-                sc = (self.data.get("scenes") or {}).get(str(n + 0))
-                if self.data.get("last_scene") == str(n):
-                    ws.wsleds[led] = col(230, 150, 20)
-                elif sc:
-                    ws.wsleds[led] = col(110, 0, 110)
-                else:
-                    ws.wsleds[led] = dim
-            elif s and n - 1 < len(s["fx"]):
-                f = s["fx"][n - 1]
-                rgb = kinds_rgb.get(f.get("kind"), (0, 160, 60))
-                ws.wsleds[led] = col(*rgb) if f.get("on") else col(rgb[0] // 8, rgb[1] // 8, rgb[2] // 8)
-            else:
-                ws.wsleds[led] = dim
-        ws.wsleds[self._led("REC")] = col(170, 150, 120) if s and s.get("freeze") else col(40, 30, 20)
-        ws.wsleds[self._led("PLAY")] = col(230, 170, 20) if s and s.get("throw") else col(40, 26, 4)
-        ws.wsleds[self._led("STOP")] = col(90, 0, 10)
-        for k in ("UP", "DOWN", "LEFT", "RIGHT"):
-            ws.wsleds[self._led(k)] = col(60, 35, 5)
-        try:                                                       # ZS3 = ≈ Klangteppich: grün, wenn er spielt
-            from . import dj as dj_
-            zs3 = dj_.tasten_modul().LED_NR.get("ZS3", 3)
-            if zs3 < ws.num_leds:
-                ws.wsleds[zs3] = col(0, 140, 40) if self._klang_sig() else col(90, 60, 12)
-        except Exception:
-            pass
+        if self.mode in self.MENUE_MODI and self._menue_weiche() is not None:
+            # Menü offen: Menü-Tasten + alles andere wie auf der letzten Seite – EINE Karte (menue_weiche.py)
+            return self._karte_malen(ws, col, self.karte_menue())
+        self._karte_malen(ws, col, self.karte_mischer(), nur=self.MISCHER_LEDS)
         if self.mode == "idle" and self.anim:
             # Im Ruhebild wandert ein weiches Licht über die Tasten (die Nachbarn glimmen mit), heller, wenn es laut ist
             self._ruhe_leds(ws, col, time.monotonic() - self.anim.get("t0", 0), self.anim.get("glow", 0))
