@@ -28,7 +28,8 @@ os.environ.update(ZS_DJ_DATEN=DJ, ZS_ANALYSE_PC=os.path.join(DJ, ".analyse-pc.js
                   ZS_AUFTRITT=os.path.join(T, "auftritt-modus"), ZS_HAND_PAUSE=os.path.join(T, "pause"),
                   ZS_SPIELT=os.path.join(T, "spielt"), ZS_NACHT=os.path.join(T, "nacht"),
                   ZS_ANALYSE_PC_AKTIV=os.path.join(T, "pc-aktiv"), ZS_ANALYSE_ARBEIT=os.path.join(T, "pc", "analyse-arbeit"),
-                  ZS_STEMS_LISTE=os.path.join(T, "stems-liste.json"), ZS_DT_MARKE=os.path.join(T, "dauertest.laeuft"))
+                  ZS_STEMS_LISTE=os.path.join(T, "stems-liste.json"), ZS_DT_MARKE=os.path.join(T, "dauertest.laeuft"),
+                  ZS_ANALYSE_PC_LOG=os.path.join(T, "analyse-pc.log"))
 sys.path.insert(0, os.path.join(HIER, "dj"))
 sys.path.insert(0, os.path.join(HIER, "dj", "pc"))
 import mixxx_analyse as ma  # noqa: E402
@@ -331,6 +332,43 @@ for i in (1, 2):
 soll(pc_drei == pi_drei and pc_drei[2], f"c.ogg: Tonart und Lautheit PC-Weg = Pi-Weg ({pc_drei[0]}, {pc_drei[4]:.4f})")
 soll(abs(pi_zeilen[1][0] - 128) < 0.1 and abs(pi_zeilen[2][0] - 174) < 0.1, "Tempo stimmt (128 / 174 BPM)")
 print(f"Zeit: PC-Weg {dauer_pc:.1f} s (3 Titel, 3 parallel, inkl. Laden und Zentrale) · Pi-Weg hier {dauer_pi:.1f} s (nacheinander)")
+
+# --- Zeiten je Titel landen am Zynthian im Protokoll (kommt mit der Gesamt-Diagnose)
+try:
+    log_z = open(os.environ["ZS_ANALYSE_PC_LOG"], encoding="utf-8").read().splitlines()
+except OSError:
+    log_z = []
+soll(len(log_z) >= 3 and all("rechnen" in x and "zugleich" in x and "Fassung " + zynanalyse.VERSION in x for x in log_z[-3:]),
+     f"Zeiten je Titel im Protokoll analyse-pc.log ({log_z[-1] if log_z else 'leer'})")
+
+# --- Wie viele zugleich: echte Kerne, Selbst-Nachstellen, weniger während Stems am Prozessor
+soll(1 <= zynanalyse.kerne_echt() <= (os.cpu_count() or 1), f"echte Kerne erkannt ({zynanalyse.kerne_echt()} von {os.cpu_count()})")
+a_ = zynanalyse.Analyse(None, "Test", musik="", sag=lambda t_="": None)
+a_.max_parallel, a_.parallel = 16, 6
+uhr = [1000.0]
+zynanalyse.time.time = lambda: uhr[0]           # nachgestellte Uhr: Tempo hängt hier nur von „zugleich“ ab
+verlauf = []
+
+
+def fenster_laufen(n_titel, tempo_bei):
+    for _ in range(n_titel):
+        uhr[0] += 60.0 / tempo_bei(a_.parallel)
+        a_._messen()
+    verlauf.append(a_.parallel)
+
+
+wahr = lambda p: {4: 6.0, 5: 7.0, 6: 8.0, 7: 7.0, 8: 6.0}.get(p, 4.0)   # am schnellsten mit 6 zugleich
+a_._messen()                                    # Start der Messung
+for _ in range(14):
+    fenster_laufen(16, wahr)
+soll(sum(1 for p in verlauf[-6:] if p in (5, 6, 7)) >= 5 and 6 in verlauf[-6:],
+     f"Nachstellen pendelt sich beim schnellsten Wert ein (6 zugleich; Verlauf {verlauf})")
+zynanalyse.time.time = time.time
+a_.parallel = 8
+zynanalyse.STEMS_CPU.set()
+soll(a_.ziel() <= max(1, zynanalyse.kerne_echt() // 2), f"Stems am Prozessor: Analyse rechnet weniger zugleich ({a_.ziel()})")
+zynanalyse.STEMS_CPU.clear()
+soll(a_.ziel() == 8, "ohne Stems wieder wie eingestellt")
 a.DB = DB
 
 # --- Mixxx aus: direkt geschrieben; Pi-Arbeiter spielt Vorgemerktes selbst ein

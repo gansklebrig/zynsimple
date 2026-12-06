@@ -14,7 +14,15 @@ einen nach dem anderen schafft. Die Zentrale prüft jedes Ergebnis und trägt es
     werden weitergeladen.
   • Läuft neben dem Stems-Rechnen (das braucht die Grafikkarte, die Analyse die Prozessor-Kerne).
   • Laden und Rechnen laufen getrennt: drei Lader holen die Titel übers WLAN und halten einen kleinen Vorrat bereit,
-    die Rechen-Fäden (Kerne − 1) rechnen nur noch – kein Kern wartet mehr auf die Übertragung.
+    die Rechen-Fäden rechnen nur noch – kein Kern wartet mehr auf die Übertragung.
+  • Wie viele Titel zugleich gerechnet werden, stellt sich selbst ein (seit Fassung 3): Start bei „echte Kerne − 1“
+    (nicht alle logischen Kerne: jeder Titel braucht ffmpeg UND das Analyse-Programm, also schon gut einen Kern), dann
+    misst das Programm Titel pro Minute und probiert eins mehr bzw. weniger – behalten wird, was wirklich schneller ist.
+    Rechnet dieser PC gerade Stems am Prozessor (keine passende Grafikkarte), bekommt die Analyse höchstens die Hälfte.
+    Fassung 2 rechnete mit „alle logischen Kerne − 1“ Titeln zugleich – zusammen mit dem Laden lief der PC damit über,
+    jeder Titel brauchte länger und es wurde kaum mehr geschafft (6.12.: „dauert jetzt noch länger“).
+  • Jedes Ergebnis nennt dem Zynthian seine Zeiten (laden, warten, rechnen, wie viele zugleich): dj/analyse-pc.log dort,
+    so lässt sich nachprüfen, was wirklich schneller ist.
   • Update: die Zentrale meldet ihre Version; ist sie anders, beendet sich das Programm mit Rückgabe 3 und der Starter
     holt die neue Fassung. Das Analyse-Programm wird geholt, sobald sich das Verfahren ändert; alte Fassungen werden
     gelöscht.
@@ -33,7 +41,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "2"
+VERSION = "3"
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 ARBEIT = os.environ.get("ZS_ANALYSE_ARBEIT", os.path.join(ORDNER, "analyse-arbeit"))
 ENDUNGEN = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".mp4", ".aac", ".aif", ".aiff", ".opus", ".wv", ".wma")
@@ -58,8 +66,46 @@ class Fehler(Exception):
     pass
 
 
+STEMS_CPU = threading.Event()      # gesetzt, solange zynstems am Prozessor trennt (dann weniger Analyse zugleich)
+FENSTER = 8                        # nach so vielen fertigen Titeln wird gemessen und ggf. nachgestellt
+
+
 def kerne():
+    """Logische Kerne − 1 (Obergrenze für das Nachstellen)."""
     return max(1, (os.cpu_count() or 2) - 1)
+
+
+def kerne_echt():
+    """Echte (physische) Kerne – Hyperthreading zählt nicht doppelt. Windows: WMI; Linux: /proc/cpuinfo; sonst die Hälfte."""
+    logisch = os.cpu_count() or 2
+    try:
+        if os.name == "nt":
+            import subprocess
+            r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                "(Get-CimInstance Win32_Processor | Measure-Object -Property NumberOfCores -Sum).Sum"],
+                               capture_output=True, text=True, timeout=10, creationflags=0x08000000)
+            n = int((r.stdout or "").strip().splitlines()[-1])
+            if 1 <= n <= logisch:
+                return n
+        else:
+            paare = set()
+            with open("/proc/cpuinfo", encoding="utf-8") as f:
+                phys = core = None
+                for z in f:
+                    if z.startswith("physical id"):
+                        phys = z.split(":")[1].strip()
+                    elif z.startswith("core id"):
+                        core = z.split(":")[1].strip()
+                        paare.add((phys, core))
+            if paare:
+                return max(1, min(logisch, len(paare)))
+    except Exception:
+        pass
+    return max(1, logisch // 2 if logisch >= 4 else logisch)
+
+
+def start_parallel():
+    return max(1, kerne_echt() - 1)
 
 
 def ffmpeg_pfad():
@@ -78,7 +124,12 @@ class Analyse:
         self.z = z
         self.wer = wer or platform.node() or "PC"
         self.musik = musik if musik is not None else STANDARD_MUSIK
-        self.parallel = parallel or kerne()
+        self.fest = bool(parallel)                 # von außen fest vorgegeben (Tests): nicht nachstellen
+        self.max_parallel = max(parallel or 1, kerne())
+        self.parallel = parallel or min(self.max_parallel, start_parallel())
+        self.platz = threading.Condition()         # Rechen-Plätze: höchstens self.ziel() Titel rechnen zugleich
+        self._mess = {"t0": None, "n": 0, "bester": None, "richtung": 1, "ruhig": 0}
+        self.tempo = None                          # Titel pro Minute im letzten Messfenster
         self.sag = sag
         self.ffmpeg = ffmpeg
         self.ende = threading.Event()
@@ -215,6 +266,7 @@ class Analyse:
                     with self.schloss:
                         self.laedt -= 1
                 dt = max(0.01, time.time() - t0)
+                t["_lade_s"] = dt
                 with self.schloss:
                     self.geladen_mb += t["groesse"] / 1e6
                     self.lade_s += dt
@@ -259,11 +311,59 @@ class Analyse:
         with self.schloss:
             self.laufend.pop(t["kennung"], None)
 
+    def ziel(self):
+        """So viele Titel sollen gerade zugleich gerechnet werden."""
+        n = self.parallel
+        if STEMS_CPU.is_set():
+            n = min(n, max(1, kerne_echt() // 2))
+        return max(1, n)
+
+    def _messen(self):
+        """Nach jedem fertigen Titel: im Fenster von FENSTER Titeln Titel/min messen und eins mehr/weniger probieren."""
+        if self.fest:
+            return
+        m = self._mess
+        jetzt = time.time()
+        if m["t0"] is None:
+            m["t0"], m["n"] = jetzt, 0
+            return
+        m["n"] += 1
+        if m["n"] < max(FENSTER, 2 * self.parallel):
+            return
+        tempo = m["n"] / max(1e-6, jetzt - m["t0"]) * 60.0
+        self.tempo = tempo
+        alt = self.parallel
+        if m["bester"] is None:
+            m["bester"] = (tempo, alt)
+        elif tempo > m["bester"][0] * 1.05:
+            m["bester"] = (tempo, alt)
+        elif tempo < m["bester"][0] * 0.95:
+            self.parallel = m["bester"][1]               # schlechter: zurück auf das beste und andersherum probieren
+            m["richtung"] = -m["richtung"]
+            m["ruhig"] += 1
+        else:
+            m["ruhig"] += 1
+        if self.parallel == alt:
+            if m["ruhig"] >= 3:                           # eingependelt: nur noch ab und zu nachprüfen
+                m["ruhig"] = 0
+                m["bester"] = (tempo, alt)
+            self.parallel = max(1, min(self.max_parallel, self.parallel + m["richtung"]))
+        if self.parallel != alt:
+            self.sag(f"(⌀ {tempo:.1f} Titel/min mit {alt} zugleich – probiere {self.parallel})")
+        m["t0"], m["n"] = jetzt, 0
+        with self.platz:
+            self.platz.notify_all()
+
     def rechnen(self, t, verfahren, pfad, geladen, woher):
         ma = self._ma()
+        bereit = time.time()
+        with self.platz:                                  # auf einen freien Rechen-Platz warten (liegt solange „bereit“)
+            while self.rechnet >= self.ziel() and not self.ende.is_set():
+                self.platz.wait(1)
+            with self.schloss:
+                self.rechnet += 1
         t0 = time.time()
-        with self.schloss:
-            self.rechnet += 1
+        zugleich = self.rechnet
         try:
             if self.ende.is_set():
                 return
@@ -279,7 +379,11 @@ class Analyse:
             lufs = ma.lautheit_messen(pfad, ffmpeg=ff, nett=True) if t.get("lautheit") else None
             if self.ende.is_set():
                 return
-            d = dict(erg, kennung=t["kennung"], sig=t["sig"], verfahren=verfahren, programm=VERSION, lufs=lufs, rate=t["rate"])
+            d = dict(erg, kennung=t["kennung"], sig=t["sig"], verfahren=verfahren, programm=VERSION, lufs=lufs, rate=t["rate"],
+                     zeiten={"laden_s": round(t.get("_lade_s", 0.0), 1), "mb": round(t.get("groesse", 0) / 1e6, 1),
+                             "warten_s": round(t0 - bereit, 1), "rechnen_s": round(time.time() - t0, 1),
+                             "zugleich": zugleich, "ziel": self.ziel(), "kerne": os.cpu_count(), "echt": kerne_echt(),
+                             "stems_cpu": STEMS_CPU.is_set(), "lokal": woher == "lag am PC"})
             r = self.z.frage("/api/analyse/pc/ergebnis", d)
             with self.schloss:
                 self.fertig += 1
@@ -294,13 +398,18 @@ class Analyse:
             self.sag(f"✓ {t['name']} – {' · '.join(teile) or 'nicht bestimmbar'} · {woher}, gerechnet {time.time() - t0:.0f} s"
                      + (" · vorgemerkt" if r.get("vorgemerkt") else ""))
         except Exception as f:
-            with self.schloss:
-                self.rechnet -= 1
+            self._platz_frei()
             self._scheitern(t, f, geladen)
             return
-        with self.schloss:
-            self.rechnet -= 1
+        self._platz_frei()
+        self._messen()
         self._fertig_machen(t, geladen)
+
+    def _platz_frei(self):
+        with self.platz:
+            with self.schloss:
+                self.rechnet -= 1
+            self.platz.notify_all()
 
     # ---- Hauptschleife
     def aufraeumen(self):
@@ -317,7 +426,7 @@ class Analyse:
         """einmal: nur bis nichts mehr zu tun ist (für Tests). → 3 = neue Fassung holen, 0 = Ende, 1 = Zynthian weg"""
         self.aufraeumen()
         self.index_auffrischen(warten=einmal)
-        pool = concurrent.futures.ThreadPoolExecutor(max_workers=self.parallel)          # rechnen: Kerne − 1
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=self.max_parallel)      # rechnen: höchstens ziel() zugleich
         lader = concurrent.futures.ThreadPoolExecutor(max_workers=LADER)                 # laden: übers WLAN
         gemeldet = 0.0
         try:
@@ -325,7 +434,7 @@ class Analyse:
                 with self.schloss:
                     halten = list(self.laufend)
                 # so viele Titel hat der PC gern in Arbeit: jeder Kern einen und dazu einen kleinen Vorrat
-                frei = 0 if (self.halt.is_set() or self.erneuern) else self.parallel + VORRAT - len(halten)
+                frei = 0 if (self.halt.is_set() or self.erneuern) else self.ziel() + VORRAT - len(halten)
                 if self.erneuern and not halten:
                     return 3
                 if frei <= 0 and time.time() - gemeldet < MELDEN_S:
@@ -390,6 +499,9 @@ class Analyse:
         teile = []
         if self.laufend:
             teile.append(f"{self.rechnet} rechnen, {self.laedt} laden, {max(0, len(self.laufend) - self.rechnet - self.laedt)} bereit")
+        if self.tempo:
+            teile.append(f"⌀ {self.tempo:.1f} Titel/min mit {self.ziel()} zugleich"
+                         + (" (Stems rechnen mit)" if STEMS_CPU.is_set() else ""))
         if self.lade_s > 0 and self.geladen_mb > 0:
             teile.append(f"WLAN ⌀ {self.geladen_mb / self.lade_s:.1f} MB/s je Titel")
         teile.append(f"{self.fertig} fertig" + (f" ({self.lokal} lagen am PC)" if self.lokal else ""))

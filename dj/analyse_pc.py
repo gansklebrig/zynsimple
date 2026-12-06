@@ -415,6 +415,7 @@ def ergebnis(d):
         _loesen(kennung)                     # unbrauchbar → der Zynthian rechnet ihn selbst
         raise
     rg = ma.lufs_zu_replaygain(lufs) if lufs is not None else None
+    zeiten_merken(v, d)
     eintrag = {"tid": int(kennung), "pfad": v["pfad"], "sig": v["sig"], "erg": erg, "rg": rg, "gefragt_rg": bool(v.get("lautheit")),
                "verfahren": verfahren(), "t": int(time.time()), "wer": v.get("wer", "")}
     a = arbeiter()
@@ -428,6 +429,42 @@ def ergebnis(d):
         return {"vorgemerkt": True, "text": "vorgemerkt – wird eingetragen, sobald das DJ-Pult zu ist"}
     _loesen(kennung)
     return {"geschrieben": r["geschrieben"], "gemerkt": r["gemerkt"]}
+
+
+def _zeiten_log():
+    return os.environ.get("ZS_ANALYSE_PC_LOG") or os.path.join(os.path.dirname(arbeiter().PC_VORMERKUNG), "analyse-pc.log")
+
+
+def zeiten_merken(v, d):
+    """Eine Zeile je Titel ins Protokoll dj/analyse-pc.log (kommt mit der Gesamt-Diagnose): wie lange Laden, Warten und
+    Rechnen am PC dauerten und wie viele zugleich liefen – damit „schneller oder nicht?“ nachprüfbar ist. Nie blockierend
+    für das Ergebnis: Fehler hier werden verschluckt; die Datei bleibt unter 3000 Zeilen."""
+    z = d.get("zeiten")
+    if not isinstance(z, dict):
+        return
+    try:
+        def zahl(k):
+            try:
+                return float(z.get(k) or 0)
+            except (TypeError, ValueError):
+                return 0.0
+        zeile = (time.strftime("%Y-%m-%d %H:%M:%S") + f" PC {str(v.get('wer', '?'))[:30]} · Fassung {str(d.get('programm', '?'))[:5]}"
+                 + f" · {os.path.basename(v.get('pfad', ''))[:60]} · "
+                 + ("lag am PC" if z.get("lokal") else f"laden {zahl('laden_s'):.1f} s ({zahl('mb'):.0f} MB)")
+                 + f" · warten {zahl('warten_s'):.1f} s · rechnen {zahl('rechnen_s'):.1f} s"
+                 + f" · {int(zahl('zugleich'))} zugleich (Ziel {int(zahl('ziel'))}, {int(zahl('echt'))} echte / "
+                 + f"{int(zahl('kerne'))} logische Kerne)" + (" · Stems am Prozessor" if z.get("stems_cpu") else "") + "\n")
+        p = _zeiten_log()
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(zeile)
+        if os.path.getsize(p) > 600_000:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                rest = f.readlines()[-3000:]
+            with open(p + ".neu", "w", encoding="utf-8") as f:
+                f.writelines(rest)
+            os.replace(p + ".neu", p)
+    except Exception:
+        pass
 
 
 def _dauertest_laeuft():

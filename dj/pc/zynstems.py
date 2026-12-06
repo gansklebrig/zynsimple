@@ -43,7 +43,7 @@ import urllib.request
 
 import stemdatei          # liegt daneben (kommt mit diesem Skript vom Zynthian): Bau der Stem-Datei, sichere Ordnernamen
 
-VERSION = "7"
+VERSION = "8"
 VORAUS = 3              # so viele Titel liegen höchstens fertig geladen bereit
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 EINSTELLUNG = os.path.join(ORDNER, "einstellung.json")
@@ -222,10 +222,26 @@ def geraet_waehlen():
     return "cpu", platform.processor() or "Prozessor"
 
 
+def _stems_cpu_flagge():
+    """Die Analyse (zynanalyse) rechnet weniger Titel zugleich, solange hier am Prozessor getrennt wird."""
+    try:
+        import zynanalyse
+        return getattr(zynanalyse, "STEMS_CPU", None)
+    except Exception:
+        return None
+
+
 def trennen(quelle, ziel_ordner, geraet):
     """Einen Titel in vier Spuren zerlegen (immer nur einer zugleich). → Liste der vier WAV-Dateien"""
     with _gpu:
-        return _trennen(quelle, ziel_ordner, geraet)
+        flagge = _stems_cpu_flagge() if geraet != "cuda" else None
+        if flagge is not None:
+            flagge.set()
+        try:
+            return _trennen(quelle, ziel_ordner, geraet)
+        finally:
+            if flagge is not None:
+                flagge.clear()
 
 
 def _trennen(quelle, ziel_ordner, geraet):

@@ -86,6 +86,24 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.13 – Analyse am PC: so viele Titel zugleich, wie wirklich schneller ist
+
+- **Warum 10.96 sich langsamer anfühlen konnte:** Das PC-Programm (Fassung 2) rechnete so viele Titel zugleich, wie der PC
+  logische Kerne hat, minus einen. Jeder Titel braucht aber ffmpeg UND das Analyse-Programm, also schon gut einen ganzen
+  Kern. Bei Hyperthreading (zwei logische Kerne je echtem) und nebenher drei Downloads lief der PC damit über.
+  - Jeder einzelne Titel brauchte deutlich länger.
+  - Insgesamt wurde kaum mehr geschafft.
+  - Liefen die Stems am Prozessor (ohne passende Grafikkarte), wurden auch die Stems langsamer.
+- **Fassung 3 stellt sich selbst ein:**
+  - Sie beginnt mit „echte Kerne − 1“ Titeln zugleich.
+  - Sie misst laufend die Titel pro Minute und probiert einen mehr bzw. weniger.
+  - Behalten wird, was wirklich schneller ist.
+  - Rechnet das Programm gerade Stems am Prozessor, bekommt die Analyse höchstens die Hälfte der Kerne.
+  - Im Fenster steht „⌀ X Titel/min mit Y zugleich“.
+- **Nachprüfbar:** Jedes Ergebnis nennt dem Zynthian seine Zeiten (laden, warten, rechnen, wie viele zugleich, Kerne). Sie
+  stehen in `dj/analyse-pc.log` und kommen mit der Gesamt-Diagnose mit. So sieht man schwarz auf weiß, ob es schneller ist.
+- Beide PC-Programme holen sich die neue Fassung beim nächsten Start selbst (Analyse Fassung 3, Stems Fassung 8).
+
 ## Neu in Version 11.12 – Live-Mischer: beim Hin- und Hertippen verschwindet nichts mehr
 
 - Wer zwischen den Spuren hin- und hertippte oder mit Tasten und Reglern die Spur wechselte, sah manchmal leere Stellen:
