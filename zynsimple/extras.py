@@ -123,6 +123,48 @@ def _text(z):
     return f"{z.symbol} {getattr(z, 'name', '')}"
 
 
+# Hall/Echo zahm einsetzen: Plugins kommen mit ihren eigenen Grundwerten – manche Halls (Dragonfly, Shiroverb, GVerb …)
+# liegen mit vollem Effekt-Anteil und Trockensignal zusammen deutlich über dem Eingang, mit der Handpan und dem
+# Klangteppich davor war die Summe schnell übersteuert (06.12.). Gilt nur beim Einsetzen – danach regelt man selbst.
+RE_FX_NASS = re.compile(r"\bwet\b|late.?level|early.?level|tail|reverb.?level|\bamount\b|\bmix\b|effect.?level|blend|"
+                        r"\bfeedback\b|\bfb\b|repeats", re.I)
+RE_FX_TROCKEN = re.compile(r"\bdry\b", re.I)
+RE_FX_RUECK = re.compile(r"feedback|\bfb\b|repeats", re.I)
+FX_NASS_ANTEIL = 0.35          # Effekt-Anteil höchstens 35 % des Bereichs (dB-Regler: höchstens −6 dB)
+FX_RUECK_ANTEIL = 0.45         # Echo-Rückkopplung höchstens 45 %
+FX_TROCKEN_ANTEIL = 0.8        # Trockensignal höchstens 80 % (dB-Regler: höchstens 0 dB)
+
+
+def fx_zaehmen(proc):
+    """Hall/Echo nach dem Einsetzen auf sichere Werte (nur senken, nie anheben). → Liste „Regler: alt → neu“."""
+    geaendert = []
+    for z in list(getattr(proc, "controllers_dict", {}).values()):
+        try:
+            txt = _text(z)
+            lo, hi, v = float(z.value_min), float(z.value_max), float(z.value)
+            if hi <= lo or getattr(z, "is_toggle", False) or getattr(z, "is_integer", False) and hi - lo < 3:
+                continue
+            db = lo < 0 and "db" in (txt + " " + str(getattr(z, "unit", ""))).lower()
+            if RE_FX_TROCKEN.search(txt):
+                grenze = 0.0 if db else lo + FX_TROCKEN_ANTEIL * (hi - lo)
+            elif RE_FX_NASS.search(txt):
+                anteil = FX_RUECK_ANTEIL if RE_FX_RUECK.search(txt) else FX_NASS_ANTEIL
+                grenze = min(hi, -6.0) if db else lo + anteil * (hi - lo)
+            else:
+                continue
+            if v > grenze:
+                z.set_value(grenze)
+                geaendert.append(f"{_label(z)}: {v:g} → {grenze:g}")
+        except Exception:
+            continue
+    return geaendert
+
+
+def ist_raum_fx(eng):
+    """Hall/Echo/Delay (die mit Effekt-Anteil) – an Namen erkannt."""
+    return bool(re.search(r"reverb|verb|hall|delay|echo|shimmer|cloud|aether|ping.?pong|plate|room", str(eng), re.I))
+
+
 class Extras:
 
     def __init__(self, bridge, settings):
@@ -487,6 +529,10 @@ class Extras:
                 new = cm.add_processor(chain.chain_id, eng, slot)
             if not new:
                 raise RuntimeError("Effekt konnte nicht geladen werden")
+            if ist_raum_fx(eng):
+                g = fx_zaehmen(new)
+                if g:
+                    log.info(f"ZynSimple: {eng} zahm eingesetzt ({'; '.join(g)})")
             try:
                 chain.rebuild_graph()
             except Exception:
@@ -966,6 +1012,9 @@ class Extras:
             zynautoconnect.request_audio_connect(True)
             zynautoconnect.request_midi_connect(True)
             # Sinnvolle Startwerte
+            for rolle_ in ("delay", "reverb"):
+                if procs.get(rolle_):
+                    fx_zaehmen(procs[rolle_])
             hp = procs.get("lowcut")
             if hp:
                 for z in hp.controllers_dict.values():

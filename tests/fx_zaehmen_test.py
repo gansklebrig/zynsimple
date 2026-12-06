@@ -1,0 +1,37 @@
+# -*- coding: utf-8 -*-
+"""Hall/Echo werden zahm eingesetzt: Effekt-Anteil ≤ 35 %, Rückkopplung ≤ 45 %, trocken ≤ 80 % (dB: ≤ −6 / 0 dB)."""
+import os
+import sys
+import types
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from zynsimple import extras as X  # noqa: E402
+
+
+def z(sym, name, lo, hi, v, unit=""):
+    o = types.SimpleNamespace(symbol=sym, name=name, short_name=name, value_min=lo, value_max=hi, value=v, unit=unit,
+                              is_toggle=False, is_integer=False)
+    o.set_value = lambda w, o=o: setattr(o, "value", w)
+    return o
+
+
+hall = types.SimpleNamespace(controllers_dict={
+    "dry_level": z("dry_level", "Dry Level", 0, 100, 100),
+    "late_level": z("late_level", "Late Level", 0, 100, 80),
+    "early_level": z("early_level", "Early Level", 0, 100, 10),
+    "size": z("size", "Size", 10, 60, 40),
+    "decay": z("decay", "Decay", 0.1, 10, 2.0),
+})
+g = X.fx_zaehmen(hall)
+c = hall.controllers_dict
+assert c["dry_level"].value == 80 and c["late_level"].value == 35 and c["early_level"].value == 10, g
+assert c["size"].value == 40 and c["decay"].value == 2.0, "Größe/Nachhall bleiben"
+gv = types.SimpleNamespace(controllers_dict={"tail": z("tail", "Tail level (dB)", -70, 0, -3, "dB"),
+                                             "dry": z("dry", "Dry signal level (dB)", -70, 0, 0, "dB")})
+X.fx_zaehmen(gv)
+assert gv.controllers_dict["tail"].value == -6 and gv.controllers_dict["dry"].value == 0
+dl = types.SimpleNamespace(controllers_dict={"fb": z("fb", "Feedback", 0, 1, 0.9), "mix": z("mix", "Mix", 0, 1, 0.2)})
+X.fx_zaehmen(dl)
+assert abs(dl.controllers_dict["fb"].value - 0.45) < 1e-9 and dl.controllers_dict["mix"].value == 0.2, "nur senken"
+assert X.ist_raum_fx("JV/Dragonfly Hall Reverb") and X.ist_raum_fx("JV/Bollie Delay") and not X.ist_raum_fx("JV/Calf Compressor")
+print("fx_zaehmen_test: ok")

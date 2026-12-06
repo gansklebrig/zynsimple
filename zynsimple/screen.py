@@ -300,6 +300,32 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
             self.mode = "mix"
         super().hide()
 
+    UEBERSTEUERT_DB = -0.3          # Spitze der Summe darüber = am Rand/übersteuert
+    UEBERSTEUERT_HINWEIS_S = 30.0
+
+    def _uebersteuern_pruefen(self):
+        """Summe am Anschlag (mehrmals in kurzer Zeit)? Einmal je 30 s sagen, welche Spur am lautesten ist – nichts
+        selbst verstellen (auf der Bühne dreht keiner von selbst am Fader)."""
+        try:
+            haupt = next((s for s in self.strips if s.get("kind") == "main"), None)
+            m = (haupt or {}).get("meter")
+            if not m:
+                return
+            jetzt = time.monotonic()
+            treffer = getattr(self, "_clip_treffer", [])
+            if max(m[0], m[1]) >= self.UEBERSTEUERT_DB:
+                treffer = [t for t in treffer if jetzt - t < 5.0] + [jetzt]
+            self._clip_treffer = treffer
+            if len(treffer) >= 3 and jetzt - getattr(self, "_clip_gesagt", -99.0) > self.UEBERSTEUERT_HINWEIS_S:
+                self._clip_gesagt = jetzt
+                andere = [s for s in self.strips if s.get("kind") != "main" and s.get("meter")]
+                laut = max(andere, key=lambda s: max(s["meter"][0], s["meter"][1]), default=None)
+                self._flash("⚠ Summe übersteuert" + (f" – am lautesten: „{laut['name']}“ (Fader runter oder Hall/Echo-Anteil "
+                                                      f"kleiner)" if laut else " – Fader der Summe etwas runter"))
+                log.warning("ZynSimple: Summe übersteuert" + (f" (lauteste Spur {laut['name']})" if laut else ""))
+        except Exception as e:
+            log.debug(f"Übersteuern: {e}")
+
     def _synth_aktiv_halten(self):
         """Die Handpan (und jedes Keyboard im Zynthian-Standard) spielt die AKTIVE Spur des Zynthian. Die Auswahl im
         Mischpult setzte die bisher nie – getippt wurde eine Synth-Spur, gespielt eine andere. Jetzt: ist eine
@@ -363,6 +389,7 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
                 self.kl_sig = None
             if self.edit_tick2 % 6 == 3:
                 self._synth_aktiv_halten()
+                self._uebersteuern_pruefen()
             if self.edit_tick2 % 15 == 1:
                 try:
                     from . import helfer
