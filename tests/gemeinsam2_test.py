@@ -281,6 +281,15 @@ pruef("ohne Anschlag nach Zeitgrenze gelb (sperrt nichts)", p["handpan"]["stufe"
 pruef("ohne Clock: Takt rot", p["takt"]["stufe"] == "rot" and "MIDI-Clock" in p["takt"]["was_tun"], p["takt"])
 pruef("Urteil rot, Was tun = erster roter Punkt", u["stufe"] == "rot" and u["titel"] == "Noch nicht bereit" and u["was_tun"].startswith("Testnote"), u)
 pruef("ohne auftritt_am_ende bleibt er aus", not auftritt.an())
+# im Dauertest schaltet der Check den Auftritts-Modus nicht an (Vertrag: nichts Dauerhaftes ändern)
+open(os.environ["ZS_DT_MARKE"], "w").close()
+chk_dt = buehne.BuehnenCheck("Testapp", senden=lambda z, b: True, warten_s=0.3, clock_s=0.1)
+chk_dt.starten()
+chk_dt.warten(10)
+p = {x["id"]: x for x in chk_dt.punkte()}
+pruef("im Dauertest: Auftritts-Modus bleibt aus, Punkt sagt warum", not auftritt.an() and "Dauertest" in p["auftritt"]["satz"],
+      p["auftritt"])
+os.remove(os.environ["ZS_DT_MARKE"])
 chk3 = buehne.BuehnenCheck("ohne Senden", warten_s=0.3, clock_s=0.1, auftritt_am_ende=False)
 chk3.starten()
 chk3.warten(10)

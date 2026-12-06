@@ -85,6 +85,22 @@ In Listen und Einstellungen: Drehregler oder Pfeile wählen, SEL tippt an, BACK 
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.00 – zweiter Dauertest vom 6.12. (9:25–11:08): 10.99 kommt jetzt wirklich aufs Gerät
+
+- **10.99 war nie auf dem Gerät.** Der neue Test des DJ-Starts lief im GitHub-Test ohne Root-Rechte und scheiterte
+  dort, darum blieb „Stabil“ auf 10.98 – der zweite Dauertest zeigte deshalb wieder Ruhebild-Hänger und ein DJ-Pult,
+  das 3-mal gar nicht und 4-mal erst im zweiten Anlauf kam. Jetzt weicht der Start auf eine Sperre in `/tmp` aus, wenn
+  `/run` nicht beschreibbar ist (nie mehr still aussteigen), und der Test läuft auch ohne Root.
+- **Bühnen-Check schaltet im Dauertest den Auftritts-Modus nicht mehr an.** Die Zufallstasten öffneten in der
+  Tekk-Maschine zweimal den Check, und der schaltete am Ende den Auftritts-Modus ein (Updates gesperrt, Diagnose-Upload
+  ruhte). Im Dauertest bleibt er aus; der Punkt sagt „Dauertest läuft – Auftritts-Modus bleibt aus“.
+- **Dauertest-Bericht genauer:**
+  - Kommt ein Programm nicht oder erst im zweiten Anlauf, steht dabei, wer in der Zeit welches Programm gestartet oder
+    beendet hat (Journal aller Programme und JACK, offene systemd-Aufträge). Auch „erst im zweiten Anlauf“ bekommt
+    jetzt den ganzen Kontext samt Start-Protokoll.
+  - Die Ruckler-Arten von Barden Beats zählen nur noch diesen Abschnitt. Bisher standen dort die letzten 120 Einträge
+    der Bühne („xrun 116“), obwohl es je Runde 1–7 echte Ruckler waren.
+
 ## Neu in Version 10.99 – Fehler aus dem Dauertest vom 6.12. behoben
 
 - **Ruhebild im Mischpult flüssig.** Das Ruhebild (Teich mit Ente) hat bisher 20-mal pro Sekunde das ganze Bild gelöscht

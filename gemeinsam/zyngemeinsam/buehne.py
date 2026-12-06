@@ -541,13 +541,16 @@ class BuehnenCheck:
         # warten, bis Handpan und Testnote beantwortet sind (oder 20 s um)
         while self._warte_schritte(t0, t_note, hp):
             time.sleep(0.1)
-        # 6) am Ende: Auftritts-Modus an
-        if self.auftritt_am_ende and not au.an():
+        # 6) am Ende: Auftritts-Modus an – nur nicht im Dauertest: der Vertrag verbietet dort Dauerhaftes, und die
+        # Zufallstasten öffneten den Check immer wieder (Dauertest 6.12.: Tekk-Maschine schaltete ihn 10:12 und 10:27 an)
+        im_test = au.dauertest_laeuft()
+        if self.auftritt_am_ende and not au.an() and not im_test:
             au.setzen(True, von=f"buehnen-check:{self.app}", warten=True)
         g, grund = updates_gesperrt()
         self._setzen("auftritt", "gruen" if g else "gelb",
-                     ("Auftritts-Modus an" + (f" seit {au.info()['seit'][11:16]}" if au.an() else "")) if g else "Updates sind frei",
-                     "" if g else "⇄ Apps → Auftritts-Modus einschalten")
+                     ("Auftritts-Modus an" + (f" seit {au.info()['seit'][11:16]}" if au.an() else "")) if g
+                     else ("Dauertest läuft – Auftritts-Modus bleibt aus" if im_test else "Updates sind frei"),
+                     "" if g or im_test else "⇄ Apps → Auftritts-Modus einschalten")
 
     def _warte_schritte(self, t0, t_note, hp):
         """Handpan- und Testnote-Schritt nachsehen. → True, solange noch einer wartet."""

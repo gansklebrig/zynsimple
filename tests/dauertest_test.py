@@ -631,7 +631,23 @@ with tempfile.TemporaryDirectory() as tv:
                      "ruckler_arten": {"ui": 2, "kern": 40}}], time.time() - 60, time.time(), "fertig")
     dt.VERSIONEN = alt_v
     pruef("Bericht nennt die Fassungen", b.splitlines()[1] == "Fassungen: ZynSimple 9.7 · Tekk-Maschine 1.0", b[:300])
-    pruef("Bericht nennt Ruckler je Art", "3 Ruckler (von der Bühne gemeldet) (im Bühnen-Protokoll je Art: kern 40, ui 2)" in b, b)
+    pruef("Bericht nennt Ruckler je Art", "3 Ruckler (von der Bühne gemeldet) (im Bühnen-Protokoll in diesem Abschnitt je Art: "
+          "kern 40, ui 2)" in b, b)
+
+# Ruckler-Arten nur aus diesem Abschnitt (die Brücke zählt in „arten“ die letzten 120 Einträge – „xrun 116“ je Runde)
+w = Welt()
+dt.aktiv = lambda dd: dd in w.an
+dt.wechseln = w.wechseln
+_alt_http = dt.http
+t_vor = w.t - 3600
+alle_ = ([{"t": t_vor, "art": "xrun"}] * 110 + [{"t": t_vor, "art": "kern"}] * 5
+         + [{"t": (w.t + 5) * 1000, "art": "xrun"}, {"t": w.t + 6, "art": "kern"}, {"t": w.t + 7, "art": "ui"}])
+dt.http = lambda url, daten=None, zeit=6: ({"liste": [h for h in alle_ if h["art"] in ("xrun", "ui", "ton")], "alle": alle_,
+                                           "arten": {"xrun": 111, "kern": 6, "ui": 1}} if "haenger" in url else {})
+e = dt.abschnitt(dt.PROGRAMME[2], 20, schlaf=w.schlaf, uhr=w.uhr)
+dt.http = _alt_http
+pruef("Barden Beats: Ruckler-Arten nur seit Beginn des Abschnitts", e.get("ruckler") == 2
+      and e.get("ruckler_arten") == {"xrun": 1, "kern": 1, "ui": 1}, (e.get("ruckler"), e.get("ruckler_arten")))
 
 # ---- Prüfer: hängt ein Programm (läuft, aber nicht bedienbar), wird es hart beendet – sonst lädt danach nichts mehr ----
 w2 = Welt()
@@ -711,6 +727,35 @@ e = dt.abschnitt(dt.PROGRAMME[1], 30, schlaf=w2.schlaf, uhr=w2.uhr)
 pruef("zweiter Anlauf: altes Programm hart beendet, neues gestartet", w2.befehle == ["dj", "dj"] and "zynsimple-dj" in w2.an
       and ("kill", "tekk-maschine") in gestoppt and "zweiten Anlauf" in e["meldung"] and "Tekk-Maschine" in e["meldung"]
       and e["wechsel"] < dt.WECHSEL_GRENZE, (w2.befehle, e.get("meldung"), e.get("wechsel")))
+pruef("zweiter Anlauf: Bericht bekommt den Kontext (warum erst im zweiten Anlauf)", e.get("kontext") == [["Kontext"]],
+      e.get("kontext"))
+
+# Wer startete/beendete? Journal aller Programme + JACK, nur Start-/Stopp-Zeilen, dazu offene Aufträge
+aufrufe = []
+
+
+def lauf_journal(cmd, zeit=8):
+    aufrufe.append(cmd)
+    if cmd[0] == "journalctl":
+        out = ("2026-12-06T09:40:15 zynthian systemd[1]: Starting zynsimple-dj.service - DJ-Pult...\n"
+               "2026-12-06T09:40:15 zynthian zynsimple-dj[1]: irgendeine Ausgabe\n"
+               "2026-12-06T09:40:15 zynthian systemd[1]: Stopping zynsimple-dj.service - DJ-Pult...\n"
+               "2026-12-06T09:40:15 zynthian systemd[1]: Starting zynthian.service - Zynthian...\n")
+        return type("R", (), {"returncode": 0, "stdout": out})()
+    return type("R", (), {"returncode": 0, "stdout": "123 zynthian.service start waiting\n"})()
+
+
+dt._lauf = lauf_journal
+_alt_which = dt.shutil.which
+dt.shutil.which = lambda n: "/bin/" + n
+ws = dt.wer_schaltete(0, 10)
+dt.shutil.which = _alt_which
+jc = next(c for c in aufrufe if c[0] == "journalctl")
+pruef("wer_schaltete: alle Programm-Dienste und JACK im Journal", all(("-u", d) in zip(jc, jc[1:]) for d in
+      ("zynthian.service", "zynsimple-dj.service", "jack2.service")), jc)
+pruef("wer_schaltete: nur Start-/Stopp-Zeilen, offene Aufträge dabei", ws is not None and len(ws) == 4
+      and "irgendeine" not in " ".join(ws) and "Starting zynthian.service" in ws[2] and "offene systemd-Aufträge" in ws[3], ws)
+dt._lauf = lauf_pruefer
 
 print("Dauertest-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

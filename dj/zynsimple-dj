@@ -30,7 +30,7 @@ IMPORT_LOG=/tmp/zynsimple-dj-import.log
 IMRES_MODUS=/usr/local/bin/imres-modus
 
 imres_da() { [ -x "$IMRES_MODUS" ]; }
-START_LOG=/tmp/zynsimple-dj-start.log
+START_LOG="${ZS_DJ_START_LOG:-/tmp/zynsimple-dj-start.log}"
 start_log() { echo "$(date '+%F %T') $*" >> "$START_LOG" 2>/dev/null; logger -t zynsimple-dj "$*" 2>/dev/null; return 0; }
 # Programme, die dem DJ-Pult Platz machen müssen (wie Conflicts= im Dienst)
 ANDERE="zynthian.service imres-buehne.service bard-hero.service tekk-maschine.service"
@@ -141,8 +141,14 @@ case "$1" in
        && grep -qE "(zynthian|imres-buehne|bard-hero|tekk-maschine)\.service" /proc/self/cgroup 2>/dev/null; then
       exec systemd-run --no-block --collect --quiet --setenv=ZS_DJ_LOSGELOEST=1 "$0" dj
     fi
-    exec 9>/run/zynsimple-dj-start.lock
-    flock -w 60 9 || { start_log "ein anderer Start läuft noch – nichts zu tun"; exit 0; }
+    # Sperre: /run braucht Root. Geht sie dort nicht auf, nicht still aussteigen (sonst startet das DJ-Pult nie und
+    # nichts steht im Protokoll – so war es im CI), sondern auf /tmp ausweichen, notfalls ohne Sperre starten.
+    SPERRE="${ZS_DJ_SPERRE:-/run/zynsimple-dj-start.lock}"
+    if { exec 9>"$SPERRE"; } 2>/dev/null || { exec 9>"/tmp/zynsimple-dj-start.$(id -u).lock"; } 2>/dev/null; then
+      flock -w 60 9 || { start_log "ein anderer Start läuft noch – nichts zu tun"; exit 0; }
+    else
+      start_log "Sperrdatei nicht anlegbar – starte ohne Sperre"
+    fi
     case "$(systemctl is-active zynsimple-dj.service 2>/dev/null)" in
       active|activating|reloading) echo "DJ-Pult läuft schon."; exit 0 ;;
     esac

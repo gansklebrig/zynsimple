@@ -574,6 +574,29 @@ def journal(dienst, von, bis, n=25):
     return [z[:220] for z in r.stdout.splitlines() if z.strip()][-n:]
 
 
+def wer_schaltete(von, bis, n=20):
+    """Wer hat in der Zeit welches Programm gestartet oder beendet? Journal aller Programm-Dienste und JACK zusammen,
+    nur die Start-/Stopp-Zeilen, dazu die offenen systemd-Aufträge. Dauertest 6.12. 09:40: das DJ-Pult wurde gestartet und
+    in derselben Sekunde wieder beendet, danach lief das Mischpult – wer es angestoßen hatte, stand nirgends.
+    → Liste von Zeilen (leer, wenn nichts) oder None, wenn journalctl fehlt."""
+    if not shutil.which("journalctl"):
+        return None
+    cmd = ["journalctl", "--since", f"@{int(von)}", "--until", f"@{int(bis) + 1}", "--no-pager", "-q", "-o", "short-iso"]
+    for d in [p[1] for p in PROGRAMME] + ["jack2"]:
+        cmd += ["-u", d if d.endswith(".service") else d + ".service"]
+    r = _lauf(cmd, 8)
+    if not r or getattr(r, "returncode", 1) != 0:
+        return None
+    muster = ("Starting", "Started", "Stopping", "Stopped", "Deactivated", "canceled", "Failed", "failed", "Killing",
+              "Main process exited", "Scheduled restart")
+    erg = [z[:220] for z in (getattr(r, "stdout", "") or "").splitlines() if any(m in z for m in muster)][-n:]
+    j = _lauf(["systemctl", "list-jobs", "--no-pager", "--no-legend"], 4)
+    jobs = [z.strip()[:160] for z in (getattr(j, "stdout", "") or "").splitlines() if z.strip()] if j else []
+    if jobs:
+        erg.append("offene systemd-Aufträge: " + " | ".join(jobs[:6]))
+    return erg
+
+
 def mixxx_bericht(t, fenster=120):
     """Der Absturzbericht von Mixxx (mixxx-absturz-JJJJ-MM-TT_hhmmss.txt im Diagnose-Ordner), der zu dieser Zeit passt."""
     beste = None
@@ -643,6 +666,11 @@ def kontext(ziel, dienst, meldung, t, von, pruefung=None, mit_prozessen=True):
     if j is not None:
         z.append(f"    journalctl -u {dienst}:" + ("" if j else " nichts im Zeitfenster"))
         z += [f"      {x}" for x in j]
+    if not aktiv(dienst) or ziel == "dj":
+        ws = wer_schaltete(von - 30, t + 15)
+        if ws is not None:
+            z.append("    Wer startete/beendete (alle Programme + JACK):" + ("" if ws else " nichts im Zeitfenster"))
+            z += [f"      {x}" for x in ws]
     return z
 
 
@@ -1320,6 +1348,9 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
         e["meldung"] = ("erst im zweiten Anlauf gestartet" + (f" (vorher hing noch: {e['zweiter_anlauf']} – hart beendet)"
                                                               if e["zweiter_anlauf"] != "–" else ""))
         e["fehler"] = True
+        # auch hier: warum kam es erst im zweiten Anlauf? (Start-Protokoll, wer startete/beendete) – bisher stand im
+        # Bericht nur die Zeile im Verlauf (Dauertest 6.12.: 4× „erst im zweiten Anlauf“ ohne jede Angabe)
+        e["kontext"].append(_kontext_sicher(ziel, dienst, e["meldung"], uhr(), t0, mit_prozessen=False))
     if not aktiv(dienst):
         e["meldung"] = f"HÄNGT: nach {WECHSEL_GRENZE} s nicht gestartet"
         e["fehler"] = True
@@ -1424,12 +1455,21 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
     e["ende"] = uhr()
     if ziel == "imres":                       # Barden Beats zählt seine Ruckler selbst (Bild oder Ton stand kurz)
         j = http("http://127.0.0.1:8790/zyn/haenger", zeit=4) or {}
-        e["ruckler"] = sum(1 for h in (j.get("liste") or [])
-                           if isinstance(h, dict) and isinstance(h.get("t"), (int, float))
-                           and (h["t"] if h["t"] < 1e11 else h["t"] / 1000) >= e["beginn"])
-        # ab Barden Beats 1.6: „liste“ enthält nur echte Ruckler (Bild/Ton/JACK), Hinweise stehen gezählt in „arten“
-        if isinstance(j.get("arten"), dict):
+        def _seit_beginn(h):
+            return (isinstance(h, dict) and isinstance(h.get("t"), (int, float))
+                    and (h["t"] if h["t"] < 1e11 else h["t"] / 1000) >= e["beginn"])
+        e["ruckler"] = sum(1 for h in (j.get("liste") or []) if _seit_beginn(h))
+        # „arten“ der Brücke zählt die letzten 120 Einträge, nicht diesen Abschnitt – im Bericht stand so „xrun 116“ je
+        # Runde, obwohl es 1–7 waren (Dauertest 6.12.). Darum selbst aus „alle“ zählen, nur seit Beginn des Abschnitts.
+        if isinstance(j.get("alle"), list):
+            arten = {}
+            for h in j["alle"]:
+                if _seit_beginn(h):
+                    arten[str(h.get("art", "?"))] = arten.get(str(h.get("art", "?")), 0) + 1
+            e["ruckler_arten"] = arten
+        elif isinstance(j.get("arten"), dict):
             e["ruckler_arten"] = {str(k): v for k, v in j["arten"].items() if isinstance(v, int) and v > 0}
+            e["ruckler_arten_alt"] = True
     e["last"] = round(max(lasten), 2) if lasten else 0
     e["last_mittel"] = round(sum(lasten) / len(lasten), 2) if lasten else 0
     e["temp"] = round(max(temps), 1) if temps else 0
@@ -1566,7 +1606,8 @@ def bericht(liste, beginn, ende, grund, nur=None):
                  f"{x.get('temp', 0):4.1f} °C  frei {x.get('frei', 0)} MB  {x.get('aktion', '')}"
                  + (f" · {x['tasten']} Zufalls-Eingaben" if x.get("tasten") else "")
                  + (f" · {x['ruckler']} Ruckler (von der Bühne gemeldet)" if x.get("ruckler") else "")
-                 + (" (im Bühnen-Protokoll je Art: " + ", ".join(f"{k} {v}" for k, v in sorted(x["ruckler_arten"].items())) + ")"
+                 + ((" (im Bühnen-Protokoll" + (", letzte 120 Einträge" if x.get("ruckler_arten_alt") else " in diesem Abschnitt")
+                     + " je Art: ") + ", ".join(f"{k} {v}" for k, v in sorted(x["ruckler_arten"].items())) + ")"
                     if x.get("ruckler_arten") else "")
                  + (f"  ← {x['meldung']}" if x.get("meldung") else ""))
         for k in x.get("kernel") or []:
