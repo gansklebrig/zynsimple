@@ -86,6 +86,42 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.02 – Ruhebild: die Ente schwimmt wieder flüssig
+
+**Fehler:** Im Ruhebild des Mischpults sprang die Ente zentimeterweit, das Bild ruckelte. **Ursache:** Tk zeichnet je Bild
+das Rechteck neu, das alle Änderungen umschließt – samt allem, was darin liegt. Auch nach 10.99 (nur noch verschieben statt
+neu bauen) bewegten sich in jedem Bild Dinge in allen Ecken (Funken über den ganzen Schirm, Schilf links *und* rechts,
+Modulations-Linien über die volle Breite, die Glut), also wurde jedes Bild fast der ganze Schirm neu gezeichnet. Am Gerät
+kommt der X-Server dabei immer wieder ~2 s nicht nach (Hänger-Berichte: Xorg wartet in `dma_fence_default_wait`). Und weil
+die Ente streng nach der Uhr lief, stand sie nach so einem Hänger 45–50 px (über 1 cm) weiter.
+
+Neu gebaut (`zynsimple/teich.py`):
+- **Jede Figur wird einmal angelegt und danach nur verschoben** (coords/itemconfig), auf ganze Pixel – eine Bewegung unter
+  einem Pixel zeichnet nichts neu. Teilchen (Bugwelle, Hall-Ringe, Echo-Pulse, Funken) haben feste Plätze.
+- **Je Bild bewegt sich nur, was nah beieinander liegt:** Ente, Bugwelle, Hall-Ringe. Schilf, Seerosen, Wellen, Glut,
+  Funken und Modulation rücken in eigenen, gegeneinander versetzten Takten weiter (2–12× pro Sekunde, je ≤ 3 px).
+  Funken steigen jetzt rund um die Ente auf, die Modulations-Linien schwingen über dem Teich.
+- **Bewegung aus der echten Zeit, ohne Sprünge:** kommt ein Bild zu spät, rückt die Animation höchstens 0,08 s vor
+  (Ente ≤ 3 px); die verpasste Zeit wird weich mit höchstens 1,5-facher Geschwindigkeit nachgeholt, mehr als 4 s Rückstand
+  wird verworfen. Auch die Wende der Ente ist jetzt weich (sie dreht sich durch, statt umzuklappen).
+- **25 Bilder pro Sekunde** in gleichmäßigem Takt (die Rechenzeit des Bildes geht von der Pause ab). **Läuft Musik,
+  hat der Ton Vorrang:** dann 15 Bilder pro Sekunde, gleiche Geschwindigkeit. Pegel und Effekte werden im Ruhebild nur
+  noch 5× pro Sekunde abgefragt.
+
+Gemessen (Tk mit Xvfb, 800 x 480, PC; am Pi entsprechend mehr):
+
+| | 10.98 | 11.01 | 11.02 |
+|---|---|---|---|
+| Bilder pro Sekunde | 16 | 14 | 25 (15 bei Musik) |
+| Ente: Sprung je Bild (normal) | ≤ 1,6 px | ≤ 1,9 px | ≤ 1 px |
+| Ente: Sprung nach 2 s Hänger (1280 x 720) | 51 px | 46 px | 3 px |
+| neu gezeichnete Fläche je Bild (Mittel) | 100 % | 46–61 % | 6 % still · 25 % alle Effekte |
+| Rechenzeit je Bild (Mittel) | 10–16 ms | 4–9 ms | 1,4–2,7 ms |
+| CPU Mischpult + X-Server im Ruhebild | 16–23 % | 6–11 % | 4–7 % (bei fast doppelter Bildrate) |
+
+Test: `tests/ruhebild_test.py` (simulierte Uhr mit verspäteten Bildern von 0,3/2/6 s: keine Figur springt mehr als 4 px,
+gleichmäßiger Vorschub, nichts wird neu angelegt; Last je Bild: Tk-Aufrufe, neu zu zeichnende Fläche, Rechenzeit).
+
 ## Neu in Version 11.01 – Der Beat bleibt in der Hand: Hotkeys gelten auch in Menüs · DJ-Menü zeigt, was läuft
 
 **Hotkeys auch in Menüs (Mischpult und DJ-Pult).** Ist ein Menü, eine Liste oder eine Einstellungsseite offen, wirken die

@@ -12,7 +12,6 @@ Tk-Hauptfaden mit self = der Oberfläche und dürfen nicht blockieren.
 import logging
 import math
 import os
-import random
 import time
 import tkinter
 
@@ -246,8 +245,6 @@ class RuhebildBaustein:
         self.anim = {"t0": time.monotonic(), "rings": [], "pulses": [], "sparks": [], "last_ring": 0,
                      "last_beat": 0, "beat_n": 0, "crystal": 0.0, "glow": 0.0}
         self.canvas.delete("all")
-        from . import glatt
-        glatt.vergessen(self, "ruhebild")
 
     NACHT = "/zynthian/zynthian-my-data/dj/.nacht-analyse"
     ANALYSE_STAND = "/tmp/zynsimple-analyse.json"
@@ -396,212 +393,42 @@ class RuhebildBaustein:
         return kinds, names, frozen, tiefe
 
     def draw_idle(self):
-        """Ruhebild flüssig: gezeichnet wird wie gewohnt, auf dem Bildschirm ändert sich aber nur, was sich bewegt
-        (glatt.Zeichnung). Bis 10.98 wurde 20× pro Sekunde alles gelöscht und neu gebaut – das legte den X-Server
-        lahm, und das Mischpult „stand“ im Ruhebild alle paar Sekunden für 2 s (Diagnose vom 6.12.: die ganze Nacht)."""
-        if self.anim is None:
-            return
-        from . import glatt
-        with glatt.Zeichnung(self, "ruhebild"):
-            self._ruhebild_zeichnen()
-
-    def _ruhebild_zeichnen(self):
+        """Ruhebild „Teich“ (teich.py): jede Figur einmal angelegt, danach nur verschoben; Bewegung aus der echten Zeit,
+        je Bild nur ein kleiner Bereich neu. Bis 10.98 wurde 20× pro Sekunde alles gelöscht und neu gebaut, 10.99–11.01
+        bauten nicht mehr neu, ließen aber jedes Bild den ganzen Schirm neu zeichnen – am Gerät kam der X-Server dabei
+        immer wieder 2 s nicht nach, und die Ente sprang zentimeterweit."""
         a = self.anim
-        cv = self.canvas
+        if a is None:
+            return
+        from . import teich
         W, H = self._geom()
-        now = time.monotonic()
-        t = now - a["t0"]
-        cx, cy = W / 2, H * 0.47
+        jetzt = time.monotonic()
+        tb = a.get("teich")
+        if tb is None or (tb.W, tb.H) != (W, H):
+            self.canvas.delete("all")
+            tb = a["teich"] = teich.Teich(W, H)
         main = next((s for s in self.strips if s["kind"] == "main"), None)
         lvl = 0.0
         if main and main.get("meter"):
             lvl = max(0.0, min(1.0, (max(main["meter"][0], main["meter"][1]) - FLOOR) / -FLOOR))
-        a["glow"] += (lvl - a["glow"]) * 0.15
-        if a["glow"] < 0.004:
-            a["glow"] = 0.0
-        g = round(a["glow"], 2)              # in Stufen: in der Stille bleibt die Glut ganz stehen (keine Neufärbung)
         kinds, names, frozen, tiefe = self._active()
-
-        # Glut im Hintergrund – atmet mit der Lautstärke
-        cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
-        R = min(W, H) * (0.35 + 0.35 * g)
-        for k in range(7, 0, -1):
-            f = k / 7
-            col = _mix(P["bg"], "#5a2a0c", (1 - f) * (0.4 + 0.6 * g))
-            r = R * f
-            cv.create_oval(cx - r * 1.4, cy - r, cx + r * 1.4, cy + r, fill=col, outline="")
-
-        # Der Teich: Mond, Hügel, Schilf, Seerosenblätter und eine Ente, die gemächlich hin und her schwimmt
-        tx, ty, trx, try_ = self._teich(cv, W, H, t, g)
-
-        # Hall: Ringe wie auf Wasser
-        if "reverb" in kinds:
-            every = 1.6 - 0.9 * tiefe
-            if now - a["last_ring"] > every:
-                a["last_ring"] = now
-                a["rings"].append([now, 0.6 + 0.8 * tiefe])
-            keep = []
-            for born, life in a["rings"]:
-                age = (now - born) / (4.0 * life)
-                if age < 1:
-                    keep.append([born, life])
-                    r = 14 + age * trx * 0.9 * life           # Hall: Kreise auf dem Wasser, dort, wo die Ente schwimmt
-                    col = _mix("#8a7a4a", "#16211a", age)
-                    ex_ = a.get("ente_x", tx)
-                    cv.create_oval(ex_ - r, ty - r * 0.28, ex_ + r, ty + r * 0.28, outline=col, width=1)
-            a["rings"] = keep
-
-        # Delay: Lichtpulse im Takt, die verblassen
-        if "delay" in kinds:
-            bpm = self.x.tempo() or 100
-            beat = 60.0 / bpm
-            if now - a["last_beat"] > beat:
-                a["last_beat"] = now
-                a["beat_n"] += 1
-                a["pulses"].append([now, a["beat_n"]])
-            keep = []
-            for born, n in a["pulses"]:
-                for e in range(4):
-                    age = (now - born - e * beat * 0.5) / (beat * 0.9)
-                    if 0 <= age < 1:
-                        side = -1 if (n + e) % 2 else 1
-                        px = cx + side * (60 + e * 70)
-                        r = 6 + age * 26
-                        col = _mix(P["gold2"], P["bg"], age * 0.6 + e * 0.12)
-                        cv.create_oval(px - r, cy - r, px + r, cy + r, outline=col, width=2)
-                if now - born < beat * 3:
-                    keep.append([born, n])
-            a["pulses"] = keep
-
-        # Modulation: schwingende Linien
-        if "mod" in kinds:
-            for k in range(3):
-                pts = []
-                amp = 18 + 10 * k
-                for xx in range(0, W + 20, 20):
-                    pts += [xx, cy + H * 0.28 + math.sin(xx / 70.0 + t * (1.2 + 0.4 * k) + k) * amp]
-                cv.create_line(*pts, fill=_mix(P["purple"], P["bg"], 0.3 + 0.2 * k), width=2, smooth=True)
-
-        # Granular / Textur: aufsteigende Funken
-        if "grain" in kinds or "other" in kinds or not kinds:
-            n_new = 1 + int(4 * g) if kinds else (1 if random.random() < 0.3 else 0)
-            for _ in range(n_new):
-                a["sparks"].append([random.uniform(W * 0.15, W * 0.85), H + 5, random.uniform(-0.6, 0.6),
-                                    random.uniform(1.0, 2.6), random.uniform(0.7, 1.0)])
-            keep = []
-            for sp in a["sparks"]:
-                sp[0] += sp[2] + math.sin(t * 2 + sp[1] / 40) * 0.4
-                sp[1] -= sp[3]
-                sp[4] -= 0.008
-                if sp[1] > -5 and sp[4] > 0:
-                    keep.append(sp)
-                    col = _mix(P["bg"], "#ffb347", sp[4])
-                    cv.create_oval(sp[0] - 2, sp[1] - 2, sp[0] + 2, sp[1] + 2, fill=col, outline="")
-            a["sparks"] = keep[-160:]
-
-        # Freeze: Kristalle wachsen
-        a["crystal"] = min(1.0, a["crystal"] + 0.02) if frozen else max(0.0, a["crystal"] - 0.04)
-        if a["crystal"] > 0:
-            L = a["crystal"]
-            for (ox, oy) in ((0, 0), (W, 0), (0, H), (W, H)):
-                base = math.atan2(cy - oy, cx - ox)
-                for k in range(7):
-                    ang = base + (k - 3) * 0.16
-                    ln = (60 + 24 * (k % 3)) * L * 2.2
-                    ex, ey = ox + math.cos(ang) * ln, oy + math.sin(ang) * ln
-                    col = _mix(P["bg"], P["ice"], 0.18 + 0.32 * L)
-                    cv.create_line(ox, oy, ex, ey, fill=col, width=2)
-                    mx, my = ox + math.cos(ang) * ln * 0.6, oy + math.sin(ang) * ln * 0.6
-                    for s2 in (-0.6, 0.6):
-                        cv.create_line(mx, my, mx + math.cos(ang + s2) * ln * 0.25, my + math.sin(ang + s2) * ln * 0.25,
-                                       fill=col, width=1)
-
-        # Schrift
+        # Tempo und „spielt gerade“ nur einmal pro Sekunde fragen (beides ändert sich selten)
+        if jetzt - a.get("_gefragt", -9) > 1.0:
+            a["_gefragt"] = jetzt
+            try:
+                a["_bpm"] = self.x.tempo() if self.x is not None else None
+            except Exception:
+                a["_bpm"] = None
+            a["_spielt"] = os.path.exists(self.SPIELT)
+        bpm = a.get("_bpm")
         sc = self.data.get("last_scene")
-        try:
-            bpm = self.x.tempo() if self.x is not None else None
-        except Exception:
-            bpm = None
         info = "   ·   ".join(v for v in (f"Szene {sc}" if sc else "", f"{bpm:g} BPM" if bpm else "",
                                           "FREEZE" if frozen else "") if v)
-        if info:
-            cv.create_text(W / 2, 30, text=info, font=self.f_small, fill=P["gold"])
-        if names:
-            cv.create_text(W / 2, H - 46, text="  ·  ".join(dict.fromkeys(names))[:90], font=self.f_small, fill=P["champ"])
-        cv.create_text(W / 2, H - 20, text="antippen oder Knopf drehen, um zurückzukehren", font=self.f_tiny, fill=P["tx2"])
+        tb.bild(self.canvas, jetzt, lvl=lvl, kinds=kinds, names=names, frozen=frozen, tiefe=tiefe, info=info,
+                fonts={"small": self.f_small, "tiny": self.f_tiny}, tempo=bpm)
+        a["glow"] = tb.glow
+        a["ente_x"] = tb.ente_x
+        # Läuft Musik, hat der Ton Vorrang: weniger Bilder pro Sekunde (die Bewegung bleibt gleich schnell)
+        a["takt_s"] = tb.takt_s(a.get("_spielt") or lvl > 0.05)
 
-    # Teich im Ruhebild – dezente, warme Nachtfarben (kein Blau: das Wasser ist dunkles Moosgrün)
-    def _teich(self, cv, W, H, t, g):
-        a = self.anim
-        if "blaetter" not in a:
-            rnd = random.Random(7)
-            a["blaetter"] = [(rnd.uniform(-0.85, 0.85), rnd.uniform(-0.55, 0.55), rnd.uniform(0.7, 1.25), rnd.uniform(0, 6.28),
-                              i == 1) for i in range(6)]
-            a["spur"] = []
-        # Mond mit Hof
-        mx, my = W * 0.80, H * 0.18
-        for k in range(5, 0, -1):
-            cv.create_oval(mx - 18 - k * 9, my - 18 - k * 9, mx + 18 + k * 9, my + 18 + k * 9, fill=_mix(P["bg"], "#3a3020", 0.10 * (6 - k)), outline="")
-        cv.create_oval(mx - 18, my - 18, mx + 18, my + 18, fill="#e9dcb4", outline="")
-        cv.create_oval(mx - 6, my - 11, mx + 2, my - 3, fill="#d8c99c", outline="")
-        # zwei Hügelketten
-        for farbe, hoehe, wellen, phase in (("#1a1510", 0.50, 2.3, 0.4), ("#14110d", 0.56, 3.1, 1.7)):
-            pts = [0, H]
-            for xx in range(0, W + 40, 40):
-                pts += [xx, H * hoehe - 26 * math.sin(xx / W * math.pi * wellen + phase) - 10 * math.sin(xx / 57.0)]
-            pts += [W, H]
-            cv.create_polygon(*pts, fill=farbe, outline="")
-        # Wasser
-        tx, ty, trx, try_ = W / 2, H * 0.72, W * 0.40, H * 0.13
-        cv.create_oval(tx - trx - 8, ty - try_ - 5, tx + trx + 8, ty + try_ + 5, fill="#1b1a12", outline="")
-        cv.create_oval(tx - trx, ty - try_, tx + trx, ty + try_, fill="#122019", outline="")
-        cv.create_oval(mx - W * 0.5 + tx - 14, ty - try_ * 0.55, mx - W * 0.5 + tx + 14, ty - try_ * 0.55 + 6,
-                       fill=_mix("#122019", "#e9dcb4", 0.35 + 0.1 * math.sin(t * 0.8)), outline="")   # Mond im Wasser
-        for k in range(4):                                       # leise Wellenlinien
-            yy = ty - try_ * 0.3 + k * try_ * 0.22
-            x0 = tx - trx * (0.55 - 0.08 * k) + 12 * math.sin(t * 0.4 + k)
-            cv.create_line(x0, yy, x0 + trx * 0.35, yy, fill=_mix("#122019", "#5a6a46", 0.35), width=1)
-        # Seerosenblätter (eins mit Blüte), treiben ganz langsam
-        for bx, by, gr, ph, bluete in a["blaetter"]:
-            x = tx + bx * trx * 0.9 + 6 * math.sin(t * 0.07 + ph)
-            y = ty + by * try_ * 0.8 + 1.5 * math.sin(t * 0.3 + ph)
-            rx, ry = 15 * gr, 6 * gr
-            cv.create_oval(x - rx, y - ry, x + rx, y + ry, fill="#2c4224", outline="#3a5530")
-            cv.create_polygon(x, y, x + rx, y - ry * 0.5, x + rx, y + ry * 0.2, fill="#122019", outline="")
-            if bluete:
-                for w_ in range(5):
-                    ang = w_ * 1.256 + t * 0.05
-                    cv.create_oval(x - 4 + math.cos(ang) * 4, y - 6 + math.sin(ang) * 2, x + 4 + math.cos(ang) * 4, y + math.sin(ang) * 2,
-                                   fill="#e7a3b4", outline="")
-                cv.create_oval(x - 2, y - 5, x + 2, y - 1, fill="#f0d070", outline="")
-        # Schilf links und rechts, wiegt sich
-        for seite in (-1, 1):
-            for k in range(7):
-                bx = tx + seite * (trx - 10 + k * 7)
-                wiegen = 4 * math.sin(t * 0.9 + k * 0.7 + seite)
-                hoch = 46 + 14 * ((k * 37) % 5)
-                cv.create_line(bx, ty + 6, bx + wiegen, ty - hoch, fill="#4a4426", width=2)
-                if k % 2 == 0:
-                    cv.create_oval(bx + wiegen - 3, ty - hoch - 5, bx + wiegen + 3, ty - hoch + 12, fill="#5a3a1c", outline="")
-        # Die Ente: schwimmt hin und her, wendet weich, wippt
-        lauf = math.sin(t * 0.11)
-        ex = tx + lauf * trx * 0.62
-        richtung = 1 if math.cos(t * 0.11) >= 0 else -1
-        ey = ty - try_ * 0.05 + 2 * math.sin(t * 1.7)
-        a["ente_x"] = ex
-        a["spur"].append((ex - richtung * 24, ey + 6, time.monotonic()))
-        a["spur"] = [p_ for p_ in a["spur"] if time.monotonic() - p_[2] < 3.0][-60:]
-        for px, py, tt_ in a["spur"][::6]:                       # Bugwelle: kleines V, das verblasst
-            alt_ = (time.monotonic() - tt_) / 3.0
-            br = 6 + alt_ * 26
-            cv.create_line(px - br, py + alt_ * 3, px, py, px + br, py + alt_ * 3, fill=_mix("#5a6a46", "#122019", alt_), width=1)
-        k_ = richtung
-        cv.create_oval(ex - 24, ey + 4, ex + 24, ey + 10, fill="#0e1813", outline="")                    # Spiegelung
-        cv.create_oval(ex - 22, ey - 14, ex + 20, ey + 8, fill="#e8dcbc", outline="")                     # Körper
-        cv.create_polygon(ex - k_ * 22, ey - 6, ex - k_ * 30, ey - 14, ex - k_ * 18, ey - 2, fill="#e8dcbc", outline="")  # Schwanz
-        cv.create_oval(ex - k_ * 6 - 8, ey - 10, ex - k_ * 6 + 10, ey - 1, fill="#d6c79f", outline="")    # Flügel
-        hx, hy = ex + k_ * 16, ey - 22 + 1.5 * math.sin(t * 0.9)
-        cv.create_oval(hx - 9, hy - 9, hx + 9, hy + 9, fill="#e8dcbc", outline="")                         # Kopf
-        cv.create_polygon(hx + k_ * 7, hy - 1, hx + k_ * 17, hy + 2, hx + k_ * 7, hy + 4, fill="#e79a3a", outline="")  # Schnabel
-        cv.create_oval(hx + k_ * 3 - 1.6, hy - 4, hx + k_ * 3 + 1.6, hy - 1, fill="#1a1410", outline="")  # Auge
-        return tx, ty, trx, try_
+    SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")

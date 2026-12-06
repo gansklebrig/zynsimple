@@ -298,6 +298,7 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
         if not self.shown:
             return
         delay = 80
+        t_tick = time.monotonic()
         try:
             hintergrund.abholen()                   # Ergebnisse aus Hintergrund-Fäden (nur hier, im Tk-Faden)
         except Exception:
@@ -437,10 +438,14 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
                 self.draw_nacht()               # Nacht-Analyse: Gans und Fortschritt, nur 8 Bilder pro Sekunde
                 delay = 125
             elif self.mode == "idle":
-                self.data = self.bridge.snapshot()
-                self.strips = self.data["strips"]
+                a_ = self.anim or {}
+                if time.monotonic() - a_.get("_schnapp", -9) > 0.2:     # Pegel/Effekte 5× pro Sekunde reichen fürs Bild
+                    self.data = self.bridge.snapshot()
+                    self.strips = self.data["strips"]
+                    a_["_schnapp"] = time.monotonic()
                 self.draw_idle()
-                delay = 66                      # 15 Bilder/s reichen für Teich und Ente
+                # gleichmäßiger Takt: 25 Bilder/s (15, wenn Musik läuft) – die Arbeit dieses Bildes geht von der Pause ab
+                delay = max(10, int(((self.anim or {}).get("takt_s", 0.04) - (time.monotonic() - t_tick)) * 1000))
         except Exception as e:
             log.exception(f"ZynSimple Bildschirm: {e}")
         try:                                        # REC wird gehalten: Ring über einer eben neu gezeichneten Seite halten
