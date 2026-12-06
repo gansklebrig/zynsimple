@@ -132,6 +132,12 @@ def setup(zyngui):
     except Exception as e:
         log.warning(f"ZynSimple: Update-Prüfung nicht gestartet ({e})")
     try:
+        from . import snapshot_schutz                # vor dem Laden von last_state.zss (läuft erst nach setup im Start-Faden)
+        from .extras import HOME_DIR as _hd
+        snapshot_schutz.einhaengen(bridge.sm, _hd)
+    except Exception as e:
+        log.warning(f"ZynSimple: Snapshot-Schutz nicht aktiv ({e})")
+    try:
         from .extras import Extras
         bridge.extras = Extras(bridge, settings)
         from .perform import Perform

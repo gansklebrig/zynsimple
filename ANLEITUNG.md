@@ -86,6 +86,19 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.17 – Gespeicherter Stand übersteht „Invalid snapshot“
+
+- **Fehler:** Beim Start stand rot „ERROR: Invalid snapshot“ (darunter „adding MI to chain 1“). Dann ließ sich der
+  gespeicherte Aufbau nicht laden. Der Zynthian fing mit dem Vorgabe-Stand an, und das automatische Speichern
+  überschrieb danach den eigenen Aufbau. Die eigentliche Fehlermeldung zeigt der Zynthian dabei nicht.
+- **Jetzt gilt:**
+  - Lädt der Stand beim Start fehlerfrei, hebt ZynSimple ihn als `last_state.gut.zss` auf.
+  - Scheitert er, lädt ZynSimple sofort diesen letzten guten Stand und legt ihn für den nächsten Start zurück. Oben
+    steht kurz „↺ Letzter Stand war fehlerhaft – vorigen guten Stand geladen“.
+  - Die kaputte Datei landet in `papierkorb/` (die letzten 3), der vollständige Fehler in `snapshot-fehler.log`.
+    Die Diagnose „alles“ nimmt ihn mit. So lässt sich die Ursache finden.
+  - Scheitert ein anderer Snapshot (z. B. der Auftritts-Stand), wird nur der Fehler gesichert und ein Hinweis gezeigt.
+
 ## Neu in Version 11.16 – Handpan klingt wieder im Zynthian
 
 - **Fehler:** Die Handpan am DIN-Eingang ließ oben rechts das kleine **M** blinken. Das ist die MIDI-Anzeige des

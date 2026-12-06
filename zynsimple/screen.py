@@ -325,6 +325,10 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
             if g_ is not None and getattr(g_, "hinweis", None):
                 txt_, g_.hinweis = g_.hinweis, None
                 self._flash(txt_)
+            from . import snapshot_schutz as snap_
+            if snap_.zustand["hinweis"]:
+                txt_, snap_.zustand["hinweis"] = snap_.zustand["hinweis"], None
+                self._flash(txt_)
             k_ = getattr(self.bridge, "klang", None)            # Klangteppich: Gesten, Klangkern (aus seinem Faden)
             if k_ is not None and getattr(k_, "hinweis", None):
                 txt_, k_.hinweis = k_.hinweis, None
