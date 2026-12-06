@@ -86,6 +86,14 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.23 – Lade-Bild bleibt nicht mehr stehen
+
+- **Fehler:** Das Lade-Bild des Zynthian blieb stehen, obwohl längst alles geladen war. Das betraf „Starting User
+  Interface“ beim Start, „Effekt wird geladen“ und „Synth wird geladen“. Erst BACK holte das Mischpult zurück.
+- **Jetzt:** ZynSimple schaut jede halbe Sekunde nach. Zeigt der Zynthian das Lade-Bild, obwohl er seit 2 s fertig
+  ist, wird es geschlossen, genauso wie der Zynthian es selbst tun sollte.
+- Jeder Fall steht in `ladebild.log` und kommt mit der Diagnose mit. So sehe ich, wie oft es passiert.
+
 ## Neu in Version 11.22 – Diagnose kommt auch im Auftritts-Modus an
 
 - Eine Diagnose, die du selbst schickst („Diagnose senden“ / „alles“), geht jetzt auch im Auftritts-Modus sofort raus.

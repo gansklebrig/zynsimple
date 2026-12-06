@@ -151,6 +151,13 @@ def setup(zyngui):
     except Exception as e:
         log.exception(f"ZynSimple: Extras fehlgeschlagen: {e}")
     try:
+        from . import ladebild                       # Lade-Bild des Zynthian bleibt nie mehr stehen (06.12.)
+        from .extras import HOME_DIR as _hd2
+        from zyngui import zynthian_gui_config as _cfg
+        ladebild.starten(zyngui, _cfg.top, _hd2)
+    except Exception as e:
+        log.warning(f"ZynSimple: Lade-Bild-Wächter nicht aktiv ({e})")
+    try:
         from .geraete import Geraete
         bridge.geraete = Geraete(bridge, settings)
         if settings.get("keytar_geraet") or settings.get("bsp_an") or settings.get("ton_anzeige") == "alle" \
