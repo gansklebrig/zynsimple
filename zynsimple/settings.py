@@ -36,6 +36,8 @@ SPEC = [
     ("dj_analyse", "Titel automatisch analysieren", "bool", None,
      "Tempo (BPM) und Tonart aller Titel im Hintergrund ermitteln – nur wenn Mixxx gerade aus ist"),
     ("dj_auto_rec", "Set automatisch aufnehmen", "bool", None, "jedes DJ-Set landet als Datei auf dem USB-Stick"),
+    ("auftritt_schutz", "Auftritts-Modus schützt das Mischpult", "bool", None,
+     "an: im Auftritts-Modus nur Fader, Mute, Szenen und Panik (früher „🔒 Sperre“) · aus: nur Updates gesperrt"),
     ("auftritt_auto_rec", "Auftritt automatisch aufnehmen", "bool", None,
      "nimmt ab dem Einschalten den ganzen Mix auf · REC beendet · danach auch auf den USB-Stick (Ordner „Auftritte“)"),
     ("dj_schutz", "Übersteuerungs-Schutz", "bool", None,
@@ -195,7 +197,16 @@ def apply_live(bridge, key):
             bootbild.im_hintergrund(s, _os.path.join(HOME_DIR, ".bootbild.json"))
         if key == "ton_anzeige" and s.get("ton_anzeige") != "aus" and getattr(bridge, "geraete", None):
             bridge.geraete.start()
-        if key == "takt":
+        if key == "takt":                   # dieselbe Takt-Quelle für alle Programme: in den MIDI-Weg übernehmen
+            try:
+                from . import zg
+                mw = zg.modul("midiweg", 2)
+                if mw is not None:
+                    import threading
+                    modus = {"senden": "app", "folgen": "extern", "aus": "aus"}.get(s.get("takt"))
+                    threading.Thread(target=lambda: mw.takt_setzen(modus), name="zs-takt-midiweg", daemon=True).start()
+            except Exception:
+                pass
             from . import takt
             if s.get("takt") == "aus":
                 takt.aufraeumen(s)

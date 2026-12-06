@@ -15,7 +15,8 @@ Einfache Mischer-Ansicht für den **Zynthian** (V5, ZynthianOS Oram & Vangelis) 
 - Looper im Takt (1/2/4 Takte, mehrere Loops), Auftritts-Stand, Startmodus, Strom-Warnung, Musik am Handy suchen und laden
 - Bard Hero: Rhythmusspiel mit der Keytar – 13 eigene Lieder, zu zweit, Mikrofon, Beamer
 - Musik zusätzlich über Bluetooth (Lautsprecher, Anlage) – am Gerät unter 🎧 Bluetooth (Mischpult: Einstellungen → System, DJ-Pult: ☰ → SYSTEM) und in der Zentrale
-- Gemeinsame Bibliothek „zyngemeinsam“ für alle eigenen Zynthian-Apps (MIDI-Verteiler, Kanäle, Bluetooth, Tasten/LEDs, Updates, Bühnen-Check) – siehe [gemeinsam/LIESMICH.md](gemeinsam/LIESMICH.md)
+- „Was spielt gerade“-Leiste oben (Takt-Quelle, Handpan → Streichfett, Ton, CPU, Auftritts-Modus), MIDI-Weg als Bild (PAD) und Bühnen-Check, der die ganze Kette echt prüft (PAD zweimal) – auch in der Zentrale
+- Gemeinsame Bibliothek „zyngemeinsam“ (API 2) für alle eigenen Zynthian-Apps: ein MIDI-Weg (`midi-weg.json`), Leiste, Auftritts-Modus, Bühnen-Check, Grund-Karte der Tasten, Updates (ZIP, sparsam, Git), WLAN/LAN, Bluetooth, MIDI-Verteiler – siehe [gemeinsam/LIESMICH.md](gemeinsam/LIESMICH.md)
 - Updates mit einem Tipp – direkt von hier
 
 ## Installieren (per SSH auf dem Zynthian, mit Internet)

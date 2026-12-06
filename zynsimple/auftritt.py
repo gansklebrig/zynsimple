@@ -92,6 +92,7 @@ def setzen(wert, von="mischpult", warten=False):
                 _schreib["soll"] = None
 
     _schreib["soll"] = wert
+    _bibliothek()
     t = threading.Thread(target=lauf, name="zynsimple-auftritt-schreiben", daemon=True)
     _schreib["faden"] = t
     t.start()
@@ -127,6 +128,33 @@ def info():
 def zeichen():
     """Kleines Zeichen für die Statusleisten: „🎤“, solange er an ist, sonst leer."""
     return "🎤" if an() else ""
+
+
+def _bibliothek():
+    """zyngemeinsam.auftritt (API 2) – EIN Begriff für alle Programme. Das Mischpult schreibt die Datei weiter selbst
+    (atomar über dj/sicher_schreiben.py, erprobt), meldet der Bibliothek aber seinen gerade gewünschten Stand, damit
+    Leiste, Bühnen-Check und Updater im selben Prozess sofort dasselbe sehen."""
+    try:
+        from . import zg
+        m = zg.modul("auftritt", 2)
+    except Exception:
+        m = None
+    if m is not None and getattr(m, "soll_quelle", None) is None:
+        m.soll_quelle = lambda: _schreib["soll"]
+    return m
+
+
+def updates_gesperrt():
+    """→ (gesperrt, Grund): Auftritts-Modus ODER „Updates für heute sperren“ (gemeinsame Bibliothek)."""
+    if an():
+        return True, "Auftritts-Modus ist an – keine Updates (ausschalten: ⇄ Apps → 🎤 oder 🔒 lang drücken)"
+    m = _bibliothek()
+    if m is not None:
+        try:
+            return m.updates_gesperrt()
+        except Exception:
+            pass
+    return False, ""
 
 
 def letztes_programm():

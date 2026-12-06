@@ -52,26 +52,76 @@ Du brauchst einen Rechner im selben Netz wie der Zynthian.
 
 ## Bedienung am Zynthian
 
-**Touch:** Fader ziehen, Tasten tippen. Unten:
-- **◀ ▶** blättern, wenn mehr Kanäle da sind als aufs Display passen
-- **Menü** öffnet das normale Zynthian-Hauptmenü (Ketten anlegen, Snapshots …)
-- **Profi-Mischer** öffnet den originalen Zynthian-Mischer
+**Oben: die „Was spielt gerade“-Leiste** (in jedem Programm gleich): ▶/■ · Tempo · Takt-Quelle als Wort und Farbe
+(„TR-8S · Takt kommt“ grün, „TR-8S? · kein Takt!“ rot, „App führt“) · Handpan → Streichfett als zwei Lämpchen · Tonart ·
+Ton-Pegel (fällt der Ton aus: das ganze Feld rot „KEIN TON“) · CPU/°C · 🔒 Auftritts-Modus · ⋯.
+Antippen: Takt oder Handpan → **MIDI-Weg** · Ton oder CPU → **Bühnen-Check** · 🔒 = Auftritts-Modus · ⋯ = Mehr.
 
-**Drehknöpfe** (der ausgewählte Kanal hat einen orangen Rahmen):
+**Touch:** Fader ziehen, Tasten tippen, langer Druck auf M, S, ❄ … erklärt sie. Unten: ◀ ▶ blättern (mehr Kanäle als
+aufs Display passen), Szenen 1–4 (tippen = laden, lang = speichern), Überblenden, TAP (Tempo), ● REC (Set aufnehmen),
+**⇄ Apps** (DJ-Pult, Barden Beats, Bard Hero, Tekk-Maschine, Auftritts-Modus, Bühnen-Check), 🔒 Auftritt, ⋯ Mehr.
 
-| Knopf | Funktion |
+**Tasten** (so sitzen sie am V5; das Tastenbild steht unter ⋯ → ? Hilfe):
+
+| Taste | im Mischpult |
 |---|---|
-| SELECT (rechts unten) | Lautstärke des ausgewählten Kanals |
-| SNAPSHOT | Kanal auswählen |
-| BACK | Preset weiterschalten |
-| LAYER | Lautstärke der Summe |
+| MENU | ⋯ Mehr (Einstellungen, Speicher, Hilfe …) |
+| MIXER | alle Effekte · in Menüs: zurück zum Mischer |
+| CTRL | ⇄ Apps (Programme wählen; gestartet wird erst mit Tipp oder SEL) |
+| ZS3 | ≈ Klangteppich |
+| PAD | **MIDI-Weg** · nochmal PAD = **Bühnen-Check** |
+| ALT halten | F1–F4 = Szenen |
+| F1–F4 | Effekte des gewählten Kanals an/aus |
+| TEMPO | Tap-Tempo |
+| STOP | Panik (überall, auch in Menüs) |
+| REC · PLAY | ❄ Freeze · ↯ Echo-Wurf (auf dem gewählten Kanal – siehe „Gemeinsame Grund-Karte“) |
+| ◀ ▶ | Kanal wählen · ▲ ▼ Tiefe des gewählten Kanals |
+| SEL | Kanal stumm · doppelt tippen = Solo |
+| Drehregler 1–4 | die vier LIVE-Regler rechts |
+| BACK | eine Ebene zurück · 3 s halten = System-Menü · 10 s halten = Notausgang ins Mischpult |
 
-**SELECT drücken:** kurz = Mute, mittel = Solo, lang = Profi-Mischer.
+In Listen und Einstellungen: Drehregler oder Pfeile wählen, SEL tippt an, BACK zurück. Die frühere Belegung mit
+SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
+„Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
-Zurück zum einfachen Mischer: BACK drücken. Lang auf BACK drücken bringt dich
-wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfache Mischer.
+## Neu in Version 10.89 – Mischpult: „Was spielt gerade“-Leiste, MIDI-Weg als Bild, Bühnen-Check, Auftritts-Modus statt Sperre
 
----
+**Wichtig für heute:** Der MIDI-Weg Handpan → Streichfett läuft genau wie bisher (ttymidi + MIDI-Thru im Mischpult, der
+gemeinsame Verteiler bleibt aus). Neu ist nur, dass du ihn siehst und an EINER Stelle einstellst.
+
+- **Leiste oben im Mischpult** (52 px): siehe „Bedienung am Zynthian“. Die Kanalzüge rücken dafür ein Stück nach unten.
+  Ein roter Takt („TR-8S? · kein Takt!“) heißt: Takt-Quelle ist „TR-8S führt“, aber es kommt keine Clock an.
+- **MIDI-Weg (PAD oder Takt-/Handpan-Feld antippen):** links die Geräte (Handpan, Keytar, BeatStep Pro, TR-8S, erkannte
+  USB-Geräte) mit Kanal und Lämpchen (letzte Note, Takt, still), in der Mitte das Mischpult („hört mit“), rechts die Ziele
+  (Streichfett am DIN-Ausgang, Zynthian). Linien: Glut = geht weiter (Thru), Violett = spielt mit, Gelb = Takt.
+  - Gerät antippen = Kanal weiter: alle → **erkennen** (der erste Ton legt den Kanal fest) → 1 … 16.
+  - Ziel antippen = Kanal raus weiter (z. B. Streichfett Kanal 5). Linie antippen = an/aus.
+  - **Takt-Feld unten = Takt-Quelle** (TR-8S führt → Zynthian führt → aus). Nur hier (und in der Zentrale) umstellbar,
+    nie per Taste; die Einstellung „Wer gibt den Takt vor?“ führt jetzt hierher.
+  - Regler 1 = Thru-Kanal rein, Regler 2 = Streichfett-Kanal raus, SEL tippt an, BACK zurück, PAD = Bühnen-Check.
+  - Gilt für alle Programme (eine Datei `midi-weg.json`); stellt ein anderes Programm oder die Zentrale um, übernimmt
+    das Mischpult es von selbst.
+- **Bühnen-Check (PAD zweimal, ⇄ Apps → ✓ Bühnen-Check, Einstellungen → Spielen/Auftritt):** prüft echt am Gerät:
+  1. Handpan kommt an – **schlag die Handpan an** (ihr Kanal wird dabei erkannt),
+  2. Testnote C3 an den Streichfett-Kanal – **F1 klingt / F2 nicht** (kein Dialog: ohne Antwort nach 20 s gelb),
+  3. Takt der TR-8S 3 s zählen, 4. Pegel am Ausgang, 5. Eingang, USB-Geräte, CPU/°C/Strom, Platz (Stunden Mitschnitt),
+  6. am Ende ist der **Auftritts-Modus an**.
+  Oben ein großes Urteil (grün „Bereit“ / rot „Noch nicht bereit“), unten EIN Satz „Was tun“ zum ersten roten Punkt.
+  PLAY = nochmal prüfen. Das Ergebnis steht im Protokoll (für den Fehlerbericht).
+- **Auftritts-Modus ist jetzt der EINE Begriff** – die „🔒 Sperre“ unten heißt jetzt „🔒 Auftritt“: tippen = Auftritts-Modus
+  an (keine Updates, nichts im Hintergrund), **lang drücken = aus**. Die frühere Bedien-Sperre (nur Fader, Mute, Szenen,
+  Panik) gibt es weiter als Einstellung **„Auftritts-Modus schützt das Mischpult“** (Einstellungen → Auftritt, Standard aus).
+  „Updates für heute sperren“ (Zentrale) hält jetzt auch die Update-Suche des Mischpults an.
+- **Behoben:** Einstellungen → Geräte → „MIDI-Thru: Kanal rein/raus“ und „MIDI-Thru an der DIN-Buchse“ meldeten
+  „Unbekannte Einstellung“ und speicherten nichts – jetzt wirken sie (und landen im MIDI-Weg).
+- **Zentrale:** neue Seite **🎹 MIDI-Weg** – dasselbe Bild zum Antippen, alle Einstellungen als Liste und der
+  Bühnen-Check (die Testnote schickt dort nur der gemeinsame Verteiler – sonst im Mischpult prüfen). „Alles aktualisieren“
+  holt jetzt zuerst die gemeinsame Bibliothek, dann die Programme, ZynSimple zuletzt.
+- **Gemeinsame Grund-Karte der Tasten** (gilt künftig in jeder App): PLAY Start/Stop · STOP Panik · REC Aufnahme ·
+  TEMPO Tap · BACK kurz zurück / 3 s System / 10 s Notausgang · MENU Menü · ALT Schnellgriffe · F1–F4 Halte-Effekte ·
+  PAD/CTRL/MIXER/ZS3 = die vier Fenster der App. Im Mischpult angeglichen: **PAD** ist jetzt ein Fenster (MIDI-Weg).
+  Bewusst noch nicht angeglichen, um nichts zu brechen, was du live benutzt: REC = ❄ Freeze und PLAY = ↯ Echo-Wurf im
+  Mischpult (das Mischpult hat keinen eigenen Transport; Set-Aufnahme bleibt der ● REC-Knopf unten).
 
 ## Neu in Version 10.88 – gemeinsame Bibliothek 2: ein MIDI-Weg, Leiste, Bühnen-Check, Auftritts-Modus für alle
 

@@ -77,6 +77,8 @@ class TastenEingabeBaustein:
             return True
         if self.mode == "klang":
             return self.klang_dreh(role, dval)
+        if self.mode == "midiweg" and self.midiweg_regler(role, 1 if dval > 0 else -1):
+            return True                               # Regler 1 = Thru-Kanal rein · 2 = Streichfett-Kanal raus
         if self.mode in self.FOKUS_MODES:
             self.fokus_linear(1 if dval > 0 else -1)
             return True
@@ -206,7 +208,7 @@ class TastenEingabeBaustein:
             return
         self._touch()
         if self.locked and aid not in ("panik", "kanal_links", "kanal_rechts") and not aid.startswith("szene"):
-            self._flash("🔒 Sperre – nur Panik, Szenen und Kanalwahl")
+            self._flash("🔒 Auftritts-Modus mit Schutz – nur Panik, Szenen und Kanalwahl")
             return
         if aid == "panik":
             b.action(None, "panic")
@@ -372,6 +374,8 @@ class TastenEingabeBaustein:
             return True
         if self.mode == "klang":
             return self.klang_taste(role, i, t)
+        if self.mode == "buehnencheck" and self.buehnencheck_taste(role, t):
+            return True                               # PLAY = nochmal · F1 klingt · F2 nicht
         if self.mode != "mix":
             # In den Unterseiten bleiben die Pfeile normale Navigation
             if role in ("LEFT", "RIGHT") and self.mode == "browse" and t == "P":
@@ -402,7 +406,7 @@ class TastenEingabeBaustein:
             alt = False
         if self.locked and not (role == "STOP" or role in ("LEFT", "RIGHT") or (alt and role.startswith("F"))):
             if t == "S":
-                self._flash("🔒 Sperre – nur Panik, Szenen (ALT+F) und Kanalwahl")
+                self._flash("🔒 Auftritts-Modus mit Schutz – nur Panik, Szenen (ALT+F) und Kanalwahl")
             return True
         try:
             if role.startswith("F"):
@@ -484,6 +488,15 @@ class TastenEingabeBaustein:
         if kname in ("ZS3", "PAD") and self.mode == "klang":
             self._touch()
             return self.klang_fremd(kname, "S" if t == "B" else t)
+        if kname == "PAD" and self.mode in ("mix", "more", "fxview", "midiweg", "buehnencheck"):
+            # PAD = MIDI-Weg · nochmal PAD = Bühnen-Check · nochmal = MIDI-Weg (Fenster-Taste der Grund-Karte)
+            if t in ("S", "B"):
+                self._touch()
+                if self.mode == "midiweg":
+                    self.open_buehnencheck(starten=False)
+                else:
+                    self.open_midiweg()
+            return True
         if kname == "ZS3" and self.mode in ("mix", "more", "fxview"):
             # ZS3 = Klangteppich – auch etwas länger gedrückt („bold“), sonst wirkte nur ganz kurzes Tippen
             if t in ("S", "B"):
@@ -534,7 +547,7 @@ class TastenEingabeBaustein:
             self.sig = None
             self._flash(f"DJ-Pult: {e}")
 
-    ANSICHT_HINWEIS = "CTRL = ⇄ Apps · MIXER = alle Effekte · MENU = ⋯ · Tastenbild: ⋯ → ? Hilfe"
+    ANSICHT_HINWEIS = "CTRL = ⇄ Apps · MIXER = alle Effekte · PAD = MIDI-Weg · MENU = ⋯ · Tastenbild: ⋯ → ? Hilfe"
 
     def cuia_v5_zynpot_switch(self, params):
         """Drehknopf drücken (V5). In ZynSimple nur Funktionen der aktuellen Seite – nie eine andere Ansicht
@@ -699,6 +712,10 @@ class TastenEingabeBaustein:
             self.wlan_zurueck()
         elif self.mode == "bluetooth":
             self.bluetooth_zurueck()
+        elif self.mode == "midiweg":
+            self.midiweg_zurueck()
+        elif self.mode == "buehnencheck":
+            self.buehnencheck_zurueck()
         elif self.mode == "hklernen":
             self._hk_ende()
             self.mode = "hotkeys"

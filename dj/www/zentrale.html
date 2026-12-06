@@ -220,6 +220,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <button data-s="speicher">💾 Speicher</button>
     <button data-s="tasten">⌨ Tasten</button>
     <button data-s="sichern">🛟 Sichern</button>
+    <button data-s="midiweg">🎹 MIDI-Weg</button>
     <button data-s="stabil">📈 Stabilität</button>
     <button data-s="pruefen">🩺 Alles prüfen</button>
     <button data-s="wlan">📶 WLAN</button>
@@ -634,6 +635,27 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     </section>
 
     <!-- STABILITÄT -->
+    <section class="seite" id="s-midiweg">
+      <h1>MIDI-Weg <span class="klein">gilt in jedem Programm · eine Einstellung für alle</span></h1>
+      <div class="karte">
+        <svg id="mw-bild" viewBox="0 0 800 440" style="width:100%; max-width:1100px; display:block; background:#0b0908; border-radius:12px"></svg>
+        <p class="klein">Antippen: Gerät = Kanal weiter (alle → erkennen → 1 … 16) · Ziel = Kanal raus · Linie = an/aus ·
+          Takt-Feld = Takt-Quelle (extern → App führt → aus – nur hier und am Gerät im MIDI-Weg, nie per Taste).</p>
+      </div>
+      <div class="raster">
+        <div class="karte"><h2>Alle Einstellungen</h2><div id="mw-zeilen"><p class="klein">lädt …</p></div></div>
+        <div class="karte" id="bc-karte">
+          <h2>Bühnen-Check</h2>
+          <div id="bc-urteil"></div>
+          <div id="bc-punkte" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:8px; margin:8px 0"></div>
+          <div class="reihe"><button id="bc-start" class="haupt">Prüfen</button>
+            <button id="bc-ja" hidden>F1 klingt</button><button id="bc-nein" hidden>F2 nicht</button></div>
+          <p class="klein">Prüft von hier aus, was der Zynthian sieht (Handpan, Takt, Rechner, Platz). Die Testnote an den
+            Streichfett schickt am besten der Bühnen-Check im Programm vorne (Mischpult: PAD zweimal) – von hier nur, wenn
+            der gemeinsame MIDI-Verteiler läuft. Am Ende ist der Auftritts-Modus an.</p>
+        </div>
+      </div>
+    </section>
     <section class="seite" id="s-stabil">
       <h1>Stabilität</h1>
       <div class="raster">
@@ -1031,6 +1053,7 @@ function geh(s) {
   if (s === "wlan") wlanLaden(false);
   if (s === "bluetooth") btLaden();
   if (s === "stabil") midiLaden();
+  if (s === "midiweg") mwLaden();
   if (s === "fern") fernLaden();
   if (s === "notfall") notfallLaden();
   $("#auswahl").classList.toggle("da", s === "musik" && WAHL.size > 0);
@@ -1946,6 +1969,85 @@ $("#bc-liste").onchange = e => {
 };
 
 // ---- WLAN
+// ---- MIDI-Weg und Bühnen-Check (zyngemeinsam API 2): dasselbe Bild wie am Gerät
+let MW_UHR = null;
+const MW_STUFE = { gruen: "#34c78a", gelb: "#f5d90a", wartet: "#f5d90a", rot: "#e0445e", laeuft: "#e8b04a", offen: "#a69a8a" };
+const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+function mwSvg(b) {
+  const W = 800, H = 440, top = 50, unten = H - 44, lx1 = W * 0.31, mx0 = W * 0.39, mx1 = W * 0.62, rx0 = W * 0.69, rx1 = W - 10;
+  const n = Math.max(1, b.links.length), kh = Math.min(78, (unten - top - 6 * (n - 1)) / n), pos = {};
+  let t = "";
+  const karte = (x0, y0, x1, h, e) => {
+    t += `<g data-mw="${esc(e.schluessel)}" style="cursor:pointer"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${h}" rx="12" fill="#16120f" stroke="${e.lampe === "gruen" ? "#e8b04a" : "#2e261f"}"/>
+      <circle cx="${x0 + 16}" cy="${y0 + 13}" r="6" fill="${e.lampe === "aus" ? "#3a2e24" : rgb(e.rgb)}"/>
+      <text x="${x0 + 28}" y="${y0 + 18}" fill="#f3e9d8" font-size="15">${esc(e.name)}</text>
+      ${h > 48 ? `<text x="${x0 + 10}" y="${y0 + h * 0.55}" fill="#a69a8a" font-size="10">${esc(e.sub)}</text>` : ""}
+      <text x="${x0 + 10}" y="${y0 + h - 8}" fill="#ffd98a" font-size="12">${esc(e.kanal_text)}</text>
+      <text x="${x1 - 8}" y="${y0 + h - 8}" fill="${e.lampe === "gruen" ? "#34c78a" : "#a69a8a"}" font-size="10" text-anchor="end">${esc(e.aktiv)}</text></g>`;
+  };
+  b.links.forEach((e, i) => { const y0 = top + i * (kh + 6); karte(10, y0, lx1, kh, e); pos[e.id] = [lx1, y0 + kh / 2]; });
+  const nr = Math.max(1, b.rechts.length), rh = Math.min(84, (unten - top - 20 * (nr - 1)) / nr);
+  const ry = top + Math.max(0, (unten - top - nr * rh - 20 * (nr - 1)) / 2);
+  b.rechts.forEach((e, i) => { const y0 = ry + i * (rh + 20); karte(rx0, y0, rx1, rh, e); pos[e.id] = [rx0, y0 + rh / 2]; });
+  const my0 = top + (unten - top) * 0.34, my1 = top + (unten - top) * 0.74;
+  t += `<rect x="${mx0}" y="${my0}" width="${mx1 - mx0}" height="${my1 - my0}" rx="16" fill="#2a2014" stroke="#e8b04a" stroke-width="2"/>
+    <text x="${(mx0 + mx1) / 2}" y="${my0 + 24}" fill="#f3e9d8" font-size="15" text-anchor="middle">${esc(b.mitte.name)}</text>` +
+    b.mitte.zeilen.map((z, k) => `<text x="${(mx0 + mx1) / 2}" y="${my0 + 48 + k * 15}" fill="${k === 1 ? "#e8b04a" : "#a69a8a"}" font-size="10" text-anchor="middle">${esc(z)}</text>`).join("");
+  let nApp = 0;
+  for (const li of b.linien) {
+    if (!pos[li.von] || (li.nach !== "app" && !pos[li.nach])) continue;
+    const [x0, y0] = pos[li.von], f = li.an ? rgb(li.rgb) : "#3a2e24", w = li.an ? 3 : 1, d = li.an ? "" : ' stroke-dasharray="4,4"';
+    let pts;
+    if (li.nach === "app") {
+      const ya = Math.min(my1 - 10, my0 + 16 + nApp * 14), xm = lx1 + (mx0 - lx1) * 0.35 + nApp * 7; nApp++;
+      pts = [[x0, y0], [xm, y0], [xm, ya], [mx0, ya]];
+    } else {
+      const [x1, y1] = pos[li.nach], xm = rx0 - 18;
+      pts = [[x0, y0], [xm, y0], [xm, y1], [x1, y1]];
+      t += `<text x="${(mx0 + mx1) / 2}" y="${y0 - 8}" fill="${li.an ? f : "#a69a8a"}" font-size="12" text-anchor="middle">${esc(li.text)}</text>`;
+    }
+    t += `<polyline data-mw="${esc(li.schluessel)}" points="${pts.map(p => p.join(",")).join(" ")}" fill="none" stroke="${f}" stroke-width="${w + 6}" stroke-opacity="0.01" style="cursor:pointer"/>`;
+    t += `<polyline points="${pts.map(p => p.join(",")).join(" ")}" fill="none" stroke="${f}" stroke-width="${w}"${d} pointer-events="none"/>`;
+  }
+  const tk = b.takt, ft = { gruen: "#34c78a", rot: "#e0445e", gold: "#e8b04a" }[tk.farbe] || "#a69a8a";
+  t += `<g data-mw="takt" style="cursor:pointer"><rect x="10" y="${unten + 4}" width="${W * 0.3 - 10}" height="${H - unten - 10}" rx="12" fill="#1f1915" stroke="${ft}" stroke-width="2"/>
+    <text x="${W * 0.155}" y="${unten + 26}" fill="${ft}" font-size="13" text-anchor="middle">Takt: ${esc(tk.wort)}${tk.unter ? " · " + esc(tk.unter) : ""}</text></g>`;
+  b.legende.forEach((e, i) => { const x = W * 0.34 + i * 120;
+    t += `<line x1="${x}" y1="${unten + 22}" x2="${x + 22}" y2="${unten + 22}" stroke="${rgb(e.rgb)}" stroke-width="3"/><text x="${x + 26}" y="${unten + 26}" fill="#a69a8a" font-size="11">${esc(e.text)}</text>`; });
+  return t;
+}
+async function mwLaden() {
+  let d; try { d = await api("/api/midiweg"); } catch (e) { return; }
+  clearTimeout(MW_UHR);
+  if (!d.da) { $("#mw-zeilen").innerHTML = `<p class="klein">${esc(d.grund || "")}</p>`; return; }
+  $("#mw-bild").innerHTML = mwSvg(d.bild);
+  $("#mw-zeilen").innerHTML = (d.zeilen || []).map(z => z.art === "titel" ? `<h3>${esc(z.text)}</h3>` :
+    `<div class="reihe" style="align-items:center; border-top:1px solid var(--line); padding:6px 0">
+       <span style="flex:1; min-width:150px">${esc(z.text)}<br><span class="klein">${esc(z.hinweis)}</span></span>
+       ${z.art === "dreh" ? `<button data-mwzur="${esc(z.schluessel)}">◂</button>` : ""}
+       <button data-mw="${esc(z.schluessel)}">${esc(z.wert)}${z.art === "dreh" ? " ▸" : ""}</button></div>`).join("");
+  const c = d.check;
+  if (c) {
+    const u = c.urteil, f = MW_STUFE[u.stufe] || "#a69a8a";
+    $("#bc-urteil").innerHTML = `<div style="border:2px solid ${f}; border-radius:12px; padding:8px 12px"><b style="color:${f}; font-size:1.2em">${esc(u.titel)}</b>
+      <span class="klein">${c.zeit ? "· " + esc(c.zeit) : ""}</span><br>${esc(u.satz)}${u.was_tun ? `<br><b>Was tun:</b> ${esc(u.was_tun)}` : ""}</div>`;
+    $("#bc-punkte").innerHTML = c.punkte.map(p => `<div style="border:2px solid ${MW_STUFE[p.stufe]}; border-radius:10px; padding:6px 8px">
+      <b style="color:${MW_STUFE[p.stufe]}">${esc(p.zeichen)}</b> <b>${esc(p.titel)}</b><br><span class="klein">${esc(p.satz)}</span></div>`).join("");
+    $("#bc-ja").hidden = $("#bc-nein").hidden = !c.wartet;
+    $("#bc-start").textContent = c.laeuft ? "prüft …" : "Prüfen";
+  }
+  if ($("#s-midiweg").classList.contains("an")) MW_UHR = setTimeout(mwLaden, c && c.laeuft ? 700 : 2000);
+}
+document.addEventListener("click", async e => {
+  const z = e.target.closest("[data-mw],[data-mwzur]");
+  if (!z || !z.closest("#s-midiweg")) return;
+  await tu("/api/midiweg", { was: "weiter", schluessel: z.dataset.mw || z.dataset.mwzur, zurueck: !!z.dataset.mwzur });
+  mwLaden();
+});
+$("#bc-start").onclick = async () => { await tu("/api/midiweg", { was: "check" }); mwLaden(); };
+$("#bc-ja").onclick = async () => { await tu("/api/midiweg", { was: "antwort", klingt: true }); mwLaden(); };
+$("#bc-nein").onclick = async () => { await tu("/api/midiweg", { was: "antwort", klingt: false }); mwLaden(); };
+
 // ---- MIDI für alle Programme (zyngemeinsam)
 let MIDI_UHR = null;
 async function midiLaden() {

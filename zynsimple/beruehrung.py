@@ -102,13 +102,19 @@ class BeruehrungBaustein:
             return self.tool_press(ev)
         if self.mode == "klang":
             return self.klang_press(ev)
+        if self.mode == "midiweg":
+            return self.midiweg_press(ev)
+        if self.mode == "buehnencheck":
+            return self.buehnencheck_press(ev)
         h = self._hit(self.hits, ev.x, ev.y)
         if not h:
             return
         art, cid, extra = h[4], h[5], h[6]
         if self.locked and art not in ("lock", "select", "fader", "scene", "szene_undo", "panic", "mute", "help", "rec"):
-            self._flash("🔒 Sperre: nur Fader, Mute, Szenen und Panik – „🔒 SPERRE“ lang drücken hebt sie auf")
+            self._flash("🔒 Auftritts-Modus mit Schutz: nur Fader, Mute, Szenen und Panik – „🔒“ lang drücken = aus")
             return
+        if art == "leiste":
+            return self.leiste_tippen(extra)
         if art in self.DEFER:
             # kurz tippen = wie immer (beim Loslassen) · lang drücken = Erklärung
             aid = self.canvas.after(650, lambda: self._long_press())
@@ -256,10 +262,16 @@ class BeruehrungBaustein:
                 self.press = None
                 self.bridge.action(None, "scene_save", extra)
                 self._flash(f"Szene {extra} gespeichert")
-            elif art == "lock":
+            elif art == "lock":                        # lang drücken = Auftritts-Modus aus (auch der Schutz)
                 self.press = None
-                self.locked = not self.locked
-                self._flash("🔒 Sperre an" if self.locked else "Sperre aufgehoben – alles wieder bedienbar")
+                from . import auftritt as _au
+                if _au.an():
+                    _au.setzen(False)
+                    self._au_zeit = -9.0
+                    self._auftritt_sig()
+                    self._flash("Auftritts-Modus aus – Updates wieder möglich, alles bedienbar")
+                else:
+                    self._flash("Auftritts-Modus ist aus · kurz tippen = an")
         except Exception as e:
             self._flash(str(e))
         self.sig = None
@@ -304,12 +316,17 @@ class BeruehrungBaustein:
                     self.bridge.action(None, "scene_load", extra)
                 except KeyError:
                     self._flash(f"Szene {extra} ist leer – lang drücken speichert")
-            elif art == "lock" and not long_done:
-                if not self.locked:
-                    self.locked = True
-                    self._flash("🔒 Sperre: nur Fader, Mute, Szenen und Panik – lang drücken hebt sie auf")
-                else:
-                    self._flash("Zum Aufheben „🔒 SPERRE“ lang drücken")
+            elif art == "lock" and not long_done:      # tippen = Auftritts-Modus an (EIN Begriff statt „Sperre“)
+                from . import auftritt as _au, dauertest
+                if _au.an():
+                    self._flash("🔒 Auftritts-Modus ist an · lang drücken = aus")
+                elif not dauertest.gesperrt("Auftritts-Modus"):
+                    _au.setzen(True)
+                    self._au_zeit = -9.0
+                    self._auftritt_sig()
+                    self._flash("🔒 Auftritts-Modus an: keine Updates, nichts im Hintergrund" +
+                                (" · Mischpult geschützt (nur Fader, Mute, Szenen, Panik)" if self.locked else "") +
+                                " · lang drücken = aus")
             elif art == "p_throw":
                 self.bridge.action(cid, "throw", False)
             elif art == "p_freeze":

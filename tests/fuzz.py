@@ -25,6 +25,9 @@ SCHRITTE = int(sys.argv[1]) if len(sys.argv) > 1 else 3000
 SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 random.seed(SEED)
 os.environ["ZS_AUFTRITT"] = os.path.join(tempfile.mkdtemp(), "auftritt-modus")   # nie die echte Datei anfassen
+_zg_tmp = tempfile.mkdtemp()                                                       # gemeinsame Bibliothek: nie die echten Dateien
+os.environ.update(ZG_DATEN=_zg_tmp, ZG_MIDI_WEG=os.path.join(_zg_tmp, "midi-weg.json"),
+                  ZG_MIDI_AKTIV=os.path.join(_zg_tmp, "aktiv.json"), ZG_CHECK_LOG=os.path.join(_zg_tmp, "check.log"))
 # Klangteppich: Übungsordner, nie bauen oder starten (der Klangkern hat eigene Tests: tests/klangteppich_test.py)
 _kl_tmp = tempfile.mkdtemp()
 os.environ.update(ZS_KLANG_DATEI=os.path.join(_kl_tmp, "klangteppich.json"), ZS_KLANG_KEIN_KERN="1",
@@ -591,6 +594,14 @@ os.remove(dt_.MARKE)
 if dt_.gesperrt("Probe"):
     FEHLER.setdefault("Dauertest: Sperre bleibt ohne Marke", ("", []))
 
+# Ab hier feste Abläufe: was der Zufall verstellt hat (eigene Tastenbelegung), zurücksetzen – sonst hängt das Ergebnis
+# davon ab, welche Seiten der Zufall zufällig erreicht hat
+try:
+    os.remove(_tb.DATEI)
+except OSError:
+    pass
+_tb._cache.update(mt=None, d={}, karten={}, t=0.0)
+
 # Der Mischer baut sich bei einem Tastendruck nicht komplett neu auf: wandert die Kanal-Wahl auf derselben Seite, werden nur die
 # beiden Kanäle und die LIVE-Spalte neu gezeichnet – und das Bild ist danach dasselbe wie nach einem vollständigen Neuaufbau.
 try:
@@ -748,6 +759,14 @@ except Exception:
 try:
     o.mode, o.sig = "mix", None
     NM.aktiv, NM.langsam = "u-heim", 0
+    _wv = getattr(o, "_wlan_verwalter", None)
+    if _wv is not None:                      # was der Zufall vorher gesucht hat, zählt hier nicht
+        for _ in range(100):
+            if not _wv.beschaeftigt():
+                break
+            time.sleep(0.02)
+        _wv.naehe = []
+    del NM.aufrufe[:]
     o.set_page = "system"
     o.open_settings()
     if not any(h[4] == "s_wlan" for h in o.trk_hits):
@@ -1010,6 +1029,100 @@ try:
     print("Klangteppich: Auswahl → ZS3 Würfel → Morph → Gesten (Anlernen, BACK) → Mischpult ✓")
 except Exception:
     FEHLER.setdefault("Klangteppich: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+
+# ---- „Was spielt gerade“-Leiste, MIDI-Weg und Bühnen-Check (gemeinsame Bibliothek, API 2) ----
+try:
+    from zynsimple import hintergrund as _hg
+
+    def _abholen(sek=2.0):
+        _e = time.monotonic() + sek
+        while time.monotonic() < _e:
+            _hg.abholen()
+            time.sleep(0.02)
+
+    o.mode, o.sig, o.locked = "mix", None, False
+    o.draw()
+    _svg = o.canvas.svg()
+    if o._leiste_h() < 40 or "Handpan" not in _svg or "Streichfett" not in _svg or "Ton" not in _svg:
+        raise AssertionError("Leiste fehlt im Mischpult (Handpan → Streichfett, Ton)")
+    _hl = [h for h in o.hits if h[4] == "leiste"]
+    if not any(h[6] == "takt" for h in _hl) or not any(h[4] == "lock" and h[6] == "leiste" for h in o.hits):
+        raise AssertionError("Leiste: Takt-Feld oder Schloss nicht antippbar")
+    if any(h[1] < o._leiste_h() - 2 for h in o.hits if h[4] in ("fader", "mute")):
+        raise AssertionError("Kanalzüge liegen unter der Leiste")
+    _bilder_neu = {"mischpult-leiste": _svg}
+    _t0 = time.monotonic()
+    _h = next(h for h in _hl if h[6] == "takt")
+    o.on_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
+    o.on_release(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
+    if o.mode != "midiweg" or time.monotonic() - _t0 > 0.3:
+        raise AssertionError(f"Takt-Feld öffnet den MIDI-Weg nicht sofort ({o.mode})")
+    _abholen()
+    _svg = o.canvas.svg()
+    for _w in ("MIDI-Weg", "Handpan", "Keytar", "TR-8S", "Streichfett", "Mischpult", "Thru", "Takt:"):
+        if _w not in _svg:
+            raise AssertionError(f"MIDI-Weg-Seite: „{_w}“ fehlt")
+    _bilder_neu["mischpult-midiweg"] = _svg
+    from zyngemeinsam import midiweg as _mwm
+    _vor = _mwm.lesen()["ziele"][0]["kanal"]
+    o.zynpot_cb(1, 1)                                     # Regler 2 = Streichfett-Kanal raus
+    _abholen()
+    if _mwm.lesen()["ziele"][0]["kanal"] != (_vor + 1) % 17:                # (save_intern ist hier eine Attrappe)
+        raise AssertionError(f"Regler 2 stellt den Streichfett-Kanal nicht um (oder nicht ins Mischpult gespiegelt): "
+                             f"{_vor} → {_mwm.lesen()['ziele'][0]['kanal']}, Mischpult {o.settings.get('thru_kanal_aus')}, "
+                             f"Modus {o.mode}, Daten {bool((o.mw or {}).get('daten'))}")
+    o.zynpot_cb(1, -1)
+    _abholen()
+    _h = next(h for h in o.trk_hits if h[5] == "takt")
+    _tk = _mwm.takt()["modus"]
+    o.on_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
+    _abholen()
+    if _mwm.takt()["modus"] == _tk:
+        raise AssertionError("Takt-Feld auf der MIDI-Weg-Seite stellt die Takt-Quelle nicht um")
+    for _ in range(2):
+        o.on_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
+        _abholen()
+    _ws = type("WS", (), {"wsleds": [9] * 20, "num_leds": 20, "create_color": staticmethod(lambda r, g, b: (r, g, b))})()
+    o.paint_leds(_ws)
+    from zyngemeinsam import tasten as _tg
+    if any(_tg.ohne_blau(c) != tuple(c) for c in _ws.wsleds) or _ws.wsleds[o._led("STOP")] == (0, 0, 0):
+        raise AssertionError(f"Tastenlicht MIDI-Weg (Grund-Karte) falsch – Blau oder STOP aus: {_ws.wsleds}")
+    # PAD nochmal = Bühnen-Check
+    o.open_buehnencheck(starten=False)
+    _c = o._bc()
+    _c.warten_s, _c.clock_s = 1.0, 0.2
+    o.buehnencheck_taste("PLAY", "S")
+    time.sleep(0.6)
+    o.tick_buehnencheck()
+    _svg = o.canvas.svg()
+    if "Bühnen-Check" not in _svg or "Handpan" not in _svg or "WAS TUN" not in _svg:
+        raise AssertionError("Bühnen-Check-Seite unvollständig")
+    _bilder_neu["mischpult-buehnencheck-laeuft"] = _svg
+    _c.warten(10)
+    o.tick_buehnencheck()
+    if _c.urteil()["stufe"] not in ("gruen", "rot"):
+        raise AssertionError(f"Bühnen-Check endet nicht ({_c.urteil()})")
+    _bilder_neu["mischpult-buehnencheck"] = o.canvas.svg()
+    from zynsimple import auftritt as _au_zs
+    if not _au_zs.an():
+        raise AssertionError("Bühnen-Check schaltet am Ende den Auftritts-Modus nicht ein")
+    o.back_action()
+    if o.mode != "mix":
+        raise AssertionError("BACK aus dem Bühnen-Check landet nicht im Mischer")
+    o.draw()
+    _h = next(h for h in o.hits if h[4] == "lock" and h[6] == "leiste")
+    o.press = ["lock", None, "leiste", None, time.monotonic(), False]
+    o._long_press()                                       # lang drücken = Auftritts-Modus aus
+    _au_zs.warten()
+    if _au_zs.an() or o.locked:
+        raise AssertionError("Schloss lang drücken schaltet den Auftritts-Modus nicht aus")
+    if os.environ.get("ZS_FUZZ_BILDER"):
+        for _k, _v in _bilder_neu.items():
+            open(os.path.join(os.environ["ZS_FUZZ_BILDER"], f"{_k}.svg"), "w").write(_v)
+    print("Leiste, MIDI-Weg (Regler, Takt-Feld, Grund-Karte) und Bühnen-Check (PLAY, Urteil, Auftritts-Modus) ✓")
+except Exception:
+    FEHLER.setdefault("MIDI-Weg/Bühnen-Check: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+    o.mode, o.sig = "mix", None
 
 print("Modi besucht:", dict(MODI))
 print("Hotkeys ausgelöst:", dict(HOTKEYS))

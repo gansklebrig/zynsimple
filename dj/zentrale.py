@@ -1689,6 +1689,20 @@ def alle_aktualisieren(liste):
     """Alles, wofür es etwas Neues gibt, der Reihe nach. ZynSimple kommt zuletzt: sein Update startet auch die Zentrale neu –
     liefe da noch ein anderes, wäre es mittendrin weg."""
     try:
+        # die gemeinsame Bibliothek zuerst: Apps, die gleich neu starten, finden dann schon die neue Fassung
+        bib = zg.modul("update", 2)
+        if bib is not None and hasattr(bib, "bibliothek_aktualisieren") and any(w != "zynsimple" for w in liste):
+            _app_lauf["alle"] = "gemeinsame Bibliothek …"
+            try:
+                kanal_ = "main" if (sicher.json_lesen(ZS_JSON, {}) or {}).get("update_kanal") == "test" else "stabil"
+            except Exception:
+                kanal_ = "stabil"
+            try:
+                r = bib.bibliothek_aktualisieren(kanal_)
+                log_zeile = f"Bibliothek: {r.get('text')}"
+            except Exception as e:
+                log_zeile = f"Bibliothek: {e}"
+            print("Zentrale:", log_zeile, flush=True)
         for i, was in enumerate(liste):
             _app_lauf["alle"] = f"{i + 1} von {len(liste)}"
             if was in APPS:
@@ -2628,6 +2642,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, bluetooth_stand())
             if p == "/api/midi":
                 return self.antwort(200, midi_stand())
+            if p == "/api/midiweg":
+                return self.antwort(200, midiweg_stand())
             if p == "/api/wlan":
                 return self.antwort(200, wlan_stand(q.get("suchen", [""])[0] == "1"))
             if p == "/api/duplikate":
@@ -2742,6 +2758,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": bluetooth_befehl(d)})
             if p == "/api/midi":
                 return self.antwort(200, {"ok": True, "text": midi_befehl(d)})
+            if p == "/api/midiweg":
+                return self.antwort(200, {"ok": True, "text": midiweg_befehl(d)})
             if p == "/api/wlan":
                 return self.antwort(200, {"ok": True, "text": wlan_befehl(d)})
             if p == "/api/usb":
@@ -3023,6 +3041,61 @@ def midi_stand():
     d = kg.laden()
     return {"da": True, "verteiler": bool(d.get("midi_verteiler")), "stand": m.stand_lesen(), "rueckfall": m.rueckfall_aktiv(),
             "zeilen": kg.zeilen(), "check": [list(z) for z in (bu.check() if bu else [])], "job": dict(_midi)}
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# MIDI-Weg und Bühnen-Check (zyngemeinsam API 2) – dieselben Daten wie die Seiten am Gerät
+# ---------------------------------------------------------------------------------------------------------------
+_check = {"c": None}
+_VORNE = {"mischpult": "Mischpult", "dj": "DJ-Pult", "barden": "Barden Beats", "bardhero": "Bard Hero", "tekk": "Tekk-Maschine"}
+
+
+def _check_obj():
+    bu = zg.modul("buehne", 2)
+    if bu is None or not hasattr(bu, "BuehnenCheck"):
+        return None
+    if _check["c"] is None:
+        _check["c"] = bu.BuehnenCheck("Zentrale", protokoll=lambda t: print("Zentrale:", t, flush=True))
+    return _check["c"]
+
+
+def midiweg_stand():
+    mw = zg.modul("midiweg", 2)
+    if mw is None:
+        return {"da": False, "grund": "gemeinsame Bibliothek (API 2) fehlt"}
+    try:
+        vorne = _VORNE.get(_frisch("modus", _modus_jetzt, alter=2.0, warten=0, sonst=""), "App vorne")
+    except Exception:
+        vorne = "App vorne"
+    d = {"da": True, "bild": mw.bild_daten(vorne), "zeilen": mw.zeilen(), "takt": mw.takt()}
+    c = _check_obj()
+    if c is not None:
+        d["check"] = {"punkte": c.punkte(), "urteil": c.urteil(), "laeuft": c.laeuft, "zeit": c.zeit,
+                      "wartet": c.wartet_auf_antwort()}
+    return d
+
+
+def midiweg_befehl(d):
+    mw = zg.modul("midiweg", 2)
+    if mw is None:
+        raise ValueError("gemeinsame Bibliothek (API 2) fehlt")
+    was = str(d.get("was", ""))
+    if was == "weiter":
+        schl = str(d.get("schluessel", ""))
+        erlaubt = {z["schluessel"] for z in mw.zeilen() if z["schluessel"]}
+        if schl not in erlaubt:
+            raise ValueError("Unbekannte Einstellung")
+        return f"MIDI-Weg: {mw.weiter(schl, -1 if d.get('zurueck') else 1)}"
+    c = _check_obj()
+    if was == "check":
+        if c is None:
+            raise ValueError("Bühnen-Check fehlt")
+        return "Bühnen-Check läuft" if c.starten() else "Bühnen-Check läuft schon"
+    if was == "antwort":
+        if c is None or not c.antwort(bool(d.get("klingt"))):
+            return "keine Testnote wartet auf Antwort"
+        return "danke"
+    raise ValueError("Unbekannter Befehl")
 
 
 def midi_befehl(d):

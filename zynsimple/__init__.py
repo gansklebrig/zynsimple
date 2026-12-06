@@ -55,6 +55,7 @@ DEFAULTS = {
     "tonart": "",
     "master_limiter": False,
     "dj_auto_rec": False,
+    "auftritt_schutz": False,
     "dj_lautstaerke": 100,
     "dj_schutz": True,
     "auftritt_auto_rec": False,

@@ -59,6 +59,8 @@ class MischerBaustein:
                 self._au_an = _au.an()
             except Exception:
                 self._au_an = False
+            # EIN Begriff: die alte Mischpult-„Sperre“ ist jetzt der Schutz im Auftritts-Modus (Einstellung, Standard aus)
+            self.locked = bool(self._au_an and self.settings.get("auftritt_schutz", False))
         return getattr(self, "_au_an", False)
 
     def _live_sig(self):
@@ -160,6 +162,7 @@ class MischerBaustein:
         bar_h = max(40, H // 10)
         live_w = int(max(170, W * 0.24))
         mix_w = W - live_w
+        oben = self._leiste_h()                     # „Was spielt gerade“-Leiste (0 = ohne Bibliothek: wie früher)
         strip_h = H - bar_h
         n = len(self.strips)
 
@@ -175,21 +178,21 @@ class MischerBaustein:
 
         leer = not any(s_["kind"] != "main" for s_ in self.strips)
         if leer:
-            self._draw_empty(0, 0, mix_w + add_w, strip_h)
+            self._draw_empty(0, oben, mix_w + add_w, strip_h - oben)
         else:
             for k, s in enumerate(visible):
-                self._strip_zeichnen(s, first + k, k * sw + 4, 4, sw - 6, strip_h - 6)
+                self._strip_zeichnen(s, first + k, k * sw + 4, oben + 4, sw - 6, strip_h - oben - 6)
 
         # ＋ Neue Spur
         ax0, ax1 = mix_w + 1, mix_w + add_w - 3
         if not leer:
-            ty = int(strip_h * 0.5)                 # oben ＋ Spur · unten ≈ Klangteppich (immer sichtbar)
-            self.rrect(ax0, 4, ax1, ty - 3, 12, fill=P["bg"], outline=P["gold_dim"], dash=(4, 4))
-            cv.create_text((ax0 + ax1) / 2, ty * 0.38, text="＋", font=self.f_huge, fill=P["gold"])
-            cv.create_text((ax0 + ax1) / 2, ty * 0.72, text="S\nP\nU\nR", font=self.f_tiny, fill=P["gold"],
+            ty = int(oben + (strip_h - oben) * 0.5)   # oben ＋ Spur · unten ≈ Klangteppich (immer sichtbar)
+            self.rrect(ax0, oben + 4, ax1, ty - 3, 12, fill=P["bg"], outline=P["gold_dim"], dash=(4, 4))
+            cv.create_text((ax0 + ax1) / 2, oben + (ty - oben) * 0.38, text="＋", font=self.f_huge, fill=P["gold"])
+            cv.create_text((ax0 + ax1) / 2, oben + (ty - oben) * 0.72, text="S\nP\nU\nR", font=self.f_tiny, fill=P["gold"],
                            justify="center")
-            self.hits.append((ax0, 4, ax1, ty - 3, "newtrack", None, None))
-            self._anchor(ax0, 4, ax1, ty - 3, "＋ neue Spur: Handpan, Mikro, Synth, Looper …", "left")
+            self.hits.append((ax0, oben + 4, ax1, ty - 3, "newtrack", None, None))
+            self._anchor(ax0, oben + 4, ax1, ty - 3, "＋ neue Spur: Handpan, Mikro, Synth, Looper …", "left")
             kl_an = self._klang_sig()
             self.rrect(ax0, ty + 3, ax1, strip_h - 2, 12, fill="#1f2a1c" if kl_an else "#2a2014",
                        outline=P["emerald"] if kl_an else P["gold"], width=2)
@@ -222,13 +225,18 @@ class MischerBaustein:
         else:
             mix_w += add_w
 
-        self._live_zeichnen(mix_w + 2, 4, live_w - 6, strip_h - 6)
+        self._live_zeichnen(mix_w + 2, oben + 4, live_w - 6, strip_h - oben - 6)
         self._draw_bar(0, strip_h, W, bar_h, pages)
-        # Warn-Banner (Klartext, wird in update_dynamic ein-/ausgeblendet)
+        if oben:
+            try:
+                self.draw_leiste(0)
+            except Exception as e:
+                log.debug(f"Leiste: {e}")
+        # Warn-Banner (Klartext, wird in update_dynamic ein-/ausgeblendet) – unter der Leiste, verdeckt sie nie
         bx1 = mix_w - 6
-        wb = self.rrect(8, 6, bx1, 6 + max(34, int(H * 0.08)), 10, fill="#3a1218", outline=P["rose"], width=2,
+        wb = self.rrect(8, oben + 6, bx1, oben + 6 + max(34, int(H * 0.08)), 10, fill="#3a1218", outline=P["rose"], width=2,
                         state="hidden")
-        wt = cv.create_text(20, 6 + max(34, int(H * 0.08)) / 2, anchor="w", text="", font=self.f_small,
+        wt = cv.create_text(20, oben + 6 + max(34, int(H * 0.08)) / 2, anchor="w", text="", font=self.f_small,
                             fill="#ffe9ec", width=bx1 - 36, state="hidden")
         self.warn_items = (wb, wt)
         if self.mode == "help":
@@ -359,14 +367,16 @@ class MischerBaustein:
                      "Andere Programme: DJ-Pult, Barden Beats, Bard Hero", "up")
         self._button(W - pad - mw, y + pad + 2, mw, h - 2 * pad - 2, "⋯", True, "more", None, None,
                      font=self.f_big, fg=P["gold"])
+        au_an = self._auftritt_sig()
         self._button(W - 2 * (pad + mw), y + pad + 2, mw, h - 2 * pad - 2,
-                     "🔒 SPERRE" if self.locked else "🔒 Sperre", True, "lock", None, None,
-                     fill=P["rose"] if self.locked else P["card2"], font=self.f_tiny)
+                     "🔒 AUFTRITT" if au_an else "🔒 Auftritt", True, "lock", None, "unten",
+                     fill=P["purple"] if au_an else P["card2"], font=self.f_tiny)
         self._anchor(W - 3 * (pad + mw) - (ew - mw), y + pad, W - 3 * (pad + mw) - (ew - mw) + ew, y + h - pad,
                      "DJ-Pult: Mixxx im Vollbild mit dem DDJ (⇄ Apps)" if getattr(self, "dj_installed", False)
                      else "alle Effekte aller Spuren", "up")
         self._anchor(W - 2 * (pad + mw), y + pad, W - pad, y + h - pad,
-                     "🔒 Sperre: nur Fader, Mute, Szenen, Panik · ⋯ = Mehr: DJ, Barden Beats, Einstellungen", "up")
+                     "🔒 Auftritts-Modus: tippen = an, lang = aus (keine Updates; Schutz fürs Mischpult wählbar) · "
+                     "⋯ = Mehr: DJ, Barden Beats, Einstellungen", "up")
         try:
             from . import auftritt as _au
             from . import updater
@@ -637,6 +647,7 @@ class MischerBaustein:
                 self._dyn("coords", it[key + "_hold"], a, yh, c, yh)
         # Systemlast
         self._paint_sys()
+        getattr(self, "_leiste_pflegen", lambda: None)()          # Leiste oben (leiste.py) – höchstens 1×/s
         v = self.data.get("sys") or {}
         if v.get("xrun"):
             self._warn("Kurze Aussetzer im Ton – zu viele Effekte? Einen Hall weniger hilft meist.")

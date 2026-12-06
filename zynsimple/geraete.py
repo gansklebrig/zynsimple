@@ -70,6 +70,9 @@ class Geraete:
         self.thru = None              # eigener MIDI-Ausgang: Handpan → externer Synth
         self._thru_kanaele = (0, 0)   # (nur dieser Kanal rein, Kanal raus) – 0 = alle / wie gekommen; aus den Einstellungen
         self._hp = None               # Name des Handpan-Geräts, solange weitergegeben wird
+        self._extra = collections.deque(maxlen=16)   # Bühnen-Check: Testnote an den DIN-Ausgang (über den Thru-Ausgang)
+        self._clock = {}              # Gerät → Zeit der letzten MIDI-Clock (für Leiste und MIDI-Weg)
+        self._mw = None               # zyngemeinsam.midiweg (Lämpchen, Selbsterkennung) – None = ohne Bibliothek
 
     # ------------------------------------------------------------------
     def start(self):
@@ -126,9 +129,16 @@ class Geraete:
         k_ein, k_aus = self._thru_kanaele
         if out is not None:
             out.clear_buffer()
+            while self._extra:                  # Bühnen-Check: Testnote (nur, wenn der Thru-Ausgang verbunden ist)
+                try:
+                    out.write_midi_event(0, self._extra.popleft())
+                except Exception:
+                    break
         for name, p in list(self.ports.items()):
             ddj = name in self.ddj_namen
             for t, data in p.incoming_midi_events():
+                if len(data) == 1 and data[0] == 0xF8:
+                    self._clock[name] = self._clock.get(name, 0) + 1    # nur zählen – Tempo rechnet der Auswerte-Faden
                 if out is not None and name == hp and len(data) >= 2 and 0x80 <= data[0] < 0xF0 \
                         and (not k_ein or (data[0] & 0x0F) == k_ein - 1):
                     try:
@@ -173,12 +183,72 @@ class Geraete:
                 log.debug(f"ZynSimple: MIDI-Geräte: {e}")
             time.sleep(3)
 
+    def _anschluss(self, geraet):
+        """Gerätename (JACK) → Anschluss im MIDI-Weg: „din“ oder „usb:<schlüssel>“"""
+        if RX_DIN.search(geraet or ""):
+            return "din"
+        try:
+            from zyngemeinsam.midi_alsa import schluessel
+            return "usb:" + schluessel(geraet)
+        except Exception:
+            return "usb:" + (geraet or "").lower()
+
+    def _mw_melden(self, geraet, daten):
+        """MIDI gesehen → zyngemeinsam.midiweg (Lämpchen in Leiste und MIDI-Weg, Kanal-Selbsterkennung, Bühnen-Check)."""
+        if self._mw is None:
+            try:
+                from . import zg
+                self._mw = zg.modul("midiweg", 2) or False
+            except Exception:
+                self._mw = False
+        if not self._mw:
+            return
+        try:
+            a = self._anschluss(geraet)
+            self._mw.aktivitaet(a, daten)
+            k_ein, k_aus = self._thru_kanaele
+            if self.thru is not None and geraet == self._hp and (not k_ein or (daten[0] & 0x0F) == k_ein - 1):
+                self._mw.gesendet("din", bytes([(daten[0] & 0xF0) | (k_aus - 1)]) + bytes(daten[1:]) if k_aus else daten)
+        except Exception:
+            pass
+
+    def senden_din(self, daten):
+        """Eine Nachricht an den DIN-Ausgang (Bühnen-Check). → True eingereiht · None = kein DIN-Ausgang verbunden
+        (dann nie ins Leere senden)."""
+        if self.thru is None or not self.lauf:
+            return None
+        try:
+            if not [c for c in self.jc.get_all_connections(self.thru)]:
+                return None
+        except Exception:
+            return None
+        self._extra.append(bytes(daten))
+        return True
+
     def _auswerten(self):
         while self.lauf:
+            if self._clock:
+                jetzt = time.time()
+                fenster = self.__dict__.setdefault("_clock_fenster", {})
+                for name in list(self._clock):
+                    n = self._clock.pop(name, 0)
+                    t0, z = fenster.get(name, (jetzt, 0))
+                    z += n
+                    bpm = None
+                    if jetzt - t0 >= 1.0:
+                        bpm = z / 24.0 / ((jetzt - t0) / 60.0)
+                        t0, z = jetzt, 0
+                    fenster[name] = (t0, z)
+                    if self._mw:
+                        try:
+                            self._mw.takt_melden(self._anschluss(name), bpm, jetzt)
+                        except Exception:
+                            pass
             if not self.q:
                 time.sleep(0.01)
                 continue
             geraet, (st, note, vel) = self.q.popleft()
+            self._mw_melden(geraet, bytes([st, note, vel]))
             kanal = st & 0x0F
             an = (st & 0xF0) == 0x90 and vel > 0
             k = (geraet, kanal)

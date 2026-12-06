@@ -63,11 +63,11 @@ class EinstellungenBaustein:
 
     # Aufbau der Einstellungen: Reiter → Zeilen. ("set", Schlüssel, Symbol) oder ("act", Aktion, Symbol)
     SET_PAGES = [
-        ("buehne", "Spielen", [("act", "s_auftritt", "🎤"), ("set", "tonart", "♯"), ("set", "takt", "⏱"), ("set", "start_modus", "⏻"),
+        ("buehne", "Spielen", [("act", "s_auftritt", "🎤"), ("act", "s_buehnencheck", "✓"), ("set", "tonart", "♯"), ("act", "s_takt", "⏱"), ("set", "start_modus", "⏻"),
                                ("set", "auftritt_auto_rec", "●"), ("act", "s_gig_merken", "✓"), ("act", "s_gig_laden", "↺"), ("act", "s_tasten", "⌨"), ("act", "s_hotkeys", "⌨")]),
-        ("auftritt", "Auftritt", [("act", "s_auftritt", "🎤"), ("act", "s_a_strom", "⚡"), ("act", "s_a_waerme", "♨"), ("act", "s_a_platz", "💾"),
+        ("auftritt", "Auftritt", [("act", "s_auftritt", "🎤"), ("act", "s_buehnencheck", "✓"), ("set", "auftritt_schutz", "🔒"), ("act", "s_a_strom", "⚡"), ("act", "s_a_waerme", "♨"), ("act", "s_a_platz", "💾"),
                                   ("act", "s_a_ton", "♪"), ("act", "s_a_geraete", "🎹"), ("act", "s_a_wachhund", "↻")]),
-        ("geraete", "Geräte", [("set", "geraet_melden", "🎹"), ("act", "s_keytar", "🎸"), ("act", "s_handpan", "◎"), ("act", "s_thru", "⇢"), ("act", "s_dinthru", "⇄"), ("act", "s_thruk_ein", "⇥"), ("act", "s_thruk_aus", "↦"), ("act", "s_verteiler", "⇶"), ("act", "s_bsp", "🎛"),
+        ("geraete", "Geräte", [("act", "s_midiweg", "⇄"), ("set", "geraet_melden", "🎹"), ("act", "s_keytar", "🎸"), ("act", "s_handpan", "◎"), ("act", "s_thru", "⇢"), ("act", "s_dinthru", "⇄"), ("act", "s_thruk_ein", "⇥"), ("act", "s_thruk_aus", "↦"), ("act", "s_verteiler", "⇶"), ("act", "s_bsp", "🎛"),
                                ("set", "bsp_drums", "🥁"), ("set", "ton_anzeige", "♪")]),
         ("dj", "DJ-Pult", [("act", "s_dj", "♪"), ("set", "dj_lautstaerke", "🔊"), ("set", "dj_schutz", "▣"), ("act", "s_djimport", "⇩"),
                            ("set", "dj_analyse", "♯"), ("set", "dj_auto_rec", "●"), ("act", "s_djhandy", "⌕")]),
@@ -235,6 +235,24 @@ class EinstellungenBaustein:
                 return ("Vorherige Version", "gibt es erst nach dem nächsten Update", None, True, False)
             return ("Vorherige Version wiederherstellen", f"zurück zu Version {v} – falls ein Update etwas verschlechtert hat",
                     "Sicher? Nochmal" if armed else f"Zurück zu {v}", True, False)
+        if art == "s_midiweg":
+            return ("MIDI-Weg", "Handpan, Keytar, TR-8S, BeatStep → Streichfett, Mischpult · Kanäle, Thru, Takt-Quelle · gilt in "
+                    "jedem Programm · auch mit PAD", "Öffnen", True, False)
+        if art == "s_takt":
+            t = None
+            mw = self._zg2("midiweg")
+            if mw is not None:
+                try:
+                    t = mw.takt()
+                except Exception:
+                    t = None
+            wert = {"extern": f"{t['name']} führt", "app": "Zynthian führt", "aus": "aus"}[t["modus"]] if t else \
+                {"senden": "Zynthian führt", "folgen": "TR-8S führt", "aus": "aus"}.get(self.settings.get("takt"), "?")
+            return ("Wer gibt den Takt vor?", wert + " · umstellen nur im MIDI-Weg (gilt für alle Programme)", "MIDI-Weg ▸",
+                    True, False)
+        if art == "s_buehnencheck":
+            return ("Bühnen-Check", "prüft die ganze Kette echt: Handpan, Testnote Streichfett, Takt, Ton, Rechner, Platz · "
+                    "am Ende Auftritts-Modus an", "Prüfen", True, False)
         if art == "s_auftritt":
             from . import auftritt
             if auftritt.an():
@@ -508,6 +526,10 @@ class EinstellungenBaustein:
                     self._hinten(updater.zurueck)                      # kopiert einen ganzen Ordner
                 else:
                     self.set_armed["vorher"] = time.monotonic() + 3
+            elif art in ("s_midiweg", "s_takt"):
+                return self.open_midiweg()
+            elif art == "s_buehnencheck":
+                return self.open_buehnencheck()
             elif art == "s_auftritt":
                 from . import auftritt
                 an = auftritt.setzen(not auftritt.an())
@@ -572,7 +594,7 @@ class EinstellungenBaustein:
                 from . import settings as st_
                 schl = "thru_kanal_ein" if art == "s_thruk_ein" else "thru_kanal_aus"
                 k = (int(self.settings.get(schl, 0) or 0) + 1) % 17
-                st_.save(self.settings, {schl: k})
+                st_.save_intern(self.settings, schl, k)      # kein Eintrag der Liste: intern merken (save() lehnte ab)
                 self._gemeinsam_speichern(**{schl: k})
                 g_ = getattr(self.bridge, "geraete", None)
                 if g_:
@@ -584,7 +606,7 @@ class EinstellungenBaustein:
             elif art == "s_dinthru":
                 from . import settings as st_
                 an = not self.settings.get("din_thru", True)
-                st_.save(self.settings, {"din_thru": an})
+                st_.save_intern(self.settings, "din_thru", an)
                 self._gemeinsam_speichern(din_thru=an)
                 g_ = getattr(self.bridge, "geraete", None)
                 if g_:

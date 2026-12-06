@@ -115,6 +115,42 @@ class TastenlichtBaustein:
         ws.update_wsleds = update_wsleds
         ws._zs_leds = True
 
+    def karte_seite(self):
+        """karte() für MIDI-Weg und Bühnen-Check: die gemeinsame Grund-Karte (zyngemeinsam.tasten) + was hier anders ist.
+        → {TASTE: (beschriftung, rgb)} – daraus entstehen die LEDs (und künftig die Tastenkarte im Bild)."""
+        tg = self._zg2("tasten")
+        if tg is None or not hasattr(tg, "karte_erben"):
+            return {}
+        fenster = {"PAD": "MIDI-Weg" if self.mode != "buehnencheck" else "Bühnen-Check", "CTRL": "⇄ Apps",
+                   "MIXER": "Mischer", "ZS3": "Klangteppich"}
+        eigene = {"REC": None, "TEMPO": None, "ALT": None, "F1": None, "F2": None, "F3": None, "F4": None}
+        if self.mode == "buehnencheck":
+            c = getattr(self, "_bc_check", None)
+            warte = c is not None and c.wartet_auf_antwort()
+            eigene.update({"F1": ("klingt", tg.GRUEN if warte else tg.matt(tg.GRUEN, 0.2)),
+                           "F2": ("nicht", tg.ROT if warte else tg.matt(tg.ROT, 0.2))})
+            ausnahmen = {"PLAY": "Bühnen-Check: PLAY = nochmal prüfen"}
+            eigene["PLAY"] = ("nochmal", tg.GRUEN if not (c and c.laeuft) else tg.matt(tg.GRUEN, 0.3))
+        else:
+            ausnahmen = {"PLAY": "keine Musik-Steuerung auf dieser Seite"}
+            eigene["PLAY"] = None
+        return tg.karte_erben(eigene, fenster=fenster, aktiv="PAD", ausnahmen=ausnahmen)
+
+    def _grund_leds(self, ws, col):
+        k = self.karte_seite()
+        try:
+            from . import dj as dj_
+            nr = dj_.tasten_modul().LED_NR
+        except Exception:
+            tg = self._zg2("tasten")
+            nr = tg.LED_NR if tg is not None else {}
+        for name, i in nr.items():
+            if i >= ws.num_leds:
+                continue
+            e = k.get(name)
+            rgb = e[1] if e else (0, 0, 0)
+            ws.wsleds[i] = col(*rgb)
+
     def paint_leds(self, ws):
         if not getattr(ws, "wsleds", None) or getattr(ws, "num_leds", 0) < 20:
             return
@@ -137,6 +173,8 @@ class TastenlichtBaustein:
             return self._wlan_leds(ws, col)
         if self.mode == "klang":                                   # Klangteppich: eigene Karte (klang_seite.py)
             return self.klang_leds(ws, col)
+        if self.mode in ("midiweg", "buehnencheck"):              # Grund-Karte der Bibliothek (gleich in jeder App)
+            return self._grund_leds(ws, col)
         dim = col(28, 12, 2)
         try:
             alt = bool(self.zyngui.get_alt_mode())

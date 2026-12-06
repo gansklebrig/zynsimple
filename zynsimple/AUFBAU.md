@@ -23,6 +23,9 @@ Methode gleichen Namens haben.
 | `effekte.py` | XY-Feld, große Effekt-Ansicht, Effekt-/Synth-Auswahl, Effekt-Regler/Pegel-Seite, Tempo-Sync |
 | `spuren.py` | Spur-Seite, „＋ Neue Spur“, Umbenennen, `_run_track` |
 | `werkzeuge.py` | Auto-Gain, Stimmgerät, Looper |
+| `leiste.py` | „Was spielt gerade“-Leiste oben im Mischer (Daten: `zyngemeinsam.zustand`), Schloss = Auftritts-Modus |
+| `midiweg_seite.py` | Seite „MIDI-Weg“ (PAD): Geräte, Ziele, Linien, Lämpchen aus `zyngemeinsam.midiweg.bild_daten`; spiegelt Thru/Takt in die Mischpult-Einstellungen |
+| `buehnencheck_seite.py` | Seite „Bühnen-Check“ (PAD zweimal): `zyngemeinsam.buehne.BuehnenCheck` mit dem DIN-Ausgang des Mischpults |
 | `mehr.py` | ⋯-Seite, „⇄ Apps“ (Programmwechsel, Auftritts-Modus, Dauertest), „Neues Instrument eingesteckt“ |
 | `wlan_seite.py` | 📶 WLAN (Einstellungen → System): Liste der Netze, Bildschirm-Tastatur fürs Passwort, Tastenlicht dort; die Logik liegt in `dj/wlan.py` (Verwalter im Hintergrund-Faden), die Tastatur in `dj/bildtastatur.py` (gemeinsam mit dem DJ-Pult, `dj/wlan_dj.py`) |
 | `einstellungen.py` | Einstellungs-Seiten (`SET_PAGES`, `_set_action`, Auswahl-Liste), `_hinten` |

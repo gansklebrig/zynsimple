@@ -95,6 +95,9 @@ class MehrBaustein:
             items.append(("auftritt", "🎤 Auftritts-Modus: AN" if _au.an() else "🎤 Auftritts-Modus",
                           (_au.kurz() + " · tippen: Check und ausschalten") if _au.an() else
                           "für den Abend: keine Updates, nichts im Hintergrund · mit Check"))
+            if self._zg2("buehne") is not None:
+                items.append(("buehnencheck", "✓ Bühnen-Check", "Handpan → Streichfett, Takt, Ton, Rechner · echt geprüft · "
+                              "am Ende Auftritts-Modus an"))
             if self._nacht_stand() is not None and os.path.exists(self.NACHT):
                 items.append(("nachtende", "■ Nacht-Analyse beenden", "die Gans macht Feierabend · danach wie gewohnt "
                               "nur, wenn nichts gespielt wird" + (" · Ausschalten abgesagt" if os.path.exists(self.NACHT_WAHL) else "")))
@@ -252,6 +255,8 @@ class MehrBaustein:
                 elif art == "auftritt":
                     self.set_page = "auftritt"
                     return self.open_settings()
+                elif art == "buehnencheck":
+                    return self.open_buehnencheck()
                 elif art == "imres":
                     from . import imres
                     threading.Thread(target=imres.system, args=("imres",), daemon=True).start()

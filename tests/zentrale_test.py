@@ -8,6 +8,11 @@ import sys
 import tempfile
 os.environ.setdefault("ZS_STEMS_LISTE", os.path.join(tempfile.mkdtemp(), "stems-liste.json"))   # nie die echte Liste
 os.environ.setdefault("ZS_AUFTRITT", os.path.join(tempfile.mkdtemp(), "auftritt-modus"))       # nie die echte 🎤-Datei
+_zg_t = tempfile.mkdtemp()                                                                     # gemeinsame Bibliothek: Testordner
+os.environ.setdefault("ZG_DATEN", _zg_t)
+os.environ.setdefault("ZG_MIDI_WEG", os.path.join(_zg_t, "midi-weg.json"))
+os.environ.setdefault("ZG_MIDI_AKTIV", os.path.join(_zg_t, "aktiv.json"))
+os.environ.setdefault("ZG_CHECK_LOG", os.path.join(_zg_t, "check.log"))
 os.environ.setdefault("ZS_UPDATE_PROTOKOLL", os.path.join(tempfile.mkdtemp(), "update.log"))    # nie ins Repo schreiben
 os.environ.setdefault("ZS_UPDATE_INSTALL_LOG", os.path.join(tempfile.mkdtemp(), "update-install.log"))
 import threading
@@ -637,6 +642,18 @@ soll("nicht installiert" in z.app_entfernen("bardhero", systemctl=lambda *a: 1),
 soll("fehler" in post("/api/update/entfernen", {"was": "zynsimple"}), "Entfernen: ZynSimple selbst lässt sich hier nicht entfernen")
 z.APPS = _alt_apps
 soll("data-entfernen" in urllib.request.urlopen(BASIS + "/").read().decode(), "Entfernen: Knopf auf der Seite")
+
+# MIDI-Weg und Bühnen-Check (zyngemeinsam API 2)
+mwd = get("/api/midiweg")
+soll(mwd["da"] and [x["name"] for x in mwd["bild"]["links"]][:4] == ["Handpan", "Keytar", "BeatStep Pro", "TR-8S"]
+     and any(li["art"] == "thru" for li in mwd["bild"]["linien"]), "MIDI-Weg: Bild mit Geräten und Thru-Linie")
+_tk = mwd["takt"]["modus"]
+r = post("/api/midiweg", {"was": "weiter", "schluessel": "takt"})
+soll(r.get("ok") and get("/api/midiweg")["takt"]["modus"] != _tk, "MIDI-Weg: Takt-Quelle umstellen")
+post("/api/midiweg", {"was": "weiter", "schluessel": "takt"}); post("/api/midiweg", {"was": "weiter", "schluessel": "takt"})
+soll("fehler" in post("/api/midiweg", {"was": "weiter", "schluessel": "../x"}), "MIDI-Weg: unbekannte Zeile abgelehnt")
+soll(post("/api/midiweg", {"was": "check"}).get("ok") and "check" in get("/api/midiweg"), "Bühnen-Check: startet, Stand abrufbar")
+soll('id="s-midiweg"' in seite and 'data-s="midiweg"' in seite and "mwSvg" in seite, "MIDI-Weg: Seite in der Zentrale")
 
 z.subprocess.call = subprocess_call
 print("\nalles gut" if not probleme else f"\n{probleme} Problem(e)")
