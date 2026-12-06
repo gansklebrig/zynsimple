@@ -9,7 +9,9 @@ DATEN="${HOME:-/zynthian/zynthian-my-data/dj}"
 [ -f /zynthian/zynthian-my-data/imres/einstellungen.sh ] && source /zynthian/zynthian-my-data/imres/einstellungen.sh
 [ -f "$DATEN/einstellungen.sh" ] && source "$DATEN/einstellungen.sh"
 
+# Bild bleibt an: kein Bildschirmschoner, kein DPMS, Hintergrundlicht an (die Wache prüft das jede Minute nach)
 xset s off -dpms s noblank 2>/dev/null
+for b in /sys/class/backlight/*/bl_power; do [ -w "$b" ] && echo 0 > "$b" 2>/dev/null; done
 command -v xsetroot >/dev/null && xsetroot -solid "#100e0d"
 
 # Bildschirm drehen – beim V5 ist das Display kopfüber eingebaut.

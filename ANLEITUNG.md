@@ -86,6 +86,38 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.03 – Das Ruhebild bleibt für immer an
+
+**Fehler:** Nach einer Weile ohne Eingabe wurde das Bild schwarz – der Zynthian wirkte wie im Standby. **Ursache**
+(Hänger-Berichte vom 6.12., 12:31 und 12:49, im Diagnose-Repo): Der Zynthian hat ein eigenes **Energiesparen**
+(`ZYNTHIAN_UI_POWER_SAVE_MINUTES`, am V5 ab Werk 10 Minuten). Kommt so lange keine Eingabe und ist der Ausgang leise,
+schaltet er per `powersave_control.sh` den Bildschirm (DPMS) und das Hintergrundlicht aus und stellt den Prozessor auf
+Sparflamme. Das Mischpult-Ruhebild lief dahinter ins Schwarze weiter. Zusätzlich hat der X-Server der Zynthian-Oberfläche
+ab Werk einen eigenen Bildschirmschoner/DPMS, den bisher niemand abgeschaltet hat.
+
+Jetzt (der Zynthian-Code bleibt unverändert, nur Einstellungen):
+- **Mischpult:** beim Start stellt ZynSimple das Energiesparen des Zynthian sofort auf „aus“ (läuft es gerade, wird es
+  beendet – Bild, Licht und Prozessor wieder an) und speichert `ZYNTHIAN_UI_POWER_SAVE_MINUTES=0` in den
+  Zynthian-Einstellungen; dazu `xset s off -dpms s noblank` in der Mischpult-Sitzung (`zynsimple/bild_an.py`).
+- **Vor jedem Start der Zynthian-Oberfläche** wird das Hintergrundlicht eingeschaltet (falls es aus dem Energiesparen
+  heraus aus geblieben ist); das DJ-Pult tut das in seiner Sitzung ebenso.
+- **Die Wache prüft jede Minute** in jedem Programm (Mischpult, DJ-Pult, Tekk-Maschine, Bard Hero, Barden Beats), ob
+  Bildschirmschoner oder DPMS wieder an sind, das Bild aus ist, das Hintergrundlicht aus oder die Helligkeit 0, oder der
+  Prozessor auf Sparflamme steht – und schaltet alles wieder an. Im Protokoll (`wache.log`, kommt mit jedem
+  Fehlerbericht) steht dann eine Zeile `BILD war aus oder drohte auszugehen: …` mit dem Grund. Kostet ein `xset q` je
+  Minute.
+- **systemd-logind** tut bei Untätigkeit nie etwas (`/etc/systemd/logind.conf.d/zynsimple-bild.conf`, IdleAction=ignore).
+- **Neue Einstellung** ⋯ Mehr → Einstellungen → Anzeige → **„Bild aus nach“: nie** (Standard) · 10 min · 30 min · 1 h.
+  Wer Strom oder Wärme sparen will, wählt eine Zeit – dann schaltet der Zynthian im Mischpult nach so langer Ruhe Bild,
+  Tastenlicht und Prozessor herunter, und die Wache lässt das Bild in allen Programmen in Ruhe (Marke
+  `zynsimple/.bild-darf-aus`). Achtung: Die Sparflamme des Prozessors kann Ton-Aussetzer bringen – auf der Bühne „nie“.
+
+Nicht geändert: das Konsolen-Abdunkeln (`consoleblank`) betrifft nur die Textkonsole, nicht die Programme unter X.
+
+Tests: `tests/bild_an_test.py` (Standard „nie“, Zynthian-Energiesparen sofort und dauerhaft aus, gewählte Zeit, Marke,
+Sitzungs-Skript, kein Programmteil schaltet das Bild ab) und `tests/bild_wache_test.sh` (Wache mit Attrappen für xset,
+X-Server, Hintergrundlicht und Prozessor).
+
 ## Neu in Version 11.02 – Ruhebild: die Ente schwimmt wieder flüssig
 
 **Fehler:** Im Ruhebild des Mischpults sprang die Ente zentimeterweit, das Bild ruckelte. **Ursache:** Tk zeichnet je Bild

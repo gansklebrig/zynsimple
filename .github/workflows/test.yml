@@ -46,6 +46,7 @@ jobs:
           python3 tests/dj_rec_test.py
           python3 tests/menue_weiche_test.py
           python3 tests/ruhebild_test.py
+          python3 tests/bild_an_test.py
           python3 tests/geraete_thru_test.py
           python3 tests/bluetooth_geraet_test.py
           python3 tests/auftritt_test.py
@@ -62,6 +63,7 @@ jobs:
           bash tests/dienst_test.sh
           bash tests/dj_start_test.sh
           bash tests/wache_top_test.sh
+          bash tests/bild_wache_test.sh
           bash tests/din_uebernahme_test.sh
           bash tests/altlasten_test.sh
           bash tests/mixxx26_test.sh

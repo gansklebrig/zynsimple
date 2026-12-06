@@ -326,6 +326,14 @@ if [ -d "$SYSD" ] && [ ! -f /etc/systemd/system.conf.d/zynsimple-wachhund.conf ]
         > /etc/systemd/system.conf.d/zynsimple-wachhund.conf 2>/dev/null && echo "Wachhund: eingerichtet (gilt ab dem nächsten Einschalten)"
 fi
 
+# 2e2) Bild bleibt an: systemd-logind tut bei Untätigkeit nie etwas (Debian-Standard ist schon „ignore“ – hier nur
+#      festgeschrieben, damit kein Update daran dreht). Gilt ab dem nächsten Einschalten, nichts wird neu gestartet.
+if [ -d "$SYSD" ] && [ ! -f /etc/systemd/logind.conf.d/zynsimple-bild.conf ]; then
+    mkdir -p /etc/systemd/logind.conf.d 2>/dev/null
+    printf '# ZynSimple: das Ruhebild bleibt – bei Untätigkeit nichts tun\n[Login]\nIdleAction=ignore\n' \
+        > /etc/systemd/logind.conf.d/zynsimple-bild.conf 2>/dev/null || true
+fi
+
 # 2f) Altlasten früherer Versionen wegräumen (siehe dj/altlasten.sh) – ändert nichts, wenn nichts da ist
 [ -f "$DEST/dj/altlasten.sh" ] && { ZS_PTH="$SITE/zynsimple.pth" bash "$DEST/dj/altlasten.sh" "$DEST" 2>/dev/null || true; }
 

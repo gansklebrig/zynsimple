@@ -18,6 +18,8 @@ SPEC = [
     ("splash", "Start-Logo", "bool", None, "die Gans beim Hochfahren zeigen"),
     ("idle_seconds", "Bühnenbild nach", "choice", [(0, "nie"), (20, "20 s"), (45, "45 s"), (90, "1½ min"), (180, "3 min")],
      "Animation, wenn eine Weile niemand etwas bedient"),
+    ("bild_aus_min", "Bild aus nach", "choice", [(0, "nie"), (10, "10 min"), (30, "30 min"), (60, "1 h")],
+     "nie = das Ruhebild bleibt für immer (Standard) · sonst schaltet der Zynthian nach so langer Ruhe Bild, Tastenlicht und Prozessor auf Sparflamme"),
     ("autosave", "Automatisch speichern", "bool", None, "alles bleibt nach dem Ausschalten erhalten"),
     ("haenger_neustart", "Hängt das Bild: neu starten", "bool", None,
      "steht die Oberfläche über 20 s, startet sie von selbst neu (höchstens 3× in 30 min) · Bericht in haenger.log"),
@@ -189,6 +191,9 @@ def apply_live(bridge, key):
     """Was sofort wirken kann, sofort wirken lassen."""
     s = bridge.settings
     try:
+        if key == "bild_aus_min":
+            from . import bild_an
+            bild_an.anwenden(getattr(bridge, "zyngui", None), s)
         if key == "autosave" and bridge.extras:
             bridge.extras.autosave_info["enabled"] = bool(s.get("autosave"))
         if key in ("boot_gans", "boot_animation"):

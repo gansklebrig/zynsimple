@@ -116,6 +116,57 @@ webconf_anhalten() {
   WC_AUS=1
 }
 
+# Bild bleibt an (seit 11.03): Das Ruhebild soll nie von selbst verschwinden. Jede Minute nachsehen, ob in der laufenden
+# X-Sitzung (Mischpult, DJ-Pult, Tekk-Maschine, Bard Hero, Barden Beats) Bildschirmschoner oder DPMS wieder an sind, ob
+# das Hintergrundlicht aus ist (bl_power/brightness) oder der Prozessor auf Sparflamme steht (so hinterlässt es das
+# Energiesparen des Zynthian, powersave_control.sh) – dann wieder einschalten und eine Zeile BILD ins Protokoll.
+# Kostet: ein „xset q“ je Minute, nur wenn ein X-Server läuft. Hat jemand im Mischpult „Bild aus nach …“ gewählt
+# (Datei .bild-darf-aus), bleibt alles, wie es ist.
+BILD_MARKE="${ZS_BILD_DARF_AUS:-$DIR/.bild-darf-aus}"
+BILD_LICHT="${ZS_BACKLIGHT:-/sys/class/backlight}"
+BILD_CPU="${ZS_CPUFREQ:-/sys/devices/system/cpu}"
+bild_x() {   # xset mit Anzeige und Anmeldung des laufenden X-Servers (startx legt sie in -auth ab)
+  local a d au
+  a=$(pgrep -a -x Xorg 2>/dev/null | head -n 1)
+  [ -n "$a" ] || return 1
+  d=$(echo "$a" | grep -o ' :[0-9][0-9]*' | head -n 1 | tr -d ' '); d=${d:-:0}
+  au=$(echo "$a" | grep -o -- '-auth [^ ]*' | head -n 1 | cut -d' ' -f2)
+  [ -n "$au" ] || au=/root/.Xauthority
+  DISPLAY="$d" XAUTHORITY="$au" timeout 5 xset "$@" 2>/dev/null
+}
+bild_pruefen() {   # gibt aus, was nicht stimmte (leer = alles gut), und schaltet es wieder an
+  [ -e "$BILD_MARKE" ] && return 0
+  local q t f w m g grund=""
+  if q=$(bild_x q); then
+    echo "$q" | grep -q "DPMS is Enabled" && grund="$grund DPMS an;"
+    echo "$q" | grep -qE "Monitor is (Off|in Standby|in Suspend)" && grund="$grund Bildschirm war aus (DPMS);"
+    t=$(echo "$q" | awk '/timeout:/ {print $2; exit}')
+    [ -n "$t" ] && [ "$t" != 0 ] && grund="$grund Bildschirmschoner nach $t s;"
+    if [ -n "$grund" ]; then
+      bild_x +dpms; bild_x dpms force on; bild_x s off -dpms s noblank; bild_x s reset
+    fi
+  fi
+  for f in "$BILD_LICHT"/*/bl_power; do
+    [ -f "$f" ] || continue
+    w=$(cat "$f" 2>/dev/null)
+    if [ -n "$w" ] && [ "$w" != 0 ]; then echo 0 > "$f" 2>/dev/null; grund="$grund Hintergrundlicht aus (bl_power=$w);"; fi
+  done
+  for f in "$BILD_LICHT"/*/brightness; do
+    [ -f "$f" ] || continue
+    if [ "$(cat "$f" 2>/dev/null)" = 0 ]; then
+      m=$(cat "$(dirname "$f")/max_brightness" 2>/dev/null); m=${m:-255}
+      echo "$m" > "$f" 2>/dev/null; grund="$grund Helligkeit 0 (jetzt $m);"
+    fi
+  done
+  for f in "$BILD_CPU"/cpu[0-9]*/cpufreq/scaling_governor; do
+    [ -f "$f" ] || continue
+    g=$(cat "$f" 2>/dev/null)
+    if [ "$g" = powersave ]; then echo performance > "$f" 2>/dev/null; case "$grund" in *Prozessor*) ;; *) grund="$grund Prozessor auf Sparflamme;";; esac; fi
+  done
+  [ -n "$grund" ] && echo "$grund"
+  return 0
+}
+
 wechsel_bericht() {
   mkdir -p "$AUSGABE" 2>/dev/null || return
   {
@@ -149,6 +200,11 @@ while true; do
     AUFTRITT_VORHER="$au"
   fi
   ZG_MELDUNG=""; verteiler_pruefen 2>/dev/null; [ -n "$ZG_MELDUNG" ] && echo "$(date '+%F %T') $ZG_MELDUNG" >> "$LOG"
+  # Bild bleibt an: jede Minute (und kurz nach dem Start) Schoner, DPMS, Hintergrundlicht prüfen
+  if [ $((N % 6)) -eq 5 ] || [ "$N" -eq 2 ]; then
+    b=$(bild_pruefen)
+    [ -n "$b" ] && echo "$(date '+%F %T') BILD war aus oder drohte auszugehen:$b – wieder an (Ruhebild bleibt; ⋯ Mehr → Anzeige → „Bild aus nach“)" >> "$LOG"
+  fi
   if [ -z "$WC_AUS" ] && webconf_pruefen "$(pgrep -of "$WC_MUSTER" 2>/dev/null)" "$(date +%s)"; then webconf_anhalten; fi
   # Wer braucht am meisten Rechenzeit? – im Auftritts-Modus nur jede Minute (die Wache selbst soll kaum etwas kosten)
   if [ "$au" = 0 ] || [ $((N % 6)) -eq 1 ] || [ -z "$TOP" ]; then

@@ -46,6 +46,7 @@ DEFAULTS = {
     "handpan_inputs": [1],
     "update_check": True,
     "idle_seconds": 45,
+    "bild_aus_min": 0,               # Bild nie von selbst aus (Zynthians Energiesparen aus) – siehe bild_an.py
     "splash": True,
     "xy_spring": False,
     "synth_midi_chan": 0,
@@ -158,6 +159,11 @@ def setup(zyngui):
         log.warning(f"ZynSimple: Klangteppich: {e}")
     _buehne(zyngui, bridge, settings)
     _waechter(zyngui, settings)
+    try:                                   # Ruhebild bleibt für immer: Zynthians Energiesparen und X-Schoner aus
+        from . import bild_an
+        bild_an.anwenden(zyngui, settings)
+    except Exception as e:
+        log.warning(f"ZynSimple: Bild bleibt an: {e}")
     try:
         from . import bootbild
         bootbild.im_hintergrund(settings, os.path.join(HOME_DIR, ".bootbild.json"))

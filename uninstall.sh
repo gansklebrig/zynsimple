@@ -57,7 +57,8 @@ for D in wache zentrale leistung knopf usbspeicher selbstheilung bluetooth din; 
     rm -f "/etc/systemd/system/zynsimple-$D.service"
 done
 rm -f /etc/systemd/system/zynthian.service.d/zynsimple.conf /etc/NetworkManager/conf.d/zynsimple-wlan.conf \
-      /etc/modprobe.d/zynsimple-virmidi.conf /etc/systemd/system.conf.d/zynsimple-wachhund.conf
+      /etc/modprobe.d/zynsimple-virmidi.conf /etc/systemd/system.conf.d/zynsimple-wachhund.conf \
+      /etc/systemd/logind.conf.d/zynsimple-bild.conf
 rmdir /etc/systemd/system/zynthian.service.d 2>/dev/null
 systemctl daemon-reload 2>/dev/null
 
