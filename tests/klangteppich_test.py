@@ -236,6 +236,25 @@ if shutil.which("gcc"):
             if mm["NAN"] or mm["SPITZE"] > 1.0 or mm["RMS"] < 0.002 or mm["ANTEIL"] > 0.5:
                 schlecht.append((v["name"], mm))
         pruefe(not schlecht, f"12 Klänge gerechnet: hörbar, ohne NaN, nie übersteuert, Rechenzeit ok {schlecht[:2]}")
+        # Ausdünnen (D = jeder x-te Ton, G = nur ab Anschlag) wirkt auf Handpan-Töne (H), wie vom MIDI-Eingang
+        import numpy as _np
+
+        def _energie(d, g, vel=100):
+            v_ = dict(proben[1])
+            v_["atmo"] = None                          # nur die Schichten, die auf Töne reagieren
+            bef = ["0 V 0.5", "0 W 1 0 0 0 0.02"] + ["0 " + b_ for b_ in K.befehle(v_, 0, 1.0, {})] + [f"0 D {d}", f"0 G {g}"]
+            bef += [f"{0.3 + i * 0.35:.2f} H {57 + (i % 5) * 2} {vel}" for i in range(12)]
+            bp_ = os.path.join(T, "d.txt")
+            with open(bp_, "w") as f:
+                f.write("\n".join(bef) + "\n")
+            wav_ = os.path.join(T, "d.wav")
+            subprocess.run([probe, "--probe", bp_, wav_, "5"], capture_output=True)
+            a_ = _np.fromfile(wav_, dtype="<i2", offset=44).astype(_np.float32)
+            return float(_np.sum(a_ ** 2))
+        e1, e4, eg = _energie(1, 0), _energie(4, 0), _energie(1, 110)
+        print(f"  (Energie: alle {e1:.3g} · jeder 4. {e4:.3g} · ab 110 {eg:.3g})")
+        pruefe(e1 > 0 and e4 < 0.5 * e1, f"Jeder 4. Ton: deutlich weniger Teppich ({e4 / max(e1, 1):.2f} der Energie)")
+        pruefe(eg < 0.05 * e1, f"Nur ab Anschlag 110: Anschläge mit 100 spielen nichts an ({eg / max(e1, 1):.3f})")
     # Echte Aufnahmen: drei Instrumente vorbereiten (von der Bühne auf dem Gerät – hier von GitHub), Tonhöhe prüfen
     if r.returncode == 0 and shutil.which("ffmpeg"):
         from zynsimple import klang_proben as KP

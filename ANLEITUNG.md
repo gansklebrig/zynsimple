@@ -86,6 +86,22 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.24 – Klangteppich ausdünnen: nicht mehr jeder Ton
+
+- Viele Klangteppiche wurden zum Brei, weil jeder Handpan-Ton neue Stimmen anstößt. Zwei neue Einstellungen
+  (Drehregler):
+  - **Jeder x-te Ton** (1–8): nur jeder 2., 3. … Handpan-Ton spielt den Teppich an. Die Handpan selbst klingt immer
+    ganz.
+  - **Nur ab Anschlag** (0–120): leise Töne lassen den Teppich in Ruhe, nur kräftige Schläge spielen ihn an.
+- Wo die Regler liegen:
+  - **Übersicht**: Regler 4 = Jeder x-te Ton.
+  - **Eingang**: Regler 2 = Jeder x-te Ton, Regler 3 = Nur ab Anschlag.
+  - Auf jeder anderen Seite: einen Regler gedrückt halten und drehen, dann sind beide wählbar.
+  - Drücken = zurück auf „jeder Ton“ bzw. „alle“.
+- Das Ausdünnen passiert im Klangkern selbst, also ohne Verzögerung.
+- Kleinigkeit: Der REC-Ring bzw. der Hinweis „ADMIN + REC“ verschwindet nicht mehr kurz, wenn das Mischpult neu
+  gezeichnet wird.
+
 ## Neu in Version 11.23 – Lade-Bild bleibt nicht mehr stehen
 
 - **Fehler:** Das Lade-Bild des Zynthian blieb stehen, obwohl längst alles geladen war. Das betraf „Starting User

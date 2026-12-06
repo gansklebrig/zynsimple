@@ -105,6 +105,10 @@ EINSTELLUNGEN = {
     "traegheit": _e("Trägheit", 3.0, 0.3, 20.0, 1.12, art="log", zeige="s", morph=True),
     "drift": _e("Drift", 0.35, 0.0, 1.0, 0.05, morph=True),
     "haltezeit": _e("Haltezeit", 1.5, 0.6, 5.0, 0.1, zeige="s", wirkt="gesten"),
+    # Ausdünnen (06.12.: „die meisten Teppiche sind ein Brei“): nur jeder x-te Handpan-Ton spielt den Teppich an,
+    # und/oder nur kräftige Anschläge. Wirkt im Klangkern selbst (keine Verzögerung).
+    "jeder": _e("Jeder x-te Ton", 1, 1, 8, 1, art="ganz", zeige="x", wirkt="kern"),
+    "anschlag": _e("Nur ab Anschlag", 0, 0, 120, 10, art="ganz", zeige="vel", wirkt="kern"),
 }
 # Grundbelegung je Seite; „eintrag/richtung/zeile“ sind Wähl-Regler (drücken = antippen)
 REGLER_GRUND = {
@@ -112,13 +116,13 @@ REGLER_GRUND = {
     "wuerfel": ["wildheit", "echo", "lautstaerke", "hall"],
     "morph": ["traegheit", "drift", "lautstaerke", "hall"],
     "steuerung": ["zeile", "haltezeit", "lautstaerke", "hall"],
-    "uebersicht": ["lautstaerke", "hall", "hell", "echo"],
-    "eingang": ["lautstaerke", "hall", "hell", "echo"],
+    "uebersicht": ["lautstaerke", "hall", "hell", "jeder"],
+    "eingang": ["lautstaerke", "jeder", "anschlag", "hall"],
     "ausgang": ["lautstaerke", "hall", "echo", "raum"],
 }
 WAEHL_REGLER = {"auswahl": ["eintrag", "richtung"], "steuerung": ["zeile"]}
 # Reihenfolge beim Durchschalten (grobe vorn)
-REGLER_REIHE = ["lautstaerke", "hall", "echo", "hell", "oktave", "atmo", "ueberblenden", "wildheit", "traegheit", "drift",
+REGLER_REIHE = ["lautstaerke", "hall", "echo", "jeder", "anschlag", "hell", "oktave", "atmo", "ueberblenden", "wildheit", "traegheit", "drift",
                 "raum", "breite", "echozeit", "haltezeit"]
 
 
@@ -846,6 +850,8 @@ class Klangteppich:
             self._neu_belegen()
         elif wirkt == "gesten":
             self._gesten_stellen()
+        elif wirkt == "kern":
+            self._ausduennen_senden()
 
     def regler(self, was, d):
         """Feinstellungen in kleinen Schritten (Drehregler)."""
@@ -874,6 +880,10 @@ class Klangteppich:
             return sek(v)
         if e["zeige"] == "okt":
             return f"{v:+d} Okt." if v else "±0"
+        if e["zeige"] == "x":
+            return "jeder Ton" if v <= 1 else f"jeder {v}."
+        if e["zeige"] == "vel":
+            return "alle" if v <= 0 else f"ab {v}"
         return str(v)
 
     def regler_wert(self, was):
@@ -1199,6 +1209,11 @@ class Klangteppich:
     def _kanal_senden(self):
         hp, hk = self.settings.get("handpan_geraet"), self.settings.get("handpan_kanal")
         self._senden(f"K {int(hk) if hp and hk is not None else -1}")
+        self._ausduennen_senden()                     # (alle 3 s – so kennt auch ein neu gestarteter Kern den Stand)
+
+    def _ausduennen_senden(self):
+        self._senden(f"D {int(self._wert('jeder'))}")
+        self._senden(f"G {int(self._wert('anschlag'))}")
 
     def _platz_belegen(self, platz, vibe):
         v = K.anpassen(vibe, self.st.get("hell", 1.0), self.st.get("oktave", 0), self.st.get("atmo", 1.0))

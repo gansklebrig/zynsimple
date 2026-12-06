@@ -157,6 +157,15 @@ class MischerBaustein:
     # ------------------------------------------------------------------
 
     def draw(self):
+        r = self._draw_mischer()
+        if getattr(self, "_rec_ht", None) is not None:     # REC-Ring / Hinweis überlebt ein volles Neuzeichnen
+            try:
+                self._rec_bild()
+            except Exception:
+                pass
+        return r
+
+    def _draw_mischer(self):
         cv = self.canvas
         cv.delete("all")
         self.items = {}

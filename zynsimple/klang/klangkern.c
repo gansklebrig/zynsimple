@@ -311,6 +311,9 @@ static int leiter_schritt(int n, int von, int bis, int vorgabe) {
     return vorgabe;
 }
 
+static int jeder = 1, mindest_vel = 0;            /* Ausdünnen (Befehle D und G) */
+static unsigned noten_zaehler = 0;
+
 static void note_an(int n, int vel) {
     for (int c = 0; c < PLAETZE; c++) {
         Platz *pl = &plaetze[c];
@@ -379,6 +382,13 @@ static void note_an(int n, int vel) {
             }
         }
     }
+}
+
+/* Ein Ton der Handpan (MIDI-Eingang, in der Probe Befehl H): Ausdünnen – zu leise Anschläge zählen nicht, von den
+   übrigen klingt nur jeder x-te (1 = alle). note_aus kommt immer; eine nie gestartete Stimme ist davon nicht betroffen. */
+static void handpan_ton(int n, int vel) {
+    if (vel < mindest_vel) return;
+    if ((noten_zaehler++ % (unsigned)(jeder > 0 ? jeder : 1)) == 0) note_an(n, vel);
 }
 
 static void note_aus(int n) {
@@ -792,7 +802,10 @@ static void befehl(const char *z) {
     case 'V': if (nw >= 1) laut_ziel = klemme(w[0], 0.f, 1.5f); break;
     case 'R': if (nw >= 2) { grundton = klemme(w[0], 24.f, 84.f); maske = (int)w[1] & 0xFFF; } break;
     case 'K': if (nw >= 1) kanal = (int)w[0]; break;
+    case 'D': if (nw >= 1) jeder = (int)klemme(w[0], 1.f, 16.f); break;          /* nur jeder x-te Handpan-Ton */
+    case 'G': if (nw >= 1) mindest_vel = (int)klemme(w[0], 0.f, 127.f); break;   /* nur ab dieser Anschlagstärke */
     case 'N': if (nw >= 2) note_an((int)w[0], (int)w[1]); break;
+    case 'H': if (nw >= 2) handpan_ton((int)w[0], (int)w[1]); break;              /* wie vom MIDI-Eingang */
     case 'O': if (nw >= 1) note_aus((int)w[0]); break;
     case 'X': panik(); break;
     case 'Z':
@@ -967,7 +980,7 @@ static int ton(jack_nframes_t n, void *arg) {
         if (ev.size < 2) continue;
         int st = ev.buffer[0] & 0xF0, ch = ev.buffer[0] & 0x0F;
         if (kanal >= 0 && ch != kanal) continue;
-        if (st == 0x90 && ev.size >= 3 && ev.buffer[2] > 0) note_an(ev.buffer[1], ev.buffer[2]);
+        if (st == 0x90 && ev.size >= 3 && ev.buffer[2] > 0) handpan_ton(ev.buffer[1], ev.buffer[2]);
         else if (st == 0x80 || (st == 0x90 && ev.size >= 3)) note_aus(ev.buffer[1]);
         else if (st == 0xB0 && ev.size >= 3 && (ev.buffer[1] == 123 || ev.buffer[1] == 120)) panik();
     }
