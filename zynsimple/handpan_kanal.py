@@ -105,6 +105,21 @@ def reparieren(b, roh=None, soundkarte=None):
                 getan.append(f"„{hp['name']}“ hört jetzt auch auf Eingang {'+'.join(map(str, an))}")
             except Exception as e:
                 getan.append(f"Eingang umstellen ging nicht: {e}")
+    # Der echte Weg in JACK: Buchse → Spur-Eingang verbunden? Solo auf einer anderen Spur? (audio_weg) – mit Protokoll
+    try:
+        from . import audio_weg
+        from .extras import HOME_DIR
+        jc = audio_weg.jack_client(b)
+        vorher = audio_weg.bild(b, jc)
+        neu_chain = b._chain(hp["id"])
+        befunde, _ = audio_weg.pruefen(b, jc, neu_chain)
+        weg = audio_weg.reparieren(b, jc, neu_chain)
+        getan += weg
+        audio_weg.protokoll(HOME_DIR, f"Eingang öffnen · Spur „{hp['name']}“ · Pegel {roh} · Befunde: "
+                                      f"{'; '.join(befunde) or 'keine'} · getan: {'; '.join(getan) or 'nichts'}",
+                            vorher + ("\n  --- danach ---\n" + audio_weg.bild(b, jc) if weg else ""))
+    except Exception as e:
+        log.warning(f"Handpan-Kanal: Audio-Weg prüfen: {e}")
     # Fußschalter, die diese Spur stumm schalten, ruhen lassen, bis sie neu angelernt werden
     try:
         n = b.extras.mute_fuss_ruhen(hp["id"]) if getattr(b, "extras", None) else 0

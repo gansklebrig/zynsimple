@@ -86,6 +86,18 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.19 – Handpan-Eingang: der Weg in JACK wird geprüft und repariert
+
+- **Fehler:** Der Ton der Neotone kam an der Buchse an, die Spur hörte auf den richtigen Eingang – und trotzdem war
+  nichts zu hören. Bisher prüfte ZynSimple Soundkarte, Pegel, Mute und Fader, aber nicht das eigentliche Kabel in
+  JACK zwischen Buchse und Spur.
+- **Jetzt gilt:**
+  - Alle 10 s prüft ZynSimple bei jeder Spur mit Eingang, ob die Buchse wirklich mit ihr verbunden ist. Fehlt die
+    Verbindung, wird sie gesetzt. Oben steht dann kurz „🔌 Eingang von … war nicht angeschlossen – neu verbunden“.
+  - **Bühnen-Check → „Eingang öffnen“** macht dasselbe sofort. Zusätzlich schaltet es ein Solo auf einer anderen Spur
+    aus, denn ein Solo macht alle anderen Spuren still.
+  - Was gefunden und getan wurde, steht mit allen Verbindungen in `audio-weg.log`. Die Diagnose „alles“ nimmt es mit.
+
 ## Neu in Version 11.18 – Auftritts-Modus nur nach 3 s Halten
 
 - **🔒 Auftritt** (unten im Mischpult, auf der Startseite und oben in der Leiste) schaltet den Auftritts-Modus nur noch

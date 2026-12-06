@@ -209,11 +209,49 @@ class Geraete:
                             self.jc.connect(pname, port)
                 self._multi_pflegen()
                 self._thru_pflegen()
+                self._audio_weg_pflegen()
             except Exception as e:
                 log.debug(f"ZynSimple: MIDI-Geräte: {e}")
             self._protokollieren()
             self._wecker.wait(3)
             self._wecker.clear()
+
+    def _audio_weg_pflegen(self):
+        """Alle 10 s: hängt jede Eingangs-Spur wirklich an ihrer Buchse? Fehlt ein Kabel in JACK, wird es gesetzt und
+        ins audio-weg.log geschrieben (06.12.: Ton an der Buchse, Spur auf dem richtigen Eingang – und doch still)."""
+        jetzt = time.monotonic()
+        if jetzt - getattr(self, "_aw_zeit", -99.0) < 10.0:
+            return
+        self._aw_zeit = jetzt
+        b = self.b
+        try:
+            if not b.zynthian_bereit():
+                return
+        except Exception:
+            pass
+        from . import audio_weg, handpan_kanal
+        from .extras import HOME_DIR
+        for k in handpan_kanal.kanaele(b):
+            chain = b._chain(k["id"])
+            if chain is None:
+                continue
+            _, fehlend = audio_weg.pruefen(b, self.jc, chain)
+            if not fehlend:
+                continue
+            vorher = audio_weg.bild(b, self.jc)
+            getan = []
+            for q, z in fehlend:
+                try:
+                    self.jc.connect(q, z)
+                    getan.append(f"{q} → {z}")
+                except Exception as e:
+                    getan.append(f"{q} → {z} ging nicht ({e})")
+            log.warning(f"ZynSimple: Eingang von „{k['name']}“ war nicht verbunden – " + ", ".join(getan))
+            audio_weg.protokoll(HOME_DIR, f"Selbst verbunden · Spur „{k['name']}“ · " + ", ".join(getan), vorher)
+            n = getattr(self, "_aw_gemeldet", 0)
+            if n < 3:
+                self._aw_gemeldet = n + 1
+                self.hinweis = f"🔌 Eingang von „{k['name']}“ war nicht angeschlossen – neu verbunden"
 
     def anstossen(self):
         """MIDI-Weg wurde umgestellt: Mithörer starten (falls nicht) und sofort neu verbinden – kein Neustart nötig."""
