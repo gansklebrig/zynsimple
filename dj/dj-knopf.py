@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ZynSimple DJ-Pult: der ☰-Knopf oben rechts über Mixxx – immer sichtbar, öffnet das DJ-Menü.
+ZynSimple DJ-Pult: der Knopf oben rechts über Mixxx – immer sichtbar: 📁 öffnet die Ordner, ☰ das DJ-Menü.
 Erscheint, sobald Mixxx bereit ist. Ist noch keine Musik in der Bibliothek, öffnet er das Menü einmal von selbst.
 """
 import os
@@ -14,6 +14,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 DB = "/zynthian/zynthian-my-data/dj/.mixxx/mixxxdb.sqlite"
 GOLD, BG, KARTE = "#e8b04a", "#0b0908", "#2a2014"
 BREITE, HOEHE = 92, 36
+ORDNER_B = 44                 # linker Teil des Knopfs: 📁
 
 
 def mixxx_da():
@@ -49,9 +50,12 @@ class Knopf:
         self.root.configure(bg=BG, cursor="none")
         cv = tkinter.Canvas(self.root, width=BREITE, height=HOEHE, bg=BG, highlightthickness=0, bd=0)
         cv.pack()
-        cv.create_rectangle(1, 1, BREITE - 1, HOEHE - 1, fill=KARTE, outline=GOLD, width=2)
-        cv.create_text(BREITE / 2, HOEHE / 2, text="☰  Menü", font=("DejaVu Sans", 12, "bold"), fill=GOLD)
-        cv.bind("<ButtonPress-1>", lambda e: self.menue())
+        # links 📁 Ordner (Interpret ▸ Album ▸ Titel), rechts ☰ Menü
+        cv.create_rectangle(1, 1, ORDNER_B - 2, HOEHE - 1, fill=KARTE, outline=GOLD, width=2)
+        cv.create_text(ORDNER_B / 2, HOEHE / 2, text="📁", font=("DejaVu Sans", 13, "bold"), fill=GOLD)
+        cv.create_rectangle(ORDNER_B + 2, 1, BREITE - 1, HOEHE - 1, fill=KARTE, outline=GOLD, width=2)
+        cv.create_text((ORDNER_B + BREITE) / 2, HOEHE / 2, text="☰", font=("DejaVu Sans", 14, "bold"), fill=GOLD)
+        cv.bind("<ButtonPress-1>", lambda e: self.menue("ordner" if e.x < ORDNER_B else ""))
         self.proc = None
         self.root.withdraw()
         self.root.after(1500, self.warten)

@@ -532,14 +532,17 @@ class Leds:
 
 
 # ---------------------------------------------------------------------------------------------------------
-def menue_zeigen():
-    """System-Menü über Mixxx legen (BACK 3 s)."""
+def menue_zeigen(seite=""):
+    """System-Menü über Mixxx legen (BACK 3 s) – mit seite="ordner" gleich die 📁 Ordner."""
     p = _menue["proc"]
     if p is not None and p.poll() is None:
+        if seite:
+            an_menue("SEITE:" + seite)
         return
     for py in ("/zynthian/venv/bin/python3", "/usr/bin/python3"):
         if os.path.exists(py) and subprocess.call([py, "-c", "import tkinter"], stderr=subprocess.DEVNULL) == 0:
-            _menue["proc"] = subprocess.Popen([py, os.path.join(HIER, "dj-menue.py")], env=dict(os.environ, DISPLAY=":0"))
+            _menue["proc"] = subprocess.Popen([py, os.path.join(HIER, "dj-menue.py")] + ([seite] if seite else []),
+                                              env=dict(os.environ, DISPLAY=":0"))
             return
     umschalten("zynthian")      # ohne Tk: wie früher direkt zurück zum Zynthian
 
@@ -694,6 +697,8 @@ def mixxx_lesen(v, clock, leds):
                             pads_merken(text[2:])
                         elif text.startswith("U|"):
                             uebergang_merken(text[2:])
+                        elif text.startswith("O|"):          # ALT + ZS3 (oder Hotkey): 📁 Ordner öffnen
+                            menue_zeigen("ordner")
                         else:
                             if text.startswith("W|"):
                                 ton_merken(text[2:])

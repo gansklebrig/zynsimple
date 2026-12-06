@@ -89,6 +89,8 @@ ZEILEN = [
     ("dj_auto_rec", "Ton", "Set automatisch aufnehmen", "jedes DJ-Set als Datei (USB-Stick oder Zynthian)",
      AN_AUS, "neustart", None),
     # --- Bibliothek
+    ("ordner", "Bibliothek", "📁 Ordner: Interpret ▸ Album ▸ Titel", "die Titel als Ordner – auch mit ALT + ZS3 oder 📁 oben rechts",
+     None, "ordner", None),
     ("doppelte", "Bibliothek", "Doppelte Titel finden und löschen", "gleiche Dateien, Einträge ohne Datei, Titel mit Stem-Fassung",
      None, "doppelte", None),
     ("dj_analyse", "Bibliothek", "Titel im Hintergrund analysieren", "Tempo, Tonart und Lautheit ermitteln, wenn Mixxx aus ist",

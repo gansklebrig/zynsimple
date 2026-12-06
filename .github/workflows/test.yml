@@ -83,6 +83,7 @@ jobs:
           python3 tests/notfall_test.py
           python3 tests/gesundheit_test.py
           python3 tests/dj_einstellungen_test.py
+          python3 tests/ordner_test.py
           python3 tests/mixxx_analyse_test.py
           python3 tests/analyse_pc_test.py
           python3 tests/lautheit_test.py

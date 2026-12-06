@@ -85,6 +85,27 @@ In Listen und Einstellungen: Drehregler oder Pfeile wählen, SEL tippt an, BACK 
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 10.97 – 📁 Ordner im DJ-Pult: Interpret ▸ Album ▸ Titel
+
+Die Titelliste ist lang – jetzt gibt es sie auch als Ordner:
+
+- **Öffnen:** 📁 oben rechts (links neben ☰), **ALT + ZS3**, oder ☰ → ⚙ Einstellungen → Bibliothek → 📁 Ordner.
+  Als Hotkey frei belegbar („📁 Ordner“ unter Titel).
+- **Ordner sind zu:** Du siehst nur die Interpreten (A–Z, „The“ und Groß/Klein egal), rollst zum gesuchten,
+  öffnest ihn, dann das Album, dann wählst du den Titel. Rechts die Buchstaben A–Z zum Hinspringen per Finger.
+  Ein Interpret mit nur einem Album öffnet das Album gleich mit. Sampler stehen unter dem Album-Interpreten
+  („Various“), beim Titel steht, wer singt. Titel ohne Album stehen im Ordner ihres Dateiordners.
+- **Oben „▾ Alle aufklappen“** zeigt alles offen (die lange Liste), „▸ Alle zuklappen“ wieder nur die Interpreten.
+- **Tasten:** Regler oder ▲ ▼ wählen (halten rollt immer schneller) · ▶ oder SEL öffnet einen Ordner · ◀ schließt ihn ·
+  BACK geht eine Ebene hoch und schließt, ganz oben schließt BACK die Ordner.
+  **Auf einem Titel: ◀ = Deck A, ▶ = Deck B, SEL = freies Deck** – wie in der Liste. Per Finger: „◀ A“ / „B ▶“ in
+  der Zeile, oder den gewählten Titel nochmal antippen = freies Deck.
+- Bei jedem Titel stehen BPM und Tonart (Schreibweise wie unter ⚙ Einstellungen → Tonart schreiben als).
+- **Nach dem Laden** zeigt die Titelliste das ganze Album; **„▤ Ganze Liste“** in den Ordnern (oder ✕ im Suchfeld)
+  zeigt wieder alle Titel. In ein Deck, das gerade spielt, wird aus den Ordnern nie geladen – dann steht der
+  Titel oben in der Liste, ◀/▶ zweimal lädt ihn trotzdem.
+- Beim nächsten Öffnen bist du wieder dort, wo du zuletzt warst (offene Ordner, gewählter Titel).
+
 ## Neu in Version 10.96 – Analyse am PC schneller, Mischpult stockt nicht mehr beim Stems-Rechnen
 
 - **Der PC wartet nicht mehr aufs WLAN.** Laden und Rechnen sind jetzt getrennt: drei Titel kommen gleichzeitig übers

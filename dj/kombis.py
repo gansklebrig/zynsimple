@@ -108,6 +108,7 @@ KATALOG = {
         _a("hoch10", "10 Titel hoch", "Titel"), _a("runter10", "10 Titel runter", "Titel"),
         _a("sterne_plus", "★ +1", "Titel"), _a("sterne_minus", "★ −1", "Titel"),
         _a("liste", "Titelliste groß / klein", "Titel"),
+        _a("ordner", "📁 Ordner: Interpret ▸ Album ▸ Titel", "Titel"),
         _a("uebergang", "Übergang zum anderen Deck", "Mischen"),
         _a("autodj", "Auto-DJ an/aus", "Mischen"),
         _a("vorhoeren", "Vorhören (Kopfhörer) umschalten", "Mischen"),
@@ -524,7 +525,7 @@ STANDARD = {
                 "klangteppich": "ZS3"},
     "dj": {"playA": "PLAY", "playB": "ALT + PLAY", "tap": "METRONOM", "syncA": "ALT + METRONOM", "ladenA": "◀",
            "ladenB": "▶", "laden": "SEL", "hoch": "▲", "runter": "▼", "sterne_plus": "ALT + ▲", "sterne_minus": "ALT + ▼",
-           "liste": "ZS3", "uebergang": "MIXER", "autodj": "ALT + PAD kurz", "vorhoeren": "CTRL kurz", "padseite": "PAD kurz",
+           "liste": "ZS3", "ordner": "ALT + ZS3", "uebergang": "MIXER", "autodj": "ALT + PAD kurz", "vorhoeren": "CTRL kurz", "padseite": "PAD kurz",
            "ebene_vor": "ALT + MIXER", "aufnahme": "REC 5 s halten", "panik": "STOP"},
 }
 

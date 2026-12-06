@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tastenbelegung as tb  # noqa: E402
 import kombis  # noqa: E402
 import dj_einstellungen as dje  # noqa: E402
+import ordner  # noqa: E402
 import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 import wlan_dj  # noqa: E402   ☰ → SYSTEM → 📶 WLAN (Liste, Bildschirm-Tastatur)
 import bluetooth_dj  # noqa: E402   ☰ → SYSTEM → 🎧 Bluetooth (Musik zusätzlich an Lautsprecher/Anlage)
@@ -213,6 +214,12 @@ def sticks():
         return []
 
 
+def losgeloest(args):
+    """ordner.py losgelöst starten (lädt in Mixxx, nachdem das Menü zu ist)."""
+    subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "ordner.py")] + args,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 def dup_stand():
     """Fortschritt der Suche nach doppelten Titeln (oder None, wenn keine läuft)."""
     try:
@@ -261,8 +268,8 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         self.cv.pack(fill="both", expand=True)
         self.cv.bind("<ButtonPress-1>", self.druck)
         self.t0 = time.monotonic()
-        self.grund = grund
-        self.seite = "start"
+        self.grund = "" if grund == "ordner" else grund
+        self.seite = "ordner" if grund == "ordner" else "start"
         self.scharf = {}
         self.hits = []
         self.import_laeuft = False
@@ -293,6 +300,8 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
 
     def schliessen(self):
         self.hk_lernen_ende()
+        if getattr(self, "o_daten", None) is not None:
+            self.o_merken()
         try:
             if self.sock:
                 self.sock.close()
@@ -321,6 +330,15 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
                 self.rollen_start(ev)                   # gedrückt halten = immer schneller weiter
             if self.seite == "einstellungen" and (ev in ("UP", "DOWN", "LEFT", "RIGHT", "SEL") or ev.startswith("DREH:")):
                 self.e_taste(ev)
+                continue
+            if ev.startswith("SEITE:"):                 # ALT + ZS3 bei offenem Menü: gleich dorthin
+                self.seite = ev[6:]
+                self.fokus = 0
+                self.zeichnen()
+                continue
+            if self.seite == "ordner" and (ev in ("UP", "DOWN", "LEFT", "RIGHT", "SEL", "BACK") or ev.startswith("DREH:")):
+                if not self.o_taste(ev):
+                    return                              # Menü ist zu (geladen oder BACK ganz oben)
                 continue
             if ev.startswith("DREH:"):
                 try:
@@ -435,6 +453,8 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
 
     def rollen_schritt(self, richtung, anzahl):
         """`anzahl` Einträge weiter, nur einmal zeichnen. True, wenn sich etwas bewegt hat."""
+        if self.seite == "ordner":
+            return self.o_bewegen(anzahl if richtung == "DOWN" else -anzahl)
         if self.seite == "einstellungen":
             eintr = self.e_eintraege()
             i = getattr(self, "e_index", 0)
@@ -496,6 +516,10 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         self._zeichnen()
         if self.seite == "wlanpw":                      # die Tastatur zeigt ihre gewählte Taste selbst
             return
+        if self.seite == "ordner":
+            self.cv.create_text(self.W / 2, self.H - 4, anchor="s", font=(SCHRIFT, 8), fill=TX2,
+                                text="Regler/↑↓ wählen · ▶ SEL öffnen · ◀ zu · Titel: ◀ Deck A · ▶ Deck B · SEL freies Deck")
+            return
         if self.seite == "einstellungen":
             self.cv.create_text(self.W - 18, self.H - 6, anchor="se", font=(SCHRIFT, 8), fill=TX2,
                                 text="Regler/↑↓ wählen · ◀ ▶ Wert · SEL ändern/öffnen · BACK zurück")
@@ -537,6 +561,8 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             return self.zeichnen_padwahl()
         if self.seite == "einstellungen":
             return self.zeichnen_einstellungen()
+        if self.seite == "ordner":
+            return self.zeichnen_ordner()
         if self.seite == "doppelte":
             return self.zeichnen_doppelte()
         if self.seite == "wlan":
@@ -1189,6 +1215,301 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
                     "nichts zu löschen" if nichts else "Mixxx lädt dafür kurz neu · ähnliche Titel bleiben",
                     None if nichts else ROT, not nichts)
 
+    # ------------------------------------------------------------------
+    # 📁 Ordner: Interpret ▸ Album ▸ Titel (dj/ordner.py). Ordner sind zu, „▾ Alle aufklappen“ klappt alles auf.
+    O_ZEILE = 40
+
+    def o_laden_daten(self):
+        if getattr(self, "o_daten", None) is None:
+            try:
+                self.o_daten = ordner.laden_daten()
+            except Exception as e:
+                print("DJ-Menü: Ordner:", e, file=sys.stderr)
+                self.o_daten = []
+            st = ordner.stand_lesen()
+            namen_k = {k["name"] for k in self.o_daten}
+            self.o_offen_k = {n for n in st.get("offen_k", []) if n in namen_k}
+            self.o_offen_a = {tuple(x) for x in st.get("offen_a", []) if isinstance(x, list) and len(x) == 2}
+            self.o_alle = False
+            self.o_index = 0
+            self.o_scroll = 0
+            try:
+                self.o_schreibweise = dje.wert("dj_mx_tonart") or "Lancelot"
+            except Exception:
+                self.o_schreibweise = "Lancelot"
+            ziel = st.get("auswahl")
+            if ziel:                                    # wieder dort, wo man zuletzt war
+                for i, z in enumerate(self.o_zeilen()):
+                    if list(self.o_schluessel(z)) == list(ziel):
+                        self.o_index = i
+                        break
+        return self.o_daten
+
+    def o_zeilen(self):
+        """Sichtbare Zeilen: ("k", ki) Interpret · ("a", ki, ai) Album · ("t", ki, ai, ti) Titel"""
+        z = []
+        for ki, k in enumerate(self.o_daten or []):
+            z.append(("k", ki))
+            if self.o_alle or k["name"] in self.o_offen_k:
+                for ai, a in enumerate(k["alben"]):
+                    z.append(("a", ki, ai))
+                    if self.o_alle or (k["name"], a["name"]) in self.o_offen_a:
+                        z.extend(("t", ki, ai, ti) for ti in range(len(a["titel"])))
+        return z
+
+    def o_schluessel(self, z):
+        k = self.o_daten[z[1]]
+        if z[0] == "k":
+            return (k["name"],)
+        a = k["alben"][z[2]]
+        if z[0] == "a":
+            return (k["name"], a["name"])
+        return (k["name"], a["name"], a["titel"][z[3]]["id"])
+
+    def o_ist_offen(self, z):
+        k = self.o_daten[z[1]]
+        if self.o_alle:
+            return True
+        if z[0] == "k":
+            return k["name"] in self.o_offen_k
+        if z[0] == "a":
+            return (k["name"], k["alben"][z[2]]["name"]) in self.o_offen_a
+        return False
+
+    def o_merken(self):
+        try:
+            zeilen = self.o_zeilen()
+            ausw = list(self.o_schluessel(zeilen[self.o_index])) if zeilen else None
+        except Exception:
+            ausw = None
+        ordner.stand_merken({"offen_k": sorted(self.o_offen_k), "offen_a": [list(x) for x in sorted(self.o_offen_a)],
+                             "auswahl": ausw})
+
+    def zeichnen_ordner(self):
+        cv, W, H = self.cv, self.W, self.H
+        daten = self.o_laden_daten()
+        cv.create_text(18, 26, anchor="w", text="📁 Ordner", font=(SCHRIFT, 18, "bold"), fill=GOLD)
+        self.kachel(W - 520, 8, W - 352, 46, "o-alle", "▸ Alle zuklappen" if self.o_alle else "▾ Alle aufklappen", None, GOLD)
+        self.kachel(W - 344, 8, W - 178, 46, "o-liste", "▤ Ganze Liste", None, None)
+        self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
+        oben, unten, rechts = 56, H - 22, W - 46
+        if not daten:
+            cv.create_text(W / 2, H / 2, text="Noch keine Musik in der Bibliothek", font=(SCHRIFT, 14, "bold"), fill=TX2)
+            return
+        zeilen = self.o_zeilen()
+        self.o_index = max(0, min(self.o_index, len(zeilen) - 1))
+        sichtbar = max(1, (unten - oben) // self.O_ZEILE)
+        if self.o_index < self.o_scroll:
+            self.o_scroll = self.o_index
+        elif self.o_index >= self.o_scroll + sichtbar:
+            self.o_scroll = self.o_index - sichtbar + 1
+        self.o_scroll = max(0, min(self.o_scroll, max(0, len(zeilen) - sichtbar)))
+        for n, z in enumerate(zeilen[self.o_scroll:self.o_scroll + sichtbar]):
+            i = self.o_scroll + n
+            y0 = oben + n * self.O_ZEILE
+            y1 = y0 + self.O_ZEILE - 3
+            gew = i == self.o_index
+            k = daten[z[1]]
+            einzug = {"k": 0, "a": 26, "t": 52}[z[0]]
+            self.rrect(12 + einzug, y0, rechts - 6, y1, 9, fill=CARD2 if gew else (CARD if z[0] != "t" else BG),
+                       outline=GOLD2 if gew else LINIE, width=3 if gew else 1)
+            ym = (y0 + y1) / 2
+            if z[0] == "k":
+                n_t = sum(len(a["titel"]) for a in k["alben"])
+                cv.create_text(26, ym, anchor="w", text=("▾  " if self.o_ist_offen(z) else "▸  ") + k["name"],
+                               font=(SCHRIFT, 12, "bold"), fill=GOLD if gew else CHAMP, width=rechts - 220)
+                cv.create_text(rechts - 18, ym, anchor="e", font=(SCHRIFT, 9), fill=TX2,
+                               text=(f"{len(k['alben'])} Alben · " if len(k["alben"]) > 1 else "") + f"{n_t} Titel")
+            elif z[0] == "a":
+                a = k["alben"][z[2]]
+                cv.create_text(26 + einzug, ym, anchor="w", text=("▾  " if self.o_ist_offen(z) else "▸  ") + a["name"],
+                               font=(SCHRIFT, 11, "bold"), fill=GOLD if gew else CHAMP, width=rechts - 220 - einzug)
+                cv.create_text(rechts - 18, ym, anchor="e", font=(SCHRIFT, 9), fill=TX2, text=f"{len(a['titel'])} Titel")
+            else:
+                t = k["alben"][z[2]]["titel"][z[3]]
+                bpm = f"{t['bpm']:.0f}" if t["bpm"] else "–"
+                ton = ordner.tonart(t["key_id"], self.o_schreibweise) or "–"
+                cv.create_text(26 + einzug, ym, anchor="w", text=t["titel"], font=(SCHRIFT, 10, "bold" if gew else "normal"),
+                               fill=GOLD if gew else CHAMP, width=rechts - 330 - einzug)
+                cv.create_text(rechts - 196, ym, anchor="e", text=bpm, font=(SCHRIFT, 10, "bold"), fill=CHAMP)
+                cv.create_text(rechts - 140, ym, anchor="e", text=ton, font=(SCHRIFT, 10, "bold"), fill=GRUEN)
+                for j, (d, txt) in enumerate(((1, "◀ A"), (2, "B ▶"))):
+                    bx0 = rechts - 124 + j * 56
+                    self.rrect(bx0, y0 + 5, bx0 + 50, y1 - 5, 7, fill=CARD, outline=GOLD if gew else LINIE, width=1)
+                    cv.create_text(bx0 + 25, ym, text=txt, font=(SCHRIFT, 9, "bold"), fill=GOLD)
+                    self.hits.append((bx0, y0, bx0 + 50, y1, f"o-laden:{d}:{i}"))
+            self.hits.append((12 + einzug, y0, rechts - 6, y1, f"o:{i}"))
+        # A–Z rechts: tippen = zum ersten Interpreten mit diesem Buchstaben
+        buchst = []
+        for k in daten:
+            b = ordner.buchstabe(k["name"])
+            if b not in buchst:
+                buchst.append(b)
+        h = (unten - oben) / len(buchst)
+        for j, b in enumerate(buchst):
+            yy = oben + j * h
+            cv.create_text(W - 24, yy + h / 2, text=b, font=(SCHRIFT, 9 if h < 16 else 11, "bold"), fill=GOLD)
+            self.hits.append((W - 44, int(yy), W - 4, int(yy + h), "o-bst:" + b))
+
+    def o_bewegen(self, schritt):
+        zeilen = self.o_zeilen() if getattr(self, "o_daten", None) is not None else []
+        if not zeilen:
+            return False
+        neu = max(0, min(len(zeilen) - 1, self.o_index + schritt))
+        if neu == self.o_index:
+            return False
+        self.o_index = neu
+        self.zeichnen()
+        return True
+
+    def o_auf_zu(self, i, auf=None):
+        """Ordner in Zeile i auf-/zuklappen. Ein Interpret mit nur einem Album öffnet das Album gleich mit."""
+        z = self.o_zeilen()[i]
+        ziel = self.o_schluessel(z)
+        k = self.o_daten[z[1]]
+        if self.o_alle:                                 # aus „alles offen“ heraus: ab jetzt einzeln
+            self.o_alle = False
+            self.o_offen_k = {x["name"] for x in self.o_daten}
+            self.o_offen_a = {(x["name"], a["name"]) for x in self.o_daten for a in x["alben"]}
+        if z[0] == "k":
+            if auf is None:
+                auf = k["name"] not in self.o_offen_k
+            if auf:
+                self.o_offen_k.add(k["name"])
+                if len(k["alben"]) == 1:
+                    self.o_offen_a.add((k["name"], k["alben"][0]["name"]))
+            else:
+                self.o_offen_k.discard(k["name"])
+        elif z[0] == "a":
+            sch = (k["name"], k["alben"][z[2]]["name"])
+            if auf is None:
+                auf = sch not in self.o_offen_a
+            if auf:
+                self.o_offen_a.add(sch)
+            else:
+                self.o_offen_a.discard(sch)
+        self.o_index = next((j for j, x in enumerate(self.o_zeilen()) if self.o_schluessel(x) == ziel), 0)
+
+    def o_eltern(self, i):
+        """Index der übergeordneten Zeile (Album → Interpret, Titel → Album)."""
+        zeilen = self.o_zeilen()
+        z = zeilen[i]
+        for j in range(i - 1, -1, -1):
+            x = zeilen[j]
+            if (z[0] == "t" and x[0] == "a" and x[1:3] == z[1:3]) or (z[0] == "a" and x[0] == "k" and x[1] == z[1]):
+                return j
+        return i
+
+    def o_laden(self, i, deck):
+        """Titel in Zeile i laden (1 A, 2 B, 3 freies Deck): Menü zu, ordner.py tippt in Mixxx' Suche und lädt."""
+        z = self.o_zeilen()[i]
+        album = self.o_daten[z[1]]["alben"][z[2]]
+        t = album["titel"][z[3]]
+        self.o_index = i
+        self.o_merken()
+        self.cv.delete("all")
+        self.cv.create_text(self.W / 2, self.H / 2, font=(SCHRIFT, 15, "bold"), fill=GOLD, justify="center", width=self.W - 60,
+                            text=f"{t['titel']}\n→ {'Deck A' if deck == 1 else 'Deck B' if deck == 2 else 'freies Deck'}")
+        self.root.update()
+        losgeloest(["laden", str(t["id"]), str(deck)] + [str(x["id"]) for x in album["titel"]])
+        self.root.after(300, self.schliessen)
+
+    def o_taste(self, ev):
+        """Tasten auf der Ordner-Seite. False = Menü ist jetzt zu."""
+        zeilen = self.o_zeilen() if getattr(self, "o_daten", None) is not None else []
+        if ev == "BACK":
+            if not zeilen:
+                self.schliessen()
+                return False
+            z = zeilen[self.o_index]
+            if z[0] == "k" and not self.o_ist_offen(z):
+                self.schliessen()                       # ein geschlossener Interpret: Menü zu (wie überall BACK)
+                return False
+            j = self.o_index if (z[0] != "t" and self.o_ist_offen(z)) else self.o_eltern(self.o_index)
+            self.o_index = j
+            self.o_auf_zu(j, False)                     # eine Ebene hoch und den Ordner schließen
+            self.zeichnen()
+            return True
+        if not zeilen:
+            return True
+        if ev.startswith("DREH:"):
+            try:
+                n = int(ev[5:])
+            except ValueError:
+                return True
+            self.o_bewegen(n if abs(n) < 3 else n * 3)  # schnell gedreht: große Schritte
+            return True
+        if ev in ("UP", "DOWN"):
+            self.o_bewegen(1 if ev == "DOWN" else -1)
+            return True
+        z = zeilen[self.o_index]
+        if z[0] == "t":
+            self.o_laden(self.o_index, {"LEFT": 1, "RIGHT": 2, "SEL": 3}[ev])
+            return False
+        offen = self.o_ist_offen(z)
+        if ev == "SEL":
+            self.o_auf_zu(self.o_index)
+        elif ev == "RIGHT":
+            if offen:
+                self.o_bewegen(1)                       # schon offen: hinein
+                return True
+            self.o_auf_zu(self.o_index, True)
+        elif ev == "LEFT":
+            if offen:
+                self.o_auf_zu(self.o_index, False)
+            elif z[0] == "k":                           # ganz oben und schon zu: alle Ordner zu
+                self.o_alle = False
+                self.o_offen_k, self.o_offen_a = set(), set()
+                self.o_index = next((j for j, x in enumerate(self.o_zeilen()) if x == ("k", z[1])), 0)
+            elif z[0] == "a":
+                j = self.o_eltern(self.o_index)
+                self.o_index = j
+                self.o_auf_zu(j, False)
+        self.zeichnen()
+        return True
+
+    def o_ausloesen(self, key):
+        """Antippen auf der Ordner-Seite. True = erledigt."""
+        if key == "ordner":
+            self.seite = "ordner"
+            self.fokus = 0
+            self.zeichnen()
+        elif key.startswith("o:"):                      # Zeile antippen: Ordner auf/zu, Titel wählen
+            i = int(key[2:])
+            z = self.o_zeilen()[i]
+            if z[0] == "t" and self.o_index == i:
+                self.o_laden(i, 3)                      # gewählten Titel nochmal antippen = ins freie Deck
+                return True
+            self.o_index = i
+            if z[0] != "t":
+                self.o_auf_zu(i)
+            self.zeichnen()
+        elif key.startswith("o-laden:"):
+            _, d, i = key.split(":")
+            self.o_laden(int(i), int(d))
+        elif key == "o-alle":
+            zeilen = self.o_zeilen()
+            ziel = self.o_schluessel(zeilen[min(self.o_index, len(zeilen) - 1)])[:1] if zeilen else None
+            self.o_alle = not self.o_alle
+            if not self.o_alle:                         # alles zu: nur die Interpreten, Auswahl bleibt beim Interpreten
+                self.o_offen_k, self.o_offen_a = set(), set()
+                self.o_index = next((j for j, x in enumerate(self.o_zeilen()) if self.o_schluessel(x) == ziel), 0)
+            self.zeichnen()
+        elif key == "o-liste":                          # Suche leeren: wieder alle Titel in Mixxx' Liste
+            losgeloest(["alle"])
+            self.schliessen()
+        elif key.startswith("o-bst:"):
+            b = key[6:]
+            for j, z in enumerate(self.o_zeilen()):
+                if z[0] == "k" and ordner.buchstabe(self.o_daten[z[1]]["name"]) == b:
+                    self.o_index = j
+                    self.o_scroll = j
+                    break
+            self.zeichnen()
+        else:
+            return False
+        return True
+
     def import_text(self):
         try:
             with open(IMPORT_LOG, encoding="utf-8", errors="replace") as f:
@@ -1220,6 +1541,8 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         if self.wlan_ausloesen(key):
             return
         if self.bt_ausloesen(key):
+            return
+        if self.o_ausloesen(key):
             return
         if key == "auflegen":
             self.schliessen()

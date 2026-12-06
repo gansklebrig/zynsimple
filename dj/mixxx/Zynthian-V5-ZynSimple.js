@@ -960,7 +960,7 @@ ZynV5._taste = function(control, an) {
         })(ZynV5.tempoDruck);
         if (!ZynV5.alt) { ZynV5.setze(g, "bpm_tap", 1); ZynV5.zeige("Tempo tippen: " + ZynV5.hole(g, "bpm").toFixed(1) + " BPM · 1 s halten = A an B"); }
         return;
-    case N.ZS3: ZynV5.ansichtWechseln(); return;
+    case N.ZS3: if (ZynV5.alt) { ZynV5.sage("O", ""); } else { ZynV5.ansichtWechseln(); } return;   // ALT + ZS3 = 📁 Ordner
     case N.STOP:
         ZynV5.panik();
         ZynV5.zeige("Panik: Effekte, Filter und Loops aus · alle Spuren wieder an");
@@ -1655,6 +1655,7 @@ ZynV5.kombi = function(id, an) {
         ZynV5.zeige((id === "sterne_plus" ? "★ +1" : "★ −1") + " für Deck " + ZynV5.deckName(ZynV5.vorne()));
         return;
     case "liste": ZynV5.ansichtWechseln(); return;
+    case "ordner": ZynV5.sage("O", ""); return;
     case "uebergang": if (ZynV5.ueb) { ZynV5.uebergangZurueck("Hotkey"); } else { ZynV5.uebergangStart(); } return;
     case "autodj": v = ZynV5.umschalten("[AutoDJ]", "enabled"); ZynV5.zeige(v ? "Auto-DJ an" : "Auto-DJ aus"); return;
     case "vorhoeren": ZynV5.vorhoeren(); return;
@@ -1777,13 +1778,22 @@ ZynV5._befehl = function(control, value) {
         return;
     }
     if (control === 113) {
-        var deck = value === 2 ? 2 : 1;
+        // 1/2 = Deck A/B (Handy) · 11/12/13 = Deck A/B/freies Deck aus 📁 Ordner: nie in ein Deck, das gerade spielt
+        var sicher = value >= 11, deck = value === 13 ? ZynV5.freiesDeck() : ((value % 10) === 2 ? 2 : 1);
+        if (sicher && (!deck || ZynV5.hole("[Channel" + deck + "]", "play"))) {
+            ZynV5.zeige(deck ? "Deck " + ZynV5.deckName(deck) + " spielt gerade – nicht geladen. Der Titel steht oben in der Liste: "
+                + (deck === 1 ? "◀" : "▶") + " zweimal = trotzdem" : "Beide Decks spielen – erst eins stoppen, dann laden");
+            ZynV5.setze("[Library]", "focused_widget", 3);
+            ZynV5.setze("[Library]", "MoveDown", 1);
+            ZynV5.setze("[Library]", "MoveVertical", -10000);
+            return;
+        }
         ZynV5.setze("[Library]", "focused_widget", 3);
         ZynV5.setze("[Library]", "MoveDown", 1);
         ZynV5.setze("[Library]", "MoveVertical", -10000);
         ZynV5.timer(200, function() {
             ZynV5.setze("[Channel" + deck + "]", "LoadSelectedTrack", 1);
-            ZynV5.zeige("Vom Handy → Deck " + ZynV5.deckName(deck));
+            ZynV5.zeige((sicher ? "📁 → Deck " : "Vom Handy → Deck ") + ZynV5.deckName(deck));
             if (ZynV5.pultZurueck) { ZynV5.timer(800, function() { ZynV5.pultPruefen(true); }, true); }
         }, true);
     }
