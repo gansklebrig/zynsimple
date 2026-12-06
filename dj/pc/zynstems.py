@@ -23,7 +23,10 @@ Außerdem (Fenster):
 
 Dieses Skript liegt auf dem Zynthian (Zentrale: /pc/zynstems.py). Der Starter am PC holt es bei jedem Start frisch –
 Updates kommen also von selbst mit dem Zynthian-Update. Ist der Zynthian aus, läuft die zuletzt geholte Fassung.
-Aufruf:  python zynstems.py <adresse:port> [--konsole]"""
+Der feste Starter (starten.cmd im Ordner %LOCALAPPDATA%/ZynStems, Verknüpfung auf dem Desktop, Knopf in der Zentrale) wird
+einmal eingerichtet; danach muss nichts mehr heruntergeladen werden. Es läuft immer nur ein Fenster: ein zweiter Start
+holt das offene nach vorn (Absprache über 127.0.0.1 – von außen nicht erreichbar).
+Aufruf:  python zynstems.py <adresse:port> [--konsole] [--hintergrund]"""
 import json
 import os
 import platform
@@ -40,7 +43,7 @@ import urllib.request
 
 import stemdatei          # liegt daneben (kommt mit diesem Skript vom Zynthian): Bau der Stem-Datei, sichere Ordnernamen
 
-VERSION = "6"
+VERSION = "7"
 VORAUS = 3              # so viele Titel liegen höchstens fertig geladen bereit
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 EINSTELLUNG = os.path.join(ORDNER, "einstellung.json")
@@ -49,6 +52,76 @@ SPUREN = ("drums", "bass", "other", "vocals")
 PROBE = os.environ.get("ZS_STEMS_PROBE") == "1"          # für die Tests: nicht wirklich trennen
 EINMAL = os.environ.get("ZS_STEMS_EINMAL") == "1"        # für die Tests: nach einem Durchgang aufhören
 _modell = {}
+EINZIG_PORT = int(os.environ.get("ZS_STEMS_EINZIG", "47391"))     # nur ein Fenster: Absprache über 127.0.0.1
+AUTOSTART = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs", "Startup",
+                         "Zynthian-Stems.vbs")
+
+
+def starter_version():
+    """Version des fest eingerichteten Starters (starter.txt) – leer, wenn das Programm vom alten Einrichter kommt."""
+    try:
+        with open(os.path.join(ORDNER, "starter.txt"), encoding="utf-8") as f:
+            return f.read().strip()[:12]
+    except OSError:
+        return ""
+
+
+def einzig(zeigen):
+    """Läuft das Programm schon? Dann dessen Fenster nach vorn holen und None liefern. Sonst lauschen (nur 127.0.0.1)
+    und bei „zeigen“ die Funktion zeigen() aufrufen."""
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", EINZIG_PORT), timeout=1.5) as s:
+            s.sendall(b"zeigen")
+        return None
+    except OSError:
+        pass
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    try:
+        srv.bind(("127.0.0.1", EINZIG_PORT))
+    except OSError:
+        return True                                  # Port belegt von etwas anderem: trotzdem starten, ohne Absprache
+    srv.listen(4)
+
+    def hoeren():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            try:
+                c.settimeout(2)
+                if c.recv(16).startswith(b"zeigen"):
+                    zeigen()
+            except OSError:
+                pass
+            finally:
+                c.close()
+    threading.Thread(target=hoeren, daemon=True).start()
+    return srv
+
+
+def autostart_an():
+    return os.path.isfile(AUTOSTART)
+
+
+def autostart_setzen(an):
+    """Mit Windows im Hintergrund starten: eine kleine .vbs im Autostart-Ordner startet starten.cmd unsichtbar."""
+    if not an:
+        try:
+            os.remove(AUTOSTART)
+        except OSError:
+            pass
+        return False
+    starter = os.path.join(ORDNER, "starten.cmd")
+    if os.name != "nt" or not os.path.isfile(starter):
+        raise Fehler("Geht nur mit dem fest eingerichteten Starter unter Windows")
+    os.makedirs(os.path.dirname(AUTOSTART), exist_ok=True)
+    with open(AUTOSTART, "w", encoding="utf-16") as f:          # UTF-16 mit BOM: Windows Script Host liest auch Umlaute im Pfad
+        f.write('CreateObject("WScript.Shell").Run """' + starter + '"" still", 0, False\n')
+    return True
 
 
 class Fehler(Exception):
@@ -119,6 +192,8 @@ class Zynthian:
             raise Fehler(f"Der Zynthian ist nicht erreichbar ({getattr(e, 'reason', e)})")
 
     def frage(self, pfad, daten=None):
+        if pfad.startswith("/api/stems/pc/naechster") and starter_version():
+            pfad += "&starter=" + urllib.parse.quote(starter_version())
         roh = None if daten is None else json.dumps(daten).encode()
         kopf = self._kopf({"Content-Type": "application/json"} if roh is not None else None)
         with self._auf(urllib.request.Request(self.basis + pfad, data=roh, headers=kopf)) as r:
@@ -688,7 +763,7 @@ FARBEN = {"bg": "#0b0908", "karte": "#181310", "karte2": "#221b15", "linie": "#3
           "text2": "#a69a8a", "gold": "#e8b04a", "gold2": "#ffd98a", "gruen": "#3dd68c", "rot": "#e5484d"}
 
 
-def fenster(adresse=""):
+def fenster(adresse="", hintergrund=False):
     import queue as _q
     import tkinter as tk
     from tkinter import filedialog, simpledialog, ttk
@@ -704,6 +779,10 @@ def fenster(adresse=""):
     e.setdefault("musik_pc", STANDARD_MUSIK)
     adresse = adresse or e.get("adresse", "")
     F = FARBEN
+    post = _q.Queue()                                   # alles, was Fäden dem Fenster mitteilen wollen
+    if einzig(lambda: post.put(("zeigen", None))) is None:
+        print("Zynthian-Stems läuft schon – das offene Fenster wird nach vorn geholt.")
+        return 0
     root = tk.Tk()
     root.title(f"Zynthian-Stems {VERSION}")
     root.configure(bg=F["bg"])
@@ -729,7 +808,6 @@ def fenster(adresse=""):
     st.configure("TEntry", fieldbackground=F["karte2"], foreground=F["text"], insertcolor=F["gold"])
     st.configure("Horizontal.TProgressbar", background=F["gold"], troughcolor=F["karte2"], bordercolor=F["linie"])
 
-    post = _q.Queue()                                   # alles, was Fäden dem Fenster mitteilen wollen
     _hoerer.append(lambda t: post.put(("log", t)))
     zustand = {"z": None, "werk": None, "werk_faden": None, "aufgabe": None, "stop": threading.Event(), "auswahl": [],
                "ende": None, "analyse": None}
@@ -817,6 +895,11 @@ def fenster(adresse=""):
                                           "Tekk-Projekte – die Arbeit, die man nicht neu laden kann. Die letzten 30 bleiben.")
     v_auto = tk.BooleanVar(value=e["auto_sicherung"])
     ttk.Checkbutton(k4, text="Einmal am Tag von selbst sichern, solange dieses Programm läuft", variable=v_auto).pack(anchor="w")
+    v_mitwin = tk.BooleanVar(value=autostart_an())
+    if os.name == "nt" and os.path.isfile(os.path.join(ORDNER, "starten.cmd")):
+        ttk.Checkbutton(k4, text="Mit Windows starten – unauffällig unten in der Taskleiste; Stems, Analyse und die "
+                                 "tägliche Sicherung laufen dann von selbst, sobald der Zynthian im WLAN ist",
+                        variable=v_mitwin).pack(anchor="w")
     r = ttk.Frame(k4, style="Karte.TFrame")
     r.pack(fill="x", pady=(8, 0))
     knopf_sich = ttk.Button(r, text="Jetzt sichern")
@@ -1085,6 +1168,16 @@ def fenster(adresse=""):
     knopf_sich.configure(command=sichern_jetzt)
     knopf_szur.configure(command=sicherung_zurueckspielen)
     v_auto.trace_add("write", lambda *_: merken_alles())
+
+    def mitwin_umschalten(*_):
+        try:
+            an = autostart_setzen(v_mitwin.get())
+            sag("Startet ab jetzt mit Windows (im Hintergrund)." if an else "Startet nicht mehr mit Windows.")
+        except (OSError, Fehler) as f:
+            sag(f"Mit Windows starten geht nicht: {f}")
+            if v_mitwin.get():
+                v_mitwin.set(False)
+    v_mitwin.trace_add("write", mitwin_umschalten)
     knopf_auf.configure(command=ablage_oeffnen)
     knopf_musik.configure(command=musik_aendern)
     v_analyse.trace_add("write", analyse_umschalten)
@@ -1108,6 +1201,12 @@ def fenster(adresse=""):
                 art, wert = post.get_nowait()
                 if art == "log":
                     schreibe(wert)
+                elif art == "zeigen":                  # zweiter Start (Desktop, Zentrale): dieses Fenster nach vorn
+                    root.deiconify()
+                    root.lift()
+                    root.attributes("-topmost", True)
+                    root.after(400, lambda: root.attributes("-topmost", False))
+                    root.focus_force()
                 elif art == "zstand":
                     z_stand.configure(text=wert)
                 elif art == "verbunden":
@@ -1180,6 +1279,8 @@ def fenster(adresse=""):
         os._exit(0)
 
     root.protocol("WM_DELETE_WINDOW", schliessen)
+    if hintergrund:
+        root.iconify()                                  # Autostart: klein in der Taskleiste, arbeitet trotzdem
     zeige_sicherung()
     sag("Bereit. " + ("Verbinde mit dem Zynthian …" if adresse else "Adresse des Zynthian eintragen und „Verbinden“ tippen."))
     root.after(250, takt)
@@ -1198,7 +1299,7 @@ def start():
     if konsole:
         sys.argv = [sys.argv[0]] + args
         return main()
-    return fenster(args[0] if args else "")
+    return fenster(args[0] if args else "", "--hintergrund" in sys.argv)
 
 
 if __name__ == "__main__":

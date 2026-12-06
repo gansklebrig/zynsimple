@@ -2490,12 +2490,17 @@ STARTER = {
                 "2>nul || start http://{h}:{p}/\r\n"),
     "mac": ("Zynthian-Zentrale.command", "#!/bin/sh\nopen -na 'Google Chrome' --args --app=http://{h}:{p}/ 2>/dev/null "
             "|| open http://{h}:{p}/\n"),
-    # Stems am PC: der Starter holt bei jedem Start das eigentliche Programm frisch vom Zynthian (dj/pc/)
-    "stems": ("Zynthian-Stems.bat", "@echo off\r\ntitle Zynthian-Stems\r\nset \"ZS=%LOCALAPPDATA%\\ZynStems\"\r\n"
+    # Stems am PC: einmaliger Einrichter. Er legt den festen Starter nach %LOCALAPPDATA%\ZynStems (dj/pc/starten.cmd),
+    # Verknüpfungen auf Desktop und Startmenü und den Knopf für die Zentrale (zynstems://) an, startet das Programm,
+    # räumt frühere Kopien im Download-Ordner weg und löscht sich zum Schluss selbst – es bleibt kein Restmüll liegen.
+    "stems": ("Zynthian-Stems.bat", "@echo off\r\ntitle Zynthian-Stems einrichten\r\nset \"ZS=%LOCALAPPDATA%\\ZynStems\"\r\n"
               "set \"ADR={h}:{p}\"\r\nif not exist \"%ZS%\" mkdir \"%ZS%\"\r\ncd /d \"%ZS%\"\r\n"
-              "curl -fsS -m 20 -o lauf.cmd.neu \"http://%ADR%/pc/lauf.cmd\" && move /y lauf.cmd.neu lauf.cmd >nul\r\n"
-              "if not exist lauf.cmd (\r\n  echo Der Zynthian ist unter %ADR% nicht erreichbar. Bitte einschalten und noch einmal starten.\r\n"
-              "  pause\r\n  exit /b 1\r\n)\r\ncall lauf.cmd %ADR%\r\n"),
+              "curl -fsS -m 20 -o starten.cmd.neu \"http://%ADR%/pc/starten.cmd\" && move /y starten.cmd.neu starten.cmd >nul\r\n"
+              "if not exist starten.cmd (\r\n  echo Der Zynthian ist unter %ADR% nicht erreichbar. Bitte einschalten und noch einmal starten.\r\n"
+              "  pause\r\n  exit /b 1\r\n)\r\n>adresse.txt echo %ADR%\r\n"
+              "call starten.cmd einrichten \"%~f0\"\r\n"
+              "if exist umgebung.ok (start \"\" /min \"%ZS%\\starten.cmd\") else start \"\" \"%ZS%\\starten.cmd\"\r\n"
+              "(goto) 2>nul & del \"%~f0\"\r\n"),
     "linux": ("zynthian-zentrale.desktop", "[Desktop Entry]\nType=Application\nName=Zynthian-Zentrale\n"
               "Exec=sh -c 'chromium --app=http://{h}:{p}/ || google-chrome --app=http://{h}:{p}/ || xdg-open http://{h}:{p}/'\n"
               "Icon=audio-x-generic\n"),
@@ -2609,7 +2614,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.seite(p.lstrip("/"))
             if p == "/fern/ich":
                 return self.antwort(200, self.ich())
-            if p in ("/pc/zynstems.py", "/pc/lauf.cmd", "/pc/stemdatei.py"):          # das Programm „Stems am PC“ (nichts Geheimes, darum ohne PIN)
+            if p in ("/pc/zynstems.py", "/pc/lauf.cmd", "/pc/stemdatei.py", "/pc/starten.cmd", "/pc/link.ps1"):          # das Programm „Stems am PC“ (nichts Geheimes, darum ohne PIN)
                 with open(os.path.join(stems_pc.PC_ORDNER, p.split("/")[-1]), "rb") as f:
                     return self.antwort(200, f.read(), "application/octet-stream")
             if p.startswith("/starter/"):
@@ -2631,7 +2636,8 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/bandcamp":
                 return self.antwort(200, bandcamp_stand(q.get("sammlung", [""])[0] == "1"))
             if p == "/api/stems/pc/naechster":
-                return self.antwort(200, stems_pc.naechster(q.get("wer", [""])[0], q.get("nur_melden", [""])[0] == "1"))
+                return self.antwort(200, stems_pc.naechster(q.get("wer", [""])[0], q.get("nur_melden", [""])[0] == "1",
+                                                            q.get("starter", [""])[0]))
             if p == "/api/stems/pc/quelle":
                 return self.datei_senden(stems_pc.quelle(q.get("auftrag", [""])[0]))
             if p == "/api/stems/pc/liste":                          # Stems am PC sichern: was hat der Zynthian?

@@ -13,6 +13,13 @@ del /q *.neu *.teil uv.zip 2>nul
 if exist arbeit rmdir /s /q arbeit 2>nul
 
 :skript
+rem Fester Starter (starten.cmd, Verknuepfungen, Knopf in der Zentrale): fehlt er noch, kam dieser Aufruf von einem
+rem alten Einrichter aus dem Download-Ordner - dann jetzt einrichten. Sonst nur den Starter fuer das naechste Mal erneuern.
+curl -fsS -m 20 -o starten.cmd.neu "http://%ADR%/pc/starten.cmd" 2>nul
+if exist starten.cmd.neu if not exist starten.cmd move /y starten.cmd.neu starten.cmd >nul & >adresse.txt echo %ADR%& call starten.cmd einrichten
+if exist starten.cmd.neu if defined ZS_STARTER move /y starten.cmd.neu starten.cmd >nul
+if exist starten.cmd.neu del starten.cmd.neu
+curl -fsS -m 20 -o link.ps1.neu "http://%ADR%/pc/link.ps1" 2>nul && move /y link.ps1.neu link.ps1 >nul
 curl -fsS -m 20 -o zynstems.py.neu "http://%ADR%/pc/zynstems.py" && move /y zynstems.py.neu zynstems.py >nul
 curl -fsS -m 20 -o stemdatei.py.neu "http://%ADR%/pc/stemdatei.py" && move /y stemdatei.py.neu stemdatei.py >nul
 rem Titel analysieren (Tempo, Beatgrid, Tonart): Programm und gemeinsamer Rechenweg; die .exe holt es selbst
@@ -20,6 +27,7 @@ curl -fsS -m 20 -o zynanalyse.py.neu "http://%ADR%/pc/zynanalyse.py" && move /y 
 curl -fsS -m 20 -o mixxx_analyse.py.neu "http://%ADR%/pc/mixxx_analyse.py" && move /y mixxx_analyse.py.neu mixxx_analyse.py >nul
 if not exist stemdatei.py if exist zynstems.py del zynstems.py
 if not exist zynstems.py (
+  if defined ZS_HINTERGRUND exit /b 1
   echo Der Zynthian ist unter %ADR% nicht erreichbar und das Programm wurde noch nie geladen.
   echo Bitte den Zynthian einschalten und diese Datei noch einmal starten.
   pause
@@ -29,6 +37,8 @@ if not exist zynstems.py (
 set IST=
 if exist umgebung.ok set /p IST=<umgebung.ok
 if "%IST%"=="%SOLL%" goto lauf
+rem Im Hintergrund (Autostart) nie einrichten - das braucht ein sichtbares Fenster
+if defined ZS_HINTERGRUND exit /b 1
 
 echo.
 echo Einmalige Einrichtung: Python, PyTorch fuer die Grafikkarte und Demucs werden geladen.
@@ -59,10 +69,13 @@ echo Einrichtung fertig.
 echo.
 
 :lauf
-umgebung\Scripts\python.exe zynstems.py %ADR%
+set "EXTRA="
+if defined ZS_HINTERGRUND set "EXTRA=--hintergrund"
+umgebung\Scripts\python.exe zynstems.py %ADR% %EXTRA%
 if %errorlevel%==3 goto skript
 if %errorlevel%==0 exit /b 0
 echo.
+if defined ZS_HINTERGRUND exit /b 1
 echo Das Programm wurde mit einem Fehler beendet (siehe oben).
 pause
 exit /b 1

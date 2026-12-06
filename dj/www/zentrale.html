@@ -287,7 +287,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
             <select id="an-pause-dauer" title="Wie lange pausieren?"><option value="pause">bis ich weitermache</option>
               <option value="pause-60">1 Stunde</option><option value="pause-180">3 Stunden</option><option value="pause-480">8 Stunden</option></select>
           </div>
-          <div class="reihe" style="margin-top:8px"><a href="/starter/stems"><button id="an-pc" title="Lädt Zynthian-Stems.bat (dasselbe Programm wie für die Stems) – am Windows-PC doppelklicken; es analysiert die Titel mit allen Kernen und schickt die Werte zurück">🖥 Am PC analysieren lassen (schneller)</button></a>
+          <div class="reihe" style="margin-top:8px"><a href="/starter/stems" class="pc-start" data-text="🖥 Am PC analysieren lassen (schneller)"><button id="an-pc" title="Dasselbe Programm wie für die Stems – es analysiert die Titel mit allen Kernen und schickt die Werte zurück">🖥 Am PC analysieren lassen (schneller)</button></a>
+            <a href="/starter/stems" class="pc-neu klein" hidden>neu einrichten</a>
             <span class="klein" id="analyse-pc"></span></div>
           <div class="klein" id="analyse-pc-t">Tempo, Beatgrid, Tonart und Lautheit rechnet der PC auf genau demselben Weg wie der Zynthian, nur viele Titel
             zugleich. Liegt deine Musik auch am PC, lädt er nichts übers WLAN. Läuft das DJ-Pult, merkt sich der Zynthian die Werte und trägt sie danach ein.</div>
@@ -308,11 +309,14 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
             <button data-geh="musik">Titel auswählen → „≋ Stems erzeugen“</button>
             <button id="st-sortieren" title="Legt jede Stem-Datei in denselben Ordner wie ihren Song (Stems/Künstler/Album/…) und zieht die Pfade in der DJ-Bibliothek mit – Playlists und Kisten bleiben. Nichts wird gelöscht; was keinem Song zugeordnet werden kann, kommt nach Stems/_unsortiert.">⇅ Stems nach Ordnern sortieren</button>
           </div>
-          <div class="reihe" style="margin-top:8px"><a href="/starter/stems"><button title="Lädt Zynthian-Stems.bat – doppelklicken, den Rest macht es selbst">🖥 Stems am PC rechnen (Windows)</button></a>
+          <div class="reihe" style="margin-top:8px"><a href="/starter/stems" class="pc-start" data-text="🖥 Stems am PC rechnen (Windows)"><button>🖥 Stems am PC rechnen (Windows)</button></a>
+            <a href="/starter/stems" class="pc-neu klein" hidden>neu einrichten</a>
             <span class="klein" id="stems-pc"></span></div>
-          <div class="klein">Am PC geht das Trennen viel schneller als am Zynthian (am besten mit NVIDIA-Grafikkarte). Die geladene Datei
-            starten: Sie richtet beim ersten Mal alles ein (mehrere GB), holt dann die Titel aus der Warteschlange und schickt die Spuren zurück.
-            Solange sie läuft, rechnet der Zynthian nicht selbst.</div>
+          <div class="klein">Am PC geht das Trennen viel schneller als am Zynthian (am besten mit NVIDIA-Grafikkarte). Beim ersten Mal die
+            geladene Datei doppelklicken: Sie richtet alles ein (mehrere GB), legt „Zynthian-Stems“ auf den Desktop und löscht sich danach selbst.
+            Ab dann startet dieser Knopf das Programm direkt (der Browser fragt einmal, ob er es öffnen darf) – nichts mehr herunterladen.
+            Im Programm lässt es sich auch „mit Windows starten“: dann rechnet der PC von selbst, sobald der Zynthian im WLAN ist.
+            Solange es läuft, rechnet der Zynthian nicht selbst.</div>
           <div class="klein">Stems brauchen das Stem-Werkzeug (≈ 1 GB) und Mixxx 2.6. Mit Stems regeln im DJ-Pult Höhen, Mitten,
             Tiefen die Spuren Gesang, Melodie und Bass.</div>
         </div>
@@ -1104,6 +1108,7 @@ async function statusLaden() {
     (apc.vorgemerkt ? ` · ${apc.vorgemerkt} warten, bis das DJ-Pult zu ist` : "") :
     (apc.vorgemerkt ? `${apc.vorgemerkt} Ergebnisse vom PC warten, bis das DJ-Pult zu ist` : (apc.programm_da === false ? "in dieser Version nicht möglich" : ""));
   $("#an-pc").classList.toggle("haupt", !!(ST.analyse_fehlen > 50 && !(apc && apc.aktiv)));
+  pcStarter(pc);
   $("#stems-pc").textContent = pc && pc.aktiv ? `● ${pc.wer || "PC"} rechnet mit` + (pc.beim_pc ? ` · ${pc.beim_pc} Titel dort` : "") + (pc.abgeliefert ? ` · ${pc.abgeliefert} warten aufs Zusammenbauen` : "") : "";
   const hpText = hp ? "❚❚ von dir pausiert" + (hp.bis ? " bis " + new Date(hp.bis * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "") : "";
   $("#an-pause").textContent = hp ? "▶ Weitermachen" : "❚❚ Pausieren";
@@ -2729,6 +2734,22 @@ async function auftrittLaden() {
 }
 $("#auftritt-knopf").onclick = async () => { await tu("/api/auftritt", { was: "umschalten" }); auftrittLaden(); };
 auftrittLaden(); setInterval(auftrittLaden, 10000);
+
+// Zynthian-Stems am PC: ist es dort fest eingerichtet, startet der Knopf es direkt (zynstems://), statt die Datei
+// noch einmal herunterzuladen. Der Link enthält nur die Adresse dieses Zynthian; der PC übernimmt sie nur im Heimnetz.
+function pcStarter(pc) {
+  const b = pc && pc.bekannt, fest = !!(b && b.starter);
+  const link = "zynstems://" + location.host + "/";
+  document.querySelectorAll("a.pc-start").forEach(a => {
+    a.href = fest ? link : "/starter/stems";
+    const k = a.querySelector("button");
+    const text = (a.dataset.text || "").replace("🖥 ", "");
+    k.textContent = (fest ? "▶ " : "🖥 ") + text + (fest ? "" : " – einrichten");
+    k.title = fest ? `Startet Zynthian-Stems auf ${b.wer || "dem PC"} (läuft es schon, kommt das Fenster nach vorn)`
+                   : "Lädt einmalig den Einrichter (Zynthian-Stems.bat) – doppelklicken, er räumt sich danach selbst weg";
+  });
+  document.querySelectorAll("a.pc-neu").forEach(a => { a.hidden = !fest; a.title = "Falls der Start nicht klappt: Einrichter noch einmal laden"; });
+}
 </script>
 </body>
 </html>

@@ -84,6 +84,28 @@ In Listen und Einstellungen: Drehregler oder Pfeile wählen, SEL tippt an, BACK 
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 10.90 – Zynthian-Stems am PC: einmal einrichten, nie mehr herunterladen
+
+- **Einmal einrichten:** In der Zentrale „🖥 Stems am PC rechnen – einrichten“ (oder „Am PC analysieren lassen“) laden und
+  doppelklicken. Der Einrichter legt das Programm fest nach `%LOCALAPPDATA%\ZynStems`, setzt **„Zynthian-Stems“ auf den Desktop
+  und ins Startmenü**, startet es – und **löscht sich danach selbst**. Dabei räumt er auch alle früheren Kopien weg
+  („Zynthian-Stems (1).bat“, „(2)“ … im Download-Ordner). Wer noch einen alten Einrichter hat: einmal starten genügt, er
+  rüstet das Gleiche nach.
+- **Danach nichts mehr herunterladen:** Sobald der PC sich einmal gemeldet hat, heißt der Knopf in der Zentrale
+  **„▶ Stems am PC rechnen“** und startet das Programm direkt (Link `zynstems://…`; der Browser fragt beim ersten Mal, ob er
+  „Zynthian-Stems“ öffnen darf – „immer erlauben“ anhaken). Läuft es schon, kommt das offene Fenster nach vorn – es gibt nie
+  zwei. „neu einrichten“ daneben lädt den Einrichter noch einmal, falls etwas klemmt.
+- **Updates kommen weiter von selbst:** Bei jedem Start holt das Programm seine neueste Fassung vom Zynthian (wie bisher),
+  inzwischen auch den Starter selbst.
+- **Neue IP-Adresse?** Das Programm versucht die gemerkte Adresse, dann `zynthian.local:8091`; der Knopf in der Zentrale
+  bringt die aktuelle Adresse mit.
+- **„Mit Windows starten“** (im Programm unter Sicherung): startet unauffällig mit Windows, klein in der Taskleiste. Dann
+  laufen Stems, Analyse und die tägliche Sicherung von selbst, sobald der Zynthian im WLAN ist – ohne dass du etwas startest.
+  Ist der Zynthian nicht da, wartet es still. Im Auftritts-Modus und während gespielt wird, gibt der Zynthian ihm nichts.
+- **Sicherheit:** Am PC wird kein Port nach außen geöffnet – das Programm fragt nur selbst beim Zynthian nach. Die Absprache
+  „läuft schon?“ geht über 127.0.0.1 (nur dieser PC). Eine Adresse aus dem `zynstems://`-Link übernimmt es nur, wenn sie im
+  Heimnetz liegt (192.168.…, 10.…, 172.16–31.…, Tailscale 100.64–127.…, …local), und sie landet nie ungeprüft in einem Befehl.
+
 ## Neu in Version 10.89 – Mischpult: „Was spielt gerade“-Leiste, MIDI-Weg als Bild, Bühnen-Check, Auftritts-Modus statt Sperre
 
 **Wichtig für heute:** Der MIDI-Weg Handpan → Streichfett läuft genau wie bisher (ttymidi + MIDI-Thru im Mischpult, der

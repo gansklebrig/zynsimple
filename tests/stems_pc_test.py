@@ -19,6 +19,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 T = tempfile.mkdtemp()
 os.environ.update(ZS_MEIN=os.path.join(T, "mein"), ZS_SICHERUNGEN=os.path.join(T, "mein", "sicherungen"),
                   ZS_STEMS_PC=os.path.join(T, "pc-eingang"), ZS_STEMS_PC_AKTIV=os.path.join(T, "pc-aktiv"),
+                  ZS_STEMS_PC_BEKANNT=os.path.join(T, "pc-bekannt.json"),
                   ZS_AUFTRITT=os.path.join(T, "auftritt"), ZS_SPIELT=os.path.join(T, "spielt"),
                   ZS_HAND_PAUSE=os.path.join(T, "hand-pause"), ZS_STEMS_GEMERKT=os.path.join(T, "gemerkt.json"),
                   ZS_STEMS_VENV=os.path.join(T, "kein-venv"), ZS_BANDCAMP=os.path.join(T, "bc"))
@@ -73,8 +74,33 @@ cmd = get("/pc/lauf.cmd")
 pruef("Einrichtung: Windows-Zeilenenden, nur ASCII, Marke richtig geschrieben", b"\r\n" in cmd and b"\n" not in cmd.replace(b"\r\n", b"")
       and all(c < 128 for c in cmd) and b">umgebung.ok echo %SOLL%" in cmd)
 st = get("/starter/stems").decode()
-pruef("Starter kennt die Adresse des Zynthian und holt das Programm von dort", f'set "ADR={ADR}"' in st and "/pc/lauf.cmd" in st)
-pruef("PC-Version wird gemeldet", sp.version() == "6")
+pruef("Einrichter kennt die Adresse des Zynthian und holt den festen Starter von dort", f'set "ADR={ADR}"' in st and "/pc/starten.cmd" in st)
+pruef("Einrichter richtet ein und löscht sich danach selbst (kein Restmüll im Download-Ordner)",
+      'call starten.cmd einrichten "%~f0"' in st and st.rstrip().endswith('(goto) 2>nul & del "%~f0"'))
+fest = get("/pc/starten.cmd")
+pruef("fester Starter: Windows-Zeilenenden, nur ASCII", b"\r\n" in fest and b"\n" not in fest.replace(b"\r\n", b"")
+      and all(c < 128 for c in fest))
+pruef("fester Starter: lauf.cmd-Aufruf endet in derselben Zeile (Selbst-Erneuerung bricht nichts)",
+      b"call lauf.cmd %ADR% & exit /b\r\n" in fest)
+pruef("fester Starter: zynstems:// zeigt auf link.ps1, nie direkt in einen Befehl", b"link.ps1\\\" \\\"%%1\\\"" in fest
+      and b"zynstems\\shell\\open\\command" in fest)
+lk = get("/pc/link.ps1").decode("utf-8-sig")
+import re as _re  # noqa: E402
+heim = _re.search(r"\$heim = '([^']+)'", lk).group(1)
+pruef("link.ps1: nur Heimnetz-Adressen aus dem Link", all(_re.match(heim, x) for x in ("192.168.0.247:8091", "10.0.0.5:8091",
+      "172.20.1.2:8091", "100.101.1.2:8091", "zynthian.local:8091"))
+      and not any(_re.match(heim, x) for x in ("evil.com:80", "8.8.8.8:8091", "192.168.0.1:8091&calc", "172.32.0.1:8091")))
+pruef("link.ps1 räumt alte Einrichter-Kopien im Download-Ordner weg", 'Zynthian-Stems*.bat' in lk and "ZS_SELBST" in lk)
+lauf = cmd.decode()
+pruef("lauf.cmd: alter Einrichter → fester Starter wird nachgerüstet; Autostart ohne Pause/Einrichtung",
+      "call starten.cmd einrichten" in lauf and "if defined ZS_HINTERGRUND exit /b 1" in lauf and "--hintergrund" in lauf)
+pruef("PC-Version wird gemeldet", sp.version() == "7")
+pruef("noch kein PC-Programm bekannt", sp.stand()["bekannt"] == {})
+sp.naechster("Studio-PC", True, "2")
+b = sp.stand()["bekannt"]
+pruef("fest eingerichteter Starter wird gemerkt (Zentrale bietet dann „Starten“)", b.get("wer") == "Studio-PC" and b.get("starter") == "2")
+sp.naechster("Studio-PC", True, "2';x")
+pruef("Starter-Kennung wird gesäubert", sp.bekannt().get("starter") == "2x")
 
 # ---- Pausen: der PC bekommt nichts ----
 open(a.AUFTRITT, "w").close()
