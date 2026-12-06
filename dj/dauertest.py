@@ -1417,11 +1417,25 @@ def versionen(liste_=None):
     return " · ".join(teile)
 
 
+def _pc_nebenher(beginn):
+    """Hat ein PC während des Tests Titel analysiert? (verteilt Dateien übers WLAN – fürs Lesen der Aussetzer wichtig)"""
+    p = os.environ.get("ZS_ANALYSE_PC_AKTIV", "/run/zynsimple-analyse-pc")
+    try:
+        if os.path.getmtime(p) >= beginn:
+            with open(p, encoding="utf-8") as f:
+                wer = f.read().strip() or "ein PC"
+            return [f"Nebenher: {wer} hat Titel analysiert (der Zynthian verteilte Dateien und nahm Ergebnisse an; "
+                    "eingetragen werden sie erst nach dem Zurückspielen)", ""]
+    except OSError:
+        pass
+    return []
+
+
 def bericht(liste, beginn, ende, grund, nur=None):
     v = versionen()
     z = [f"ZynSimple Dauertest{' · nur ' + ', '.join(nur) if nur else ''} · {time.strftime('%F %H:%M', time.localtime(beginn))} bis "
          f"{time.strftime('%F %H:%M', time.localtime(ende))} · beendet: {grund}"] + ([f"Fassungen: {v}"] if v else []) + \
-        [kurzfassung(liste, beginn, ende), ""]
+        [kurzfassung(liste, beginn, ende), ""] + _pc_nebenher(beginn)
     # je Programm zusammengefasst
     z.append("Je Programm:")
     for _, _, name in PROGRAMME:

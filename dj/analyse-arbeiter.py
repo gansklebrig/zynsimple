@@ -405,8 +405,33 @@ def beim_pc(jetzt=None):
                 pfade.add(v.get("pfad"))
     except Exception:
         pass
+    pfade |= _wartende_pfade()
     pfade.discard(None)
     return pfade
+
+
+_wartend_zwischen = {"stand": None, "pfade": set()}
+
+
+def _wartende_pfade():
+    """Pfade der vorgemerkten PC-Ergebnisse (je Titel eine Datei, siehe analyse_pc) – neu gelesen nur, wenn sich der
+    Ordner geändert hat (bei tausenden Titeln einer Nacht sonst zu teuer)."""
+    ordner = os.path.splitext(PC_ERGEBNISSE)[0] + ".d"
+    try:
+        stand = os.stat(ordner).st_mtime_ns
+    except OSError:
+        return set()
+    if stand != _wartend_zwischen["stand"]:
+        pfade = set()
+        for n in os.listdir(ordner):
+            if n.endswith(".json"):
+                try:
+                    with open(os.path.join(ordner, n), encoding="utf-8") as f:
+                        pfade.add(json.load(f).get("pfad"))
+                except (OSError, ValueError, AttributeError):
+                    pass
+        _wartend_zwischen.update(stand=stand, pfade=pfade)
+    return set(_wartend_zwischen["pfade"])
 
 
 def pc_einspielen():

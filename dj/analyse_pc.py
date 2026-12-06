@@ -20,10 +20,14 @@ Ablauf (nur im Heimnetz, nie über den Fernzugriff):
 
 Die Zentrale prüft jedes Ergebnis (gleiches Verfahren, Datei unverändert, Werte im möglichen Bereich, Länge passt) und
 schreibt es über DENSELBEN Weg wie der Arbeiter (analyse-arbeiter.ergebnis_schreiben) – Beatgrid und Tonart baut sie
-selbst in Mixxx' Format. Läuft das DJ-Pult (dann gehört Mixxx die Bibliothek) oder ist der Auftritts-Modus an, wird das
-Ergebnis nur vorgemerkt (Datei PC_ERGEBNISSE, atomar) und später eingespielt: vom Arbeiter, sobald Mixxx zu ist, und von
-dj-einrichten vor dem nächsten Mixxx-Start. Im Auftritts-Modus, bei „Pausieren“ und solange gespielt wird, bekommt der PC
-keine neue Arbeit."""
+selbst in Mixxx' Format. Läuft das DJ-Pult (dann gehört Mixxx die Bibliothek), der Dauertest oder ist der Auftritts-Modus
+an, wird das Ergebnis nur vorgemerkt (je Titel eine Datei im Ordner <PC_ERGEBNISSE>.d, atomar – auch tausende Titel einer
+Nacht kosten so je Ergebnis nur eine kleine Datei) und später eingespielt: vom Arbeiter, sobald Mixxx zu ist und kein Dauertest
+läuft, und von dj-einrichten vor dem nächsten Mixxx-Start. Der Dauertest spielt am Ende seinen Stand zurück und nimmt erst
+DANACH die Sperre weg – die vorgemerkten Ergebnisse kommen also immer nach dem Zurückspielen hinein und gehen nie verloren.
+Im Auftritts-Modus, bei „Pausieren“ und solange gespielt wird, bekommt der PC keine neue Arbeit – AUSSER während des
+Dauertests: dann spielt nur der Test, und der Zynthian verteilt bloß Dateien und nimmt Ergebnisse an (die Bibliothek liest
+er dabei ohne Sperre, damit Mixxx nie warten muss)."""
 import hashlib
 import importlib.util
 import ipaddress
@@ -126,7 +130,57 @@ def _vormerkung_datei():
 
 
 def _ergebnis_datei():
+    """alte Sammeldatei (bis 10.93) – wird beim Einspielen noch gelesen und dann gelöscht"""
     return arbeiter().PC_ERGEBNISSE
+
+
+def _ergebnis_ordner():
+    return os.path.splitext(arbeiter().PC_ERGEBNISSE)[0] + ".d"
+
+
+def wartende_ids():
+    """Kennungen der Titel, deren Ergebnis vorgemerkt wartet (nur die Dateinamen – billig, auch bei tausenden)."""
+    try:
+        ids = {n[:-5] for n in os.listdir(_ergebnis_ordner()) if n.endswith(".json")}
+    except OSError:
+        ids = set()
+    if os.path.exists(_ergebnis_datei()):
+        try:
+            ids |= set((sicher.json_lesen(_ergebnis_datei(), {}) or {}).keys())
+        except Exception:
+            pass
+    return ids
+
+
+def wartende():
+    """{kennung: eintrag} aller vorgemerkten Ergebnisse (liest jede Datei – nur zum Einspielen)."""
+    d = {}
+    if os.path.exists(_ergebnis_datei()):
+        try:
+            d.update(sicher.json_lesen(_ergebnis_datei(), {}) or {})
+        except Exception:
+            pass
+    try:
+        namen = sorted(n for n in os.listdir(_ergebnis_ordner()) if n.endswith(".json"))
+    except OSError:
+        namen = []
+    for n in namen:
+        try:
+            with open(os.path.join(_ergebnis_ordner(), n), encoding="utf-8") as f:
+                d[n[:-5]] = json.load(f)
+        except (OSError, ValueError):
+            pass
+    return d
+
+
+def _bibliothek_lesen():
+    """Lesende Verbindung zur Bibliothek. Läuft Mixxx (z. B. im Dauertest), ohne jede Sperre („immutable“): Mixxx muss
+    dann nie auf uns warten; im schlimmsten Fall lesen wir einen halb geschriebenen Stand und versuchen es später."""
+    a = arbeiter()
+    if sicher.mixxx_laeuft():
+        import sqlite3
+        return sqlite3.connect(f"file:{a.DB}?mode=ro&immutable=1", uri=True, timeout=5)
+    return sicher.db_verbinden(a.DB, zeitgrenze=10)
 
 
 def _vormerkungen(jetzt):
@@ -175,8 +229,8 @@ def warum_pause():
         return "keine DJ-Bibliothek (DJ-Pult noch nie gestartet)"
     if not exe_pfad():
         return "das Analyse-Programm für Windows fehlt in dieser Version – der Zynthian rechnet selbst"
-    if a.wird_gespielt():
-        return "am Zynthian wird gerade gespielt"
+    if a.wird_gespielt() and not _dauertest_laeuft():
+        return "am Zynthian wird gerade gespielt"       # im Dauertest spielt nur der Test – der PC darf weiterrechnen
     return ""
 
 
@@ -199,19 +253,24 @@ def liste(wer="", anzahl=1, halten=()):
         if grund:
             sicher.json_schreiben(_vormerkung_datei(), vm, sichern=False)
             return antwort
-        con = sicher.db_verbinden(a.DB, zeitgrenze=10)
         try:
-            offen = a.offene(con, a.gemerkt_lesen(), a.lautheit_an())
-        finally:
-            con.close()
+            con = _bibliothek_lesen()
+            try:
+                offen = a.offene(con, a.gemerkt_lesen(), a.lautheit_an())
+            finally:
+                con.close()
+        except Exception:
+            antwort["pause"] = "die DJ-Bibliothek ist gerade beschäftigt – gleich nochmal"
+            sicher.json_schreiben(_vormerkung_datei(), vm, sichern=False)
+            return antwort
         einst = ma.mixxx_einstellungen()
-        wartend = {v.get("pfad") for v in (sicher.json_lesen(_ergebnis_datei(), {}) or {}).values() if isinstance(v, dict)}
+        wartend = wartende_ids()
         selbst = _pi_aktuell()
         fremd = {v["pfad"] for k, v in vm.items() if v.get("wer") != wer or k in halten}
         neu, rest = [], 0
         for tid, pfad, rate, b, k, sig, rg in offen:
             mit_b, mit_k = bool(b and einst["bpm"]), bool(k and einst["key"])
-            if not (mit_b or mit_k or rg) or pfad in wartend or pfad == selbst or pfad in fremd:
+            if not (mit_b or mit_k or rg) or str(tid) in wartend or pfad == selbst or pfad in fremd:
                 continue
             if len(neu) >= anzahl:
                 rest += 1
@@ -327,7 +386,7 @@ def pruefen(v, d):
 def _dauer(v):
     """Länge laut Bibliothek (Sekunden) – zum Gegenprüfen; 0 = unbekannt."""
     try:
-        con = sicher.db_verbinden(arbeiter().DB, zeitgrenze=5)
+        con = _bibliothek_lesen()
         try:
             z = con.execute("SELECT l.duration FROM library l JOIN track_locations t ON l.location = t.id WHERE t.location = ?",
                             (v["pfad"],)).fetchone()
@@ -381,8 +440,13 @@ def _dauertest_laeuft():
 
 
 def _vormerken(kennung, eintrag):
-    """Ergebnis aufheben (das DJ-Pult läuft oder Auftritt) – atomar, mit Sperre; die Vormerkung des Titels wird frei."""
-    sicher.json_aendern(_ergebnis_datei(), lambda d: d.__setitem__(str(kennung), eintrag), {})
+    """Ergebnis aufheben (DJ-Pult, Dauertest oder Auftritt) – eine Datei je Titel, atomar; die Vormerkung wird frei."""
+    ordner = _ergebnis_ordner()
+    os.makedirs(ordner, exist_ok=True)
+    ziel = os.path.join(ordner, f"{int(kennung)}.json")
+    with open(ziel + ".neu", "w", encoding="utf-8") as f:
+        json.dump(eintrag, f, ensure_ascii=False)
+    os.replace(ziel + ".neu", ziel)
     _loesen(kennung)
 
 
@@ -391,12 +455,23 @@ def einspielen(zeitgrenze=20.0):
     geändert hat (Datei, Verfahren) oder was Mixxx inzwischen selbst analysiert hat, fällt weg. → Zahl der Titel"""
     a = arbeiter()
     datei_ = _ergebnis_datei()
-    if not os.path.exists(datei_) or os.path.exists(a.AUFTRITT) or sicher.mixxx_laeuft() or _dauertest_laeuft():
+    if not wartende_ids() or os.path.exists(a.AUFTRITT) or sicher.mixxx_laeuft() or _dauertest_laeuft():
         return 0
     ende = time.time() + zeitgrenze
     n = 0
     with sicher.sperre(datei_):
-        d = sicher.json_lesen(datei_, {}) or {}
+        if os.path.exists(datei_):                  # alte Sammeldatei (bis 10.93): in den Ordner umziehen
+            for k, e in (sicher.json_lesen(datei_, {}) or {}).items():
+                try:
+                    _vormerken_still(k, e)
+                except (OSError, ValueError):
+                    pass
+            try:
+                os.remove(datei_)
+            except OSError:
+                pass
+        d = wartende()
+        erledigt = []
         for k in list(d):
             if time.time() > ende:
                 break
@@ -415,16 +490,28 @@ def einspielen(zeitgrenze=20.0):
                     break
                 except Exception:
                     pass
-            d.pop(k, None)
-        if d:
-            sicher.json_schreiben(datei_, d)
-        else:
-            for x in (datei_, datei_ + ".bak"):
-                try:
-                    os.remove(x)
-                except OSError:
-                    pass
+            erledigt.append(k)
+        for k in erledigt:                          # eingetragen oder ungültig: Datei weg
+            try:
+                os.remove(os.path.join(_ergebnis_ordner(), f"{int(k)}.json"))
+            except (OSError, ValueError):
+                pass
+        if not os.path.exists(datei_):
+            try:
+                os.remove(datei_ + ".bak")          # Rest der alten Sammeldatei
+            except OSError:
+                pass
     return n
+
+
+def _vormerken_still(kennung, eintrag):
+    """wie _vormerken, aber ohne die Vormerkung zu lösen (beim Umzug der alten Sammeldatei)"""
+    ordner = _ergebnis_ordner()
+    os.makedirs(ordner, exist_ok=True)
+    ziel = os.path.join(ordner, f"{int(kennung)}.json")
+    with open(ziel + ".neu", "w", encoding="utf-8") as f:
+        json.dump(eintrag, f, ensure_ascii=False)
+    os.replace(ziel + ".neu", ziel)
 
 
 def stand():
@@ -434,7 +521,7 @@ def stand():
     except Exception:
         vm = {}
     try:
-        warten = len(sicher.json_lesen(_ergebnis_datei(), {}) or {})
+        warten = len(wartende_ids())
     except Exception:
         warten = 0
     wer = ""

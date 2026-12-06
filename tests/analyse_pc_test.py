@@ -28,7 +28,7 @@ os.environ.update(ZS_DJ_DATEN=DJ, ZS_ANALYSE_PC=os.path.join(DJ, ".analyse-pc.js
                   ZS_AUFTRITT=os.path.join(T, "auftritt-modus"), ZS_HAND_PAUSE=os.path.join(T, "pause"),
                   ZS_SPIELT=os.path.join(T, "spielt"), ZS_NACHT=os.path.join(T, "nacht"),
                   ZS_ANALYSE_PC_AKTIV=os.path.join(T, "pc-aktiv"), ZS_ANALYSE_ARBEIT=os.path.join(T, "pc", "analyse-arbeit"),
-                  ZS_STEMS_LISTE=os.path.join(T, "stems-liste.json"))
+                  ZS_STEMS_LISTE=os.path.join(T, "stems-liste.json"), ZS_DT_MARKE=os.path.join(T, "dauertest.laeuft"))
 sys.path.insert(0, os.path.join(HIER, "dj"))
 sys.path.insert(0, os.path.join(HIER, "dj", "pc"))
 import mixxx_analyse as ma  # noqa: E402
@@ -146,6 +146,14 @@ soll(r["titel"] == [] and "Auftritt" in r["pause"], "Auftritts-Modus: keine Arbe
 os.remove(os.environ["ZS_AUFTRITT"])
 spielt["ja"] = True
 soll("gespielt" in analyse_pc.liste("PC-3", 3)["pause"], "während gespielt wird: keine Arbeit")
+open(os.environ["ZS_DT_MARKE"], "w").close()
+mixxx["laeuft"] = True                               # im Dauertest läuft auch mal das DJ-Pult
+r = analyse_pc.liste("PC-3", 3)
+soll(not r["pause"] and len(r["titel"]) >= 1, f"Dauertest: der PC rechnet weiter, auch wenn der Test spielt ({r['pause']!r})")
+for t_ in r["titel"]:
+    analyse_pc.abgeben(t_["kennung"])
+mixxx["laeuft"] = False
+os.remove(os.environ["ZS_DT_MARKE"])
 spielt["ja"] = False
 with open(os.environ["ZS_HAND_PAUSE"], "w") as f:
     f.write("0")
@@ -257,7 +265,7 @@ soll(rc == 0 and an.fertig == 3 and an.gescheitert == 0, f"PC hat alle 3 Titel g
 soll(an.lokal == 1, "der Titel, der schon am PC lag, wurde nicht geladen")
 soll(os.listdir(zynanalyse.ARBEIT) == [], "geladene Titel sind wieder gelöscht")
 erg_datei = os.environ["ZS_ANALYSE_PC_ERGEBNISSE"]
-soll(len(sicher.json_lesen(erg_datei, {})) == 3, "DJ-Pult läuft: Ergebnisse vorgemerkt")
+soll(len(analyse_pc.wartende()) == 3 and not os.path.exists(erg_datei), "DJ-Pult läuft: Ergebnisse vorgemerkt (je Titel eine Datei)")
 con = sqlite3.connect(DB)
 soll(con.execute("SELECT COUNT(*) FROM library WHERE beats IS NOT NULL").fetchone()[0] == 0, "… und die Bibliothek nicht angefasst")
 con.close()
@@ -266,8 +274,17 @@ soll(analyse_pc.liste("PC-9", 5)["titel"] == [], "… und kein PC bekommt sie no
 # Auftritt: nicht einspielen
 mixxx["laeuft"] = False
 open(os.environ["ZS_AUFTRITT"], "w").close()
-soll(analyse_pc.einspielen() == 0 and len(sicher.json_lesen(erg_datei, {})) == 3, "Auftritts-Modus: bleibt vorgemerkt")
+soll(analyse_pc.einspielen() == 0 and len(analyse_pc.wartende()) == 3, "Auftritts-Modus: bleibt vorgemerkt")
 os.remove(os.environ["ZS_AUFTRITT"])
+open(os.environ["ZS_DT_MARKE"], "w").close()
+soll(analyse_pc.einspielen() == 0 and len(analyse_pc.wartende()) == 3,
+     "Dauertest läuft: bleibt vorgemerkt (kommt erst nach dem Zurückspielen hinein – nichts wird zurückgesetzt)")
+os.remove(os.environ["ZS_DT_MARKE"])
+# alte Sammeldatei (bis 10.93) wird beim Einspielen mitgenommen
+alt_e = analyse_pc.wartende()["3"]
+os.remove(os.path.join(analyse_pc._ergebnis_ordner(), "3.json"))
+sicher.json_schreiben(erg_datei, {"3": alt_e})
+soll(analyse_pc.wartende_ids() == {"1", "2", "3"}, "alte Sammeldatei wird mitgezählt")
 # Mixxx hat einen Titel inzwischen selbst analysiert → dessen Wert bleibt
 con = sqlite3.connect(DB)
 mixxx_grid = ma.beats_blob(130.0, 999)
@@ -276,7 +293,7 @@ con.execute("UPDATE library SET bpm = 130, beats = ?, beats_version = 'BeatGrid-
 con.commit()
 con.close()
 n = analyse_pc.einspielen()
-soll(n == 3 and not os.path.exists(erg_datei), f"DJ-Pult zu: {n} vorgemerkte Ergebnisse eingespielt")
+soll(n == 3 and not os.path.exists(erg_datei) and not analyse_pc.wartende_ids(), f"DJ-Pult zu: {n} vorgemerkte Ergebnisse eingespielt")
 con = sqlite3.connect(DB)
 z3 = con.execute("SELECT bpm, beats, keys FROM library WHERE id = 3").fetchone()
 soll(z3[0] == 130 and bytes(z3[1]) == mixxx_grid and z3[2], "von Mixxx inzwischen Analysiertes nicht überschrieben (nur die Tonart ergänzt)")

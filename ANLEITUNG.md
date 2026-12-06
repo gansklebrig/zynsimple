@@ -85,6 +85,22 @@ In Listen und Einstellungen: Drehregler oder Pfeile wählen, SEL tippt an, BACK 
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 10.94 – Analyse am PC läuft auch während des Dauertests
+
+- **Der PC analysiert weiter, während der Dauertest läuft.** Bisher hieß es „am Zynthian wird gerade gespielt“, weil der Test
+  die Programme spielen lässt. Im Dauertest verteilt der Zynthian jetzt trotzdem Titel an den PC und nimmt die Ergebnisse an –
+  das ist nur Dateien schicken und empfangen. Die DJ-Bibliothek liest er dabei ohne Sperre, damit Mixxx (DJ-Pult im Test)
+  nie auf ihn warten muss. Außerhalb des Tests gilt weiter: wird gespielt, ruht die Analyse.
+- **Nichts geht verloren, nichts wird zurückgesetzt:** Was der PC während des Tests liefert, wird nur vorgemerkt. Am Ende
+  spielt der Test erst seinen Stand von vorher zurück (Sterne, Tempo, Hotcues …) und nimmt erst danach seine Sperre weg – dann
+  trägt der Zynthian die vorgemerkten Ergebnisse ein. Titel, die während des Tests neu in die Bibliothek kamen, fasst das
+  Zurückspielen ohnehin nicht an.
+- **Vormerken für tausende Titel:** Jedes vorgemerkte Ergebnis ist jetzt eine eigene kleine Datei (statt einer großen
+  Sammeldatei, die bei jedem Titel komplett neu geschrieben wurde) – schont die Karte bei einer ganzen Nacht Analyse. Eine
+  alte Sammeldatei wird beim nächsten Einspielen übernommen.
+- Der Dauertest-Bericht sagt, ob nebenher ein PC analysiert hat (wichtig, falls es Aussetzer gab).
+- Stems am PC warten im Dauertest weiterhin – deren fertige Datei baut der Zynthian selbst zusammen, das ist echte Rechenarbeit.
+
 ## Neu in Version 10.93 – Bluetooth: Doktor, sichtbarer Zynthian, WiiM übers WLAN
 
 - **🩺 Prüfen & reparieren** (Bluetooth-Seite am Gerät, in der Zentrale und im DJ-Pult-Menü) geht jede Schicht von unten
