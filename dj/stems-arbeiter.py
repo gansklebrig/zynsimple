@@ -49,8 +49,21 @@ status = {"aktiv": True, "pause": False, "warteschlange": 0, "fertig_heute": 0, 
           "eta_s": None, "fehler": None, "letzte": [], "t": 0}
 
 
+lauf = {"n": 0, "ok": 0, "sek": 0.0}            # Gesamtfortschritt: Titel dieses Schwungs und ihre Rechenzeit
+
+
 def schreiben(**kw):
     status.update(kw)
+    if "prozent" in kw or "warteschlange" in kw:     # Gesamt über alle Titel des Schwungs – nur Rechnen mit Zahlen, die da sind
+        offen = status.get("warteschlange") or 0     # enthält den laufenden Titel
+        ges = lauf["n"] + offen
+        teil = (status.get("prozent") or 0) / 100 if status.get("aktuell") else 0
+        schnitt = lauf["sek"] / lauf["ok"] if lauf["ok"] else None
+        rest = None
+        if schnitt and offen:
+            rest = int(schnitt * max(0, offen - 1) + (status.get("eta_s") or schnitt * (1 - teil)))
+        status.update(lauf_prozent=round((lauf["n"] + teil) * 100 / ges, 1) if ges else 0,
+                      lauf_nr=min(lauf["n"] + 1, ges), lauf_von=ges, lauf_rest_s=rest)
     status["t"] = int(time.time())
     try:
         with open(STATUS + ".neu", "w", encoding="utf-8") as f:
@@ -657,6 +670,8 @@ def main():
             continue
         knapp_gemeldet = False
         q = warteschlange()
+        if not q:
+            lauf.update(n=0, ok=0, sek=0.0)                     # alles erledigt: der nächste Schwung zählt von vorn
         schreiben(pause=False, grund="", warteschlange=len(q), aktuell="", prozent=0.0, eta_s=None, gescheitert=gescheitert())
         if not q:
             time.sleep(60)
@@ -671,6 +686,9 @@ def main():
             ziel = stem_bauen(quelle)
             e = gemerkt()
             e[schl] = {"ziel": ziel, "t": int(time.time()), "sek": int(time.monotonic() - t0)}
+            lauf["n"] += 1
+            lauf["ok"] += 1
+            lauf["sek"] += time.monotonic() - t0
             status["fertig_heute"] += 1
             status["letzte"] = ([f"✓ {name}"] + status["letzte"])[:5]
             erledigt_jetzt.append(quelle)
@@ -695,6 +713,7 @@ def main():
                 continue
             e = gemerkt()
             e[schl] = {"fehler": str(ex)[:200], "t": int(time.time())}
+            lauf["n"] += 1                                # zählt als erledigt (fliegt aus der Warteschlange), ohne Zeit
             fehler_melden(name, ex)
             status["letzte"] = ([f"✕ {name}: {str(ex)[:80]}"] + status["letzte"])[:5]
             schreiben(fehler=f"{name}: {ex}")

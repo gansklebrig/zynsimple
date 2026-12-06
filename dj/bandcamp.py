@@ -98,8 +98,20 @@ def _schreiben(pfad, daten, geheim=False):
 _stand = {}
 
 
+_lauf = {"an": False, "erledigt": 0, "rest": 0}      # für den Gesamtfortschritt über alle Downloads eines Laufs
+
+
 def melden(**kw):
-    """Fortschritt für die Zentrale."""
+    """Fortschritt für die Zentrale. Während eines Laufs kommt der Gesamtfortschritt über alle Aufträge dazu:
+    fertige Aufträge zählen ganz, der laufende anteilig (Download 90 %, Auspacken der Rest) – ohne Mehrarbeit."""
+    if _lauf["an"] and ("prozent" in kw or "rest" in kw or "fertig" in kw):
+        p = kw.get("prozent", _stand.get("prozent", 0)) or 0
+        teil = 0.0 if not _stand.get("aktuell") and not kw.get("aktuell") else min(p, 100) / 100 * 0.9
+        if kw.get("auspacken"):
+            teil = 0.95
+        ges = _lauf["erledigt"] + _lauf["rest"]
+        kw.update(gesamt_prozent=round((_lauf["erledigt"] + teil) * 100 / ges, 1) if ges else 0,
+                  gesamt_nr=min(_lauf["erledigt"] + 1, ges), gesamt_von=ges)
     _stand.update(kw)
     _stand["t"] = int(time.time())
     try:
@@ -938,7 +950,7 @@ def laden(e, fmt, netz, nur=None, vorher=None):
                 ziel = os.path.join(MUSIK, vorher["pfad"])
             elif _hat_musik(ziel):                    # dasselbe Album liegt schon da (anderes Format) → daneben
                 ziel += f" ({fmt})"
-            melden(text=f"Packe aus: {e['kuenstler']} – {e['titel']}")
+            melden(text=f"Packe aus: {e['kuenstler']} – {e['titel']}", prozent=100, auspacken=True)
             neu = ziel + ".neu"
             shutil.rmtree(neu, ignore_errors=True)
             behalten = _auspacken(tmp, neu, nur)
@@ -976,9 +988,19 @@ def arbeiten():
     netz, _ = _netz()
     bekannt = {str(e["id"]): e for e in _lesen(SAMMLUNG, {}).get("eintraege", [])}
     fertig, gescheitert = 0, []
+    _lauf.update(an=True, erledigt=0, rest=len(_lesen(AUFTRAEGE, [])))
     melden(phase="laden", fertig=0, gescheitert=[], fehler="", prozent=0, aktuell="")
+    try:
+        return _abarbeiten(netz, bekannt, fertig, gescheitert)
+    finally:
+        _lauf["an"] = False
+        melden(gesamt_prozent=0, gesamt_nr=0, gesamt_von=0)
+
+
+def _abarbeiten(netz, bekannt, fertig, gescheitert):
     while True:
         q = _lesen(AUFTRAEGE, [])
+        _lauf["rest"] = len(q)                        # kommen unterwegs Aufträge dazu, wächst das Ganze mit
         if not q:
             break
         if os.path.exists(AUFTRITT):
@@ -991,7 +1013,7 @@ def arbeiten():
         a = q[0]
         e = bekannt.get(str(a["id"]))
         name = f"{e['kuenstler']} – {e['titel']}" if e else str(a["id"])
-        melden(aktuell=name, prozent=0, mb=0, text=f"Lade: {name}", rest=len(q))
+        melden(aktuell=name, prozent=0, mb=0, auspacken=False, text=f"Lade: {name}", rest=len(q))
         try:
             if not e or not e.get("laden"):
                 raise Fehler("nicht mehr in der Sammlung – Sammlung neu holen")
@@ -1012,7 +1034,9 @@ def arbeiten():
             gescheitert.append({"name": name, "grund": f"{type(f).__name__}: {f}"})
         q = [x for x in _lesen(AUFTRAEGE, []) if str(x["id"]) != str(a["id"])]
         _schreiben(AUFTRAEGE, q)
-        melden(fertig=fertig, gescheitert=gescheitert[-20:], rest=len(q))
+        _lauf["erledigt"] += 1
+        _lauf["rest"] = len(q)
+        melden(fertig=fertig, gescheitert=gescheitert[-20:], rest=len(q), prozent=0, aktuell="", auspacken=False)
         time.sleep(PAUSE_ZWISCHEN)
     melden(phase="", aktuell="", prozent=0, neu_da=fertig > 0,
            text=f"✓ {fertig} geladen" + (f" · {len(gescheitert)} gescheitert" if gescheitert else ""))

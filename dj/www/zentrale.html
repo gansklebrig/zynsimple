@@ -521,7 +521,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
       </div>
       <div class="karte" id="bc-kopf" hidden>
         <div class="werte" id="bc-werte"></div>
-        <div class="balken" id="bc-balken" style="margin-top:8px" hidden><i></i></div>
+        <div class="balken" id="bc-balken-ges" style="margin-top:8px;height:12px" hidden title="Gesamt über alle Downloads"><i></i></div>
+        <div class="balken" id="bc-balken" style="margin-top:4px" hidden><i></i></div>
         <div class="reihe" style="margin-top:10px">
           <button id="bc-neu">↻ Sammlung neu holen</button>
           <button id="bc-weiter" hidden>▶ Weiterladen</button>
@@ -1087,7 +1088,7 @@ async function statusLaden() {
   $("#an-pause-dauer").hidden = !!hp;
   $("#hintergrund").innerHTML =
     (hp ? `<span>Pause</span><b style="color:var(--gold)">${hpText} – Analyse und Stems ruhen</b>` : "") +
-    `<span>Stems</span><b>${s ? (s.aktuell ? `${esc(s.aktuell)} – ${Math.round(s.prozent || 0)} %${s.pause ? " · angehalten" : ""}` : (s.pause ? `pausiert${s.grund ? ": " + esc(s.grund) : ""}` : "nichts zu tun")) : "–"}</b>` +
+    `<span>Stems</span><b>${s ? (s.aktuell ? `${esc(s.aktuell)} – ${Math.round(s.prozent || 0)} %${s.pause ? " · angehalten" : ""}` : (s.pause ? `pausiert${s.grund ? ": " + esc(s.grund) : ""}` : "nichts zu tun")) : "–"}${s && (s.aktuell || s.pause) ? laufText(s) : ""}</b>` +
     `<span>Warteschlange</span><b>${s && s.warteschlange != null ? s.warteschlange : (ST.warteschlange_stems || 0)} Titel` +
       (s && s.gescheitert ? ` · <span style="color:var(--rot)">${s.gescheitert} gescheitert</span>` : "") + `</b>` +
     (s && s.fehler ? `<span>Stem-Fehler</span><b class="klein" style="color:#ffb3bf">${esc(String(s.fehler).slice(0, 160))}</b>` : "") +
@@ -1102,6 +1103,13 @@ async function statusLaden() {
   $("#adresse").textContent = location.host;
   if (!window.stemsGeladen) { window.stemsGeladen = true; stemsLaden(); }
 }
+// Gesamtfortschritt eines Schwungs (Analyse, Stems): „37 % · Titel 12 von 31 · noch ~1 h 20 min“
+function laufText(x) {
+  if (!x || !x.lauf_von || x.lauf_von < 2) return "";
+  const r = x.lauf_rest_s, z = r == null ? "" : r < 90 ? " · gleich fertig" :
+    r < 3600 ? ` · noch ~${Math.round(r / 60)} min` : ` · noch ~${Math.floor(r / 3600)} h ${Math.round(r % 3600 / 60)} min`;
+  return `<br><span class="klein">Gesamt ${Math.floor(x.lauf_prozent || 0)} % · Titel ${x.lauf_nr} von ${x.lauf_von}${z}</span>`;
+}
 // BPM/Tonart: was wirklich fehlt (aus der Bibliothek), ob gerade gerechnet wird – und warum nicht
 function analyseText(a) {
   const f = ST.analyse_fehlen, g = ST.titel_gesamt;
@@ -1112,6 +1120,7 @@ function analyseText(a) {
   else if (a && a.pause) t += ` · pausiert${a.grund ? ": " + esc(a.grund) : ""}`;
   if (a && a.unbestimmbar) t += ` · ${a.unbestimmbar} ließen sich nicht bestimmen`;
   if (ST.analyse_pc && ST.analyse_pc.aktiv) t += ` · 🖥 ${esc(ST.analyse_pc.wer || "PC")} rechnet mit`;
+  if (a && (a.aktuell || a.pause)) t += laufText(a);
   if (ST.nacht_analyse) t += " · 🌙 Nacht-Analyse an";
   return t;
 }
@@ -1861,12 +1870,14 @@ async function bcLaden(mitSammlung) {
     `<span>Konto</span><b>${k.name ? esc(k.name) : (k.fan_id ? "verbunden" : "wird geprüft …")}</b>` +
     `<span>Sammlung</span><b>${sa.gesamt} Käufe · ${sa.fehlen} fehlen auf dem Zynthian${sa.geholt ? " · Stand " + new Date(sa.geholt * 1000).toLocaleString() : ""}</b>` +
     `<span>Frei</span><b>${gr(d.frei)}</b>` +
+    (s.laeuft && s.gesamt_von ? `<span>Gesamt</span><b>${Math.floor(s.gesamt_prozent || 0)} % · ${s.gesamt_von > 1 ? `Kauf ${s.gesamt_nr} von ${s.gesamt_von}` : "1 Kauf"}</b>` : "") +
     (s.wartend || s.laeuft ? `<span>Warteschlange</span><b>${s.wartend} wartend${s.aktuell ? " · gerade: " + esc(s.aktuell) + (s.prozent ? " – " + Math.round(s.prozent) + " %" : "") : ""}</b>` : "") +
     (s.text ? `<span>Stand</span><b>${esc(s.text)}</b>` : "") +
     (s.fehler ? `<span>Fehler</span><b style="color:#ffb3bf">${esc(s.fehler)}</b>` : "") +
     (s.werkzeug_fehler ? `<span>Werkzeug</span><b class="klein" style="color:#ffb3bf">${esc(s.werkzeug_fehler)}</b>` : "") +
     (d.auftritt ? `<span>Auftritts-Modus</span><b style="color:var(--gold)">an – es wird nichts geladen</b>` : "");
   $("#bc-balken").hidden = !(s.laeuft && s.aktuell); $("#bc-balken i").style.width = (s.prozent || 0) + "%";
+  $("#bc-balken-ges").hidden = !(s.laeuft && s.gesamt_von > 1); $("#bc-balken-ges i").style.width = (s.gesamt_prozent || 0) + "%";
   $("#bc-weiter").hidden = !(s.wartend && !s.laeuft) || d.auftritt; $("#bc-leeren").hidden = !s.wartend;
   $("#bc-gescheitert").innerHTML = (s.gescheitert || []).map(g => `✗ ${esc(g.name)}: ${esc(g.grund)}`).join("<br>");
   if (k.angemeldet) bcZeichnen();

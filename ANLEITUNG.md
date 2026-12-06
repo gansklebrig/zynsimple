@@ -73,6 +73,14 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.87 – Gesamtfortschritt bei Bandcamp, Analyse und Stems
+
+- **Bandcamp-Download:** über dem Balken des aktuellen Kaufs steht jetzt ein Gesamtbalken für alles, was geladen werden soll, dazu „Gesamt 43 % · Kauf 3 von 7“. Der laufende Kauf zählt anteilig mit (Download und Auspacken). Kommen unterwegs Käufe dazu, rechnet die Anzeige sie mit ein.
+- **BPM/Tonart-Analyse und Stems:** in der Zentrale unter „Hintergrund“ steht „Gesamt 37 % · Titel 12 von 31 · noch ~1 h 20 min“.
+  - Die Restzeit wird aus der gemessenen Dauer der schon fertigen Titel geschätzt, darum erst nach ein paar Titeln.
+  - Ist alles erledigt, beginnt der nächste Schwung wieder bei 0 %.
+- Das kostet keine Leistung: Es werden nur Zahlen verrechnet, die ohnehin da sind.
+
 ## Neu in Version 10.86 – Bandcamp: gekaufte Alben werden zuverlässiger erkannt
 
 - Alben, die du **als Platte, Kassette oder CD mit Download** gekauft hast, galten in Playlists als „nicht in deiner Sammlung“, weil Bandcamp dafür eine andere Nummer meldet. Jetzt wird auch über die Album-Nummer und notfalls über Künstler + Album bzw. Künstler + Titel abgeglichen.

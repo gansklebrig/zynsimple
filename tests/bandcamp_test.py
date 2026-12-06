@@ -259,7 +259,14 @@ pruef("Playlist einreihen: nur Fehlendes, Album nur mit den Playlist-Titeln", bc
       and bc._lesen(bc.AUFTRAEGE, [])[0] == {"id": 1, "format": "mp3-320", "nur": ["Eins"]} and bc._lesen(bc.AUFTRAEGE, [])[1]["nur"] is None)
 pruef("Playlist ist fürs DJ-Pult vorgemerkt, in der Reihenfolge von Bandcamp", [x["titel"] for x in bc._lesen(bc.PL_OFFEN, [])[0]["titel"]] == ["Eins", "Schnatter/Tanz?", "Zwei", "Fremd"])
 pruef("zweimal einreihen verdoppelt nichts", bc.playlist_einreihen(900, "mp3-320") == 0 and len(bc._lesen(bc.PL_OFFEN, [])) == 1)
+_ges, _alt_schr = [], bc._schreiben
+bc._schreiben = lambda pfad, d, **kw: (_ges.append((d.get("gesamt_prozent"), d.get("gesamt_von"))) if pfad == bc.STAND else None, _alt_schr(pfad, d, **kw))[1]
 bc.arbeiten()
+bc._schreiben = _alt_schr
+_p = [g for g, v in _ges if v]
+pruef("Gesamtfortschritt: über beide Käufe, steigt nur, endet bei 100 %",
+      _p and max(v for _, v in _ges if v) == 2 and _p == sorted(_p) and _p[-1] == 100 and any(40 <= x < 100 for x in _p))
+pruef("Gesamtfortschritt: nach dem Lauf zurückgesetzt", bc.stand().get("gesamt_von", 0) == 0 if isinstance(bc.stand(), dict) else True)
 teil_ordner = os.path.join(MUSIK, "Die Gänse", "Federlesen")
 pruef("vom Album liegt nur der Playlist-Titel da (plus Cover)", sorted(os.listdir(teil_ordner)) == ["Die Gänse - Federlesen - 01 Eins.mp3", "cover.jpg"])
 s = {x["id"]: x for x in bc.sammlung()["eintraege"]}

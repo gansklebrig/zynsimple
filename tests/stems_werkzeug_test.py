@@ -151,5 +151,15 @@ for m in ("demucs", "torch"):
     os.makedirs(os.path.join(VENV, "lib", "python3.13", "site-packages", m))
 pruef("Zentrale: Demucs + PyTorch passend da → eingerichtet", dj.stems_bereit())
 
+# ---- Gesamtfortschritt über alle Titel eines Schwungs ----
+a.lauf.update(n=2, ok=2, sek=600.0)                      # zwei Titel fertig, je 5 min
+a.schreiben(warteschlange=3, aktuell="drei.mp3", prozent=50.0, eta_s=150)
+st = a.status
+pruef("Gesamt: 2 fertig + halber dritter von 5 = 50 %", st["lauf_prozent"] == 50.0 and st["lauf_nr"] == 3 and st["lauf_von"] == 5)
+pruef("Gesamt: Restzeit = laufender Rest + Schnitt × übrige", st["lauf_rest_s"] == 150 + 2 * 300)
+a.lauf.update(n=0, ok=0, sek=0.0)
+a.schreiben(warteschlange=4, aktuell="", prozent=0.0, eta_s=None)
+pruef("Gesamt: neuer Schwung beginnt bei 0 %, ohne Schätzung", a.status["lauf_prozent"] == 0 and a.status["lauf_rest_s"] is None)
+
 print("Stem-Werkzeug-Test: alles in Ordnung" if not FEHLER else f"{len(FEHLER)} FEHLER")
 sys.exit(1 if FEHLER else 0)

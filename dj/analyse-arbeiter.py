@@ -427,6 +427,7 @@ def main():
         return
     erledigt = gemerkt_lesen()
     fertig = 0
+    lauf_n, lauf_sek = 0, 0.0          # Gesamtfortschritt: Titel dieses Durchgangs und ihre reine Rechenzeit
     while True:
         if not einstellung_an():
             schreiben(aktiv=False, pause=False, aktuell="")
@@ -451,6 +452,11 @@ def main():
         beim_pc_zahl = sum(1 for e in liste if e[1] in pc)
         liste = [e for e in liste if e[1] not in pc]        # rechnet gerade ein PC (Analyse am PC)
         offen_bt = sum(1 for e in liste if e[3] or e[4])
+        if not liste and not beim_pc_zahl:
+            lauf_n, lauf_sek = 0, 0.0          # alles erledigt: der nächste Schwung zählt von vorn
+        ges = lauf_n + len(liste)
+        schreiben(lauf_prozent=round(lauf_n * 100 / ges, 1) if ges else 0, lauf_nr=lauf_n, lauf_von=ges,
+                  lauf_rest_s=int(lauf_sek / lauf_n * len(liste)) if lauf_n >= 3 else None)
         schreiben(aktiv=True, pause=False, grund="", offen=len(liste), fertig=fertig, aktuell="", nacht=os.path.exists(NACHT),
                   fehlen=fehlen, unbestimmbar=max(0, fehlen - offen_bt),
                   lautheit_offen=sum(1 for e in liste if e[6]), beim_pc=beim_pc_zahl)
@@ -475,6 +481,7 @@ def main():
             continue
         tid, pfad, rate, braucht_b, braucht_k, sig, braucht_rg = liste[0]
         schreiben(aktuell=os.path.basename(pfad), aktuell_pfad=pfad)
+        t_titel = time.monotonic()
         rg, erg = None, None
         einst = ma.mixxx_einstellungen()
         mit_b, mit_k = braucht_b and einst["bpm"], braucht_k and einst["key"]
@@ -510,6 +517,8 @@ def main():
             r = ergebnis_schreiben(tid, pfad, sig, erg or {}, rg, braucht_rg, erledigt, einst)
             if r["geschrieben"]:
                 fertig += 1
+            lauf_n += 1
+            lauf_sek += time.monotonic() - t_titel
         except Exception as e:
             schreiben(fehler=str(e))
             time.sleep(60)
