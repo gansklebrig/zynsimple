@@ -86,6 +86,26 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.16 – Handpan klingt wieder im Zynthian
+
+- **Fehler:** Die Handpan am DIN-Eingang ließ oben rechts das kleine **M** blinken. Das ist die MIDI-Anzeige des
+  Zynthian; die Töne kamen also an, aber keine Spur spielte sie.
+- **Ursache:**
+  - ZynSimple stellte den Eingang des als Handpan zugeordneten Geräts auf „mehrere Kanäle gleichzeitig“. Dann spielt eine
+    Note nur die Spur, die genau auf dem Kanal der Neotone hört.
+  - Bis 11.10 fiel das nicht auf, weil die Zuordnung „Handpan = dieses Gerät“ nie gespeichert wurde. Seit 11.11 (Fehler
+    beim Speichern behoben) griff die Umstellung wirklich.
+- **Jetzt gilt:**
+  - Die Handpan ist ein Instrument und spielt wie früher die **gewählte Spur**. Steht ihr Eingang noch auf „mehrere
+    Kanäle“, stellt ZynSimple ihn von selbst zurück.
+  - „Mehrere Kanäle“ bekommen nur noch der BeatStep Pro und eine Keytar mit eigenem Kanal. Eine Keytar auf „alle“ braucht
+    sie nicht.
+  - Teilen sich Handpan und eine Keytar mit eigenem Kanal denselben DIN-Eingang, geht das nicht anders. Hört dann keine
+    Spur auf dem Kanal der Handpan, sagt der Bildschirm das, statt stumm zu bleiben: „Handpan spielt auf Kanal … – keine
+    Spur hört darauf“.
+- **Der eigene Klang der Neotone über das Audiokabel** ist ein eigener Weg. Bühnen-Check → Kachel „Eingang“ zeigt den Pegel
+  an der Buchse, „Eingang öffnen“ dreht Soundkarte, Spur und Fader auf.
+
 ## Neu in Version 11.15 – aus der Diagnose vom 6.12. abends
 
 - **Ruhebild schont nach Hängern die Grafik.** Auch der neue Teich (11.02) ließ das Mischpult im Ruhebild noch alle

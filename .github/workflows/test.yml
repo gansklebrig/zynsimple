@@ -81,6 +81,7 @@ jobs:
           python3 tests/usbspeicher_test.py
           python3 tests/stems_pc_test.py
           python3 tests/anschluesse_test.py
+          python3 tests/handpan_spur_test.py
           python3 tests/stems_sortieren_test.py
           python3 tests/duplikate_test.py
           python3 tests/mixxx_korrektur_test.py

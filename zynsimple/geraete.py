@@ -399,6 +399,7 @@ class Geraete:
                     pass
             if an and not self.lernen_cb:
                 self._kanal_folgen(geraet, kanal)
+                self._handpan_pruefen(geraet, kanal)
             if an and self.lernen_cb:
                 cb, self.lernen_cb = self.lernen_cb, None
                 try:
@@ -610,15 +611,56 @@ class Geraete:
     # Mehrere Kanäle gleichzeitig (MULTI) für BeatStep Pro und Keytar
     # ------------------------------------------------------------------
     def _multi_pflegen(self):
+        """Mehrere Kanäle gleichzeitig (jede Spur hört nur ihren Kanal) nur für Geräte, die wirklich mehrere Spuren
+        spielen: BeatStep Pro und Keytar. Die Handpan NICHT: sie ist EIN Instrument und spielt wie immer die gewählte
+        Spur. Bis 11.15 wurde auch ihr Eingang umgestellt – seit die Zuordnung „Handpan = dieses Gerät“ wirklich
+        gespeichert wird (11.11), kam dadurch kein Ton mehr an, wenn keine Spur genau auf dem Kanal der Neotone hörte
+        (das kleine M oben blinkte, aber nichts klang). Steht ihr Eingang deshalb noch auf „mehrere Kanäle“, wird er
+        zurückgestellt – außer die Keytar oder der BeatStep teilen sich denselben Eingang."""
         namen = set()
         if self.settings.get("bsp_an"):
             namen.add("__bsp__")
-        if self.settings.get("keytar_geraet"):
-            namen.add(self.settings["keytar_geraet"])
-        if self.settings.get("handpan_geraet"):
-            namen.add(self.settings["handpan_geraet"])
+        if self.settings.get("keytar_geraet") and self.settings.get("keytar_kanal") is not None:
+            namen.add(self.settings["keytar_geraet"])          # Keytar auf „alle“ braucht keine eigenen Kanäle
         if namen:
             self.multi_setzen(namen)
+        hp = self.settings.get("handpan_geraet")
+        if hp and hp not in namen:
+            self.aktive_spur_setzen(hp)
+
+    def aktive_spur_setzen(self, name):
+        """Eingang dieses Geräts wieder auf „spielt die gewählte Spur“ (Zynthian-Standard)."""
+        try:
+            import zynautoconnect as za
+            from zyncoder.zyncore import lib_zyncore
+        except Exception:
+            return
+        for idev, p in enumerate(list(za.devices_in)):
+            if p is None or _name(p) != name:
+                continue
+            if not za.get_midi_in_dev_mode(idev):
+                lib_zyncore.zmip_set_flag_active_chain(idev, True)
+                za.update_midi_in_dev_mode(idev)
+                log.info(f"ZynSimple: {name} → spielt wieder die gewählte Spur (Handpan)")
+
+    def _handpan_pruefen(self, geraet, kanal):
+        """Teilt die Handpan ihren Eingang mit der Keytar (mehrere Kanäle), klingt ein Ton nur, wenn eine Spur auf ihrem
+        Kanal hört. Fehlt die, sagt es der Bildschirm (höchstens alle 60 s) – statt stumm zu bleiben."""
+        if geraet != self.settings.get("handpan_geraet") or geraet != self.settings.get("keytar_geraet") \
+                or self.settings.get("keytar_kanal") is None:
+            return
+        jetzt = time.monotonic()
+        if jetzt - getattr(self, "_hp_hinweis_t", -999.0) < 60:
+            return
+        try:
+            hoert = any(getattr(c, "midi_chan", None) == kanal and getattr(c, "synth_slots", None)
+                        for c in list(self.b.cm.chains.values()))
+        except Exception:
+            return
+        if not hoert:
+            self._hp_hinweis_t = jetzt
+            self.hinweis = (f"◍ Handpan spielt auf Kanal {kanal + 1} – keine Spur hört darauf. Spur antippen → MIDI-Kanal "
+                            f"{kanal + 1} (die Keytar teilt sich den Eingang)")
 
     def multi_setzen(self, namen):
         try:
