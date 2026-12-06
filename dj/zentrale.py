@@ -2580,8 +2580,18 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "HEAD":
             return
         with open(pfad, "rb") as f:
-            f.seek(von)
             rest = bis - von + 1
+            try:
+                # ohne Umweg über Python: der Kernel schickt die Datei direkt ins Netz (schneller, kaum Rechenzeit –
+                # wichtig, wenn ein PC Titel zum Analysieren holt, auch während des Dauertests)
+                self.wfile.flush()
+                self.connection.sendfile(f, von, rest)
+                return
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except (AttributeError, OSError, ValueError):
+                pass                                    # (z. B. verschlüsselte Verbindung) → wie bisher stückweise
+            f.seek(von)
             while rest > 0:
                 stueck = f.read(min(256 * 1024, rest))
                 if not stueck:

@@ -85,6 +85,19 @@ In Listen und Einstellungen: Drehregler oder Pfeile wählen, SEL tippt an, BACK 
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 10.96 – Analyse am PC schneller, Mischpult stockt nicht mehr beim Stems-Rechnen
+
+- **Der PC wartet nicht mehr aufs WLAN.** Laden und Rechnen sind jetzt getrennt: drei Titel kommen gleichzeitig übers
+  WLAN, und der PC hält ein paar fertig geladene Titel auf Vorrat. Jeder Rechenkern bekommt sofort den nächsten Titel,
+  statt erst auf die Übertragung zu warten. Das PC-Programm (Fassung 2) holt sich die Neuerung beim nächsten Start selbst.
+- **Der Zynthian schickt Dateien direkt aus dem Kernel** (sendfile): schneller und fast ohne Rechenlast – das Mischpult
+  merkt davon nichts.
+- Im PC-Fenster steht jetzt, wie viele Titel gerade rechnen, laden oder bereitliegen, und wie schnell das WLAN liefert.
+- **Rechnet der Zynthian Stems selbst (kein PC da) und das Mischpult stockt, macht das Trennen 10 Minuten Platz.** In der
+  Diagnose vom 6.12. stand das Bild alle 17 s für gut 2 s, genau solange Demucs lief. Jetzt hält der Stems-Dienst an, sobald
+  der Hänger-Wächter etwas meldet, und macht danach von selbst weiter. In der Zentrale steht dann „die Oberfläche stockte –
+  10 min Rücksicht“.
+
 ## Neu in Version 10.95 – Stems am PC auch während des Dauertests
 
 - Der PC baut die fertige Stem-Datei schon selbst zusammen und schickt nur diese eine Datei – der Zynthian legt sie bloß

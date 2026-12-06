@@ -13,6 +13,8 @@ einen nach dem anderen schafft. Die Zentrale prüft jedes Ergebnis und trägt es
   • Abbruch (Fenster zu, Strom weg): beim nächsten Start bekommt der PC dieselben Titel wieder, halb geladene Dateien
     werden weitergeladen.
   • Läuft neben dem Stems-Rechnen (das braucht die Grafikkarte, die Analyse die Prozessor-Kerne).
+  • Laden und Rechnen laufen getrennt: drei Lader holen die Titel übers WLAN und halten einen kleinen Vorrat bereit,
+    die Rechen-Fäden (Kerne − 1) rechnen nur noch – kein Kern wartet mehr auf die Übertragung.
   • Update: die Zentrale meldet ihre Version; ist sie anders, beendet sich das Programm mit Rückgabe 3 und der Starter
     holt die neue Fassung. Das Analyse-Programm wird geholt, sobald sich das Verfahren ändert; alte Fassungen werden
     gelöscht.
@@ -31,7 +33,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1"
+VERSION = "2"
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 ARBEIT = os.environ.get("ZS_ANALYSE_ARBEIT", os.path.join(ORDNER, "analyse-arbeit"))
 ENDUNGEN = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".mp4", ".aac", ".aif", ".aiff", ".opus", ".wv", ".wma")
@@ -39,6 +41,8 @@ STANDARD_MUSIK = os.path.join(os.path.expanduser("~"), "Music")
 INDEX_ALLE_S = 30 * 60           # Musikordner am PC so oft neu einlesen
 MELDEN_S = 30                    # so oft „ich rechne noch“ – hält die Vormerkungen am Zynthian frisch
 REST_AUFHEBEN_S = 24 * 3600      # halb geladene Dateien so lange aufheben (Weiterladen nach Abbruch)
+LADER = 3                        # so viele Titel gleichzeitig übers WLAN laden (mehr bringt im WLAN nichts)
+VORRAT = 4                       # so viele Titel liegen zusätzlich fertig geladen bereit, damit kein Kern auf das WLAN wartet
 
 sys.path.insert(0, ORDNER)
 
@@ -86,7 +90,11 @@ class Analyse:
         self.lokal = 0
         self.gescheitert = 0
         self.offen = None                         # wie viele Titel am Zynthian noch warten
-        self.laufend = {}                         # kennung → Name
+        self.laufend = {}                         # kennung → Name (lädt, liegt bereit oder wird gerechnet)
+        self.rechnet = 0                          # wie viele davon gerade wirklich gerechnet werden
+        self.laedt = 0                            # … und wie viele gerade übers WLAN kommen
+        self.geladen_mb = 0.0                     # für die Anzeige: MB übers WLAN und die Zeit dafür
+        self.lade_s = 0.0
         self.schloss = threading.Lock()
         self._index = {}                          # Größe → [Pfade] im Musikordner am PC
         self._index_t = 0.0
@@ -190,10 +198,35 @@ class Analyse:
         os.replace(teil, ziel)
         return ziel
 
-    # ---- ein Titel
+    # ---- ein Titel: erst laden (Lader-Faden), dann rechnen (Rechen-Faden)
+    def vorbereiten(self, t, verfahren, rechen_pool):
+        """Titel bereitlegen (am PC finden oder übers WLAN laden) und dann zum Rechnen einreihen."""
+        geladen = None
+        try:
+            pfad = self.lokal_finden(t)
+            woher = "lag am PC"
+            if not pfad:
+                with self.schloss:
+                    self.laedt += 1
+                t0 = time.time()
+                try:
+                    pfad = geladen = self.laden(t)
+                finally:
+                    with self.schloss:
+                        self.laedt -= 1
+                dt = max(0.01, time.time() - t0)
+                with self.schloss:
+                    self.geladen_mb += t["groesse"] / 1e6
+                    self.lade_s += dt
+                woher = f"geladen ({t['groesse'] / 1e6:.0f} MB in {dt:.0f} s)"
+            if self.ende.is_set():
+                raise Fehler("abgebrochen")
+            rechen_pool.submit(self.rechnen, t, verfahren, pfad, geladen, woher)
+        except Exception as f:
+            self._scheitern(t, f, geladen)
+
     def bearbeiten(self, t, verfahren):
-        ma = self._ma()
-        t0 = time.time()
+        """Laden und rechnen am Stück (für einzelne Aufrufe)."""
         geladen = None
         try:
             pfad = self.lokal_finden(t)
@@ -201,6 +234,39 @@ class Analyse:
             if not pfad:
                 pfad = geladen = self.laden(t)
                 woher = f"geladen ({t['groesse'] / 1e6:.0f} MB)"
+        except Exception as f:
+            self._scheitern(t, f, geladen)
+            return
+        self.rechnen(t, verfahren, pfad, geladen, woher)
+
+    def _scheitern(self, t, f, geladen=None):
+        with self.schloss:
+            self.gescheitert += 1
+        self.sag(f"✕ {t['name']}: {f}")
+        try:
+            self.z.frage("/api/analyse/pc/abgeben", {"kennung": t["kennung"], "grund": str(f)[:200]})
+        except Exception:
+            pass
+        self._fertig_machen(t, geladen)
+
+    def _fertig_machen(self, t, geladen):
+        if geladen:
+            for p in (geladen, geladen + ".teil"):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        with self.schloss:
+            self.laufend.pop(t["kennung"], None)
+
+    def rechnen(self, t, verfahren, pfad, geladen, woher):
+        ma = self._ma()
+        t0 = time.time()
+        with self.schloss:
+            self.rechnet += 1
+        try:
+            if self.ende.is_set():
+                return
             ff = self.ffmpeg or ffmpeg_pfad()
             if not ff:
                 raise Fehler("ffmpeg fehlt")
@@ -225,25 +291,16 @@ class Analyse:
                 teile.append(ma.KEY_TEXT[erg["tonart"]])
             if lufs is not None:
                 teile.append(f"{lufs:.1f} LUFS")
-            self.sag(f"✓ {t['name']} – {' · '.join(teile) or 'nicht bestimmbar'} · {woher}, {time.time() - t0:.0f} s"
-                     + (" · vorgemerkt (DJ-Pult läuft)" if r.get("vorgemerkt") else ""))
+            self.sag(f"✓ {t['name']} – {' · '.join(teile) or 'nicht bestimmbar'} · {woher}, gerechnet {time.time() - t0:.0f} s"
+                     + (" · vorgemerkt" if r.get("vorgemerkt") else ""))
         except Exception as f:
             with self.schloss:
-                self.gescheitert += 1
-            self.sag(f"✕ {t['name']}: {f}")
-            try:
-                self.z.frage("/api/analyse/pc/abgeben", {"kennung": t["kennung"], "grund": str(f)[:200]})
-            except Exception:
-                pass
-        finally:
-            if geladen:
-                for p in (geladen, geladen + ".teil"):
-                    try:
-                        os.remove(p)
-                    except OSError:
-                        pass
-            with self.schloss:
-                self.laufend.pop(t["kennung"], None)
+                self.rechnet -= 1
+            self._scheitern(t, f, geladen)
+            return
+        with self.schloss:
+            self.rechnet -= 1
+        self._fertig_machen(t, geladen)
 
     # ---- Hauptschleife
     def aufraeumen(self):
@@ -260,13 +317,15 @@ class Analyse:
         """einmal: nur bis nichts mehr zu tun ist (für Tests). → 3 = neue Fassung holen, 0 = Ende, 1 = Zynthian weg"""
         self.aufraeumen()
         self.index_auffrischen(warten=einmal)
-        pool = concurrent.futures.ThreadPoolExecutor(max_workers=self.parallel)
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=self.parallel)          # rechnen: Kerne − 1
+        lader = concurrent.futures.ThreadPoolExecutor(max_workers=LADER)                 # laden: übers WLAN
         gemeldet = 0.0
         try:
             while not self.ende.is_set():
                 with self.schloss:
                     halten = list(self.laufend)
-                frei = 0 if (self.halt.is_set() or self.erneuern) else self.parallel - len(halten)
+                # so viele Titel hat der PC gern in Arbeit: jeder Kern einen und dazu einen kleinen Vorrat
+                frei = 0 if (self.halt.is_set() or self.erneuern) else self.parallel + VORRAT - len(halten)
                 if self.erneuern and not halten:
                     return 3
                 if frei <= 0 and time.time() - gemeldet < MELDEN_S:
@@ -313,7 +372,7 @@ class Analyse:
                     for t in titel:
                         with self.schloss:
                             self.laufend[t["kennung"]] = t["name"]
-                        pool.submit(self.bearbeiten, t, r.get("verfahren", ""))
+                        lader.submit(self.vorbereiten, t, r.get("verfahren", ""), pool)
                     self.ende.wait(0.5)
                     continue
                 if not halten:
@@ -323,13 +382,16 @@ class Analyse:
                 self.ende.wait(2 if halten else 30)
         finally:
             self.ende.set()
+            lader.shutdown(wait=True)
             pool.shutdown(wait=True)
         return 0
 
     def stand_text(self):
         teile = []
         if self.laufend:
-            teile.append(f"{len(self.laufend)} laufen")
+            teile.append(f"{self.rechnet} rechnen, {self.laedt} laden, {max(0, len(self.laufend) - self.rechnet - self.laedt)} bereit")
+        if self.lade_s > 0 and self.geladen_mb > 0:
+            teile.append(f"WLAN ⌀ {self.geladen_mb / self.lade_s:.1f} MB/s je Titel")
         teile.append(f"{self.fertig} fertig" + (f" ({self.lokal} lagen am PC)" if self.lokal else ""))
         if self.offen is not None:
             teile.append(f"{self.offen} offen")

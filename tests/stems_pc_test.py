@@ -454,5 +454,14 @@ pruef("Dauertest: lose Spuren werden nicht zusammengebaut", a.pc_eingang_abarbei
 os.remove(os.environ["ZS_DT_MARKE"])
 pruef("nach dem Test kommt die Lieferung dran", a.pc_eingang_abarbeiten([]) is True and not os.path.isdir(lose))
 
+# ---- stockt die Mischpult-Oberfläche, macht das Trennen am Zynthian 10 min Platz ----
+hl = os.path.join(T, "haenger.log")
+a.HAENGER_LOGS = (hl, os.path.join(T, "gibt-es-nicht.log"))
+pruef("ohne Hänger: keine Rücksicht", not a.oberflaeche_stockte())
+open(hl, "w").write("HÄNGER Mischpult\n")
+pruef("frischer Hänger: Trennen hält an", a.oberflaeche_stockte() and a.dj_laeuft() and "stockte" in a.warum_pause())
+os.utime(hl, (time.time() - 700, time.time() - 700))
+pruef("nach 10 min geht es weiter", not a.oberflaeche_stockte() and not a.dj_laeuft())
+
 print("Stems-am-PC-Test: " + ("alles in Ordnung" if not fehler else f"{fehler} Fehler"))
 sys.exit(1 if fehler else 0)

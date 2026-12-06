@@ -87,6 +87,10 @@ SPIELT = os.environ.get("ZS_SPIELT", "/run/zynsimple-spielt")
 AUFTRITT = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus")
 NACHT = os.environ.get("ZS_NACHT", "/zynthian/zynthian-my-data/dj/.nacht-analyse")   # „Über Nacht analysieren“
 SPIELT_RUHE = 180            # so viele Sekunden nach dem letzten Ton gilt das Mischpult noch als „es wird gespielt“
+# Stockt die Mischpult-Oberfläche (der Wächter schreibt dann in haenger.log), macht das Trennen 10 min Platz:
+# Demucs braucht so viel Rechenkraft und Speicher-Durchsatz, dass das Bild sonst alle paar Sekunden steht.
+HAENGER_LOGS = tuple(os.environ.get("ZS_HAENGER_LOGS", "/zynthian/zynthian-my-data/zynsimple/haenger.log").split(":"))
+HAENGER_RUHE = 600
 
 # Von Hand pausiert (Zentrale → Im Hintergrund → „Pausieren“): in der Datei steht, bis wann (Unix-Zeit; 0 = bis
 # jemand „Weitermachen“ tippt). Abgelaufene Pausen räumen sich selbst weg.
@@ -136,10 +140,22 @@ def wird_gespielt():
         return False
 
 
+def oberflaeche_stockte(jetzt=None):
+    """Hat die Oberfläche in den letzten 10 min gestockt? (haenger.log wurde gerade beschrieben)"""
+    jetzt = jetzt if jetzt is not None else time.time()
+    for d in HAENGER_LOGS:
+        try:
+            if jetzt - os.path.getmtime(d) < HAENGER_RUHE:
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def dj_laeuft():
     """Wird gerade gespielt – oder hat jemand in der Zentrale „Pausieren“ getippt? → Stems anhalten
     (das Trennen braucht minutenlang alle Rechenkerne). Ein angefangener Titel bleibt stehen und läuft danach weiter."""
-    return hand_pause() is not None or wird_gespielt()
+    return hand_pause() is not None or wird_gespielt() or oberflaeche_stockte()
 
 
 def warum_pause():
@@ -151,6 +167,8 @@ def warum_pause():
         return "Auftritts-Modus"
     if not einstellung_an():
         return "ausgeschaltet"
+    if oberflaeche_stockte() and not wird_gespielt():
+        return "die Oberfläche stockte – 10 min Rücksicht"
     return "es wird gespielt"
 
 
