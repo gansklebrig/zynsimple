@@ -1148,6 +1148,51 @@ try:
         raise AssertionError(f"MIXER/Alle Spuren: zeigt noch die Startseite ({o.settings.get('mix_ansicht')}, "
                              f"{'Live-Effekte' in o.canvas.svg()})")
     _bilder2["mischpult-alle-spuren"] = o.canvas.svg()
+    # Live-Mischer: hin und her tippen / Tasten – nichts darf verschwinden (6.12.: „die Anzeigen verschwinden manchmal“).
+    # Ursache war: „das letzte Element“ wurde nach Stapelfolge bestimmt – nach tag_raise (Warnung, Tipp) war das ein altes,
+    # und beim nächsten Teil-Neuzeichnen löschte ein Kanalzug die LIVE-Spalte mit.
+    def _alles_da(wo):
+        cv_ = o.canvas
+        for _sid, _it in o.items.items():
+            for _k in ("name", "fill", "cap", "val"):
+                if _k in _it and cv_.type(_it[_k]) is None:
+                    raise AssertionError(f"Live-Mischer: {wo}: Kanalzug {_sid} hat „{_k}“ verloren")
+        if not o.live_items or any(cv_.type(_li[1]) is None for _li in o.live_items):
+            raise AssertionError(f"Live-Mischer: {wo}: LIVE-Regler fehlen ({len(o.live_items)})")
+        if o._live_geo and any(cv_.type(_i) is None for _i in o._live_geo["ids"]):
+            raise AssertionError(f"Live-Mischer: {wo}: Teile der LIVE-Spalte gelöscht")
+    o.sig = o._signature()
+    o.update_dynamic(); _alles_da("nach dem Zeichnen")
+    _n_voll = 0
+    _draw_alt = o.draw
+
+    def _draw_zaehlen():
+        global _n_voll
+        _n_voll += 1
+        _draw_alt()
+    o.draw = _draw_zaehlen
+    for _schritt in range(24):
+        _wahl = random.choice(["mute", "solo", "select", "warn", "frz"])
+        _i = random.randrange(1, len(o.strips))
+        if _wahl in ("mute", "solo"):
+            o.strips[_i][_wahl] = not o.strips[_i][_wahl]
+        elif _wahl == "select":
+            o.selected = _i
+        elif _wahl == "frz":
+            o.strips[o.selected]["freeze"] = not o.strips[o.selected]["freeze"]
+        else:
+            o._warn("Testwarnung"); o.update_dynamic()
+        _s2 = o._signature()
+        if _s2 != o.sig:
+            o.sig = _s2
+            if not o._teil_neu():
+                o.draw()
+        o.update_dynamic()
+        _alles_da(f"Schritt {_schritt} ({_wahl})")
+    o.draw = _draw_alt
+    if _n_voll > 2:
+        raise AssertionError(f"Live-Mischer: {_n_voll}× alles neu gezeichnet bei Mute/Solo/Spurwahl (soll: nur Teile)")
+    print(f"Live-Mischer: 24 Tipps/Tasten, nichts verschwindet, {_n_voll}× ganz neu gezeichnet ✓")
     o.mix_ansicht_setzen("start")
     # Ein- & Ausgänge: nachgebaute Geräte
     class _G:

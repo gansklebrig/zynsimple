@@ -86,6 +86,17 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.12 – Live-Mischer: beim Hin- und Hertippen verschwindet nichts mehr
+
+- Wer zwischen den Spuren hin- und hertippte oder mit Tasten und Reglern die Spur wechselte, sah manchmal leere Stellen:
+  Die LIVE-Regler rechts oder Teile eines Kanalzugs (Name, Fader) waren verschwunden, bis das Bild einmal ganz neu kam.
+  Der Fehler steckte schon länger drin (auch in 11.09).
+- Ursache: Beim Neuzeichnen nur der geänderten Teile wurde nach dem „zuletzt gezeichneten“ Element gesucht. Nach einer
+  Warnung oder einem Tipp-Hinweis stand dort aber ein altes Element. Dadurch zählte das Mischpult fremde Teile, etwa die
+  LIVE-Spalte, zum Kanalzug und löschte sie beim nächsten Tipp mit.
+- Jetzt bleibt immer das ganze Bild stehen. Ein Tipp oder eine Taste ändert nur den alten und den neuen Kanalzug und die
+  LIVE-Spalte, ohne sichtbares Neuladen. Gilt auch für die kleinen Kanalzüge der Startseite.
+
 ## Neu in Version 11.11 – Startseite, Ein- & Ausgänge, Klangteppich in drei Varianten
 
 **Mischpult: Startseite mit Funktionen** (Einstellungen → Anzeige → „Mischpult: Ansicht“, Standard: Startseite)

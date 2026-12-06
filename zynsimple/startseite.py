@@ -123,7 +123,7 @@ class StartseiteBaustein:
         """Einen kleinen Kanalzug zeichnen und merken, was dazugehört (für start_teil_neu)."""
         cv = self.canvas
         alle = cv.find_all()
-        letzte = alle[-1] if alle else 0
+        letzte = max(alle) if alle else 0          # höchste Nummer – NICHT das oberste Element (tag_raise ändert die Folge)
         nh, na = len(self.hits), len(self.help_anchors)
         self._start_zug(s, index, x, y, w, h)
         self._start_geo[index] = {"xywh": (x, y, w, h), "ids": [i for i in cv.find_all() if i > letzte],

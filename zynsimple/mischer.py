@@ -135,7 +135,7 @@ class MischerBaustein:
         """Einen Kanal zeichnen und sich merken, was dazugehört (für _teil_neu)."""
         cv = self.canvas
         alle = cv.find_all()
-        letzte = alle[-1] if alle else 0
+        letzte = max(alle) if alle else 0          # höchste Nummer – NICHT das oberste Element (tag_raise ändert die Folge)
         nh, na = len(self.hits), len(self.help_anchors)
         self._draw_strip(s, index, x, y, w, h)
         self._strip_geo[index] = {"xywh": (x, y, w, h), "ids": [i for i in cv.find_all() if i > letzte],
@@ -145,7 +145,7 @@ class MischerBaustein:
         """Die LIVE-Spalte zeichnen und sich merken, was dazugehört (für _teil_neu)."""
         cv = self.canvas
         alle = cv.find_all()
-        letzte = alle[-1] if alle else 0
+        letzte = max(alle) if alle else 0          # höchste Nummer – NICHT das oberste Element (tag_raise ändert die Folge)
         nh, na = len(self.hits), len(self.help_anchors)
         self.live_items = []
         self._draw_live(x, y, w, h)
