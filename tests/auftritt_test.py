@@ -119,6 +119,10 @@ r = subprocess.run([sys.executable, os.path.join(HIER, "dj", "diagnose-hochladen
                    env=dict(os.environ, ZS_DIAG_KONF=konf, ZS_DIAG_API="http://127.0.0.1:9/nie", ZS_DIAG_ORDNER=tmp,
                             ZS_DIAG_SPERRE=os.path.join(tmp, "diag.lock")), timeout=30)
 pruef("Diagnose-Upload: im Auftritts-Modus aufgeschoben (nichts ins Netz)", r.returncode == 0 and "aufgeschoben" in r.stdout)
+r = subprocess.run([sys.executable, os.path.join(HIER, "dj", "diagnose-hochladen.py"), "--alles"], capture_output=True, text=True,
+                   env=dict(os.environ, ZS_DIAG_KONF=konf, ZS_DIAG_API="http://127.0.0.1:9/nie", ZS_DIAG_ORDNER=tmp,
+                            ZS_DIAG_SPERRE=os.path.join(tmp, "diag.lock")), timeout=60)
+pruef("Diagnose selbst angetippt („alles“): geht auch im Auftritts-Modus raus (06.12.: kam nie an)", "aufgeschoben" not in r.stdout)
 
 # ---- Zentrale: /api/auftritt, kein Dauertest, keine Update-Suche
 import zentrale as z   # noqa: E402

@@ -86,6 +86,12 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.22 – Diagnose kommt auch im Auftritts-Modus an
+
+- Eine Diagnose, die du selbst schickst („Diagnose senden“ / „alles“), geht jetzt auch im Auftritts-Modus sofort raus.
+  Bisher blieb sie liegen, bis der Auftritts-Modus aus war. Darum kam die Diagnose vom eingefrorenen Bild nie an.
+- Die automatischen Berichte der Wache warten im Auftritts-Modus weiter (nichts im Hintergrund).
+
 ## Neu in Version 11.21 – Aufnahme nur mit ADMIN + REC
 
 - **Eine Aufnahme startet oder stoppt nur noch, wenn ADMIN und REC zusammen 5 Sekunden gehalten werden.** ADMIN ist

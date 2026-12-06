@@ -262,7 +262,8 @@ def main():
     if not k:
         print("Diagnose-Upload ist nicht eingerichtet")
         return 2
-    if os.path.exists(AUFTRITT) and "--test" not in sys.argv:    # Auftritts-Modus: nichts ins Netz, es bleibt liegen
+    von_hand = "--alles" in sys.argv or "--jetzt" in sys.argv     # selbst angetippt: geht auch im Auftritts-Modus raus
+    if os.path.exists(AUFTRITT) and "--test" not in sys.argv and not von_hand:   # sonst im Auftritts-Modus: liegen lassen
         print("Auftritts-Modus: Upload aufgeschoben – die Berichte bleiben liegen und gehen danach von selbst raus")
         return 0
     # nicht doppelt laufen
