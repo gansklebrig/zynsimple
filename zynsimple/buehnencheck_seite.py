@@ -52,10 +52,62 @@ class BuehnenCheckBaustein:
             b = self._zg2("buehne")
             if b is None or not hasattr(b, "BuehnenCheck"):
                 return None
-            c = self._bc_check = b.BuehnenCheck(
-                "Mischpult", senden=self._bc_senden, ton_pegel=lambda: self._bc_pegel(False),
-                eingang_pegel=lambda: self._bc_pegel(True), protokoll=lambda t: log.info("ZynSimple: " + t))
+            kw = dict(senden=self._bc_senden, ton_pegel=lambda: self._bc_pegel(False),
+                      eingang_pegel=self._bc_eingang_roh, protokoll=lambda t: log.info("ZynSimple: " + t))
+            try:
+                c = self._bc_check = b.BuehnenCheck("Mischpult", eingang_weg=self._bc_eingang_weg, **kw)
+            except TypeError:                     # ältere Bibliothek (vor 2.5) ohne eingang_weg
+                c = self._bc_check = b.BuehnenCheck("Mischpult", **kw)
         return c
+
+    # ---- Audio-Eingang der Handpan (Buchse → Soundkarte → Spur) ----
+    def _bc_eingang_roh(self):  # hintergrund (läuft im Faden des Bühnen-Checks)
+        """Lautester Eingang roh an der Buchse (vor Mute/Fader); ohne Messer wie bisher aus den Spuren."""
+        from . import eingang_messer
+        m = eingang_messer.messer()
+        m.anstossen()
+        import time as _t
+        for _ in range(15):                       # läuft im Faden des Checks: kurz warten, bis der Messer misst
+            w = m.pegel()
+            if w is not None or m.fehler:
+                break
+            _t.sleep(0.1)
+        if w:
+            _t.sleep(0.5)                         # einen halben Moment sammeln
+            w = m.pegel() or w
+            return max(w)
+        return self._bc_pegel(True)
+
+    def _bc_eingang_weg(self):
+        from . import eingang_messer, handpan_kanal
+        return handpan_kanal.diagnose(handpan_kanal.kanaele(self.bridge), eingang_messer.messer().pegel())
+
+    def _sk_leser(self):
+        sk = self._zg2("soundkarte")
+        if sk is None:
+            return None, None
+        le = self.__dict__.get("_sk_le")
+        if le is None:
+            le = self._sk_le = sk.Leser()
+        return sk, le
+
+    def _audio_hp_text(self, x, y, anchor="e", tag="audio_hp", font=None, kurz=False):
+        """Live-Anzeige „Audio Handpan: −23 dB“ (roh an der Buchse). Ein einziges Canvas-Element, nur itemconfig –
+        die Seite wird dafür nie neu aufgebaut. Fehlt es (Seite neu gezeichnet), wird es neu angelegt."""
+        from . import eingang_messer as em
+        m = em.messer()
+        m.anstossen()
+        w = m.pegel()
+        text = em.text(w, m.fehler, kurz=kurz)
+        st = em.stufe(w)
+        farbe = {"gruen": P["emerald"], "gelb": "#f5d90a", "rot": P["rose"]}.get(st, P["tx2"])
+        cv = self.canvas
+        ids = cv.find_withtag(tag) if hasattr(cv, "find_withtag") else ()
+        if ids:
+            self._dyn("cfg", ids[0], text=text, fill=farbe)
+        else:
+            cv.create_text(x, y, anchor=anchor, text=text, font=font or self.f_small, fill=farbe, tags=(tag,))
+        return text
 
     def open_buehnencheck(self, starten=True):
         from . import dauertest
@@ -67,6 +119,12 @@ class BuehnenCheckBaustein:
         self.mode = "buehnencheck"
         self.fokus_i = 0
         self._bc_sig = None
+        self.bc_sk = False                        # Unterseite „Eingang“ (Soundkarte + Spur) zu
+        from . import eingang_messer
+        eingang_messer.messer().anstossen()
+        sk, le = self._sk_leser()
+        if le is not None:
+            le.auffrischen()
         if starten and not c.laeuft:
             c.starten()
         self.draw_buehnencheck()
@@ -77,14 +135,29 @@ class BuehnenCheckBaustein:
         c = self._bc()
         if c is None:
             return
+        if getattr(self, "bc_sk", False):
+            sk, le = self._sk_leser()
+            if le is not None and le.alt(4.0):
+                le.auffrischen()
+            if self._bc_sk_sig() != getattr(self, "_bc_sk_gez", None):
+                self.draw_buehnencheck()
+            W, _ = self._geom()
+            self._audio_hp_text(W - 160, 22, tag="bc_audio_hp")
+            return
         sig = repr((c.punkte(), c.urteil(), c.laeuft))
         if sig != getattr(self, "_bc_sig", None):
             self.draw_buehnencheck()
+        else:
+            W, _ = self._geom()
+            self._audio_hp_text(W - 160, 22, tag="bc_audio_hp")
 
     def draw_buehnencheck(self):
+        if getattr(self, "bc_sk", False):
+            return self.draw_bc_eingang()
         cv = self.canvas
         c = self._bc()
         cv.delete("all")
+        self._dyn_vergessen()
         self.trk_hits = []
         W, H = self._geom()
         cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
@@ -93,7 +166,8 @@ class BuehnenCheckBaustein:
         punkte, u = c.punkte(), c.urteil()
         self._bc_sig = repr((punkte, u, c.laeuft))
         cv.create_text(16, 22, anchor="w", text="Bühnen-Check", font=self.f_big, fill=P["gold"])
-        cv.create_text(W - 160, 22, anchor="e", text=f"geprüft für: Mischpult · {c.zeit}", font=self.f_tiny, fill=P["tx2"])
+        cv.create_text(16 + self.f_big[1] * 8.5, 24, anchor="w", text=f"Mischpult · {c.zeit}", font=self.f_tiny, fill=P["tx2"])
+        self._audio_hp_text(W - 160, 22, tag="bc_audio_hp")
         self._tbtn(W - 150, 4, W - 8, 40, "← Zurück", "bc_zurueck", font=self.f_small)
         # Urteil
         y0, y1 = 46, 46 + H * 0.15
@@ -125,6 +199,9 @@ class BuehnenCheckBaustein:
                            text=self._clip_text(p["titel"], x1 - x0 - 30 - 2 * rr, self.f_small))
             cv.create_text(x0 + 10, yy0 + 14 + 2 * rr, anchor="nw", font=self.f_tiny, fill=P["tx2"], width=x1 - x0 - 18,
                            text=p["satz"])
+            if p["id"] == "eingang":              # antippen = Unterseite Eingang (Soundkarte, Spur, öffnen)
+                self.trk_hits.append((x0, yy0, x1, yy1, "bc_eingang", None))
+                cv.create_text(x1 - 8, yy1 - 6, anchor="se", text="antippen ›", font=self.f_tiny, fill=P["gold"])
             if p["id"] == "testnote" and p["stufe"] == "wartet":
                 bw = (x1 - x0 - 24) / 2
                 self._tbtn(x0 + 8, yy1 - 30, x0 + 8 + bw, yy1 - 6, "F1 klingt", "bc_antwort", True, fill="#16301f",
@@ -151,6 +228,8 @@ class BuehnenCheckBaustein:
         art, extra = h[4], h[5]
         if art == "bc_zurueck":
             return self.buehnencheck_zurueck()
+        if art.startswith("bc_sk") or art == "bc_eingang":
+            return self.bc_eingang_druck(art, extra)
         c = self._bc()
         if c is None:
             return
@@ -182,5 +261,142 @@ class BuehnenCheckBaustein:
         return False
 
     def buehnencheck_zurueck(self):
+        if getattr(self, "bc_sk", False):        # BACK schließt zuerst die Unterseite „Eingang“
+            self.bc_sk = False
+            self._bc_sig = None
+            self.fokus_i = 0
+            return self.draw_buehnencheck()
         self.mode = "mix"
         self.sig = None
+
+    # ------------------------------------------------------------------
+    # Unterseite „Eingang“: Soundkarte (flache Zeilen) + Spur der Handpan + „Eingang öffnen“
+    # ------------------------------------------------------------------
+    def _bc_sk_sig(self):
+        sk, le = self._sk_leser()
+        return repr((le.nr if le is not None else None, getattr(self, "_bc_sk_meldung", ""),
+                     getattr(self, "_bc_sk_arbeit", False), self._bc_weg_kurz()))
+
+    def _bc_weg_kurz(self):
+        from . import handpan_kanal
+        try:
+            return tuple((k["name"], tuple(k["inputs"]), k["mute"], (k["level"] or 0) < 0.05)
+                         for k in handpan_kanal.kanaele(self.bridge)[:1])
+        except Exception:
+            return ()
+
+    def draw_bc_eingang(self):
+        from . import eingang_messer, glatt, handpan_kanal
+        W, H = self._geom()
+        sk, le = self._sk_leser()
+        stand = le.stand() if le is not None else None
+        self.trk_hits = []
+        self._bc_sk_gez = self._bc_sk_sig()
+        with glatt.Zeichnung(self, "bc_eingang"):
+            cv = self.canvas
+            cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
+            cv.create_text(16, 22, anchor="w", text="Eingang Handpan", font=self.f_big, fill=P["gold"])
+            self._tbtn(W - 150, 4, W - 8, 40, "← Zurück", "bc_zurueck", font=self.f_small)
+            # großer Knopf: alles hörbar machen
+            y = 50
+            arbeit = getattr(self, "_bc_sk_arbeit", False)
+            self._tbtn(10, y, W - 10, y + 54, "⏳ öffne …" if arbeit else "🔓 Eingang öffnen – alles hörbar machen",
+                       "bc_sk_oeffnen", sub="Soundkarte auf, Spur laut, Fader hoch, fehlende Spur „Handpan“ anlegen",
+                       fill="#16301f", fg=P["emerald"], outline=P["emerald"], font=self.f_small)
+            y += 62
+            spuren = handpan_kanal.kanaele(self.bridge)
+            pr = sk.pruefen(stand) if (sk is not None and stand is not None) else None
+            st, satz, was = handpan_kanal.diagnose(spuren, eingang_messer.messer().pegel(), pr)
+            fa = {"gruen": P["emerald"], "gelb": "#f5d90a", "rot": P["rose"]}.get(st, P["tx2"])
+            self.rrect(10, y, W - 10, y + 44, 10, fill=P["card"], outline=fa, width=2)
+            cv.create_text(22, y + 14, anchor="w", font=self.f_small, fill=fa, text=self._clip_text(satz, W - 44, self.f_small))
+            cv.create_text(22, y + 32, anchor="w", font=self.f_tiny, fill=P["champ"],
+                           text=self._clip_text(was or getattr(self, "_bc_sk_meldung", "") or "Weg ist offen", W - 44, self.f_tiny))
+            y += 52
+            # Soundkarte: flache Zeilen
+            if sk is None:
+                cv.create_text(W / 2, y + 30, text="Soundkarte: braucht die gemeinsame Bibliothek 2.5", font=self.f_small, fill=P["tx2"])
+            elif stand is None:
+                cv.create_text(W / 2, y + 30, text="lese die Soundkarte …", font=self.f_small, fill=P["tx2"])
+            elif not stand:
+                cv.create_text(W / 2, y + 30, text="Die Soundkarte hat keine Eingangsregler", font=self.f_small, fill=P["tx2"])
+            else:
+                zeilen = sk.zeilen(stand)
+                rh = max(30, min(44, (H - y - 8) / max(1, len(zeilen))))
+                for k, z in enumerate(zeilen):
+                    yy = y + k * rh
+                    if yy + rh > H - 4:
+                        break
+                    fa = P["rose"] if z["zu"] else P["line"]
+                    self.rrect(10, yy, W - 10, yy + rh - 4, 8, fill=P["card2"], outline=fa)
+                    cv.create_text(22, yy + (rh - 4) / 2, anchor="w", font=self.f_small, fill=P["champ"],
+                                   text=self._clip_text(z["text"], W * 0.5, self.f_small))
+                    if z["art"] == "pegel":
+                        bw = 54
+                        self._tbtn(W - 14 - 2 * bw - 110, yy + 2, W - 14 - bw - 110, yy + rh - 6, "−", "bc_sk_minus", k,
+                                   font=self.f_small)
+                        cv.create_text(W - 14 - bw - 55, yy + (rh - 4) / 2, font=self.f_small,
+                                       fill=P["rose"] if z["zu"] else P["gold"], text=z["wert"])
+                        self._tbtn(W - 14 - bw, yy + 2, W - 14, yy + rh - 6, "+", "bc_sk_plus", k, font=self.f_small)
+                    else:
+                        cv.create_text(W - 22, yy + (rh - 4) / 2, anchor="e", font=self.f_small,
+                                       fill=P["rose"] if z["zu"] else P["gold"],
+                                       text=z["wert"] + ("  · antippen = weiter" if z["art"] == "quelle" else "  · antippen"))
+                        self.trk_hits.append((10, yy, W - 10, yy + rh - 4, "bc_sk_zeile", k))
+        self._dyn_vergessen()
+        self._audio_hp_text(W - 160, 22, tag="bc_audio_hp")
+        self._fokus_zeichnen()
+
+    def bc_eingang_druck(self, art, extra):
+        from . import eingang_messer, handpan_kanal, hintergrund
+        if art == "bc_eingang":
+            self.bc_sk = True
+            self.fokus_i = 0
+            from . import glatt
+            glatt.vergessen(self, "bc_eingang")
+            sk, le = self._sk_leser()
+            if le is not None:
+                le.auffrischen()
+            return self.draw_buehnencheck()
+        from . import dauertest
+        if dauertest.gesperrt("Eingang/Soundkarte ändern"):
+            return                                # Dauertest: Ton-Einstellungen bleiben, wie sie sind
+        sk, le = self._sk_leser()
+
+        def fertig(ok, wert):
+            self._bc_sk_arbeit = False
+            if wert:
+                self._bc_sk_meldung = str(wert)
+                self._flash(str(wert))
+            if le is not None:
+                le.auffrischen()
+            if self.mode == "buehnencheck":
+                self.draw_buehnencheck()
+        if art == "bc_sk_oeffnen":
+            if getattr(self, "_bc_sk_arbeit", False):
+                return
+            self._bc_sk_arbeit = True
+            roh = eingang_messer.messer().pegel()
+            hintergrund.ausfuehren(lambda: handpan_kanal.reparieren(self.bridge, roh, sk), fertig, name="zs-eingang-auf")
+            return self.draw_buehnencheck()
+        stand = le.stand() if le is not None else None
+        if sk is None or not stand or not isinstance(extra, int) or extra >= len(stand):
+            return
+        e = stand[extra]
+        if art in ("bc_sk_minus", "bc_sk_plus") and e["art"] == "pegel":
+            v = max(0, min(100, int(e["prozent"]) + (5 if art == "bc_sk_plus" else -5)))
+            e["prozent"] = e["wert"] = v                          # sofort zeigen, gesetzt wird im Faden
+            e["zu"] = v <= 0
+            le.nr += 1
+            self._sk_auf(le, lambda: sk.setzen(e["name"], "pegel", v))
+        elif art == "bc_sk_zeile" and e["art"] == "schalter":
+            self._sk_auf(le, lambda: sk.setzen(e["name"], "schalter", not e["an"]))
+        elif art == "bc_sk_zeile" and e["art"] == "quelle":
+            n = sk.naechste_quelle(e)
+            if n is not None:
+                self._sk_auf(le, lambda: sk.setzen(e["name"], "quelle", n))
+        self.draw_buehnencheck()
+
+    def _sk_auf(self, le, arbeit):
+        if not le.auffrischen(arbeit=arbeit):
+            self._flash("Soundkarte wird gerade gelesen – gleich nochmal tippen")

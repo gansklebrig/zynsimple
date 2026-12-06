@@ -49,6 +49,7 @@ jobs:
           python3 tests/bild_an_test.py
           python3 tests/geraete_thru_test.py
           python3 tests/handpan_thru_test.py
+          python3 tests/handpan_audio_test.py
           python3 tests/bluetooth_geraet_test.py
           python3 tests/auftritt_test.py
           python3 tests/rueckfall_test.py

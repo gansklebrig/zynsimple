@@ -601,6 +601,13 @@ class Extras:
             z = self._input_ctrls().get(sym)
             if z is not None:
                 try:
+                    if float(v) <= float(z.value_min):
+                        # nie einen ZUGEDREHTEN Eingang wiederherstellen (11.08: Eingang stumm nach jedem Start)
+                        log.info(f"ZynSimple: Eingangspegel {sym} war gemerkt auf Minimum – nicht wiederhergestellt")
+                        continue
+                except (TypeError, ValueError):
+                    pass
+                try:
                     z.set_value(int(v))
                 except Exception as e:
                     log.debug(f"Eingangspegel {sym}: {e}")
@@ -814,6 +821,8 @@ class Extras:
         for m in list(self.state["foot"]):
             if m.get("cc") != num or (m.get("midi_chan") is not None and m.get("midi_chan") != chan):
                 continue
+            if m.get("ruht"):
+                continue                  # ruht (Flatter-Schutz oder „Eingang öffnen“) – bis zum neuen Anlernen
             key = (num, m.get("midi_chan"))
             was = self.foot_held.get(key, False)
             self.foot_held[key] = pressed
@@ -822,10 +831,51 @@ class Extras:
             chain = self._resolve_chain(m)
             if chain is None:
                 continue
+            if m.get("action") == "mute" and self._flattert(m, key, chain):
+                continue
             if m.get("mode") == "hold":
                 self._do_foot(m, chain, pressed)
             elif pressed:
                 self._do_foot(m, chain, None)
+
+    FLATTER_N, FLATTER_S = 5, 3.0         # so oft in so kurzer Zeit tritt kein Fuß – das ist ein Instrument
+
+    def _flattert(self, m, key, chain):
+        """Flatter-Schutz: Schaltet ein angelernter „Stumm“-Fußschalter in 3 s öfter als 5-mal, kommt der CC nicht vom
+        Fuß, sondern von einem Instrument (die Neotone-Handpan sendet zu jeder Note Controller). Dann ruht die
+        Zuordnung, und die Spur wird wieder laut – nie bleibt ein Kanal so stumm, dass ein Tipp auf M nichts hilft
+        (Live-Fehler 2026-12-06: „ich kann den Kanal nicht entmuten“). → True = nicht ausführen."""
+        jetzt = time.monotonic()
+        zeiten = [t for t in self.__dict__.setdefault("_fuss_zeiten", {}).get(key, []) if jetzt - t < self.FLATTER_S]
+        zeiten.append(jetzt)
+        self._fuss_zeiten[key] = zeiten
+        if len(zeiten) < self.FLATTER_N:
+            return False
+        with self.lock:
+            for f in self.state["foot"]:
+                if f.get("cc") == m.get("cc") and f.get("midi_chan") == m.get("midi_chan") and f.get("action") == "mute":
+                    f["ruht"] = True
+            self._save()
+        try:
+            self.b.set_toggle(chain, "mute", 0)
+        except Exception:
+            pass
+        self.fuss_meldung = (f"Fußschalter CC{m.get('cc')} schaltete ständig stumm (kommt von einem Instrument) – "
+                             "ruht jetzt, Spur wieder laut")
+        log.warning("ZynSimple: " + self.fuss_meldung)
+        return True
+
+    def mute_fuss_ruhen(self, chain_id):
+        """Alle „Stumm“-Fußschalter dieser Spur ruhen lassen (bis zum neuen Anlernen). → Anzahl"""
+        n = 0
+        with self.lock:
+            for f in self.state["foot"]:
+                if f.get("action") == "mute" and f.get("chain") == chain_id and not f.get("ruht"):
+                    f["ruht"] = True
+                    n += 1
+            if n:
+                self._save()
+        return n
 
     def _do_foot(self, m, chain, state):
         a = m.get("action")

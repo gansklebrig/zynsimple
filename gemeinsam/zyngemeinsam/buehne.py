@@ -262,13 +262,15 @@ class BuehnenCheck:
       senden(ziel, bytes) → bool      wie die App an den DIN-Ausgang schickt (ihr DinLeser.senden, sonst der Verteiler)
       testton(dauer_s)    → dB|None   1 s leiser Testton am Ausgang, gemessener Pegel (None = kann die App nicht)
       ton_pegel()         → dB|None   Pegel am Ausgang (Summe) gerade jetzt
-      eingang_pegel()     → dB|None   lautester Audio-Eingang gerade jetzt
+      eingang_pegel()     → dB|None   lautester Audio-Eingang gerade jetzt (am besten roh an der Buchse)
+      eingang_weg()       → (stufe, satz, was_tun)|None   hört eine Spur auf den Eingang, ist sie laut? (seit 2.5)
       protokoll(text)                 Zeile ins Protokoll der App
     Alles läuft in einem eigenen Faden; punkte()/urteil() liest die Oberfläche jederzeit ohne Warten."""
 
     def __init__(self, app="App", senden=None, testton=None, ton_pegel=None, eingang_pegel=None, protokoll=None,
-                 auftritt_am_ende=True, warten_s=WARTEN_S, clock_s=CLOCK_S):
+                 auftritt_am_ende=True, warten_s=WARTEN_S, clock_s=CLOCK_S, eingang_weg=None):
         self.app = app
+        self.eingang_weg_fn = eingang_weg        # → (stufe, satz, was_tun) | None: Weg im Programm (seit 2.5)
         self.senden_fn, self.testton_fn, self.ton_fn, self.eingang_fn = senden, testton, ton_pegel, eingang_pegel
         self.protokoll = protokoll or (lambda t: None)
         self.auftritt_am_ende = auftritt_am_ende
@@ -507,14 +509,33 @@ class BuehnenCheck:
                 e = self.eingang_fn()
             except Exception:
                 e = None
+        titel = f"Audio Handpan: {e:.0f} dB".replace("-", "−") if e is not None and e > -70 else \
+            ("Audio Handpan: still" if e is not None else None)
         if e is None:
             self._setzen("eingang", "gelb", "nicht messbar in diesem Programm")
         elif e >= -1:
-            self._setzen("eingang", "rot", f"{e:.0f} dB · übersteuert", "Gain am Eingang zurückdrehen")
+            self._setzen("eingang", "rot", f"{e:.0f} dB · übersteuert", "Gain am Eingang zurückdrehen", titel=titel)
         elif e <= -70:
-            self._setzen("eingang", "gelb", "still – nichts am Eingang?", "Handpan/Mikro anschlagen, Kabel prüfen")
+            self._setzen("eingang", "gelb", "still – nichts am Eingang?", "Handpan/Mikro anschlagen, Kabel prüfen", titel=titel)
         else:
-            self._setzen("eingang", "gruen", f"{e:.0f} dB · nicht übersteuert")
+            self._setzen("eingang", "gruen", f"{e:.0f} dB · nicht übersteuert", titel=titel)
+        # Soundkarte (gilt vor ALLEN Programmen): Eingangswahl „No Select“, Capture aus, Pegel 0 → nichts kommt an
+        try:
+            from . import soundkarte
+            sk = soundkarte.pruefen(soundkarte.eingang_stand())
+            if sk["zu"]:
+                self._setzen("eingang", "rot", sk["satz"], "Soundkarten-Eingang öffnen (Mischpult → Bühnen-Check → "
+                             "Kachel „Eingang“ antippen)", titel=titel)
+        except Exception as ex:
+            self.protokoll(f"Bühnen-Check: Soundkarte nicht lesbar ({ex})")
+        # Weg im Programm (z. B. Mischpult: Spur hört auf den Eingang, nicht stumm) – nur, wenn bisher nichts rot ist
+        if self.eingang_weg_fn is not None and self._p["eingang"]["stufe"] != "rot":
+            try:
+                w = self.eingang_weg_fn()
+                if w and w[0] in ("rot", "gelb") and not (w[0] == "gelb" and self._p["eingang"]["stufe"] == "gelb"):
+                    self._setzen("eingang", w[0], w[1], w[2], titel=titel)
+            except Exception as ex:
+                self.protokoll(f"Bühnen-Check: Eingangs-Weg ({ex})")
         namen = _usb_namen()
         self._setzen("usb", "gruen" if namen else "gelb", " · ".join(namen[:4]) if namen else "kein USB-Gerät erkannt",
                      "" if namen else "USB-Kabel TR-8S / BeatStep / DDJ prüfen")

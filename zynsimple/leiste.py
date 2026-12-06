@@ -68,6 +68,45 @@ class LeisteBaustein:
         zs.melden("spielt", db > -50)
         sys_ = d.get("sys") or {}
         zs.melden("ton", False if sys_.get("jack") is False or d.get("ton_weg") else True)
+        self._eingang_wache(zs)
+
+    def _eingang_wache(self, zs):
+        """Soundkarten-Eingang zu (Eingangswahl „No Select“, Capture aus, Pegel 0)? Ab 20 s nach dem Start, dann alle
+        5 min nachsehen (amixer im Faden, nie hier) – Meldung in der Leiste, antippen = Bühnen-Check → Eingang.
+        Dreht nie selbst auf. Dazu: Fußschalter, der wegen Flattern ruht (extras._flattert), einmal melden."""
+        import time as _t
+        x = getattr(self.bridge, "extras", None)
+        fm = getattr(x, "fuss_meldung", None) if x is not None else None
+        if fm:
+            x.fuss_meldung = None
+            self._flash(fm)
+        jetzt = _t.monotonic()
+        start = self.__dict__.setdefault("_ew_start", jetzt)
+        if jetzt - start < 20 or jetzt - self.__dict__.get("_ew_zeit", -999.0) < 300:
+            st = self.__dict__.get("_ew_stand")
+            if st is not None:
+                self._ew_stand = None
+                if st.get("zu"):
+                    self._ew_zu = True
+                    zs.melden("meldung", "Soundkarten-Eingang zu – antippen", dauer=310)
+                    log.warning("ZynSimple: " + st.get("satz", "Soundkarten-Eingang zu"))
+                elif getattr(self, "_ew_zu", False):
+                    self._ew_zu = False
+                    zs.vergessen("meldung")
+            return
+        self._ew_zeit = jetzt
+        from . import dauertest
+        sk = self._zg2("soundkarte")
+        if sk is None or dauertest.aktiv():
+            return
+
+        def arbeit():
+            try:
+                self._ew_stand = sk.pruefen(sk.eingang_stand())
+            except Exception as e:
+                log.debug(f"Soundkarten-Wache: {e}")
+        import threading
+        threading.Thread(target=arbeit, name="zs-eingang-wache", daemon=True).start()
 
     def _leiste_felder(self):
         zs = self._zg2("zustand")
@@ -173,6 +212,8 @@ class LeisteBaustein:
         if me:
             cv.create_text((r[0] + r[2]) / 2, ym + h * 0.22, text=self._clip_text(me["text"], r[2] - r[0], self.f_tiny),
                            font=self.f_tiny, fill=P["gold"], tags=tg)
+            if getattr(self, "_ew_zu", False):
+                hit(r, "eingang")
         # Ton (bei Ausfall zusammen mit CPU ein großes rotes Feld)
         r_ton = platz("ton")
         r_last = platz("last")
@@ -252,6 +293,9 @@ class LeisteBaustein:
             return self.open_midiweg()
         if feld in ("ton", "last"):
             return self.open_buehnencheck()
+        if feld == "eingang":                            # „Soundkarten-Eingang zu – antippen“
+            self.open_buehnencheck(starten=False)
+            return self.bc_eingang_druck("bc_eingang", None) if self.mode == "buehnencheck" else None
         if feld == "tempo":
             return self._flash("Tempo: TEMPO-Taste oder TAP unten tippen · Takt-Quelle: Takt-Feld antippen → Takt-Schalter")
         if feld == "mehr":

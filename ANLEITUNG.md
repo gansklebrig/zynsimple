@@ -86,6 +86,44 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.08 – Handpan-Audio kommt an: Eingang prüfen und mit einem Tipp öffnen
+
+**Das blinkende „M“ oben rechts ist kein Stumm.** Es ist Zynthians MIDI-Lämpchen: Es leuchtet bei jeder MIDI-Note auf,
+also auch bei jeder Note der Neotone. Stumm ist ein Kanal nur, wenn unten an seinem Kanalzug das Feld **M** rosa ist.
+Ein Tipp darauf schaltet ihn wieder laut.
+
+Der Ton der Handpan über das Klinkenkabel läuft so: **Buchse → Soundkarte → Spur im Mischpult → Summe.** Hängt er
+an einer dieser Stellen, zeigt das Gerät jetzt ohne Internet, wo:
+
+- **„Audio Handpan: −23 dB“** steht live im **MIDI-Weg** (oben) und im **Bühnen-Check** (oben). Gemessen wird roh an
+  der Eingangsbuchse, vor Kanal, Mute und Fader. Steht dort „still“, kommt an der Buchse nichts an: Kabel, Lautstärke
+  der Neotone oder die Soundkarte (siehe unten).
+- **Bühnen-Check → Kachel „Eingang“ antippen** öffnet die Seite **Eingang Handpan**:
+  - **🔓 Eingang öffnen – alles hörbar machen** (ein Tipp): öffnet die Soundkarte (Eingangswahl auf `VINL1[SE]` =
+    Klinke, Pegel auf 50 %, wenn er auf 0 stand, Capture an), schaltet die Handpan-Spur laut und zieht ihren Fader
+    hoch, wenn er ganz unten steht. Fehlt die Spur, legt der Tipp „Handpan“ auf Eingang 1+2 an. Hat nur ein anderer
+    Eingang Ton, hört die Spur ab dann auch dort. Stumm-Fußschalter dieser Spur ruhen (neu anlernen weckt sie).
+  - Eine Zeile sagt in einem Satz, woran es hängt, z. B. „Spur „Handpan“ ist stumm (M)“ oder
+    „Soundkarten-Eingang ist zu: ADC Left Input = No Select“.
+  - Darunter flache Zeilen **„Soundkarte Eingang: …“**: Pegel mit − / + (5 %), Schalter und Eingangswahl antippen =
+    weiter. Jede Änderung wird mit `alsactl store` gespeichert und übersteht den Neustart. Sie gilt für alle
+    Programme (Barden Beats, Tekk-Maschine …).
+  - BACK = zurück zum Bühnen-Check, nochmal BACK = Mischpult.
+- **Soundkarte zu?** Etwa 20 s nach dem Start und dann alle 5 Minuten prüft das Mischpult den Eingang der Soundkarte
+  (V5/V5.1: „V5 ADAC“ = HiFiBerry DAC+ADC Pro). Steht die Eingangswahl auf „No Select“, Capture auf aus oder der
+  Pegel auf 0, erscheint in der Leiste **„Soundkarten-Eingang zu – antippen“**. Antippen führt direkt zur Seite
+  Eingang Handpan. Von selbst aufgedreht wird nie.
+- **Kein Automatismus hält die Spur stumm:** Schaltet ein angelernter Stumm-Fußschalter in 3 s öfter als 5-mal, kommt
+  der Controller von einem Instrument (die Neotone sendet zu jeder Note Controller) und nicht vom Fuß. Dann ruht diese
+  Zuordnung, die Spur wird wieder laut, und eine Meldung sagt es. Ein gemerkter Eingangspegel „ganz zu“ wird beim
+  Start nicht mehr wiederhergestellt.
+- Der Bühnen-Check-Punkt **Eingang** heißt jetzt „Audio Handpan: −xx dB“ und wird rot, wenn die Soundkarte zu ist oder
+  keine laute Spur auf den Eingang hört. Das prüft die Bibliothek `zyngemeinsam.soundkarte` (API 2.5) und gilt
+  damit auch in den anderen Apps.
+
+Per SSH, falls nötig: `amixer -c 0 sset 'ADC Left Input' 'VINL1[SE]'`, `amixer -c 0 sset 'ADC Right Input' 'VINR1[SE]'`,
+`alsactl store` (Kartennummer mit `aplay -l` prüfen).
+
 ## Neu in Version 11.07 – MIDI-Weg aufgeräumt: Kanal-Raster, großer Takt-Schalter, nur aktive Geräte, Handpan/Keytar zuordnen
 
 Gilt im Mischpult und in der Zentrale; die Logik steckt in der gemeinsamen Bibliothek (`zyngemeinsam.midiweg`, API 2.4),

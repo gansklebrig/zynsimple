@@ -81,6 +81,12 @@ class MidiWegBaustein:
     def tick_midiweg(self):
         """Alle ~0,5 s: Lämpchen auffrischen (Datei lesen im Hintergrund), neu zeichnen nur bei Änderung."""
         m = getattr(self, "mw", None)
+        if self.mode == "midiweg" and m is not None and not m.get("blatt"):
+            try:                                   # „Audio Handpan: −23 dB“ roh an der Buchse (eingang_messer, 11.08)
+                W, _ = self._geom()
+                self._audio_hp_text(W - 338, 22, tag="mw_audio_hp", font=self.f_tiny, kurz=True)
+            except Exception as e:
+                log.debug(f"MIDI-Weg Audio-Anzeige: {e}")
         if self.mode != "midiweg" or m is None or m.get("laedt"):
             return
         if time.monotonic() - m.get("zeit", 0) > 0.8:
