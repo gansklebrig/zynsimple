@@ -17,6 +17,16 @@ Regeln (für alle gleich):
   • install.sh läuft losgelöst (systemd-run), Fortschritt aus „SCHRITT n/m Text“, Erfolg = „Fertig!“ + ENDE 0.
   • Eine fertige ZIP der neuesten Version, die nicht installiert ist = abgebrochene Installation → fortsetzen.
   • Auftritts-Modus und „Updates für heute sperren“ (zyngemeinsam.buehne) verhindern jedes Update.
+
+Seit API 2 zusätzlich:
+  • sparsam (Teil-Update, wie _laden_teilweise der Tekk-Maschine): Updater(app, teilweise=True) holt die Dateiliste
+    des Zweigs von GitHub, vergleicht jede Datei per Git-Prüfsumme mit dem installierten Stand und lädt nur Geändertes
+    (Unverändertes als Hardlink). Klappt das nicht, von selbst das ganze ZIP.
+  • Git-Weg (Barden Beats): GitWeg(ordner, repo, zweig).aktualisieren() – neue Fassung in <ordner>.neu (Unverändertes
+    als Hardlink, .git kopiert), erst wenn sie vollständig ist, wird getauscht; die alte bleibt als <ordner>.alt-<Datum>
+    (die letzten 5); ein halber Tausch repariert sich beim nächsten Aufruf; Sperrdatei gegen zwei Updates zugleich.
+  • Die Bibliothek zuerst: bibliothek_aktualisieren() holt nur gemeinsam/zyngemeinsam aus dem ZynSimple-Repo und legt
+    es atomar nach /usr/local/lib/zyngemeinsam – die Zentrale ruft das vor „Alles aktualisieren“ der Apps auf.
 """
 import glob
 import json
@@ -58,6 +68,95 @@ class App:
             return r if r.count("/") == 1 and " " not in r else None
         except OSError:
             return None
+
+
+def blob_sha(pfad):
+    """Git-Prüfsumme einer Datei (wie in der GitHub-Dateiliste): sha1(b"blob <größe>\\0" + inhalt)"""
+    import hashlib
+    h = hashlib.sha1()
+    h.update(f"blob {os.path.getsize(pfad)}\0".encode())
+    with open(pfad, "rb") as f:
+        for b in iter(lambda: f.read(1 << 16), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def _holen_alles(url, timeout=30, ua=None):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": ua or "zyngemeinsam-Updater"}),
+                                timeout=timeout) as r:
+        return r.read()
+
+
+def _datei_holen(url, ziel, timeout=60, ua=None):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": ua or "zyngemeinsam-Updater"}),
+                                timeout=timeout) as r, open(ziel, "wb") as f:
+        shutil.copyfileobj(r, f, 256 * 1024)
+
+
+def dateiliste(repo, zweig, unterordner="", ohne=("tests/", ".github/")):
+    """→ (stand-sha, [{"path", "sha", "size", "mode"}]) des Zweigs (Pfade relativ zu unterordner)"""
+    try:
+        stand = json.loads(_holen_alles(f"https://api.github.com/repos/{repo}/commits/{zweig}"))["sha"]
+    except Exception:
+        if zweig == "main":
+            raise
+        stand = json.loads(_holen_alles(f"https://api.github.com/repos/{repo}/commits/main"))["sha"]
+    if not re.fullmatch(r"[0-9a-f]{40}", str(stand)):
+        raise RuntimeError("Stand nicht lesbar")
+    liste = json.loads(_holen_alles(f"https://api.github.com/repos/{repo}/git/trees/{stand}?recursive=1"))
+    if liste.get("truncated") or not liste.get("tree"):
+        raise RuntimeError("Dateiliste unvollständig")
+    vor = unterordner.strip("/") + "/" if unterordner else ""
+    erg = []
+    for e in liste["tree"]:
+        p = e.get("path", "")
+        if e.get("type") != "blob" or not p.startswith(vor) or p.startswith("/") or ".." in p.split("/"):
+            continue
+        rel = p[len(vor):]
+        if rel.startswith(tuple(ohne)) or "__pycache__" in rel.split("/"):
+            continue
+        erg.append({"path": rel, "voll": p, "sha": e.get("sha", ""), "size": int(e.get("size", 0) or 0), "mode": e.get("mode", "")})
+    return stand, erg
+
+
+def sparsam_holen(repo, stand, dateien, hier, ziel_ordner, melden=None):
+    """Baut ziel_ordner aus dem installierten Stand (hier, unverändert = Hardlink) + nur den geänderten Dateien.
+    → (anzahl geladen, anzahl gleich, bytes geladen). Jede geladene Datei wird per Prüfsumme kontrolliert (3 Versuche)."""
+    melden = melden or (lambda anteil, text: None)
+    holen, gleich = [], 0
+    for e in dateien:
+        ziel, alt = os.path.join(ziel_ordner, e["path"]), os.path.join(hier, e["path"])
+        os.makedirs(os.path.dirname(ziel), exist_ok=True)
+        try:
+            if os.path.isfile(alt) and os.path.getsize(alt) == e["size"] and blob_sha(alt) == e["sha"]:
+                try:
+                    os.link(alt, ziel)
+                except OSError:
+                    shutil.copy2(alt, ziel)
+                gleich += 1
+                continue
+        except OSError:
+            pass
+        holen.append(e)
+    gesamt = sum(e["size"] for e in holen) or 1
+    n = 0
+    for e in holen:
+        url = f"https://raw.githubusercontent.com/{repo}/{stand}/" + urllib.request.quote(e.get("voll", e["path"]))
+        ziel = os.path.join(ziel_ordner, e["path"])
+        for versuch in range(3):
+            try:
+                _datei_holen(url, ziel)
+                if blob_sha(ziel) == e["sha"]:
+                    break
+            except Exception:
+                pass
+            if versuch == 2:
+                raise RuntimeError(f"{e['path']} kam nicht heil an")
+        if e.get("mode") == "100755":
+            os.chmod(ziel, 0o755)
+        n += e["size"]
+        melden(n / gesamt, f"{len(holen)} geänderte Dateien · {groesse_text(n)} von {groesse_text(gesamt)} ({gleich} bleiben)")
+    return len(holen), gleich, n
 
 
 def ver(s):
@@ -223,8 +322,9 @@ def platz_pruefen(ordner, noetig):
 class Updater:
     """Laden und Installieren im Faden. stand = {aktiv, phase, anteil, text, fehler, fertig}"""
 
-    def __init__(self, app, stand_datei=None, ohne_systemd=None):
+    def __init__(self, app, stand_datei=None, ohne_systemd=None, teilweise=False):
         self.app = app
+        self.teilweise = teilweise          # erst sparsam (nur Geändertes), bei Fehler das ganze ZIP
         self.stand = {"aktiv": False, "phase": "", "anteil": 0.0, "text": "", "fehler": None, "fertig": False}
         self.lock = threading.Lock()
         self.stand_datei = stand_datei
@@ -257,6 +357,14 @@ class Updater:
 
     def _lauf(self, version, bereit):
         try:
+            if self.teilweise and not bereit:
+                try:
+                    src, tmp = self.laden_teilweise()
+                except Exception as e:
+                    self._setzen(text=f"Sparsam ging nicht ({str(e)[:60]}) – lade das ganze Paket")
+                else:
+                    self.install_starten(src, tmp)
+                    return
             pfad = bereit or self.laden(version)
             self.installieren(pfad)
         except Exception as e:
@@ -305,6 +413,29 @@ class Updater:
         os.replace(teil, ziel)
         self._setzen(anteil=1.0, text=f"Version {v} geladen")
         return ziel
+
+    def laden_teilweise(self):
+        """Nur Geändertes laden (Dateiliste + Git-Prüfsummen). → (Quellordner, Arbeitsordner) für install_starten"""
+        app = self.app
+        repo, zweig = kanal(app)
+        self._setzen(phase="laden", anteil=0.0, text="Vergleiche mit dem installierten Stand")
+        stand, dateien = dateiliste(repo, zweig)
+        namen = {e["path"] for e in dateien}
+        if "install.sh" not in namen or app.hauptdatei not in namen:
+            raise RuntimeError("Dateiliste passt nicht")
+        shutil.rmtree(app.entpack, ignore_errors=True)
+        os.makedirs(app.entpack, exist_ok=True)
+        platz_pruefen(app.entpack, sum(e["size"] for e in dateien) + 30_000_000)
+        tmp = tempfile.mkdtemp(prefix=f"{app.name}-update-", dir=app.entpack)
+        src = os.path.join(tmp, "neu")
+        try:
+            n, gleich, _ = sparsam_holen(repo, stand, dateien, app.hier, src,
+                                         lambda a, t: self._setzen(anteil=min(0.97, a), text=t))
+        except Exception:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+        self._setzen(anteil=1.0, text=f"{n} Dateien geladen, {gleich} unverändert")
+        return src, tmp
 
     def installieren(self, pfad):
         app = self.app
@@ -373,3 +504,171 @@ def neu_starten(app):
     if shutil.which("systemd-run"):
         cmd = ["systemd-run", "--no-block", "--collect", "--quiet"] + cmd
     subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Git-Weg (Barden Beats): neue Fassung daneben bauen, erst vollständig tauschen
+# ---------------------------------------------------------------------------------------------------------
+class GitWeg:
+    """Update eines git-Klons ohne Risiko:
+        g = GitWeg("/zynthian/zynthian-my-data/imres/seite", "gansklebrig/Imres-tales-Public", "main")
+        g.aktualisieren(melden=lambda schritt, n, text: …)      # → {"ok", "text", "vorher", "nachher"}
+    Schritte: Sperrdatei · halben Tausch reparieren · Platz prüfen · <ordner>.neu = Hardlinks + Kopie von .git ·
+    git fetch --depth 1 + reset --hard · tauschen (<ordner> → <ordner>.alt-<Datum>, .neu → <ordner>) · alte Fassungen
+    bis auf behalten (5) wegräumen. Strom/Netz weg mittendrin: die alte Fassung bleibt heil."""
+
+    def __init__(self, ordner, repo, zweig="main", behalten=5, git="git", platz_mb=300):
+        self.ordner = ordner.rstrip("/")
+        self.repo, self.zweig, self.behalten, self.git, self.platz = repo, zweig, behalten, git, platz_mb * 1_000_000
+        self.neu = self.ordner + ".neu"
+        self.sperre = self.ordner + ".update-sperre"
+
+    def _git(self, *args, ordner=None, zeit=600):
+        r = subprocess.run([self.git, "-C", ordner or self.ordner] + list(args), capture_output=True, text=True, timeout=zeit)
+        if r.returncode != 0:
+            raise RuntimeError(f"git {args[0]}: {(r.stderr or r.stdout).strip()[:160]}")
+        return r.stdout.strip()
+
+    def reparieren(self):
+        """Ein halber Tausch (Strom weg zwischen den beiden Umbenennungen): ordner fehlt, .neu ist fertig → nachholen;
+        fehlt ordner und .neu ist nicht fertig → die jüngste .alt-Fassung zurück."""
+        if os.path.isdir(self.ordner):
+            return ""
+        if os.path.isdir(self.neu) and os.path.exists(os.path.join(self.neu, ".zg-fertig")):
+            os.rename(self.neu, self.ordner)
+            return "halben Tausch nachgeholt"
+        alte = sorted(glob.glob(self.ordner + ".alt-*"))
+        if alte:
+            os.rename(alte[-1], self.ordner)
+            return "vorige Fassung zurückgeholt"
+        return ""
+
+    def version(self, ordner=None):
+        try:
+            return self._git("rev-parse", "--short", "HEAD", ordner=ordner, zeit=20)
+        except Exception:
+            return "?"
+
+    def aktualisieren(self, melden=None):
+        melden = melden or (lambda schritt, n, text: None)
+        g, grund = gesperrt()
+        if g:
+            return {"ok": False, "text": grund}
+        import fcntl
+        os.makedirs(os.path.dirname(self.sperre) or ".", exist_ok=True)
+        fd = os.open(self.sperre, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return {"ok": False, "text": "Es läuft schon ein Update"}
+            melden(1, 5, "Vorbereiten")
+            rep = self.reparieren()
+            if not os.path.isdir(os.path.join(self.ordner, ".git")):
+                return {"ok": False, "text": "kein git-Klon: " + self.ordner}
+            platz_pruefen(os.path.dirname(self.ordner) or ".", self.platz)
+            vorher = self.version()
+            shutil.rmtree(self.neu, ignore_errors=True)
+            melden(2, 5, "Neue Fassung daneben anlegen")
+            r = subprocess.run(["cp", "-al", self.ordner, self.neu], capture_output=True, timeout=600)
+            if r.returncode != 0:
+                shutil.copytree(self.ordner, self.neu, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+            shutil.rmtree(os.path.join(self.neu, ".git"), ignore_errors=True)
+            shutil.copytree(os.path.join(self.ordner, ".git"), os.path.join(self.neu, ".git"), symlinks=True)
+            melden(3, 5, "Laden (nur Geändertes)")
+            # git ersetzt geänderte Dateien (neue Datei + umbenennen) – die Hardlinks der alten Fassung bleiben heil
+            self._git("fetch", "--depth", "1", "origin", self.zweig, ordner=self.neu)
+            self._git("reset", "--hard", "FETCH_HEAD", ordner=self.neu)
+            with open(os.path.join(self.neu, ".zg-fertig"), "w", encoding="utf-8") as f:
+                f.write(time.strftime("%F %T"))
+            nachher = self.version(self.neu)
+            if nachher == vorher:
+                shutil.rmtree(self.neu, ignore_errors=True)
+                return {"ok": True, "text": "schon aktuell" + (f" ({rep})" if rep else ""), "vorher": vorher, "nachher": nachher}
+            melden(4, 5, "Tauschen")
+            alt = self.ordner + ".alt-" + time.strftime("%Y%m%d-%H%M%S")
+            os.rename(self.ordner, alt)
+            os.rename(self.neu, self.ordner)
+            try:
+                os.remove(os.path.join(self.ordner, ".zg-fertig"))
+            except OSError:
+                pass
+            melden(5, 5, "Aufräumen")
+            for p in sorted(glob.glob(self.ordner + ".alt-*"))[:-self.behalten]:
+                shutil.rmtree(p, ignore_errors=True)
+            return {"ok": True, "text": f"aktualisiert {vorher} → {nachher}", "vorher": vorher, "nachher": nachher}
+        except Exception as e:
+            shutil.rmtree(self.neu, ignore_errors=True)
+            return {"ok": False, "text": str(e)[:200]}
+        finally:
+            os.close(fd)
+
+    def zurueck(self):
+        """Die vorige Fassung (jüngste .alt-*) zurückholen; die jetzige wird zur .alt."""
+        alte = sorted(glob.glob(self.ordner + ".alt-*"))
+        if not alte:
+            return False
+        jetzt = self.ordner + ".alt-" + time.strftime("%Y%m%d-%H%M%S") + "-zurueck"
+        os.rename(self.ordner, jetzt)
+        os.rename(alte[-1], self.ordner)
+        return True
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Die Bibliothek selbst – vor den Apps
+# ---------------------------------------------------------------------------------------------------------
+BIB_REPO = os.environ.get("ZG_BIB_REPO", "gansklebrig/zynsimple")
+BIB_ZIEL = os.environ.get("ZG_ZIEL", "/usr/local/lib/zyngemeinsam")
+
+
+def bibliothek_installiert(ziel=None):
+    try:
+        with open(os.path.join(ziel or BIB_ZIEL, "zyngemeinsam", "VERSION"), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return "?"
+
+
+def bibliothek_aktualisieren(zweig="stabil", ziel=None, repo=None, melden=None):
+    """Nur gemeinsam/zyngemeinsam aus dem ZynSimple-Repo holen (sparsam) und atomar nach /usr/local/lib/zyngemeinsam
+    legen (.neu → umbenennen; eine laufende App sieht nie ein halbes Paket). Laufende Apps behalten ihren geladenen Stand
+    bis zum nächsten Start. → {"ok", "text", "vorher", "nachher"}"""
+    melden = melden or (lambda anteil, text: None)
+    g, grund = gesperrt()
+    if g:
+        return {"ok": False, "text": grund}
+    ziel = ziel or BIB_ZIEL
+    repo = repo or BIB_REPO
+    vorher = bibliothek_installiert(ziel)
+    try:
+        neu_v = _holen_alles(f"https://raw.githubusercontent.com/{repo}/{zweig}/VERSION?t={int(time.time())}").decode().strip()
+    except Exception:
+        if zweig == "main":
+            return {"ok": False, "text": "Kein Internet oder GitHub nicht erreichbar"}
+        zweig = "main"
+        try:
+            neu_v = _holen_alles(f"https://raw.githubusercontent.com/{repo}/main/VERSION").decode().strip()
+        except Exception:
+            return {"ok": False, "text": "Kein Internet oder GitHub nicht erreichbar"}
+    if ver(neu_v) <= ver(vorher):
+        return {"ok": True, "text": f"Bibliothek ist aktuell ({vorher})", "vorher": vorher, "nachher": vorher}
+    try:
+        stand, dateien = dateiliste(repo, zweig, "gemeinsam/zyngemeinsam", ohne=())
+        if not any(e["path"] == "__init__.py" for e in dateien):
+            raise RuntimeError("Dateiliste passt nicht")
+        os.makedirs(ziel, exist_ok=True)
+        neu = os.path.join(ziel, "zyngemeinsam.neu")
+        shutil.rmtree(neu, ignore_errors=True)
+        sparsam_holen(repo, stand, dateien, os.path.join(ziel, "zyngemeinsam"), neu, melden)
+        with open(os.path.join(neu, "VERSION"), "w", encoding="utf-8") as f:
+            f.write(neu_v + "\n")
+        alt = os.path.join(ziel, "zyngemeinsam.alt")
+        shutil.rmtree(alt, ignore_errors=True)
+        if os.path.isdir(os.path.join(ziel, "zyngemeinsam")):
+            os.rename(os.path.join(ziel, "zyngemeinsam"), alt)
+        os.rename(neu, os.path.join(ziel, "zyngemeinsam"))
+        shutil.rmtree(alt, ignore_errors=True)
+        return {"ok": True, "text": f"Bibliothek {vorher} → {neu_v}", "vorher": vorher, "nachher": neu_v}
+    except Exception as e:
+        shutil.rmtree(os.path.join(ziel, "zyngemeinsam.neu"), ignore_errors=True)
+        return {"ok": False, "text": f"Bibliothek: {str(e)[:160]}", "vorher": vorher, "nachher": vorher}

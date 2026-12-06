@@ -208,11 +208,15 @@ class Clock:
 
 
 class ClockEin:
-    """Takt von außen: liest MIDI-Clock (TR-8S per USB oder DIN-Buchse) und gibt Mixxx das Tempo (CC 110/111)."""
+    """Takt von außen: liest MIDI-Clock (TR-8S per USB oder DIN-Buchse) und gibt Mixxx das Tempo (CC 110/111).
+    din_ueber_thru=True: die DIN-Buchse liest schon das DIN-Thru – es reicht die Clock-Bytes über takt_byte() herein
+    (EIN Leser an der Buchse; früher öffnete ClockEin sie zusätzlich, zwei Leser teilten sich die Bytes zufällig)."""
 
-    def __init__(self, v):
+    def __init__(self, v, din_ueber_thru=False):
         self.v = v
         self.quellen = []
+        self.lock = threading.Lock()
+        self.din_ueber_thru = din_ueber_thru
         p = rawmidi(karte_nach_name(r"TR-?8|TR-?6"))
         if p:
             try:
@@ -221,7 +225,9 @@ class ClockEin:
             except OSError as e:
                 log("TR-8S USB nicht lesbar:", e)
         din = os.environ.get("DJ_CLOCK_DIN", "/dev/ttyAMA0")
-        if din and os.path.exists(din):
+        if din_ueber_thru:
+            log("Takt von MIDI-IN (DIN): über das DIN-Thru (ein Leser)")
+        elif din and os.path.exists(din):
             try:
                 fd = os.open(din, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
                 self.quellen.append(fd)
@@ -230,8 +236,16 @@ class ClockEin:
                 log("DIN nicht lesbar:", e)
         self.ticks = []
         self.gesendet = 0.0
-        if self.quellen:
+        if self.quellen or din_ueber_thru:
             threading.Thread(target=self._lauf, daemon=True).start()
+
+    def takt_byte(self, b, t=None):
+        """Ein Clock-/Start-Byte vom DIN-Thru (läuft in dessen Lese-Faden – nur merken)."""
+        with self.lock:
+            if b == 0xF8:
+                self.ticks.append(time.monotonic() if t is None else t)
+            elif b == 0xFA:
+                self.ticks = []
 
     @staticmethod
     def bpm_aus(ticks):
@@ -246,7 +260,11 @@ class ClockEin:
     def _lauf(self):
         letzte_meldung = 0.0
         while True:
-            r, _, _ = select.select(self.quellen, [], [], 0.5)
+            if self.quellen:
+                r, _, _ = select.select(self.quellen, [], [], 0.5)
+            else:
+                time.sleep(0.5)
+                r = []
             jetzt = time.monotonic()
             for fd in r:
                 try:
@@ -254,16 +272,15 @@ class ClockEin:
                 except OSError:
                     continue
                 for b in daten:
-                    if b == 0xF8:
-                        self.ticks.append(time.monotonic())
-                    elif b == 0xFA:
-                        self.ticks = []
-            if self.ticks and jetzt - self.ticks[-1] > 1.0:
-                self.ticks = []                          # Clock steht
-            self.ticks = self.ticks[-49:]                # zwei Schläge mitteln
+                    self.takt_byte(b)
+            with self.lock:
+                if self.ticks and jetzt - self.ticks[-1] > 1.0:
+                    self.ticks = []                          # Clock steht
+                self.ticks = self.ticks[-49:]                # zwei Schläge mitteln
+                ticks = list(self.ticks)
             if jetzt - letzte_meldung < 0.5:
                 continue
-            bpm = self.bpm_aus(self.ticks)
+            bpm = self.bpm_aus(ticks)
             if bpm and 30 <= bpm <= 300 and abs(bpm - self.gesendet) >= 0.1:
                 letzte_meldung = jetzt
                 self.gesendet = round(bpm, 1)
@@ -728,16 +745,21 @@ def main():
     s = einstellungen()
     v = Virtuell()
     clock = Clock(s["takt"] == "senden")
-    # MIDI-Thru an der DIN-Buchse (Handpan/Keytar → Streichfett): die Zynthian-Oberfläche (ttymidi) läuft hier nicht
+    # MIDI-Thru an der DIN-Buchse (Handpan/Keytar → Streichfett): die Zynthian-Oberfläche (ttymidi) läuft hier nicht.
+    # EIN Leser an der Buchse: läuft das Thru, bekommt der Takt-Folger (ClockEin) die Clock-Bytes von ihm.
+    thru_laeuft = False
+    takt_ein = ClockEin(v, din_ueber_thru=s.get("din_thru", True)) if s["takt"] == "folgen" else None
     if s.get("din_thru", True) and os.path.exists(os.environ.get("DJ_DIN", "/dev/ttyAMA0")):
         try:
             import din_thru
             din_thru.DinThru(os.environ.get("DJ_DIN", "/dev/ttyAMA0"), melden=log,
-                             kanal_ein=s.get("thru_kanal_ein", 0), kanal_aus=s.get("thru_kanal_aus", 0)).start()   # wartet, bis ttymidi weg ist
+                             kanal_ein=s.get("thru_kanal_ein", 0), kanal_aus=s.get("thru_kanal_aus", 0),
+                             bei_takt=takt_ein.takt_byte if takt_ein else None).start()   # wartet, bis ttymidi weg ist
+            thru_laeuft = True
         except Exception as e:
             log("DIN-Thru:", e)
-    if s["takt"] == "folgen":
-        ClockEin(v)
+    if takt_ein is not None and takt_ein.din_ueber_thru and not thru_laeuft:
+        log("DIN-Thru läuft nicht – Takt nur über USB")
     leds = Leds()
     threading.Thread(target=mixxx_lesen, args=(v, clock, leds), daemon=True).start()
     threading.Thread(target=befehle_empfangen, args=(v,), daemon=True).start()

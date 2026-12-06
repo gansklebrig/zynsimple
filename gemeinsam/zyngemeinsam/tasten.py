@@ -13,6 +13,15 @@ Zwei Teile:
      Helligkeit über licht.hell (0–1, Einstellung led_hell). Blau wird nie gesendet (ohne_blau()).
 
 Farben: GLUT (Bild) und die festen LED-Farben (Bedeutung immer gleich) – siehe Skill „Zynthian-Apps“.
+
+  3. Seit API 2 die gemeinsame Grund-Karte (tasten-grund.json): PLAY Start/Stop · STOP Panik · REC Aufnahme ·
+     TEMPO Tap · BACK kurz zurück / 3 s System / 10 s Notausgang · MENU Menü · ALT Schnellgriffe · F1–F4 Halte-Effekte ·
+     PAD/CTRL/MIXER/ZS3 = die vier Fenster der App. Die Takt-Quelle liegt nie auf einer Taste.
+         karte = tasten.karte_erben({"F1": ("Drums weg", tasten.ORANGE), …},
+                                    fenster={"PAD": "Raster", "CTRL": "Klang", "MIXER": "Mischer", "ZS3": "Spielen"},
+                                    aktiv="ZS3", zustand={"spielt": True})
+     Die App ergänzt nur ihre Teile; feste Tasten bleiben, außer sie stehen mit Grund in ausnahmen
+     (z. B. Bard Hero im Spiel: {"PLAY": "Saite"}). abweichungen(belegung) zeigt, wo eine App noch anders ist.
 """
 import ctypes
 import os
@@ -46,6 +55,10 @@ AUS = (0, 0, 0)
 BERNSTEIN = (150, 45, 0)       # ZynSimple-Grundfarbe statt Blau
 SPUREN = [ROT, ORANGE, GELB, (170, 130, 40), GRUEN, (90, 140, 0), VIOLETT, ROSA]
 
+KUPFER = (140, 60, 20)         # BACK
+FARB_NAMEN = {"GOLD": GOLD, "GRUEN": GRUEN, "ROT": ROT, "ORANGE": ORANGE, "VIOLETT": VIOLETT, "GELB": GELB, "ROSA": ROSA,
+              "WARMWEISS": WARMWEISS, "MATT": MATT, "AUS": AUS, "BERNSTEIN": BERNSTEIN, "KUPFER": KUPFER}
+
 # ---- Farben im Bild („Glut“) ----
 GLUT = {
     "hintergrund": (11, 9, 8), "karte": (24, 19, 15), "karte2": (34, 27, 21), "linie": (58, 46, 36),
@@ -56,6 +69,76 @@ GLUT = {
 
 BACK_LANG_S = 3.0
 NOTAUSGANG_S = 10.0
+
+
+_GRUND = {}
+
+
+def grund_laden():
+    """Die Grund-Karte aus tasten-grund.json (einmal gelesen) → dict"""
+    if not _GRUND:
+        import json
+        try:
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tasten-grund.json"), encoding="utf-8") as f:
+                _GRUND.update(json.load(f))
+        except (OSError, ValueError):
+            _GRUND.update({"fest": {}, "halte": {}, "fenster": ["PAD", "CTRL", "MIXER", "ZS3"], "navigation": {},
+                           "verboten": ["takt_quelle"]})
+    return _GRUND
+
+
+def grund_karte(fenster=None, aktiv=None, zustand=None, mit_navigation=True):
+    """Die Grund-Karte als {TASTE: (beschriftung, rgb)}.
+    fenster: {"PAD": "Raster", …} – Namen der vier Fenster der App (fehlende = aus) · aktiv: Taste des offenen Fensters
+    zustand: {"spielt": bool, "aufnahme": bool, "alt": bool} – hell = läuft/gewählt, matt = möglich"""
+    g = grund_laden()
+    z = zustand or {}
+    k = {}
+    for taste, e in g.get("fest", {}).items():
+        rgb = FARB_NAMEN.get(e.get("farbe"), GOLD)
+        an = (taste == "PLAY" and z.get("spielt")) or (taste == "REC" and z.get("aufnahme")) or (taste == "ALT" and z.get("alt"))
+        k[taste] = (e.get("text", taste), rgb if an or taste in ("STOP", "BACK", "MENU", "TEMPO") else matt(rgb, 0.35))
+    for taste, e in g.get("halte", {}).items():
+        k[taste] = (e.get("text", taste), matt(FARB_NAMEN.get(e.get("farbe"), ORANGE), 0.45))
+    for taste in g.get("fenster", []):
+        name = (fenster or {}).get(taste)
+        if name:
+            k[taste] = (name, GOLD if taste == aktiv else matt(GOLD, 0.3))
+    if mit_navigation:
+        for taste, e in g.get("navigation", {}).items():
+            k[taste] = (e.get("text", taste), matt(FARB_NAMEN.get(e.get("farbe"), GOLD), 0.45))
+    return k
+
+
+def karte_erben(eigene=None, fenster=None, aktiv=None, zustand=None, ausnahmen=None, mit_navigation=True):
+    """karte() einer App = Grund-Karte + eigene Teile. Feste Tasten (PLAY, STOP, REC, TEMPO, BACK, MENU, ALT) behalten
+    ihre Grund-Bedeutung; nur was in ausnahmen steht ({TASTE: Grund}), darf die App dort anders belegen.
+    Alles andere (F1–F4, Fenster, Pfeile, SEL) überschreibt die App frei; None als Wert = Taste aus."""
+    k = grund_karte(fenster, aktiv, zustand, mit_navigation)
+    fest = set(grund_laden().get("fest", {}))
+    for taste, wert in (eigene or {}).items():
+        if taste in fest and taste not in (ausnahmen or {}):
+            continue
+        if wert is None:
+            k.pop(taste, None)
+        else:
+            k[taste] = wert
+    return k
+
+
+def abweichungen(belegung):
+    """belegung: {TASTE: aktion} einer App → [(taste, soll, ist)] wo sie von der Grund-Karte abweicht (feste Tasten)
+    plus jede Taste mit einer verbotenen Aktion (Takt-Quelle umschalten)."""
+    g = grund_laden()
+    erg = []
+    for taste, e in g.get("fest", {}).items():
+        ist = belegung.get(taste)
+        if ist is not None and ist != e.get("aktion"):
+            erg.append((taste, e.get("aktion"), ist))
+    for taste, ist in belegung.items():
+        if ist in g.get("verboten", []):
+            erg.append((taste, "nie per Taste", ist))
+    return erg
 
 
 def ohne_blau(rgb):

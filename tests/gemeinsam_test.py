@@ -57,9 +57,11 @@ pruef("Paket liegt systemweit mit VERSION", os.path.isfile(os.path.join(ZIEL, "z
 for w, (py, site) in welten.items():
     pruef(f".pth in {w}", os.path.isfile(os.path.join(site, "zyngemeinsam.pth")))
     r2 = subprocess.run([py, "-c", "import zyngemeinsam, zyngemeinsam.midi, zyngemeinsam.bluetooth, zyngemeinsam.update, "
-                         "zyngemeinsam.tasten, zyngemeinsam.buehne; print(zyngemeinsam.API_VERSION, zyngemeinsam.version(), "
+                         "zyngemeinsam.tasten, zyngemeinsam.buehne, zyngemeinsam.midiweg, zyngemeinsam.zustand, zyngemeinsam.auftritt, "
+                         "zyngemeinsam.netz, zyngemeinsam.netz_lan, zyngemeinsam.zg_laden; "
+                         "assert zyngemeinsam.tasten.grund_karte()['PLAY'][0] == 'Start/Stop'; print(zyngemeinsam.API_VERSION, zyngemeinsam.version(), "
                          "zyngemeinsam.HIER)"], capture_output=True, text=True, cwd="/", env={"PATH": "/usr/bin:/bin"})
-    pruef(f"import zyngemeinsam in {w}-Python (ohne PYTHONPATH)", r2.returncode == 0 and r2.stdout.startswith("1 ")
+    pruef(f"import zyngemeinsam in {w}-Python (ohne PYTHONPATH)", r2.returncode == 0 and r2.stdout.startswith("2 ")
           and ZIEL in r2.stdout, r2.stdout + r2.stderr)
 pruef("Version = ZynSimple-Version", open(os.path.join(ZIEL, "zyngemeinsam", "VERSION")).read().strip()
       == open(os.path.join(WURZEL, "VERSION")).read().strip())
@@ -263,7 +265,8 @@ r = subprocess.run([sys.executable, "-S", os.path.join(allein, "beispiel_app.py"
                    capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin", "BSP_UI_SOCK": os.path.join(T, "b2.sock")},
                    cwd="/")
 pruef("Beispiel-App ohne Bibliothek: eigener Weg", r.returncode == 0 and "nein (eigener Weg)" in r.stdout, r.stdout + r.stderr[-800:])
-pruef("API-Version 1", zyngemeinsam.API_VERSION == 1 and zyngemeinsam.passt(1) and not zyngemeinsam.passt(2))
+pruef("API-Version 2 (abwärtskompatibel zu 1)", zyngemeinsam.API_VERSION == 2 and zyngemeinsam.passt(1) and zyngemeinsam.passt(2)
+      and not zyngemeinsam.passt(3))
 
 print("zyngemeinsam-Test:", "alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

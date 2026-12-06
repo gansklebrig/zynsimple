@@ -51,6 +51,7 @@ while time.monotonic() < ende and len(zurueck) < 9:
         break
 pruef("Thru: genau die Kanal-Nachrichten kommen am Ausgang an (ohne Clock/Start)",
       zurueck == bytes([0x91, 50, 80, 0x91, 52, 81, 0x81, 50, 0]), zurueck.hex(" "))
+time.sleep(0.2)                     # der Faden zählt erst nach dem Schreiben
 pruef("Zählung und Zeit", t.zahl == 3 and t.zuletzt > 0, (t.zahl, t.zuletzt))
 t.stop()
 print("DIN-Thru-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")

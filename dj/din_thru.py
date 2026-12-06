@@ -100,8 +100,11 @@ def ttymidi_laeuft():
 class DinThru(threading.Thread):
     """Liest den DIN-Eingang und schreibt die Kanal-Nachrichten gleich wieder an den DIN-Ausgang."""
 
-    def __init__(self, pfad="/dev/ttyAMA0", melden=None, kanal_ein=0, kanal_aus=0):
+    def __init__(self, pfad="/dev/ttyAMA0", melden=None, kanal_ein=0, kanal_aus=0, bei_takt=None):
         super().__init__(daemon=True, name="din-thru")
+        # bei_takt(byte, zeit): Clock/Start/Stop vom DIN-Eingang – damit niemand sonst die Buchse für den Takt öffnet
+        # (früher las ClockEin im DJ-Pult die Buchse zusätzlich: zwei Leser teilen sich die Bytes zufällig)
+        self.bei_takt = bei_takt
         self.kanal_ein = max(0, min(16, int(kanal_ein or 0)))      # nur dieser Kanal (0 = alle)
         self.kanal_aus = max(0, min(16, int(kanal_aus or 0)))      # umschreiben auf (0 = wie gekommen)
         self.pfad = pfad
@@ -142,6 +145,14 @@ class DinThru(threading.Thread):
                 self.melden(f"DIN-Thru: Lesen geht nicht mehr ({e})")
                 time.sleep(2)
                 continue
+            if self.bei_takt is not None:
+                t = time.monotonic()
+                for b in roh:
+                    if b in (0xF8, 0xFA, 0xFB, 0xFC):
+                        try:
+                            self.bei_takt(b, t)
+                        except Exception:
+                            pass
             for n in z.futter(roh):
                 n = umkanalen(n, self.kanal_ein, self.kanal_aus)
                 if n is None:

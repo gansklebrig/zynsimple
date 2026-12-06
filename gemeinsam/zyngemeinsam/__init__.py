@@ -14,18 +14,25 @@ Module (alle nur Standardbibliothek, nichts davon blockiert eine Oberfläche):
   bluetooth      Musik zusätzlich über Bluetooth (Stand, Suchen, Verbinden, Spiegeln)
   tasten         Tasten-/Regler-/LED-Helfer (libzyncore), Farbtabelle „Glut“, feste LED-Farben, LED-Sender
   update         Updater-Kern (VERSION, Kanäle stabil/main, ZIP .teil, Prüfung, install.sh losgelöst, Fortsetzen, Aufräumen)
-  buehne         Grundlage für den Bühnen-Check (kam MIDI? Testnote, Clock, Xruns, CPU, Speicher, Updates sperren)
+  buehne         Bühnen-Check: BuehnenCheck (ganze Kette als Prüfpunkte) + Einzelmessungen (MIDI kam? Clock, CPU …)
+  -- seit API 2 --
+  midiweg        EIN MIDI-Weg für alle Programme (midi-weg.json): Geräte, Ziele, Thru/spielt mit/Takt, Takt-Quelle,
+                 Kanal-Selbsterkennung, Menüzeilen, Bild-Daten, Lämpchen
+  zustand        Daten für die „Was spielt gerade“-Leiste (Felder mit Text, Farbe, Wichtigkeit); Apps melden(feld, wert)
+  auftritt       Auftritts-Modus (EIN Begriff), Update-Sperre, Dauertest-Vertrag, „spielt gerade“
+  netz           WLAN/LAN-Verwalter (nmcli, Hintergrund-Faden) – vorher dj/wlan.py in ZynSimple; netz_lan: Kabel
+  zg_laden       installierte Bibliothek oder Ersatzkopie der App laden – immer die neuere (laden())
 
-Regel für Apps (Rückfall):
+Regel für Apps (Rückfall): siehe zg_laden.py (Ersatzkopie, immer die neuere) oder kurz:
     try:
         import zyngemeinsam
-        if zyngemeinsam.API_VERSION < 1: raise ImportError
+        if not zyngemeinsam.passt(2): raise ImportError
     except ImportError:
         zyngemeinsam = None          # → eigene, bisherige Logik
 """
 import os
 
-API_VERSION = 1          # erhöht sich nur, wenn sich eine öffentliche Funktion ändert; neue Funktionen = gleiche Nummer
+API_VERSION = 2          # 2: midiweg, zustand, auftritt, netz, BuehnenCheck, Grund-Karte, Teil-/Git-Update – alles aus 1 bleibt
 HIER = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -51,8 +58,19 @@ DAUERTEST = os.environ.get("ZS_DT_MARKE", "/run/zynsimple-dauertest.laeuft")
 
 
 def auftritt_an():
-    """Auftritts-Modus fürs ganze Gerät (Datei existiert) – dann keine Updates, nichts im Hintergrund."""
-    return os.path.exists(AUFTRITT)
+    """Auftritts-Modus fürs ganze Gerät (Datei existiert) – dann keine Updates, nichts im Hintergrund.
+    (Seit API 2 die Kurzform von zyngemeinsam.auftritt.an() – kennt auch einen eben umgeschalteten Stand.)"""
+    try:
+        from .auftritt import an
+        return an()
+    except Exception:
+        return os.path.exists(AUFTRITT)
+
+
+def laden(mindest_api=1, ersatz_pfad=None):
+    """Siehe zg_laden.laden – hier nur der Vollständigkeit halber (ist das Paket schon geladen, gibt es sich selbst)."""
+    from .zg_laden import laden as _l
+    return _l(mindest_api, ersatz_pfad)
 
 
 def dauertest_laeuft():

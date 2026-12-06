@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "beschreibung": "Gemeinsame Grund-Karte aller Zynthian-Apps: gleiche Taste = gleiche Wirkung. Fest = nie anders belegen (Ausnahme nur mit Grund, steht dann im Bild). Fenster = die vier Hauptfenster der App (nochmal = zweite Seite). Die Takt-Quelle liegt NIE auf einer Taste – nur im MIDI-Weg oder im Bühnen-Check.",
+  "fest": {
+    "PLAY":  {"text": "Start/Stop", "farbe": "GRUEN", "aktion": "start_stop"},
+    "STOP":  {"text": "Panik", "farbe": "ROT", "aktion": "panik", "hinweis": "alles still – schaltet nie das Gerät aus"},
+    "REC":   {"text": "Aufnahme", "farbe": "ROT", "aktion": "aufnahme"},
+    "TEMPO": {"text": "Tap", "farbe": "GELB", "aktion": "tap"},
+    "BACK":  {"text": "Zurück", "farbe": "KUPFER", "aktion": "zurueck", "lang": {"3": "System-Menü", "10": "Notausgang ins Mischpult"}},
+    "MENU":  {"text": "Menü", "farbe": "GOLD", "aktion": "menue"},
+    "ALT":   {"text": "Schnellgriffe", "farbe": "VIOLETT", "aktion": "ebene_alt", "hinweis": "halten: ALT + Taste/Regler"}
+  },
+  "halte": {
+    "F1": {"text": "Effekt 1 halten", "farbe": "ORANGE", "aktion": "halte_1"},
+    "F2": {"text": "Effekt 2 halten", "farbe": "ORANGE", "aktion": "halte_2"},
+    "F3": {"text": "Effekt 3 halten", "farbe": "ORANGE", "aktion": "halte_3"},
+    "F4": {"text": "Effekt 4 halten", "farbe": "ORANGE", "aktion": "halte_4"}
+  },
+  "fenster": ["PAD", "CTRL", "MIXER", "ZS3"],
+  "navigation": {
+    "UP": {"text": "▲", "farbe": "GOLD"}, "DOWN": {"text": "▼", "farbe": "GOLD"},
+    "LEFT": {"text": "◀", "farbe": "GOLD"}, "RIGHT": {"text": "▶", "farbe": "GOLD"},
+    "SEL": {"text": "Auswahl", "farbe": "GOLD"}
+  },
+  "verboten": ["takt_quelle", "takt_umschalten", "programm_wechsel_halten"]
+}

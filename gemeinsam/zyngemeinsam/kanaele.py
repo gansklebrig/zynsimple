@@ -2,7 +2,9 @@
 """
 zyngemeinsam.kanaele – MIDI-Kanal-Einstellungen, die für ALLE Apps gelten.
 
-Eine Datei: <DATEN>/midi.json (Standard /zynthian/zynthian-my-data/zyngemeinsam/midi.json)
+Seit API 2 nur noch eine Sicht auf den MIDI-Weg (zyngemeinsam.midiweg, Datei /zynthian/zynthian-my-data/midi-weg.json) –
+für Apps, die noch die alten Namen nutzen. midi.json wird als Spiegel weiter geschrieben (install.sh, Wache).
+Alte Schlüssel:
   din_thru        MIDI-Thru an der DIN-Buchse (Handpan/Keytar rein → Streichfett raus), Standard an
   thru_kanal_ein  nur dieser Kanal geht durch (0 = alle)
   thru_kanal_aus  Kanal umschreiben auf (0 = wie gekommen)
@@ -14,12 +16,11 @@ Eine Datei: <DATEN>/midi.json (Standard /zynthian/zynthian-my-data/zyngemeinsam/
 Für Menüs: zeilen() liefert fertige Zeilen für ein flaches Menü (jede App übernimmt sie 1:1):
     {"schluessel", "text", "wert", "art": "dreh"|"ok", "hinweis"}
   weiter(schluessel, +1/-1) stellt um und speichert sofort (antippen = +1, Drehregler = ±1).
-Beim ersten Lesen werden die alten ZynSimple-Werte (zynsimple.json) übernommen.
+Neue Apps nehmen besser midiweg.zeilen() / midiweg.thru() / midiweg.takt().
 """
 import os
 
 from . import DATEN
-from . import einstellungen as _e
 
 PFAD = os.environ.get("ZG_MIDI_JSON", os.path.join(DATEN, "midi.json"))
 ZS_JSON = os.environ.get("ZS_JSON", "/zynthian/zynthian-my-data/zynsimple/zynsimple.json")
@@ -45,17 +46,11 @@ def _kanal(k):
 
 
 def laden():
-    """→ dict mit allen Werten (Standard ergänzt). Fehlt midi.json: aus zynsimple.json übernehmen (nur lesen)."""
-    d = _e.lesen(PFAD, None)
-    if not isinstance(d, dict):
-        d = {}
-        alt = _e.lesen(ZS_JSON, {})
-        if isinstance(alt, dict):
-            for k in ALT_ZS:
-                if k in alt:
-                    d[k] = alt[k]
+    """→ dict mit allen alten Werten. Seit API 2 kommt alles aus dem MIDI-Weg (midiweg, eine Datei midi-weg.json);
+    beim ersten Mal übernimmt midiweg die alten Speicher (midi.json, zynsimple.json …)."""
+    from . import midiweg
     erg = dict(STANDARD)
-    erg.update(d)
+    erg.update(midiweg.alt_ansicht())
     erg["thru_kanal_ein"] = _kanal(erg.get("thru_kanal_ein"))
     erg["thru_kanal_aus"] = _kanal(erg.get("thru_kanal_aus"))
     if not isinstance(erg.get("eingang"), dict):
@@ -66,24 +61,11 @@ def laden():
 
 
 def speichern(**werte):
-    """Werte setzen und atomar speichern. Schreibt die Thru-Werte zusätzlich in zynsimple.json (Altbestand: DJ-Pult und
-    Mischpult lesen sie dort, bis alles umgestellt ist)."""
-    basis = laden()
-
-    def f(d):
-        d = d if isinstance(d, dict) else {}
-        for k, v in basis.items():
-            d.setdefault(k, v)
-        d.update(werte)
-        return d
-    neu = _e.aendern(PFAD, f, vorgabe=dict, zeitgrenze=0.5)
-    spiegel = {k: v for k, v in werte.items() if k in ALT_ZS}
-    if spiegel and os.path.exists(ZS_JSON):
-        try:
-            _e.aendern(ZS_JSON, lambda d: (d if isinstance(d, dict) else {}) | spiegel, vorgabe=dict, zeitgrenze=0.5)
-        except Exception:
-            pass
-    return neu
+    """Werte setzen und atomar speichern – im MIDI-Weg. midiweg spiegelt die alten Schlüssel weiter nach midi.json
+    (ganz) und zynsimple.json (Thru-Werte, nur geänderte): DJ-Pult und Mischpult lesen sie dort, bis alles umgestellt ist."""
+    from . import midiweg
+    midiweg.alt_setzen(**werte)
+    return laden()
 
 
 def thru_kanaele():

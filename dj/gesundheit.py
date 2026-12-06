@@ -387,8 +387,9 @@ def pruef_lan():
     if lan is None:
         spec = importlib.util.spec_from_file_location("lan", os.path.join(os.path.dirname(os.path.abspath(__file__)), "lan.py"))
         lan = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(lan)
         sys.modules["lan"] = lan
+        spec.loader.exec_module(lan)
+        lan = sys.modules.get("lan", lan)          # dj/lan.py leitet auf zyngemeinsam.netz_lan weiter
     st = lan.stand(os.path.join(SYS, "class", "net"))
     if not st["da"]:
         raise Unbekannt("kein LAN-Anschluss gefunden")

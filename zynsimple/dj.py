@@ -253,6 +253,7 @@ def _dj_modul(name):
         except BaseException:
             sys.modules.pop(name, None)
             raise
+        mod = sys.modules.get(name, mod)      # Weiterleitungen (wlan, lan → zyngemeinsam.netz) tauschen sich selbst aus
     return mod
 
 

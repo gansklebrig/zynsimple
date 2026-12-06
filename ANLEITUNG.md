@@ -73,6 +73,25 @@ wie gewohnt von überall „nach Hause“ – und zu Hause ist jetzt der einfach
 
 ---
 
+## Neu in Version 10.88 – gemeinsame Bibliothek 2: ein MIDI-Weg, Leiste, Bühnen-Check, Auftritts-Modus für alle
+
+**Für dich am Gerät ändert sich mit dieser Version noch nichts Sichtbares** – sie legt das Fundament, das alle Programme
+(Mischpult, DJ-Pult, Tekk-Maschine, Bard Hero, Barden Beats) gleich bedienen soll. Der bisherige MIDI-Weg (ttymidi,
+MIDI-Thru Handpan → Streichfett) bleibt genau wie er ist; der gemeinsame MIDI-Verteiler bleibt aus.
+
+- **Ein MIDI-Weg für alle Programme:** Thru, Kanäle, Geräte und Takt-Quelle stehen jetzt in EINER Datei
+  (`/zynthian/zynthian-my-data/midi-weg.json`). Beim ersten Start werden deine bisherigen Einstellungen einmal übernommen
+  (Mischpult, gemeinsame MIDI-Einstellungen, Tekk-Maschine, Barden Beats, Bard Hero) – die alten Dateien bleiben liegen.
+  Was im Mischpult unter Einstellungen → Geräte steht (Thru an/aus, Kanal rein, Kanal raus), gilt weiter und landet im
+  MIDI-Weg.
+- **DJ-Pult: nur noch EIN Leser an der DIN-Buchse.** Folgte das DJ-Pult dem Takt von außen („TR-8S führt“), öffnete es
+  die DIN-Buchse zusätzlich zum MIDI-Thru – zwei Leser teilen sich die Bytes zufällig (die Handpan-Noten kamen dann
+  zerstückelt beim Streichfett an). Jetzt reicht das MIDI-Thru die Takt-Bytes an den Takt-Folger weiter.
+- **WLAN/LAN** steckt jetzt in der gemeinsamen Bibliothek (`zyngemeinsam.netz`), damit Tekk-Maschine und Bard Hero
+  dieselbe, erprobte Fassung bekommen. Bedienung unverändert.
+- Für Entwickler: `gemeinsam/LIESMICH.md` (API je Modul: `midiweg`, `zustand`, `auftritt`, `buehne.BuehnenCheck`,
+  Grund-Karte in `tasten`, Teil-/Git-Update und „Bibliothek zuerst“ in `update`, `netz`, `midi.DinLeser`, `zg_laden`),
+  `gemeinsam/beispiel_app.py` (Leiste, MIDI-Weg-Seite, Bühnen-Check, Grund-Karte). API-Version 2, alles aus 1 bleibt.
 ## Neu in Version 10.87 – Gesamtfortschritt bei Bandcamp, Analyse und Stems
 
 - **Bandcamp-Download:** über dem Balken des aktuellen Kaufs steht jetzt ein Gesamtbalken für alles, was geladen werden soll, dazu „Gesamt 43 % · Kauf 3 von 7“. Der laufende Kauf zählt anteilig mit (Download und Auspacken). Kommen unterwegs Käufe dazu, rechnet die Anzeige sie mit ein.

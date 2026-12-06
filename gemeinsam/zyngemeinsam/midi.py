@@ -24,6 +24,9 @@ und funktionieren auch, wenn JACK gerade neu startet.
 Verteiler die Buchse frei – wie früher zynsimple-din.sh ttymidi anhielt. Apps, die sich mit „uebernimmt_din“ anmelden,
 verhindern das. Öffnet trotzdem ein anderes Programm die Buchse, tritt der Verteiler sofort zurück (nie zwei Leser).
 
+DIN-Buchse für eine App, die selbst liest (Verteiler aus): DinLeser (ein Leser mit Thru, Takt, Wiederöffnen, Absprache)
+und die Bausteine din_baud_einstellen, Zerleger, thru_umschreiben, tty_benutzer/ttymidi_liest.
+
 Für Apps:
     from zyngemeinsam import midi
     a = midi.Anmeldung("tekk", quellen=["din"], arten=["kanal", "takt"], kanaele=None)
@@ -270,6 +273,187 @@ def ttymidi_befehl(pty):
     return raus
 
 
+def ttymidi_liest(pfad=None, ich=None):
+    """Liest ein ANDERES Programm (meist ttymidi für die Zynthian-Oberfläche) die Buchse? → [(pid, name)] (leer = frei)"""
+    return tty_benutzer(pfad or DIN, ich=ich)
+
+
+class DinLeser(threading.Thread):
+    """Die DIN-Buchse für eine App, die sie (bei ausgeschaltetem Verteiler) selbst liest – EIN Leser, alles drin:
+      • Geschwindigkeit über din_baud_einstellen (Overlay → 38400 = 31250, sonst termios2 31250, nie still falsch)
+      • ttymidi-Absprache: solange ein anderes Programm die Buchse offen hat (ttymidi des Mischpults), wird gewartet –
+        nie zwei Leser (ZynSimple hält ttymidi an, sobald die App vorne ist)
+      • Zerleger mit Running Status; Echtzeit-Bytes (Clock, Start, Stop) kommen sofort, auch mitten in einer Nachricht
+      • Thru (DIN rein → DIN raus) mit Kanal-Filter und -Umschreiben, „Note aus“ nimmt immer den Weg seines „Note an“
+      • Wiederöffnen: nach einem Lese-/Schreibfehler alle 2 s neu
+      • Thru-Werte aus dem MIDI-Weg (midiweg.thru("din", "din")), neu gelesen, sobald sich die Datei ändert
+        (oder fest: thru=(an, kanal_rein, kanal_raus))
+    Rückrufe laufen im Lese-Faden (kurz halten!): bei_nachricht(m, t) für Kanal-Nachrichten, bei_takt(byte, t) für
+    F8/FA/FB/FC. senden(bytes) aus jedem Faden (ganze Nachrichten, höchstens 20 ms Warten, nie in ein Thru hinein).
+        leser = midi.DinLeser(bei_nachricht=…, bei_takt=…, melden=log); leser.start(); … leser.stop()"""
+
+    def __init__(self, pfad=None, bei_nachricht=None, bei_takt=None, melden=None, thru=None, warten_auf_frei=True,
+                 neu_oeffnen_s=2.0):
+        super().__init__(daemon=True, name="din-leser")
+        self.pfad = pfad or DIN
+        self.bei_nachricht, self.bei_takt = bei_nachricht, bei_takt
+        self.melden = melden or (lambda *a: None)
+        self.thru_fest = thru
+        self.warten_auf_frei = warten_auf_frei
+        self.neu_oeffnen_s = neu_oeffnen_s
+        self.lauf = True
+        self.fd = None
+        self.baud = {}
+        self.zustand = "noch nicht offen"
+        self.thru_n = self.rein_n = self.raus_n = self.verloren = 0
+        self.zuletzt_thru = 0.0
+        self._offen = {}                    # (kanal, note) → kanal raus  (Note aus folgt Note an)
+        self._sperre = threading.Lock()
+        self._weg_nr = None
+        self._thru = (True, 0, 0)
+
+    # ---- Thru-Werte ----
+    def thru_werte(self):
+        if self.thru_fest is not None:
+            return tuple(self.thru_fest)
+        try:
+            from . import midiweg
+            n = midiweg.stand_nr()
+            if n != self._weg_nr:
+                self._weg_nr = n
+                t = midiweg.thru("din", "din")
+                self._thru = (t["an"], t["kanal_rein"], t["kanal_raus"])
+        except Exception:
+            pass
+        return self._thru
+
+    # ---- Buchse ----
+    def oeffnen(self):
+        if self.warten_auf_frei and self.pfad.startswith("/dev/"):
+            andere = ttymidi_liest(self.pfad)
+            if andere:
+                self.zustand = "wartet (liest gerade: " + ", ".join(n for _, n in andere) + ")"
+                return False
+        try:
+            fd = os.open(self.pfad, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        except OSError as e:
+            self.zustand = f"geht nicht ({e.strerror})"
+            return False
+        self.baud = din_baud_einstellen(fd)
+        if not self.baud["ok"]:
+            self.melden("DIN-Buchse: " + self.baud["text"])
+        self.fd = fd
+        self.zustand = "offen · " + self.baud.get("text", "")
+        self.melden(f"DIN-Buchse offen: {self.pfad} ({self.baud.get('text', '')})")
+        return True
+
+    def schliessen(self, grund=""):
+        fd, self.fd = self.fd, None
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            if grund:
+                self.melden(f"DIN-Buchse zu: {grund}")
+        self.zustand = grund or "zu"
+
+    def senden(self, b):
+        """Eine ganze Nachricht an den DIN-Ausgang (aus jedem Faden). → True, wenn geschrieben."""
+        fd = self.fd
+        if fd is None or not b:
+            return False
+        with self._sperre:
+            rest, frist = memoryview(bytes(b)), time.monotonic() + 0.02
+            try:
+                while rest:
+                    try:
+                        n = os.write(fd, rest)
+                        rest = rest[n:]
+                    except BlockingIOError:
+                        if time.monotonic() > frist:
+                            self.verloren += 1
+                            return False
+                        time.sleep(0.0003)
+            except OSError as e:
+                self.schliessen(f"Schreibfehler ({e}) – wird neu geöffnet")
+                return False
+        self.raus_n += 1
+        try:
+            from . import midiweg
+            midiweg.gesendet("din", b)
+        except Exception:
+            pass
+        return True
+
+    # ---- Lesen ----
+    def verarbeiten(self, roh, t=None, zerleger=None):
+        """Rohe Bytes → Rückrufe + Thru (auch für Tests ohne Buchse)."""
+        t = time.time() if t is None else t
+        z = zerleger or self._zerleger
+        an, rein, raus = self.thru_werte()
+        try:
+            from . import midiweg
+        except Exception:
+            midiweg = None
+        for m in z.futter(roh):
+            s = m[0]
+            if s >= 0xF8:
+                if midiweg is not None:
+                    midiweg.aktivitaet("din", m, t)
+                if self.bei_takt:
+                    try:
+                        self.bei_takt(s, t)
+                    except Exception:
+                        pass
+                continue
+            self.rein_n += 1
+            if midiweg is not None:
+                midiweg.aktivitaet("din", m, t)
+            if an:
+                w = thru_umschreiben(m, rein, raus, self._offen)
+                if w is not None and self.senden(w):
+                    self.thru_n += 1
+                    self.zuletzt_thru = t
+            if self.bei_nachricht:
+                try:
+                    self.bei_nachricht(m, t)
+                except Exception:
+                    pass
+
+    def run(self):
+        self._zerleger = Zerleger()
+        while self.lauf:
+            if self.fd is None:
+                if not self.oeffnen():
+                    time.sleep(self.neu_oeffnen_s)
+                    continue
+                self._zerleger = Zerleger()
+            try:
+                r, _, _ = select.select([self.fd], [], [], 0.5)
+                if not r:
+                    continue
+                roh = os.read(self.fd, 512)
+            except BlockingIOError:
+                continue
+            except (OSError, ValueError, TypeError) as e:
+                if self.lauf:
+                    self.schliessen(f"Lesefehler ({e}) – wird neu geöffnet")
+                    time.sleep(self.neu_oeffnen_s)
+                continue
+            if roh:
+                self.verarbeiten(roh)
+
+    def stop(self):
+        self.lauf = False
+        self.schliessen("beendet")
+
+    def stand(self):
+        return {"zustand": self.zustand, "offen": self.fd is not None, "baud": self.baud.get("text", ""),
+                "thru": self.thru_werte(), "thru_n": self.thru_n, "rein_n": self.rein_n, "raus_n": self.raus_n,
+                "verloren": self.verloren, "zuletzt_thru": self.zuletzt_thru}
+
+
 # ---------------------------------------------------------------------------------------------------------
 # Der Verteiler (Dienst)
 # ---------------------------------------------------------------------------------------------------------
@@ -362,15 +546,18 @@ class Verteiler:
 
     # ---- Konfiguration ----
     def konf_laden(self, erzwingen=False):
-        try:
-            mt = os.path.getmtime(kanaele.PFAD)
-        except OSError:
-            mt = -1
+        from . import midiweg
+        mt = midiweg.stand_nr()
         if not erzwingen and mt == self.konf_zeit:
             return
         self.konf_zeit = mt
         self.konf = kanaele.laden()
         self.regeln = kanaele.thru_regeln(self.konf)
+        try:
+            from . import midiweg
+            self.weg = midiweg.lesen()
+        except Exception:
+            self.weg = None
         self.offen = [{} for _ in self.regeln]
         self.melden("Thru-Wege: " + (", ".join(f"{r['von']}→{r['nach']} (Kanal {r['kanal_rein'] or 'alle'}→"
                                                  f"{r['kanal_raus'] or 'wie gekommen'})" for r in self.regeln) or "keine"))

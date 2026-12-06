@@ -41,6 +41,7 @@ jobs:
           python3 tests/din_thru_test.py
           python3 tests/gemeinsam_test.py
           python3 tests/gemeinsam_midi_test.py
+          python3 tests/gemeinsam2_test.py
           python3 tests/geraete_thru_test.py
           python3 tests/bluetooth_geraet_test.py
           python3 tests/auftritt_test.py

@@ -1,63 +1,195 @@
 # zyngemeinsam – die gemeinsame Bibliothek aller Zynthian-Apps
 
-Eine Stelle für alles, was jede App braucht: MIDI (DIN-Buchse, USB, Thru, Kanäle), Bluetooth, Tasten und LEDs,
-Updates, Einstellungen und den Bühnen-Check. Ein Fix hier wirkt sofort in jeder App.
+Eine Stelle für alles, was jede App braucht: MIDI-Weg (DIN-Buchse, USB, Thru, Kanäle, Takt-Quelle), „Was spielt
+gerade“-Leiste, Auftritts-Modus, Bühnen-Check, Tasten mit Grund-Karte und LEDs, Updates, WLAN/LAN, Bluetooth,
+Einstellungen. Ein Fix hier wirkt sofort in jeder App. **Nur Logik und Daten – gezeichnet wird in der App**
+(pygame, Tk oder HTML), immer aus denselben Daten.
 
-Installiert wird sie von ZynSimple (`install.sh`) nach `/usr/local/lib/zyngemeinsam`; je eine Datei
-`zyngemeinsam.pth` in den site-packages von **System-Python** (`/usr/bin/python3`) und **Zynthian-venv** macht
-`import zyngemeinsam` überall möglich. Die Version steht in `zyngemeinsam/VERSION` (= ZynSimple-Version),
-die Schnittstelle hat eine eigene Nummer: `zyngemeinsam.API_VERSION` (heute 1).
+Installiert wird sie von ZynSimple (`install.sh`) nach `/usr/local/lib/zyngemeinsam`; je eine `zyngemeinsam.pth` in
+System-Python und Zynthian-venv macht `import zyngemeinsam` überall möglich. Version: `zyngemeinsam/VERSION`
+(= ZynSimple-Version). Schnittstelle: `zyngemeinsam.API_VERSION` = **2** (abwärtskompatibel zu 1: alles aus 1 gibt es
+unverändert weiter).
 
-| Modul | Wofür |
+## Laden – immer die neuere Fassung (Ersatzkopie)
+
+Jede App bringt eine Ersatzkopie mit (`<app>/zyngemeinsam_ersatz/zyngemeinsam/` – beim Bauen aus diesem Ordner kopieren
+und die ZynSimple-`VERSION` als `zyngemeinsam/VERSION` dazulegen). `zg_laden.py` wählt die neuere der beiden
+(installiert oder Ersatz), die mindestens die gewünschte API kann, und lädt sie – ohne vorher etwas auszuführen:
+
+```python
+import importlib.util, os
+ERSATZ = os.path.join(HIER, "zyngemeinsam_ersatz")
+
+def _zg_laden(mindest_api):
+    for p in ("/usr/local/lib/zyngemeinsam/zyngemeinsam/zg_laden.py", os.path.join(ERSATZ, "zyngemeinsam", "zg_laden.py")):
+        try:
+            spec = importlib.util.spec_from_file_location("zg_laden", p)
+            m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+            return m.laden(mindest_api, ERSATZ)
+        except Exception:
+            continue
+    return None
+
+zg = _zg_laden(2)          # None → eigener, bisheriger Weg (Rückfall)
+```
+
+Die Bibliothek aktualisiert sich **vor** den Apps: Zentrale → „Alles aktualisieren“ holt zuerst nur
+`gemeinsam/zyngemeinsam` (sparsam, atomar – `update.bibliothek_aktualisieren()`), dann die Apps, ZynSimple zuletzt.
+
+## Module und ihre API (was Apps aufrufen)
+
+| Modul | Aufrufe | Wofür |
+|---|---|---|
+| `midiweg` | `lesen()`, `beobachten(rueckruf)`, `stand_nr()`, `thru(quelle_anschluss, ziel_anschluss)`, `eingang_kanal(id)`, `hoert_mit(anschluss, kanal)`, `takt()`, `takt_zustand(clock_zeit)`, `zeilen()`, `weiter(schluessel, ±1)`, `bild_daten(app_name)`, `aktivitaet(anschluss, bytes)`, `gesendet(ziel, bytes)`, `takt_melden(anschluss, bpm)`, `aktivitaet_schreiben(app)`, `erkennen(id)`, `geraete_erkennen()`, `alt_ansicht()` | EIN MIDI-Weg (Datei `/zynthian/zynthian-my-data/midi-weg.json`) |
+| `zustand` | `zustand(app)` → Felder, `melden(feld, wert, dauer)`, `HOEHE` (52) | „Was spielt gerade“-Leiste |
+| `auftritt` | `an()`, `setzen(wert, von)`, `umschalten()`, `info()`, `zeile()`, `updates_gesperrt()`, `darf_hintergrund()`, `dauertest_laeuft()`, `dauertest_sperrt(was)`, `dauertest_stoppen()`, `spielt_melden()`, `spielt_gerade()` | Auftritts-Modus = EIN Begriff (statt Bühnen-/Mischpult-Sperre) |
+| `buehne` | `BuehnenCheck(app, senden=, testton=, ton_pegel=, eingang_pegel=)` → `.starten()`, `.antwort(klingt)`, `.note_gesehen()`, `.takt_tick()`, `.punkte()`, `.urteil()`, `.wartet_auf_antwort()`, `.als_text()`; dazu (API 1) `midi_von`, `clock_da`, `testnote`, `cpu`, `waerme`, `updates_sperren/gesperrt`, `check()` | Bühnen-Check |
+| `tasten` | `grund_karte(fenster, aktiv, zustand)`, `karte_erben(eigene, fenster, aktiv, zustand, ausnahmen)`, `abweichungen(belegung)`, `Licht(led_sock).karte(k)`, Tasten-Helfer `python3 -m zyngemeinsam.tasten …`, Farben `GOLD GRUEN ROT ORANGE VIOLETT GELB ROSA WARMWEISS MATT KUPFER`, `GLUT` | Tasten, LEDs, Grund-Karte (`tasten-grund.json`) |
+| `update` | `App(…)`, `pruefen(app)`, `Updater(app, teilweise=True).starten(v)`, `bestand`, `aufraeumen`, `GitWeg(ordner, repo, zweig).aktualisieren()/.zurueck()`, `bibliothek_aktualisieren()`, `dateiliste`, `sparsam_holen`, `blob_sha` | Updates: ZIP, sparsam, Git-Weg, Bibliothek zuerst |
+| `midi` | `DinLeser(…)`, `Anmeldung(…)`, `Zerleger`, `thru_umschreiben`, `din_baud_einstellen`, `tty_benutzer`, `ttymidi_liest`, `stand_lesen`, `verteiler_schalten` | DIN-Buchse und Verteiler |
+| `netz` / `netz_lan` | `Verwalter(protokoll)` → `.auffrischen()`, `.suchen()`, `.verbinden(ssid, pw, sicherheit)`, `.kurz()`, `.ip()`, `.verbunden()`, `.fuer_handy()`, `.nr`; `Passwort(ssid)`; `netz_lan.stand()/.text()` | WLAN/LAN (vorher `dj/wlan.py`, Kopien in Tekk/Bard Hero) |
+| `bluetooth` | `stand()`, `suchen()`, `verbinden(mac)`, `im_hintergrund(…)` | Musik zusätzlich über Bluetooth |
+| `kanaele` | wie API 1 (`laden`, `speichern`, `zeilen`, `weiter`, `thru_regeln`) – jetzt eine Sicht auf den MIDI-Weg | für Apps mit den alten Namen |
+| `einstellungen` | `lesen`, `schreiben`, `aendern`, `Einstellungen(pfad, standard, migration)` | JSON atomar |
+| `zg_laden` | `laden(mindest_api, ersatz_pfad)`, `wahl(…)` | neuere Fassung laden |
+
+### midiweg – EIN MIDI-Weg
+
+```
+quellen  Handpan (din), Keytar (din), BeatStep Pro (usb:arturia-beatstep-pro), TR-8S (usb:tr-8s), erkannte USB-Geräte
+         {"id", "name", "sub", "anschluss", "kanal": 0 = alle | 1–16, "erkennen": erster Ton legt den Kanal fest, "erkannt"}
+ziele    Streichfett (din, DIN-Ausgang), App vorne (app), Zynthian (zynthian) – {"kanal": 0 = wie gekommen | 1–16}
+wege     {"von", "nach", "art": thru | spielt_mit | takt, "an", "kanal_rein" (nur Thru)}
+takt     {"modus": extern | app | aus, "geraet": "tr8s"} – NUR über midiweg.weiter("takt") / takt_setzen, nie per Taste
+```
+
+- **Einmalige Übernahme** beim ersten `lesen()`: `midi.json` der Bibliothek (jüngste) > `zynsimple.json`
+  (`din_thru`, `thru_kanal_ein/aus`, `takt`, `keytar_kanal`, `handpan_kanal`) > Tekk (`midi_thru`, `thru_rein`,
+  `thru_raus`) > Barden Beats (`thruKanalEin/Aus`); Bard Hero gibt `midi_kanal` als Keytar-Kanal. Die alten Dateien
+  bleiben unangetastet; was übernommen wurde, steht in `uebernommen`.
+- **Spiegel für den Altbestand**: jede Änderung schreibt `midi.json` (ganze alte Sicht – install.sh, Verteiler-Wache)
+  und die geänderten Thru-/Takt-Schlüssel in `zynsimple.json` (Mischpult und DJ-Pult lesen sie dort).
+- **Thru für eine App**: `t = midiweg.thru("din", "din")` → `{"an", "kanal_rein", "kanal_raus"}` – „Note aus“ nimmt
+  immer den Weg seines „Note an“ (`midi.thru_umschreiben(…, offen)` bzw. der `DinLeser`).
+- **Selbsterkennung**: Gerät auf „erkennen“ → der erste Ton (an seinem Anschluss, auf einem noch freien Kanal) legt den
+  Kanal fest; von selbst nur, wenn eindeutig. `erkennen("handpan")` = gezielt (Bühnen-Check „schlag die Handpan an“).
+- **Lämpchen**: die App gibt alles Gesehene an `aktivitaet(anschluss, bytes)` (nur Speicher, darf aus dem MIDI-Faden)
+  und ruft aus der Oberfläche `aktivitaet_schreiben(app)` (höchstens 1×/s, `/tmp`) – so sehen auch Zentrale und andere
+  Programme die Lämpchen. Läuft der Verteiler, kommen seine Werte dazu.
+- **Menü**: `for z in midiweg.zeilen(): …` – Zeilen `{"schluessel", "text", "wert", "art": "titel"|"ok"|"dreh", "hinweis"}`;
+  antippen = `weiter(schluessel, 1)`, Regler = `weiter(schluessel, ±1)`. Speichert sofort.
+- **Bild**: `b = midiweg.bild_daten("Tekk-Maschine")` → `links` (Geräte), `rechts` (Ziele), `mitte`, `linien`
+  (`von`, `nach` = Ziel-ID oder „app“, `rgb`, `text`, `an`, `schluessel`), `legende`, `takt` (Wort + Farbe), `hinweis`.
+  Jedes Element trägt seinen Menü-`schluessel` – antippen = `weiter(schluessel)`.
+
+### zustand – die Leiste
+
+`zustand.zustand(app)` → Liste von Feldern `{"feld", "text", "unter", "farbe", "rgb", "wichtig" 0–3, "wert"}` in
+dieser Reihenfolge: `start` ▶/■ · `tempo` · `takt` („TR-8S“ + „Takt kommt“ grün / „TR-8S?“ + „kein Takt!“ rot /
+„App führt“ gold) · `midi` (Handpan → Streichfett, `wert` = zwei Lämpchen) · `tonart` (nur, wenn gemeldet) · `ton`
+(Pegel 0…1; `melden("ton", False)` → „KEIN TON“, Wichtigkeit 3 = ganzes Feld rot und groß) · `last` (CPU %, °C) ·
+`schloss` (Auftritts-Modus) · `meldung` (eigener Platz, überdeckt nichts). Die App meldet nur, was nur sie weiß:
+
+```python
+zustand.melden("spielt", True); zustand.melden("tempo", 128.0); zustand.melden("tonart", "D Moll")
+zustand.melden("pegel", 0.4)            # Summe 0…1    ·  zustand.melden("ton", False) wenn der Ton weg ist
+zustand.melden("clock", time.time())    # liest die App die Clock selbst (sonst kommt sie aus dem MIDI-Weg)
+zustand.melden("meldung", "gespeichert", dauer=3)
+```
+
+Höhe 52 px bei 800 × 480 (mit der Skalier-Funktion der App umrechnen). Wichtigkeit ≥ 3 groß und rot zeichnen.
+
+### auftritt – EIN Begriff
+
+Datei `/zynthian/zynthian-my-data/auftritt-modus` (übersteht Neustarts). `auftritt.setzen(True, von="tekk")` kehrt
+sofort zurück (schreibt im Faden). Jede App: `auftritt.zeile()` weit oben ins Menü (None = aus), keine Update-Suche
+wenn `auftritt.updates_gesperrt()[0]`, Hintergrund-Arbeit nur wenn `auftritt.darf_hintergrund()`, `spielt_melden()`
+solange Musik läuft. Dauertest-Vertrag: `dauertest_sperrt("Update")` vor allem, was die App verlässt oder Dauerhaftes
+ändert; BACK lange = `dauertest_stoppen()`.
+
+### buehne.BuehnenCheck – die ganze Kette
+
+```python
+c = buehne.BuehnenCheck("Tekk-Maschine", senden=din_leser.senden, ton_pegel=lambda: summe_db, eingang_pegel=…,
+                        testton=lambda sek: kern_testton(sek))    # alles optional
+c.starten()                    # PLAY = nochmal; läuft im eigenen Faden
+c.antwort(True / False)        # F1 klingt / F2 nicht – nur solange c.wartet_auf_antwort()
+c.punkte(); c.urteil()         # zeichnen: 3 × 3 Karten + Urteil oben + „Was tun“ unten
+```
+
+Prüfpunkte: Handpan kommt an (aktiv: „schlag die Handpan an“, erkennt dabei den Kanal) · Testnote C3 an den
+Streichfett-Kanal (F1/F2, ohne Antwort nach 20 s gelb – kein Dialog, sperrt nichts) · Takt 3 s zählen (BPM, wackelt?) ·
+Ton raus (Testton 1 s leise + Pegel, sonst Pegel der Summe) · Eingang · USB-Geräte · Rechner (CPU, °C, Unterspannung)
+· Speicher (Stunden Mitschnitt) · am Ende Auftritts-Modus an. `senden` gibt `None` zurück, wenn die App keinen
+DIN-Ausgang hat – dann wird nie ins Leere geschickt. Ergebnis ins Protokoll und nach `buehnen-check.log`.
+
+### tasten – Grund-Karte
+
+| Taste | Bedeutung in jeder App |
 |---|---|
-| `einstellungen` | JSON atomar lesen/schreiben (`.bak`, Sperre), `Einstellungen(pfad, standard, migration)` |
-| `kanaele` | MIDI-Kanal-Einstellungen für alle Apps (`midi.json`): Thru an/aus, Kanal rein/raus, Eingang je Quelle; `zeilen()` = fertige Menüzeilen |
-| `midi` | `Anmeldung` beim MIDI-Verteiler, `Zerleger`, `thru_umschreiben`, `din_baud_einstellen` (die **eine** Stelle für die DIN-Geschwindigkeit), Dienst `zyngemeinsam-midi` |
-| `bluetooth` | Musik zusätzlich über Bluetooth: `stand()`, `suchen()`, `verbinden(mac)`, `im_hintergrund(fertig, befehl …)` |
-| `tasten` | Tasten-Helfer (`python3 -m zyngemeinsam.tasten --app … --led …`), `Licht` (LEDs aus `karte()`), Farben `GLUT`, `GOLD`, `GRUEN` … |
-| `update` | Updater-Kern: `App(…)`, `pruefen`, `Updater`, `bestand`, `aufraeumen` |
-| `buehne` | Bühnen-Check: `midi_von`, `testnote`, `clock_da`, `xruns`, `cpu`, `updates_sperren` / `updates_gesperrt` |
+| PLAY | Start/Stop |
+| STOP | Panik (nie Ausschalten) |
+| REC | Aufnahme |
+| TEMPO | Tap |
+| BACK | kurz zurück · 3 s System-Menü · 10 s Notausgang ins Mischpult |
+| MENU | Menü |
+| ALT | Schnellgriffe (halten) |
+| F1–F4 | Halte-Effekte |
+| PAD · CTRL · MIXER · ZS3 | die vier Fenster der App (nochmal = zweite Seite) |
+| — | die Takt-Quelle liegt nie auf einer Taste |
 
-## Neue App an zyngemeinsam anschließen (Kurz-Anleitung)
+```python
+def karte(self):
+    return tasten.karte_erben({"F1": ("Drums weg", tasten.ORANGE), …},
+                              fenster={"PAD": "Raster", "CTRL": "Klang", "MIXER": "Mischer", "ZS3": "Spielen"},
+                              aktiv=self.fenster_taste, zustand={"spielt": self.spielt, "aufnahme": self.rec},
+                              ausnahmen={"PLAY": "im Spiel = Saite"})   # nur mit Grund, steht dann im Bild
+```
 
-1. **Rückfall zuerst** – die App muss auch ohne Bibliothek laufen:
-   ```python
-   try:
-       import zyngemeinsam
-       if not zyngemeinsam.passt(1):
-           raise ImportError
-       from zyngemeinsam import midi, kanaele, tasten, update
-   except ImportError:
-       zyngemeinsam = None          # → eigene, bisherige Logik
-   ```
-2. **Tasten-Helfer** im `sitzung.sh` starten (Python der Zynthian-Oberfläche):
-   `python3 -m zyngemeinsam.tasten --app /tmp/<app>-ui.sock --led /tmp/<app>-tasten.sock --name <app> --dienst <dienst>`
-   – die App bekommt `T NAME 1|0 zeit`, `D nr schritte`, `T BACK_LANG 1`; BACK 10 s = Notausgang.
-3. **LEDs** nur aus `karte()`: `licht = tasten.Licht(LED_SOCK)` und in jeder Runde `licht.karte(karte())`.
-   Blau wird nie gesendet; Helligkeit `licht.hell`.
-4. **MIDI** über den Verteiler: `a = midi.Anmeldung("<app>", quellen=["din", "usb:*"], arten=["kanal", "takt"])`,
-   dann `a.holen()` (nie blockierend, `a.fd()` für select) und `a.senden("din", bytes)`.
-   Liest die App die DIN-Buchse **nicht mehr selbst**, mit `uebernimmt_din=True` anmelden – dann behält der Verteiler sie.
-   Ist der Verteiler aus (`midi.stand_lesen()` ist None), den eigenen Weg nehmen – und für die Buchse
-   `midi.din_baud_einstellen(fd)` benutzen (nie selbst stty/38400).
-5. **Menü**: `kanaele.zeilen()` 1:1 in die flache Liste übernehmen, antippen/drehen = `kanaele.weiter(schluessel, ±1)`.
-6. **Update**: `update.App(name, repo, hier, daten, hauptdatei, dienst)`, `update.pruefen(app)` im Hintergrund,
-   `update.Updater(app).starten(version)`. Auftritts-Modus und „Updates für heute sperren“ gelten von selbst.
-7. **Einstellungen**: `einstellungen.Einstellungen(<daten>/einstellungen.json, STANDARD, migration={...})`.
+### update – drei Wege, eine Sperre
 
-Ein lauffähiges Gerüst mit allem: `beispiel_app.py` (`python3 beispiel_app.py --headless 2` läuft ohne Bildschirm).
+- ZIP wie bisher: `update.Updater(app)`; sparsam: `update.Updater(app, teilweise=True)` (Dateiliste + Git-Prüfsummen,
+  Unverändertes als Hardlink, sonst von selbst das ganze ZIP).
+- Git (Barden Beats): `update.GitWeg(ordner, "gansklebrig/Imres-tales-Public", "main").aktualisieren(melden)` – neue
+  Fassung daneben, vollständig erst tauschen, `.alt-<Datum>` (letzte 5), halber Tausch repariert sich, Sperrdatei.
+- Bibliothek: `update.bibliothek_aktualisieren(zweig)`.
+- Alles respektiert `update.gesperrt()` (Auftritts-Modus / „Updates für heute sperren“).
 
-## Der MIDI-Verteiler
+### midi.DinLeser – die DIN-Buchse für eine App, die selbst liest
 
-- Dienst `zyngemeinsam-midi.service` (`python3 -m zyngemeinsam.midi dienst`), Standard **aus**; an/aus in
-  ZynSimple → Einstellungen → Geräte → „Gemeinsamer MIDI-Verteiler“ oder in der Zentrale → Stabilität.
-- Er ist der **einzige Leser** der DIN-Buchse. Zynthian bekommt sie über denselben `ttymidi` wie bisher, nur an einer
-  Pseudo-Buchse. Thru (DIN → DIN und weitere Regeln aus `midi.json`) passiert sofort beim Lesen.
-- Läuft eine App, die die Buchse noch selbst liest (Tekk-Maschine, Barden Beats, DJ-Pult), gibt er sie frei.
-  Öffnet irgendein anderes Programm die Buchse, tritt er sofort zurück. Nie zwei Leser.
-- Fällt er aus: `ExecStopPost` startet ttymidi wieder, und die Wache schaltet nach 20 s ganz auf den alten Weg zurück
-  (`/run/zyngemeinsam-midi.rueckfall`).
+```python
+leser = midi.DinLeser(bei_nachricht=lambda m, t: …, bei_takt=lambda b, t: …, melden=log)   # Thru aus dem MIDI-Weg
+leser.start(); leser.senden(bytes([0x90, 60, 100])); leser.stand(); leser.stop()
+```
+
+termios2 31250 bzw. Overlay 38400 (`din_baud_einstellen`) · wartet, solange ttymidi o. a. die Buchse offen hat (nie zwei
+Leser) · Running Status · Echtzeit-Bytes sofort · Thru mit Kanal-Filter/-Umschreiben, Note aus folgt Note an ·
+Wiederöffnen nach Fehlern · Aktivität für die Lämpchen. Läuft der Verteiler (`midi.stand_lesen()` nicht None), statt
+dessen `midi.Anmeldung(…)` nehmen.
+
+## Beispiele je Oberfläche
+
+- **pygame**: `beispiel_app.py` – `leiste_zeichnen`, `midiweg_zeichnen`, `check_zeichnen`, `karte()` mit Grund-Karte,
+  Menü mit Auftritts-Zeile und MIDI-Weg-Zeilen (`python3 beispiel_app.py --headless 2` läuft ohne Bildschirm).
+- **Tk**: ZynSimple `zynsimple/leiste.py` (Leiste), `zynsimple/midiweg_seite.py` (MIDI-Weg),
+  `zynsimple/buehnencheck_seite.py` (Bühnen-Check), `zynsimple/tastenlicht.py` → `karte_seite()` (Grund-Karte).
+  Regel: Daten im Hintergrund holen (`hintergrund.ausfuehren`), im Tk-Takt nur zeichnen, wenn sich die Signatur ändert.
+- **HTML** (Barden Beats, Zentrale): Python-Seite liefert JSON (`midiweg.bild_daten`, `midiweg.zeilen`,
+  `BuehnenCheck.punkte/urteil`), die Seite zeichnet daraus ein SVG – Vorlage: Zentrale `dj/zentrale.py`
+  (`midiweg_stand`, `midiweg_befehl`, `/api/midiweg`) und `dj/www/zentrale.html` (`mwSvg`, `mwLaden`).
+
+## Der MIDI-Verteiler (unverändert, Standard AUS)
+
+- Dienst `zyngemeinsam-midi.service` (`python3 -m zyngemeinsam.midi dienst`); an/aus in ZynSimple → Einstellungen →
+  Geräte → „Gemeinsamer MIDI-Verteiler“ oder Zentrale → Stabilität. Er liest seine Thru-Wege jetzt aus dem MIDI-Weg.
+- Er ist der **einzige Leser** der DIN-Buchse; Zynthian bekommt sie über denselben `ttymidi` an einer Pseudo-Buchse.
+  Läuft eine App, die die Buchse selbst liest, gibt er sie frei; öffnet ein anderes Programm sie, tritt er zurück.
+- Fällt er aus: `ExecStopPost` startet ttymidi wieder, die Wache schaltet nach 20 s ganz auf den alten Weg zurück.
 - Stand jede Sekunde in `/tmp/zyngemeinsam-midi.json` (`midi.stand_lesen()`), Befehle:
   `python3 -m zyngemeinsam.midi stand | schalten an|aus | senden din 903c64 | lauschen`.
-- Transport: Unix-Datagramme (`/tmp/zyngemeinsam-midi.sock`), Nachricht `M <quelle> <zeit> <hex>`. Gemessen mit
-  einer Attrappen-Buchse: unter 0,3 ms im Median von der Buchse bis in die App.
+
+## Tests
+
+`tests/gemeinsam_test.py` (Installation in zwei Python-Welten, API 1), `tests/gemeinsam_midi_test.py` (Verteiler),
+`tests/gemeinsam2_test.py` (API 2: MIDI-Weg, Leiste, Auftritt, Bühnen-Check, Grund-Karte, Teil-/Git-/Bibliotheks-Update,
+zg_laden, DinLeser, DJ-Pult ein Leser). Die Tests einer App können `gemeinsam2_test.py` aus ihrer Ersatzkopie mitlaufen lassen.
