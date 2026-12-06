@@ -71,7 +71,8 @@ class MehrBaustein:
                  ("playlists", "♫ Playlist abspielen", "im DJ-Pult mit Auto-DJ · Playlists macht die Zentrale am PC"),
                  ("help", "? Hilfe", "erklärt Bildschirm und Tasten · am Computer: " + self._zentrale_adresse()),
                  ("klang", "≈ Klangteppich", "Hintergrundklänge zur Handpan · auch ZS3"),
-                 ("newtrack", "＋ Neue Spur", "Eingang, Handpan, Gesang, Synth …"),
+                 ("anschluesse", "⇄ Ein- & Ausgänge", "was angeschlossen ist · Typ erkennen oder wählen"),
+                 ("newtrack", "＋ Neue Spur", "Eingang, Instrument, Gesang, Synth …"),
                  ("fxview", "Alle Effekte", "auch mit der MIXER-Taste"),
                  ("idle", "Bühnenbild", "Animation jetzt zeigen"),
                  ("settings", "⚙ Einstellungen", "Tonart, Takt, Geräte, DJ-Pult, Tasten belegen …"),
@@ -279,6 +280,8 @@ class MehrBaustein:
                     return start_spiel(self.zyngui, wer="tekk")
                 elif art == "klang":
                     return self.open_klang()
+                elif art == "anschluesse":
+                    return self.open_anschluesse()
                 elif art == "newtrack":
                     self.open_newtrack()
                 elif art == "idle":

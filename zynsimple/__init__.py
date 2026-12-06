@@ -63,6 +63,8 @@ DEFAULTS = {
     "dj_clock": True,
     "takt": "senden",
     "start_modus": "letztes",
+    "mix_ansicht": "start",          # Mischpult: „start“ = Startseite mit Funktionen (11.11) · „spuren“ = alle Kanalzüge
+    "klang_aufbau": "a",             # Klangteppich: a · b · c (drei Varianten zum Vergleichen, 11.11)
     "ton_anzeige": "keytar",
     "boot_gans": True,
     "boot_animation": False,

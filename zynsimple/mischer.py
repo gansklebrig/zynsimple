@@ -30,7 +30,8 @@ class MischerBaustein:
                      for s in self.strips]) + \
             f"|{self.selected}|{W}x{H}|{d.get('scenes')}|{d.get('last_scene')}|{d.get('morph')}|" \
             f"{d.get('morph_beats')}|{self.locked}|{d.get('undo')}|{d.get('szene_undo')}|{self._auftritt_sig()}|" \
-            f"{self._klang_sig()}"
+            f"{self._klang_sig()}|{self.settings.get('mix_ansicht', 'start')}|" \
+            f"{self._hoert_auf() if self.startseite_an() else ''}|{self.data.get('tempo') if self.startseite_an() else ''}"
 
     def _sig_teile(self):
         """Signatur aufgeteilt: was den ganzen Bildschirm betrifft · und je Kanal."""
@@ -79,6 +80,15 @@ class MischerBaustein:
             return False
         try:
             glob, teile = self._sig_teile()
+            if self.startseite_an():
+                if len(teile) != len(alt[1]) or self.canvas.type(self._bg_id) != "rectangle":
+                    return False
+                if not self.start_teil_neu(alt, glob, teile):
+                    return False
+                for it in tuple(getattr(self, "warn_items", ())) + tuple(self.tip_items):
+                    self.canvas.tag_raise(it)
+                self._gez = (glob, teile)
+                return True
             if glob[:-2] != alt[0][:-2] or len(teile) != len(alt[1]):
                 return False
             cv = self.canvas
@@ -159,6 +169,8 @@ class MischerBaustein:
         self._strip_geo = {}
         self._live_geo = None
         self._bg_id = cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
+        if self.startseite_an() and self.mode in ("mix", "help"):
+            return self._draw_startseite(W, H)
         bar_h = max(40, H // 10)
         live_w = int(max(170, W * 0.24))
         mix_w = W - live_w
@@ -242,6 +254,27 @@ class MischerBaustein:
         if self.mode == "help":
             self.draw_help()
         elif self.mode == "mix" and not leer:
+            self._gez = self._sig_teile()
+
+    def _draw_startseite(self, W, H):
+        """Startseite mit Funktionen (startseite.py) statt der Kanalzüge – Leiste oben, Warnung und Hilfe wie gewohnt."""
+        cv = self.canvas
+        oben = self._leiste_h()
+        self.sys_item = None
+        self.draw_start(oben, W, H)
+        if oben:
+            try:
+                self.draw_leiste(0)
+            except Exception as e:
+                log.debug(f"Leiste: {e}")
+        wb = self.rrect(8, oben + 6, W - 8, oben + 6 + max(34, int(H * 0.08)), 10, fill="#3a1218", outline=P["rose"],
+                        width=2, state="hidden")
+        wt = cv.create_text(20, oben + 6 + max(34, int(H * 0.08)) / 2, anchor="w", text="", font=self.f_small,
+                            fill="#ffe9ec", width=W - 36, state="hidden")
+        self.warn_items = (wb, wt)
+        if self.mode == "help":
+            self.draw_help()
+        elif self.mode == "mix":
             self._gez = self._sig_teile()
 
     # ------------------------------------------------------------------

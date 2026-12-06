@@ -43,8 +43,31 @@ ANTWORT = os.environ.get("ZS_KLANG_ANTWORT", "/tmp/zs-klang-antwort.sock")
 SPUR_TITEL = "Klangteppich"
 KERN_NAME = "klangkern"
 
-SEITEN = ["auswahl", "wuerfel", "morph", "steuerung"]
-SEITEN_TEXT = {"auswahl": "Auswahl", "wuerfel": "Würfel", "morph": "Morph", "steuerung": "Gesten"}
+SEITEN = ["auswahl", "wuerfel", "morph", "steuerung", "uebersicht", "eingang", "ausgang"]
+SEITEN_TEXT = {"auswahl": "Klänge", "wuerfel": "Würfeln", "morph": "Morph", "steuerung": "Gesten", "uebersicht": "Übersicht",
+               "eingang": "Eingang", "ausgang": "Ausgang"}
+# Drei Aufbauten zum Vergleichen (Einstellung „klang_aufbau“, 11.11): je Reiter (Schlüssel, Beschriftung, Seiten).
+# Dieselbe Reiter-Taste nochmal = nächste Seite dieses Reiters; ZS3 = nächster Reiter.
+AUFBAU = {
+    "a": [("klaenge", "≈ Klänge", ["auswahl"]), ("wuerfel", "⚄ Würfeln", ["wuerfel"]), ("morph", "✥ Morph", ["morph"]),
+          ("gesten", "✋ Gesten", ["steuerung"])],
+    "b": [("eingang", "① Eingang", ["eingang"]), ("klang", "② Klang", ["auswahl", "wuerfel"]),
+          ("bewegung", "③ Bewegung", ["morph", "steuerung"]), ("ausgang", "④ Ausgang", ["ausgang"])],
+    "c": [("uebersicht", "◉ Übersicht", ["uebersicht"]), ("klaenge", "≈ Klänge", ["auswahl"]),
+          ("wuerfel", "⚄ Würfeln", ["wuerfel"]), ("morph", "✥ Morph", ["morph"]), ("gesten", "✋ Gesten", ["steuerung"])],
+}
+
+
+def reiter(aufbau):
+    return AUFBAU.get(aufbau) or AUFBAU["a"]
+
+
+def reiter_von(aufbau, seite):
+    """Index des Reiters, zu dem diese Seite gehört (-1 = keiner)."""
+    for i, (_, _, seiten) in enumerate(reiter(aufbau)):
+        if seite in seiten:
+            return i
+    return -1
 MORPH_MODI = ["lenken", "treiben", "fest"]
 MORPH_TEXT = {"lenken": "Lenken", "treiben": "Treiben", "fest": "Fest"}
 
@@ -89,6 +112,9 @@ REGLER_GRUND = {
     "wuerfel": ["wildheit", "echo", "lautstaerke", "hall"],
     "morph": ["traegheit", "drift", "lautstaerke", "hall"],
     "steuerung": ["zeile", "haltezeit", "lautstaerke", "hall"],
+    "uebersicht": ["lautstaerke", "hall", "hell", "echo"],
+    "eingang": ["lautstaerke", "hall", "hell", "echo"],
+    "ausgang": ["lautstaerke", "hall", "echo", "raum"],
 }
 WAEHL_REGLER = {"auswahl": ["eintrag", "richtung"], "steuerung": ["zeile"]}
 # Reihenfolge beim Durchschalten (grobe vorn)

@@ -61,6 +61,12 @@ SPEC = [
     ("start_modus", "Nach dem Einschalten", "choice",
      [("letztes", "zuletzt offenes Programm"), ("zynthian", "Mischpult"), ("imres", "Barden Beats"), ("bardhero", "Bard Hero"), ("tekk", "Tekk-Maschine")],
      "womit der Zynthian startet · Notausgang: in jeder App BACK 10 s halten = zurück ins Mischpult"),
+    ("mix_ansicht", "Mischpult: Ansicht", "choice", [("start", "Startseite mit Funktionen"), ("spuren", "alle Spuren")],
+     "Startseite: kleiner Mischer + Klangteppich, Szenen, Aufnehmen, Live-Effekte · MIXER schaltet um"),
+    ("klang_aufbau", "Klangteppich: Aufbau", "choice",
+     [("a", "A · Klar & ruhig"), ("b", "B · Signalweg"), ("c", "C · Übersicht zuerst")],
+     "drei Varianten zum Ausprobieren · A: Kacheln mit Richtungen · B: Eingang → Klang → Bewegung → Ausgang · "
+     "C: vier erklärte Karten"),
     ("dj_ansicht", "DJ-Pult: Ansicht", "choice", [("pult", "Pult – große Decks"), ("liste", "Liste – schmale Decks, mehr Titel")],
      "beide mit Höhen/Mitten/Tiefen/Filter links (A) und rechts (B) · umschalten auch im DJ-Pult: ☰ → Ansicht"),
     ("dj_handpan_fx", "Handpan-Eingang im DJ-Pult", "bool", None,
@@ -97,6 +103,12 @@ def items(settings):
     return out
 
 
+# Einstellungen ohne feste Auswahl (Gerätenamen, Kanäle, Zuordnungen). Bis 11.10 fehlten sie hier: die Zuordnung
+# „Handpan = dieses Gerät“ aus Anlernen und MIDI-Weg scheiterte mit „Unbekannte Einstellung“ und ging verloren.
+FREIE = {"handpan_geraet", "handpan_kanal", "keytar_geraet", "keytar_kanal", "thru_ziel", "thru_kanal_ein",
+         "thru_kanal_aus", "anschluss_typ"}
+
+
 def save(settings, changes):
     """Übernimmt Änderungen in die laufenden Einstellungen (sofort) und in zynsimple.json (im Hintergrund, atomar,
     mit .bak und Sperre über dj/sicher_schreiben.py – wartet nie im Tk-Faden)."""
@@ -104,6 +116,9 @@ def save(settings, changes):
     werte = {}
     for key, val in changes.items():
         if key not in spec:
+            if key in FREIE:                     # Zuordnungen (Gerätename, Kanal, Typen): kein fester Wertebereich
+                werte[key] = val
+                continue
             raise ValueError(f"Unbekannte Einstellung {key}")
         kind, choices = spec[key]
         if kind == "bool":

@@ -87,6 +87,8 @@ class BeruehrungBaustein:
             return self.wlanpw_press(ev)
         if self.mode == "bluetooth":
             return self.bluetooth_press(ev)
+        if self.mode == "anschluesse":
+            return self.anschluesse_press(ev)
         if self.mode == "tasten":
             return self.tasten_press(ev)
         if self.mode in ("hotkeys", "hklernen"):
@@ -110,7 +112,8 @@ class BeruehrungBaustein:
         if not h:
             return
         art, cid, extra = h[4], h[5], h[6]
-        if self.locked and art not in ("lock", "select", "fader", "scene", "szene_undo", "panic", "mute", "help", "rec"):
+        if self.locked and art not in ("lock", "select", "fader", "scene", "szene_undo", "panic", "mute", "help", "rec",
+                                                 "start_seite", "start_spur", "start_spuren"):
             self._flash("🔒 Auftritts-Modus mit Schutz: nur Fader, Mute, Szenen und Panik – „🔒“ lang drücken = aus")
             return
         if art == "leiste":
@@ -141,9 +144,9 @@ class BeruehrungBaustein:
                 b.action(cid, art)
             elif art == "preset":
                 b.action(cid, "preset_next" if extra > 0 else "preset_prev")
-            elif art in ("fx", "scene", "lock", "p_freeze"):
+            elif art in ("fx", "scene", "lock", "p_freeze", "start_anschl"):
                 # kurz/lang unterscheiden
-                delay = {"fx": 550, "scene": 800, "lock": 900, "p_freeze": 350}[art]
+                delay = {"fx": 550, "scene": 800, "lock": 900, "p_freeze": 350, "start_anschl": 600}[art]
                 aid = self.canvas.after(delay, lambda: self._long_press())
                 self.press = [art, cid, extra, aid, time.monotonic(), False]
                 if art == "p_freeze":
@@ -213,6 +216,18 @@ class BeruehrungBaustein:
             elif art == "klang":
                 self.open_klang()
                 return
+            elif art == "start_spur":                      # Startseite: Name antippen = alle Spuren, diese gewählt
+                self.mix_ansicht_setzen("spuren")
+                return
+            elif art == "start_spuren":
+                self.mix_ansicht_setzen("spuren")
+                return
+            elif art == "start_seite":
+                self._start_seite = getattr(self, "_start_seite", 0) + extra
+                spuren = [s_ for s_ in self.strips if s_["kind"] != "main"]
+                if spuren:
+                    k = max(0, min(len(spuren) - 1, self._start_seite * 4))
+                    self.selected = self.strips.index(spuren[k])
             elif art == "help":
                 self.open_help()
                 return
@@ -263,6 +278,10 @@ class BeruehrungBaustein:
                 self.press = None
                 self.bridge.action(None, "scene_save", extra)
                 self._flash(f"Szene {extra} gespeichert")
+            elif art == "start_anschl":                # Startseite: erst gehalten öffnen
+                self.press = None
+                self.open_anschluesse()
+                return
             elif art == "lock":                        # lang drücken = Auftritts-Modus aus (auch der Schutz)
                 self.press = None
                 from . import auftritt as _au
@@ -330,6 +349,8 @@ class BeruehrungBaustein:
                     self._flash("🔒 Auftritts-Modus an: keine Updates, nichts im Hintergrund" +
                                 (" · Mischpult geschützt (nur Fader, Mute, Szenen, Panik)" if self.locked else "") +
                                 " · lang drücken = aus")
+            elif art == "start_anschl" and not long_done:
+                self._flash("⇄ Ein- & Ausgänge: gedrückt halten (oder ⋯ → Ein- & Ausgänge)")
             elif art == "rec":
                 self.rec_halten_los()                      # zu kurz: Hinweis „5 s gedrückt halten“, sonst nichts
             elif art == "p_throw":

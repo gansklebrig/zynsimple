@@ -264,7 +264,25 @@ class Bridge:
             "tiefe": (round(self.perform.get_tiefe(chain), 3) if self.perform.macro_targets(chain) else None)
                      if self.perform and kind != "main" else None,
             "throw": self.perform.is_throwing(chain) if self.perform else False,
+            "quelle": self._quelle(chain, kind),
         }
+
+    def _quelle(self, chain, kind):
+        """Woher die Spur ihren Ton bekommt – nach Anschluss benannt, nicht nach Instrument („🎤 Audio 1+2“, „🎹 MIDI · K.3“)."""
+        try:
+            if kind == "main":
+                return "Summe"
+            if self._name(chain) == "Klangteppich":
+                return "≈ Klangteppich"
+            ins = [i for i in (getattr(chain, "audio_in", None) or []) if isinstance(i, int)]
+            if ins and kind in ("audio", "other"):
+                return "🎤 Audio " + "+".join(str(i) for i in ins[:3])
+            mc = getattr(chain, "midi_chan", None)
+            if isinstance(mc, int) and getattr(chain, "synth_slots", None):
+                return "🎹 MIDI · " + ("alle Kanäle" if mc < 0 or mc > 15 else f"Kanal {mc + 1}")
+        except Exception:
+            pass
+        return ""
 
     # ------------------------------------------------------------------
     # Aktionen

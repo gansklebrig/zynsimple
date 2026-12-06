@@ -39,6 +39,8 @@ from .hilfe import HilfeBaustein
 from .ruhebild import RuhebildBaustein
 from .wlan_seite import WlanBaustein
 from .bluetooth_seite import BluetoothBaustein
+from .anschluss_seite import AnschlussBaustein
+from .startseite import StartseiteBaustein
 from .klang_seite import KlangSeiteBaustein
 from .leiste import LeisteBaustein
 from .midiweg_seite import MidiWegBaustein
@@ -51,7 +53,7 @@ log = logging.getLogger("zynsimple")
 
 class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaustein, EinstellungenBaustein,
                        SpurenBaustein, EffekteBaustein, MehrBaustein, BeruehrungBaustein, MischerBaustein,
-                       WerkzeugBaustein, HilfeBaustein, TastenSeitenBaustein, StickBaustein, PlaylistBaustein, WlanBaustein, BluetoothBaustein,
+                       WerkzeugBaustein, HilfeBaustein, TastenSeitenBaustein, StickBaustein, PlaylistBaustein, WlanBaustein, BluetoothBaustein, AnschlussBaustein, StartseiteBaustein,
                        KlangSeiteBaustein, LeisteBaustein, MidiWegBaustein, BuehnenCheckBaustein, FokusBaustein, ZeichenBaustein,
                        zynthian_gui_base):
     """Die Mischpult-Oberfläche. Hier: Aufbau, Lebenszyklus und der Takt (tick); alles Weitere erben die Bausteine."""
@@ -226,6 +228,8 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
             self.draw_wlanpw()
         elif self.mode == "bluetooth":
             self.draw_bluetooth()
+        elif self.mode == "anschluesse":
+            self.draw_anschluesse()
         elif self.mode == "midiweg":
             self.draw_midiweg()
         elif self.mode == "buehnencheck":
@@ -401,6 +405,8 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
                 self.edit_tick += 1
                 if self.edit_tick % 4 == 1:
                     self.tick_bluetooth()
+            elif self.mode == "anschluesse":
+                self.tick_anschluesse()
             elif self.mode == "midiweg":
                 self.edit_tick += 1
                 if self.edit_tick % 4 == 1:

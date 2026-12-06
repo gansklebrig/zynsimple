@@ -1073,6 +1073,134 @@ try:
         for _k, _v in _bilder.items():
             open(os.path.join(os.environ["ZS_FUZZ_BILDER"], f"{_k}.svg"), "w").write(_v)
     print("Klangteppich: Auswahl → ZS3 Würfel → Morph → Gesten (Anlernen, BACK) → Mischpult ✓")
+    # ---- Klangteppich in drei Aufbauten (11.11): jede Seite zeichnet, ZS3 läuft durch alle Reiter, keine Überlappung
+    from zynsimple.klangteppich import reiter as _reiter
+    _bilder3 = {}
+    o.canvas.formen_bewegen = True
+    for _auf in ("a", "b", "c"):
+        o.settings["klang_aufbau"] = _auf
+        o.open_klang(_reiter(_auf)[0][2][0])
+        _gesehen = []
+        for _k in range(len(_reiter(_auf)) + 1):
+            _s = kl_.st["seite"]
+            _gesehen.append(_s)
+            o.kl_sig = None; o.draw_klang()
+            _bilder3[f"klang-{_auf}-{_s}"] = o.canvas.svg()
+            o.switch(4 + 3, "S")                               # ZS3 = nächster Reiter
+        _erwartet = [t[2][0] for t in _reiter(_auf)]
+        if _gesehen[:len(_erwartet)] != _erwartet or _gesehen[-1] != _erwartet[0]:
+            raise AssertionError(f"Klangteppich {_auf}: ZS3 läuft nicht durch die Reiter ({_gesehen})")
+        for _t in _reiter(_auf):                              # Reiter antippen, nochmal = zweite Seite des Reiters
+            o._kl_aktion("tab", _t[0])
+            if kl_.st["seite"] != _t[2][0] and len(_t[2]) == 1:
+                raise AssertionError(f"Klangteppich {_auf}: Reiter {_t[0]} öffnet {kl_.st['seite']}")
+            if len(_t[2]) > 1:
+                o._kl_aktion("tab", _t[0])
+                o.kl_sig = None; o.draw_klang()
+                _bilder3[f"klang-{_auf}-{kl_.st['seite']}"] = o.canvas.svg()
+        o.switch(16, "P"); o.switch(16, "S")
+    if "Auf welchen Eingang" not in _bilder3["klang-b-eingang"] or "Halten" not in _bilder3["klang-b-ausgang"]:
+        raise AssertionError("Klangteppich B: Eingang/Ausgang-Seite unvollständig")
+    if "Übersicht" not in _bilder3["klang-c-uebersicht"] or "Gesten" not in _bilder3["klang-c-uebersicht"]:
+        raise AssertionError("Klangteppich C: Übersicht unvollständig")
+    o.settings["klang_aufbau"] = "a"
+    kl_.seite("auswahl")
+    o.mode, o.sig = "mix", None
+    o.canvas.formen_bewegen = False
+    if os.environ.get("ZS_FUZZ_BILDER"):
+        for _k, _v in _bilder3.items():
+            open(os.path.join(os.environ["ZS_FUZZ_BILDER"], f"{_k}.svg"), "w").write(_v)
+    print("Klangteppich A/B/C: alle Seiten, ZS3 durch die Reiter, Reiter-Tasten ✓")
+    # ---- Startseite (11.11) und Ein- & Ausgänge ----
+    _alt_strips, _alt_ans = o.strips, o.settings.get("mix_ansicht")
+    _sp = [strip(0, "Summe", "main"), strip(1, "Instrument"), strip(2, "Handpan-Synth", "synth"), strip(3, "Mikro"),
+           strip(4, "Klangteppich")]
+    for _s_, _q in zip(_sp, ("Summe", "🎤 Audio 1+2", "🎹 MIDI · Kanal 1", "🎤 Audio 3", "≈ Klangteppich")):
+        _s_["quelle"] = _q
+    o.strips = o.data["strips"] = _sp
+    o.selected = 1
+    o.settings["mix_ansicht"] = "start"
+    o.mode, o.sig = "mix", None
+    o.canvas.formen_bewegen = True
+    o.draw()
+    _svg = o.canvas.svg()
+    for _w in ("Klangteppich", "Szenen", "Aufnehmen", "Live-Effekte", "Hört auf", "Ein- &amp; Ausgänge", "Audio 1+2", "Alle Spuren"):
+        if _w not in _svg:
+            raise AssertionError(f"Startseite: „{_w}“ fehlt")
+    if "⇄ Apps" in _svg:
+        raise AssertionError("Startseite: Apps gehören unter ⋯, nicht als großer Knopf")
+    _bilder2 = {"mischpult-startseite": _svg}
+    # Mute auf der Startseite: nur dieser Kanalzug wird neu gezeichnet
+    o.update_dynamic()
+    _vor = set(o.canvas.find_all())
+    o.strips[2]["mute"] = True
+    o.sig = None
+    _sig = o._signature()
+    o.sig = _sig
+    if not o._teil_neu():
+        raise AssertionError("Startseite: Mute zeichnet alles neu statt nur den Kanalzug")
+    _neu_ids = set(o.canvas.find_all()) - _vor
+    if len(_neu_ids) > 40:
+        raise AssertionError(f"Startseite: Mute legt {len(_neu_ids)} Elemente neu an")
+    # MIXER: Startseite → alle Spuren → Effekte → Startseite
+    o.mix_ansicht_setzen("spuren"); o.draw()
+    if "Live-Effekte" in o.canvas.svg() or o.startseite_an():
+        raise AssertionError(f"MIXER/Alle Spuren: zeigt noch die Startseite ({o.settings.get('mix_ansicht')}, "
+                             f"{'Live-Effekte' in o.canvas.svg()})")
+    _bilder2["mischpult-alle-spuren"] = o.canvas.svg()
+    o.mix_ansicht_setzen("start")
+    # Ein- & Ausgänge: nachgebaute Geräte
+    class _G:
+        lauf = True
+        ports = {"ttymidi MIDI_in": 1, "Neotone": 2}
+        ein_zahl = {"Neotone": 30}
+        stat = {"Neotone": {"kanaele": {0: 30}, "n": 30, "lo": 50, "hi": 69, "anschlaege": {3, 5, 8, 9, 12},
+                            "zeit": time.time() - 1},
+                "ttymidi MIDI_in": {"kanaele": {0: 4, 9: 8}, "n": 12, "lo": 36, "hi": 70, "anschlaege": set(),
+                                    "zeit": time.time() - 4, "takt": time.time() - 1}}
+
+        def ausgaenge(self):
+            return ["ttymidi MIDI_out", "Streichfett"]
+
+        def start(self):
+            pass
+
+        def anstossen(self):
+            pass
+    _g_alt = getattr(o.bridge, "geraete", None)
+    o.bridge.geraete = _G()
+    o.settings["handpan_geraet"] = "Neotone"
+    o.open_anschluesse()
+    _svg = o.canvas.svg()
+    for _w in ("MIDI · DIN-Buchse", "MIDI · USB", "Tonpercussion", "Sequencer", "Audio 1", "lenkt den Klangteppich"):
+        if _w not in _svg:
+            raise AssertionError(f"Ein- &amp; Ausgänge: „{_w}“ fehlt")
+    _bilder2["mischpult-ein-ausgaenge"] = _svg
+    _zeile = next(h for h in o.trk_hits if h[4] == "an_ein")
+
+    class _E:
+        pass
+    _e = _E(); _e.x, _e.y = (_zeile[0] + _zeile[2]) / 2, (_zeile[1] + _zeile[3]) / 2
+    o.anschluesse_press(_e)
+    _bilder2["mischpult-ein-ausgaenge-blatt"] = o.canvas.svg()
+    _wahl = next(h for h in o.trk_hits if h[4] == "an_wahl" and h[5] == ("typ", "drums"))
+    _e.x, _e.y = (_wahl[0] + _wahl[2]) / 2, (_wahl[1] + _wahl[3]) / 2
+    o.anschluesse_press(_e)
+    if (o.settings.get("anschluss_typ") or {}).get("midi:" + o.an_st["liste"]["ein"][0]["name"]) != "drums":
+        raise AssertionError(f"Ein- & Ausgänge: Typ von Hand nicht gemerkt ({o.settings.get('anschluss_typ')})")
+    o.switch(16, "P"); o.switch(16, "S")              # BACK
+    if o.mode != "mix":
+        raise AssertionError(f"Ein- & Ausgänge: BACK führt nicht zurück ({o.mode})")
+    o.bridge.geraete = _g_alt
+    o.settings.pop("anschluss_typ", None)
+    o.strips = o.data["strips"] = _alt_strips
+    o.settings["mix_ansicht"] = _alt_ans or "start"
+    o.canvas.formen_bewegen = False
+    o.mode, o.sig = "mix", None
+    if os.environ.get("ZS_FUZZ_BILDER"):
+        for _k, _v in _bilder2.items():
+            open(os.path.join(os.environ["ZS_FUZZ_BILDER"], f"{_k}.svg"), "w").write(_v)
+    print("Startseite: Kacheln, Hört auf, Mute nur ein Kanalzug, MIXER → alle Spuren · Ein- & Ausgänge: erkannt, Typ wählen, BACK ✓")
 except Exception:
     FEHLER.setdefault("Klangteppich: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
 

@@ -86,6 +86,51 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.11 – Startseite, Ein- & Ausgänge, Klangteppich in drei Varianten
+
+**Mischpult: Startseite mit Funktionen** (Einstellungen → Anzeige → „Mischpult: Ansicht“, Standard: Startseite)
+- Links ein kleiner Mischer: je Spur Name, woher der Ton kommt („🎤 Audio 1+2“, „🎹 MIDI · Kanal 3“, „≈ Klangteppich“),
+  Fader mit Pegel, M und S. Namen antippen öffnet alle Spuren mit dieser Spur gewählt.
+- Rechts vier Kacheln, jede mit einem Satz, was sie tut:
+  - **≈ Klangteppich** (ZS3)
+  - **▦ Szenen** (1–8 direkt in der Kachel: tippen = laden, lang = speichern)
+  - **● Aufnehmen** (5 s halten)
+  - **✥ Live-Effekte** (Freeze, Echo-Wurf, XY-Feld auf der gewählten Spur)
+- Oben eine Zeile „Hört auf: …“, also was gerade angeschlossen ist und spielt.
+- Unten: alle Spuren, TAP, Panik, Auftritt.
+- Die Programme (DJ-Pult, Barden Beats, Tekk, Bard Hero) liegen nicht mehr als großer Knopf hier, sondern unter **⋯** und auf
+  **CTRL**.
+- **MIXER** schaltet jetzt durch: Startseite → alle Spuren → alle Effekte → Startseite.
+
+**⇄ Ein- & Ausgänge – keine festen Instrumente mehr**
+- Eingänge heißen nach ihrem Anschluss (MIDI · DIN-Buchse, MIDI · USB, Audio 1, Audio 2). Darunter steht, was daran hängt.
+- Was daran hängt, wird **erkannt**:
+  - am Gerätenamen, z. B. Neotone → Handpan/Tonpercussion, BeatStep → Sequencer, KeyStep → Keyboard
+  - oder an dem, was ankommt: Takt + mehrere Kanäle = Sequencer, nur Kanal 10 = Drums, großer Tonumfang = Keyboard,
+    wenige Töne mit wechselndem Anschlag = Tonpercussion, Pegel am Audio-Eingang = Instrument
+- Stimmt etwas nicht: Eingang antippen und von Hand wählen. Im selben Blatt legt man fest, wer **den Klangteppich lenkt**
+  und wer die **Ton-Anzeige** bekommt.
+- Erreichbar über ⋯ → Ein- & Ausgänge, Einstellungen → Geräte, im Klangteppich über „hört auf“ und auf der Startseite
+  über den kleinen Knopf oben rechts. Den muss man **gedrückt halten**, damit man beim Spielen nicht versehentlich
+  hineintippt.
+- Behoben: Die Zuordnung „Handpan = dieses Gerät“ (Anlernen und MIDI-Weg) wurde bisher gar nicht gespeichert, weil die
+  Einstellung als „unbekannt“ abgelehnt wurde. Jetzt bleibt sie.
+
+**Klangteppich: drei Aufbauten zum Vergleichen** (Einstellungen → Anzeige → „Klangteppich: Aufbau“)
+- **A · Klar & ruhig** (Standard):
+  - Oben steht groß, was spielt und auf welchen Eingang er hört, daneben ❄ Halten (REC) und ● AN (PLAY).
+  - Darunter die Richtungen als Reihe und die 8 Klänge als Kacheln mit ihrer Taste (F1–F4, ALT F1–F4).
+  - Eine Hilfezeile sagt, was man hier tun kann.
+- **B · Signalweg**:
+  - Oben Eingang → Klang → Bewegung → Ausgang, jede Stufe antippbar.
+  - Eigene Seiten für den Eingang (wer lenkt) und den Ausgang (an/aus, Halten, Lautstärke, Hall, Echo, Raum).
+  - Würfeln und Merken gleich auf der Klang-Seite.
+- **C · Übersicht zuerst**: Der Klangteppich startet mit vier erklärten Karten (Klänge, Würfeln, Morph, Gesten), F1–F4
+  öffnen sie.
+- In allen dreien schaltet ZS3 zum nächsten Reiter. Dieselbe Reiter-Taste nochmal zeigt die zweite Seite des Reiters,
+  kleine Striche zeigen, wo man ist.
+- Keine überlappenden Texte mehr: Die Regler-Erklärung steht in der Hilfezeile statt zweizeilig unter den Reglern.
+
 ## Neu in Version 11.10 – 📲 Updates übers Handy: der Zynthian braucht kein Internet mehr für Updates
 
 Die **Zentrale-App für Android (ab 1.3)** lädt Programm-Updates vor, sobald das Handy Internet hat – WLAN oder Mobilfunk –

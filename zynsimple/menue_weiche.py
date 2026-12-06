@@ -26,7 +26,7 @@ log = logging.getLogger("zynsimple")
 # Menüs, Listen und Einstellungsseiten – hier gelten die Hotkeys der letzten Seite weiter.
 # Nicht dabei: Bildschirm-Tastatur (wlanpw), Hotkey anlernen (hklernen: braucht rohe Tasten), Effekt-Regler (edit: alle
 # vier Regler stellen Werte), MIDI-Weg und Bühnen-Check (eigene Fenster auf PAD mit eigener Karte), XY, Ruhebild.
-MENUE_MODI = ("more", "settings", "track", "newtrack", "stick", "speicher", "playlists", "wlan", "bluetooth", "tasten",
+MENUE_MODI = ("more", "settings", "track", "newtrack", "stick", "speicher", "playlists", "wlan", "bluetooth", "anschluesse", "tasten",
               "hotkeys", "lernen", "browse", "help", "update", "autogain", "tuner", "looper")
 SEITEN_MODI = ("mix", "klang")          # normale Seiten, deren Hotkeys im Menü weiter gelten
 TASTENKARTE_S = 0.22                     # so lange eine Fenster-Taste halten → Tastenkarte im Bild

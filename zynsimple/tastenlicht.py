@@ -243,7 +243,7 @@ class TastenlichtBaustein:
                 f = max(0.03, min(0.6, f))
                 ws.wsleds[i] = col(int(c[0] * f), int(c[1] * f), int(c[2] * f))
             return
-        if self.mode in ("wlan", "wlanpw", "bluetooth"):          # 🎧 Bluetooth: dieselbe Listen-Beleuchtung wie WLAN
+        if self.mode in ("wlan", "wlanpw", "bluetooth", "anschluesse"):          # 🎧 Bluetooth: dieselbe Listen-Beleuchtung wie WLAN
             self._wlan_leds(ws, col)
             if self.mode != "wlanpw" and self._menue_weiche() is not None:
                 # Liste offen: die Tasten, die nicht der Liste gehören, wirken (und leuchten) wie auf der letzten Seite

@@ -67,12 +67,12 @@ class EinstellungenBaustein:
                                ("set", "auftritt_auto_rec", "●"), ("act", "s_gig_merken", "✓"), ("act", "s_gig_laden", "↺"), ("act", "s_tasten", "⌨"), ("act", "s_hotkeys", "⌨")]),
         ("auftritt", "Auftritt", [("act", "s_auftritt", "🎤"), ("act", "s_buehnencheck", "✓"), ("set", "auftritt_schutz", "🔒"), ("act", "s_a_strom", "⚡"), ("act", "s_a_waerme", "♨"), ("act", "s_a_platz", "💾"),
                                   ("act", "s_a_ton", "♪"), ("act", "s_a_geraete", "🎹"), ("act", "s_a_wachhund", "↻")]),
-        ("geraete", "Geräte", [("act", "s_midiweg", "⇄"), ("set", "geraet_melden", "🎹"), ("act", "s_keytar", "🎸"), ("act", "s_handpan", "◎"), ("act", "s_thru", "⇢"), ("act", "s_dinthru", "⇄"), ("act", "s_thruk_ein", "⇥"), ("act", "s_thruk_aus", "↦"), ("act", "s_verteiler", "⇶"), ("act", "s_bsp", "🎛"),
+        ("geraete", "Geräte", [("act", "s_anschluesse", "⇄"), ("act", "s_midiweg", "⇄"), ("set", "geraet_melden", "🎹"), ("act", "s_keytar", "🎸"), ("act", "s_handpan", "◎"), ("act", "s_thru", "⇢"), ("act", "s_dinthru", "⇄"), ("act", "s_thruk_ein", "⇥"), ("act", "s_thruk_aus", "↦"), ("act", "s_verteiler", "⇶"), ("act", "s_bsp", "🎛"),
                                ("set", "bsp_drums", "🥁"), ("set", "ton_anzeige", "♪")]),
         ("dj", "DJ-Pult", [("act", "s_dj", "♪"), ("set", "dj_lautstaerke", "🔊"), ("set", "dj_schutz", "▣"), ("act", "s_djimport", "⇩"),
                            ("set", "dj_analyse", "♯"), ("set", "dj_auto_rec", "●"), ("act", "s_djhandy", "⌕")]),
         ("anzeige", "Anzeige", [("set", "idle_seconds", "◐"), ("set", "bild_aus_min", "☀"), ("act", "s_theme", "◑"), ("set", "splash", "✦"),
-                                ("set", "boot_gans", "🪿")]),
+                                ("set", "boot_gans", "🪿"), ("set", "mix_ansicht", "▦"), ("set", "klang_aufbau", "≈")]),
         ("system", "System", [("act", "s_wlan", "📶"), ("act", "s_bluetooth", "🎧"), ("act", "s_imres", "♫"), ("act", "s_bardhero", "🎸"), ("set", "update_kanal", "⟳"), ("act", "s_vorher", "↶"), ("act", "s_sichern", "⇩"),
                               ("act", "s_zurueck", "⇧"), ("act", "s_handy", "▤"), ("act", "s_strom", "⚡"), ("act", "s_dauertest", "∞")]),
         ("mehr", "Erweitert", [("set", "autosave", "↺"), ("act", "s_save", "✓"), ("set", "haenger_neustart", "⟲"), ("set", "haenger_auftritt_s", "🎤"), ("set", "master_limiter", "▣"),
@@ -183,7 +183,8 @@ class EinstellungenBaustein:
         if art == "s_handpan":
             g_, k_ = self.settings.get("handpan_geraet"), self.settings.get("handpan_kanal")
             if g_:
-                return ("Handpan (MIDI)", f"„{g_}“, Kanal {int(k_) + 1} · ein Synth spielt mit · neu: Ton spielen",
+                return ("Handpan (MIDI)", f"„{g_}“, " + ("jeder Kanal" if k_ is None else f"Kanal {int(k_) + 1}") +
+                        " · ein Synth spielt mit · neu: Ton spielen",
                         "Neu anlernen", True, False)
             return ("Handpan (MIDI) anlernen", "z. B. Neotone · einen Ton spielen – danach spielt ein Synth mit",
                     "Anlernen", True, False)
@@ -223,7 +224,8 @@ class EinstellungenBaustein:
         if art == "s_keytar":
             g_, k_ = self.settings.get("keytar_geraet"), self.settings.get("keytar_kanal")
             if g_:
-                return ("Keytar", f"„{g_}“, MIDI-Kanal {int(k_) + 1} · neu anlernen: Taste drücken",
+                return ("Keytar", f"„{g_}“, " + ("jeder Kanal" if k_ is None else f"MIDI-Kanal {int(k_) + 1}") +
+                        " · neu anlernen: Taste drücken",
                         "Neu anlernen", True, False)
             return ("Keytar anlernen", "MIDI-Kabel an den DIN-Eingang · eine Taste drücken – Kanal wird erkannt",
                     "Anlernen", True, False)
@@ -235,6 +237,9 @@ class EinstellungenBaustein:
                 return ("Vorherige Version", "gibt es erst nach dem nächsten Update", None, True, False)
             return ("Vorherige Version wiederherstellen", f"zurück zu Version {v} – falls ein Update etwas verschlechtert hat",
                     "Sicher? Nochmal" if armed else f"Zurück zu {v}", True, False)
+        if art == "s_anschluesse":
+            return ("Ein- & Ausgänge", "was an welchem Eingang hängt – erkannt oder von Hand gewählt · wer den Klangteppich "
+                    "lenkt", "Öffnen", True, False)
         if art == "s_midiweg":
             return ("MIDI-Weg", "Handpan, Keytar, TR-8S, BeatStep → Streichfett, Mischpult · Kanäle, Thru, Takt-Quelle · gilt in "
                     "jedem Programm · auch mit PAD", "Öffnen", True, False)
@@ -527,6 +532,8 @@ class EinstellungenBaustein:
                     self._hinten(updater.zurueck)                      # kopiert einen ganzen Ordner
                 else:
                     self.set_armed["vorher"] = time.monotonic() + 3
+            elif art == "s_anschluesse":
+                return self.open_anschluesse(zurueck="settings")
             elif art == "s_midiweg":
                 return self.open_midiweg()
             elif art == "s_takt":

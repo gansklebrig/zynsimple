@@ -67,7 +67,7 @@ class HilfeBaustein:
             y0 = H * 0.30
             self.rrect((W - tw) / 2, y0, (W + tw) / 2, y0 + 150, 14, fill=P["card"], outline=P["gold"], width=2)
             cv.create_text(W / 2, y0 + 24, text=titel, font=self.f_big, fill=P["gold"])
-            for k, (taste, was) in enumerate((("CTRL", "⇄ Apps: DJ-Pult, Barden Beats … · MIXER: alle Effekte"),
+            for k, (taste, was) in enumerate((("CTRL", "⇄ Apps: DJ-Pult, Barden Beats … · MIXER: Startseite → Spuren → Effekte"),
                                               ("MENU", "⋯ Menü · Barden Beats: Einstellungen → System"),
                                               ("BACK · STOP", "überall: zurück · Panik"))):
                 yy = y0 + 56 + k * 24
@@ -81,7 +81,7 @@ class HilfeBaustein:
     # Tasten, die man im Mischer nicht umbelegen kann (der Rest kommt aus der Tastenbelegung)
     TASTEN_FEST = {
         "MENU": ("⋯ Menü · im Menü: schließt es", "", ""),
-        "MIXER": ("alle Effekte auf einen Blick · im Menü: nur halten + Taste", "", ""),
+        "MIXER": ("Startseite → alle Spuren → alle Effekte · im Menü: nur halten + Taste", "", ""),
         "CTRL": ("⇄ Apps (Programme wählen)", "", ""),
         "ZS3": ("≈ Klangteppich (Hintergrundklänge)", "", ""),
         "PAD": ("MIDI-Weg · nochmal: Bühnen-Check", "", ""),

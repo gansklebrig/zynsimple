@@ -548,10 +548,14 @@ class TastenEingabeBaustein:
                 self.draw_more()
             return True
         if re.search(r"SCREEN_AUDIO_MIXER|MIXER", txt):
-            # MIXER: zurück zum Mischer (von überall) · im Mischer: Mischer ⇄ Effekte
-            if self.mode == "mix":
+            # MIXER: zurück zum Mischpult (von überall) · dort weiter: Startseite → alle Spuren → alle Effekte → Startseite
+            if self.mode == "mix" and self.startseite_an():
+                self.mix_ansicht_setzen("spuren")
+            elif self.mode == "mix":
                 self.open_fxview()
             else:
+                if self.mode == "fxview":
+                    self.mix_ansicht_setzen("start")
                 self.mode = "mix"
                 self.sig = None
             return True
@@ -579,7 +583,7 @@ class TastenEingabeBaustein:
             self.sig = None
             self._flash(f"DJ-Pult: {e}")
 
-    ANSICHT_HINWEIS = "CTRL = ⇄ Apps · MIXER = alle Effekte · PAD = MIDI-Weg · MENU = ⋯ · Tastenbild: ⋯ → ? Hilfe"
+    ANSICHT_HINWEIS = "CTRL = ⇄ Apps · MIXER = Startseite → Spuren → Effekte · PAD = MIDI-Weg · MENU = ⋯ · Tastenbild: ⋯ → ? Hilfe"
 
     def cuia_v5_zynpot_switch(self, params):
         """Drehknopf drücken (V5). In ZynSimple nur Funktionen der aktuellen Seite – nie eine andere Ansicht
@@ -765,6 +769,8 @@ class TastenEingabeBaustein:
             self.wlan_zurueck()
         elif self.mode == "bluetooth":
             self.bluetooth_zurueck()
+        elif self.mode == "anschluesse":
+            self.anschluesse_zurueck()
         elif self.mode == "midiweg":
             self.midiweg_zurueck()
         elif self.mode == "buehnencheck":

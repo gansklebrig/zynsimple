@@ -87,6 +87,9 @@ class Geraete:
         self._direkt = set()          # eigene direkte JACK-Verbindungen DIN-Eingang → DIN-Ausgang (ttymidi:MIDI_in → _out)
         self._direkt_an = False       # True: JACK leitet selbst weiter, _process gibt dann nichts doppelt weiter
         self.letzte_note = None       # (gerät, kanal 1–16, note, zeit) – für Protokoll und Bericht
+        # Was schickt jedes Gerät? (für „Ein- & Ausgänge“: Typ erkennen – anschluesse.erkennen)
+        # gerät → {"kanaele": {kanal: anzahl}, "lo", "hi", "n", "anschlaege": set(Stufen), "zeit", "takt"}
+        self.stat = {}
         self._proto = {"zeile": None, "zeit": 0.0, "n": -1}
 
     # ------------------------------------------------------------------
@@ -350,6 +353,8 @@ class Geraete:
                 fenster = self.__dict__.setdefault("_clock_fenster", {})
                 for name in list(self._clock):
                     n = self._clock.pop(name, 0)
+                    if n:
+                        self._stat(name)["takt"] = jetzt
                     t0, z = fenster.get(name, (jetzt, 0))
                     z += n
                     bpm = None
@@ -371,6 +376,13 @@ class Geraete:
             an = (st & 0xF0) == 0x90 and vel > 0
             if an:
                 self.letzte_note = (geraet, kanal + 1, note, time.time())
+                st_ = self._stat(geraet)
+                st_["kanaele"][kanal] = st_["kanaele"].get(kanal, 0) + 1
+                st_["lo"], st_["hi"] = min(st_["lo"], note), max(st_["hi"], note)
+                st_["n"] += 1
+                st_["zeit"] = time.time()
+                if len(st_["anschlaege"]) < 16:
+                    st_["anschlaege"].add(vel // 8)
             k = (geraet, kanal)
             with self._lock:
                 d = self.aktiv.setdefault(k, {})
@@ -393,6 +405,10 @@ class Geraete:
                     cb(geraet, kanal)
                 except Exception as e:
                     log.warning(f"ZynSimple: Anlernen: {e}")
+
+    def _stat(self, geraet):
+        return self.stat.setdefault(geraet, {"kanaele": {}, "lo": 127, "hi": 0, "n": 0, "anschlaege": set(),
+                                             "zeit": 0.0, "takt": 0.0})
 
     def ausgaenge(self):
         """MIDI-Ausgänge, an die die Handpan weitergeben kann (DIN-Buchse, USB-Synths)."""

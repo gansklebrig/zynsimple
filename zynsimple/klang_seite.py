@@ -74,10 +74,12 @@ class KlangSeiteBaustein:
         return kl.st["seite"] if kl is not None else "auswahl"
 
     def _kl_weiter(self, d=1):
-        from .klangteppich import SEITEN
+        """ZS3: nächster Reiter des gewählten Aufbaus (jeweils seine erste Seite)."""
+        from .klangteppich import reiter, reiter_von
         kl = self.kl
-        i = (SEITEN.index(kl.st["seite"]) + d) % len(SEITEN)
-        kl.seite(SEITEN[i])
+        tabs = reiter(self._kl_aufbau())
+        i = (reiter_von(self._kl_aufbau(), kl.st["seite"]) + d) % len(tabs)
+        kl.seite(tabs[i][2][0])
         if kl.lern_aktion:
             kl.geste_lernen_abbrechen()
         self.kl_sig = None
@@ -98,27 +100,74 @@ class KlangSeiteBaustein:
         with glatt.Zeichnung(self, "klang"):
             self._draw_klang_inhalt(kl)
 
+    def _kl_aufbau(self):
+        a = self.settings.get("klang_aufbau", "a")
+        return a if a in ("a", "b", "c") else "a"
+
+    def _kl_quelle(self):
+        """Wer lenkt den Klangteppich? – höchstens alle 2 s neu bestimmen (für Kopf und Signalweg)."""
+        jetzt = time.monotonic()
+        if jetzt - getattr(self, "_klq_zeit", -9.0) > 2.0:
+            self._klq_zeit = jetzt
+            try:
+                from . import anschluesse
+                lst = anschluesse.liste(self.bridge, self.settings)
+                self._klq = (anschluesse.klang_quelle(lst, self.settings), lst)
+            except Exception as e:
+                log.debug(f"Klangteppich-Quelle: {e}")
+                self._klq = getattr(self, "_klq", ("", {"ein": [], "aus": []}))
+        return getattr(self, "_klq", ("", {"ein": [], "aus": []}))
+
     def _draw_klang_inhalt(self, kl):
         cv = self.canvas
         self.kl_hits = []
         W, H = self._geom()
         st = kl.stand()
         self._kl_stand = st
+        aufbau = self._kl_aufbau()
+        from .klangteppich import reiter_von
+        if reiter_von(aufbau, st["seite"]) < 0:          # Seite gehört nicht zu diesem Aufbau: erste Seite des Aufbaus
+            from .klangteppich import reiter
+            kl.seite(reiter(aufbau)[0][2][0])
+            st = kl.stand()
+            self._kl_stand = st
         cv.create_rectangle(0, 0, W, H, fill=P["bg"], outline="")
-        TH, BH, RW = 46, 46, 150
-        self._kl_kopf(st, W, TH)
-        self._kl_regler(st, W - RW, TH, RW, H - TH - BH)
+        BH, RW, HILFE = 46, 146, 20
+        TH = 92 if aufbau == "b" else 62
+        if aufbau == "b":
+            self._kl_signalweg(st, W, TH)
+        else:
+            self._kl_kopf(st, W, TH)
+        self._kl_regler(st, W - RW, TH + 4, RW, H - TH - BH - HILFE - 8)
         self._kl_leiste(st, W, H - BH, BH)
+        cv.create_text(10, H - BH - HILFE / 2 - 2, anchor="w", font=self.f_tiny, fill=P["tx2"],
+                       text=self._clip_text(self._kl_hilfe(st["seite"]), W - 20, self.f_tiny))
         seite = st["seite"]
-        x0, y0, x1, y1 = 8, TH + 6, W - RW - 8, H - BH - 6
+        x0, y0, x1, y1 = 8, TH + 6, W - RW - 8, H - BH - HILFE - 6
         if seite == "auswahl":
             self._kl_auswahl(st, x0, y0, x1, y1)
         elif seite == "wuerfel":
             self._kl_wuerfel(st, x0, y0, x1, y1)
         elif seite == "morph":
             self._kl_morph(st, x0, y0, x1, y1)
+        elif seite == "uebersicht":
+            self._kl_uebersicht(st, x0, y0, x1, y1)
+        elif seite == "eingang":
+            self._kl_eingang(st, x0, y0, x1, y1)
+        elif seite == "ausgang":
+            self._kl_ausgang(st, x0, y0, x1, y1)
         else:
             self._kl_gesten(st, x0, y0, x1, y1)
+
+    def _kl_hilfe(self, seite):
+        return {"auswahl": "💡 Klang antippen = spielen · Richtung oben wählen",
+                "wuerfel": "💡 Würfeln baut einen neuen Klang · ★ Merken legt ihn unter „Eigene“",
+                "morph": "💡 Dein Spiel schiebt den Punkt · Ecke antippen = nächster Klang",
+                "steuerung": "💡 Zeile antippen, dann die Geste vorspielen",
+                "uebersicht": "💡 Karte antippen oder F1–F4 · ZS3 blättert",
+                "eingang": "💡 Eingang antippen = er lenkt den Klangteppich",
+                "ausgang": "💡 Spielt in die Spur „Klangteppich“ im Mischpult",
+                }.get(seite, "") + "   ·   Regler drücken = Grundwert · halten + drehen = umbelegen"
 
     def _kl_farbe(self, st=None):
         st = st or getattr(self, "_kl_stand", None) or {}
@@ -131,62 +180,114 @@ class KlangSeiteBaustein:
             return rs[ref[0]]["farbe"]
         return P["champ"] if v.get("gewuerfelt") else P["gold"]
 
-    def _kl_kopf(self, st, W, TH):
-        cv = self.canvas
-        an = st["aktiv"]
-        farbe = self._kl_farbe(st) if an else P["tx2"]
+    def _kl_name_unter(self, st):
         v = st.get("aktuell") or {}
         if st["quelle"] == "morph":
-            name, unter = "Morph", MORPH_UNTER.get(st["morph"]["modus"], "")
-        elif v:
-            name = v.get("name", "?")
+            return "Morph", MORPH_UNTER.get(st["morph"]["modus"], "")
+        if v:
             ref = v.get("ref")
             rs = self.kl.richtungen()
             unter = (rs[ref[0]]["name"] if ref and ref[0] < len(rs) else ("gewürfelt" if v.get("gewuerfelt") else "")) \
                 + " · " + {"instrument": "Instrument", "vibe": "Vibe", "geraeusch": "Geräusch"}.get(v.get("art"), "")
-        else:
-            name, unter = "Klangteppich", "Hintergrundklänge zur Handpan"
-        cv.create_oval(12, TH / 2 - 7, 26, TH / 2 + 7, fill=farbe, outline="")
-        cv.create_text(36, TH / 2 - 1, anchor="w", text=self._clip_text(name, W * 0.42, self.f_big), font=self.f_big,
-                       fill=farbe if an else P["tx2"])
-        cv.create_text(W * 0.47 + 26, TH / 2, anchor="w", text=self._clip_text(unter, W * 0.2, self.f_tiny),
-                       font=self.f_tiny, fill=P["tx2"])
-        # rechts: an/aus (PLAY), Halten (REC), Kern
-        bx = W - 8
+            return v.get("name", "?"), unter
+        return "Klangteppich", "Hintergrundklänge zu deinem Spiel"
+
+    def _kl_kern_text(self, st):
         kern = st["kern"]
         stat = st.get("stat") or {}
-        if kern == "baut":
-            ktxt, kfarbe = st["bau"].get("text") or "baut …", P["gold"]
-        elif kern == "fehler":
-            ktxt, kfarbe = "Klangkern: Fehler", P["rose"]
-        elif kern == "laeuft":
-            ktxt, kfarbe = f"Last {stat.get('last', 0):.0f} % · {stat.get('stimmen', 0)} St.", P["tx2"]
-        elif kern == "startet":
-            ktxt, kfarbe = "startet …", P["gold"]
-        else:
-            ktxt, kfarbe = "", P["tx2"]
         if st.get("proben") and kern != "baut":
-            ktxt, kfarbe = st["proben"], P["gold"]          # „Echte Aufnahmen: 12/45“ – während sie vorbereitet werden
-        w_an = 92
-        self._kl_knopf(bx - w_an, 7, bx, TH - 7, "● AN" if an else "○ AUS", "an_aus", None,
-                       fill=P["emerald"] if an else P["card2"], fg=P["black"] if an else P["tx2"], font=self.f_small)
-        bx -= w_an + 6
-        w_h = 82
-        self._kl_knopf(bx - w_h, 7, bx, TH - 7, "❄ Halten", "halten", None,
-                       fill="#efe3c8" if st["halten"] else P["card2"], fg=P["black"] if st["halten"] else P["tx2"],
-                       font=self.f_tiny)
-        bx -= w_h + 8
-        if ktxt:
-            cv.create_text(bx, TH / 2, anchor="e", text=ktxt, font=self.f_tiny, fill=kfarbe)
-        cv.create_line(8, TH, W - 8, TH, fill=P["gold_dim"])
+            return st["proben"], P["gold"]              # „Echte Aufnahmen: 12/45“ – während sie vorbereitet werden
+        if kern == "baut":
+            return st["bau"].get("text") or "baut …", P["gold"]
+        if kern == "fehler":
+            return "Klangkern: Fehler", P["rose"]
+        if kern == "laeuft":
+            return f"Last {stat.get('last', 0):.0f} % · {stat.get('stimmen', 0)} Stimmen", P["tx2"]
+        if kern == "startet":
+            return "startet …", P["gold"]
+        return "", P["tx2"]
+
+    def _kl_an_halten(self, st, rechts, y0, y1):
+        """Rechts oben: ❄ Halten (REC) und ● AN (PLAY) – mit der Taste darunter. Gibt die linke Kante zurück."""
+        an = st["aktiv"]
+        w_an, w_h = 84, 84
+        self._kl_knopf(rechts - w_an, y0, rechts, y1, "● AN" if an else "○ AUS", "an_aus", None,
+                       fill=P["emerald"] if an else P["card2"], fg=P["black"] if an else P["tx2"], font=self.f_small,
+                       sub="PLAY")
+        x = rechts - w_an - 6
+        self._kl_knopf(x - w_h, y0, x, y1, "❄ Halten", "halten", None,
+                       fill="#efe3c8" if st["halten"] else P["card2"], fg=P["black"] if st["halten"] else P["champ"],
+                       font=self.f_small, sub="REC")
+        return x - w_h - 8
+
+    def _kl_kopf(self, st, W, TH):
+        """Kopf (Aufbau A und C): links groß, was spielt und woher es hört · rechts Halten und AN."""
+        cv = self.canvas
+        an = st["aktiv"]
+        farbe = self._kl_farbe(st) if an else P["tx2"]
+        name, unter = self._kl_name_unter(st)
+        links = self._kl_an_halten(st, W - 8, 6, TH - 4)
+        self.rrect(8, 6, links, TH - 4, 10, fill=P["card"], outline=P["line"])
+        cv.create_rectangle(8, 10, 13, TH - 8, fill=farbe, outline="")
+        cv.create_oval(22, TH / 2 - 7, 36, TH / 2 + 7, fill=farbe, outline="")
+        tw = (links - 50) * 0.55
+        cv.create_text(46, TH / 2 - 9, anchor="w", text=self._clip_text(name, tw, self.f_big), font=self.f_big,
+                       fill=farbe if an else P["tx2"])
+        ktxt, kfarbe = self._kl_kern_text(st)
+        cv.create_text(46, TH / 2 + 13, anchor="w", text=self._clip_text(unter + (f" · {ktxt}" if ktxt else ""), tw,
+                                                                         self.f_tiny),
+                       font=self.f_tiny, fill=kfarbe if st["kern"] in ("fehler", "baut") else P["tx2"])
+        q = self._kl_quelle()[0]
+        rx = links - 12
+        cv.create_text(rx, TH / 2 - 9, anchor="e", text="hört auf", font=self.f_tiny, fill=P["tx2"])
+        cv.create_text(rx, TH / 2 + 8, anchor="e", text=self._clip_text("🎹 " + q, (links - 50) * 0.42, self.f_small),
+                       font=self.f_small, fill=P["champ"])
+        self.kl_hits.append((46 + tw, 6, links, TH - 4, "quelle", None))
+
+    def _kl_signalweg(self, st, W, TH):
+        """Kopf (Aufbau B): ① Eingang → ② Klang → ③ Bewegung → ④ Ausgang – jede Stufe antippbar."""
+        from .klangteppich import reiter, reiter_von
+        cv = self.canvas
+        aktiv = reiter_von("b", st["seite"])
+        name, unter = self._kl_name_unter(st)
+        q = self._kl_quelle()[0]
+        m = st["morph"]
+        morph_an = st["quelle"] == "morph" and st["aktiv"]
+        gesten = (self.kl.st.get("gesten_an"))
+        stufen = [
+            ("① EINGANG", "🎹 " + q.split(" (")[0], ("erkannt: " + q.split("(", 1)[1].rstrip(")")) if "(" in q else "antippen = wählen"),
+            ("② KLANG", name, unter),
+            ("③ BEWEGUNG", ("Morph: " + MORPH_TEXT_KURZ.get(m["modus"], "")) if morph_an else "Morph: aus",
+             "Gesten an" if gesten else "Gesten aus"),
+            ("④ AUSGANG", ("● spielt" if st["aktiv"] else "○ aus") + (" · ❄ hält" if st["halten"] else ""),
+             "Spur „Klangteppich“"),
+        ]
+        pf = 20
+        sw = (W - 16 - 3 * pf) / 4
+        tabs = reiter("b")
+        for i, (t1, t2, t3) in enumerate(stufen):
+            x0 = 8 + i * (sw + pf)
+            gew = i == aktiv
+            fill = "#2e2414" if gew else P["card"]
+            self.rrect(x0, 6, x0 + sw, TH - 4, 10, fill=fill, outline=P["gold"] if gew else P["line"], width=2 if gew else 1)
+            cv.create_text(x0 + 10, 18, anchor="w", text=t1, font=self.f_tiny, fill=P["gold"] if gew else P["tx2"])
+            farbe = (P["emerald"] if st["aktiv"] else P["tx2"]) if i == 3 else (self._kl_farbe(st) if i == 1 and st["aktiv"]
+                                                                                else P["champ"])
+            cv.create_text(x0 + 10, 42, anchor="w", text=self._clip_text(t2, sw - 18, self.f_mid), font=self.f_mid, fill=farbe)
+            cv.create_text(x0 + 10, 66, anchor="w", text=self._clip_text(t3, sw - 18, self.f_tiny), font=self.f_tiny,
+                           fill=P["tx2"])
+            self.kl_hits.append((x0, 6, x0 + sw, TH - 4, "tab", tabs[i][0]))
+            if i < 3:
+                cv.create_text(x0 + sw + pf / 2, TH / 2, text="➜", font=self.f_small, fill=P["gold_dim"])
 
     def _kl_knopf(self, x0, y0, x1, y1, text, art, extra, fill=None, fg=None, font=None, outline=None, r=8, sub=None):
         cv = self.canvas
         self.rrect(x0, y0, x1, y1, r, fill=fill or P["card2"], outline=outline or "", width=2 if outline else 1)
         if sub:
-            cv.create_text((x0 + x1) / 2, (y0 + y1) / 2 - 8, text=text, font=font or self.f_mid, fill=fg or P["champ"],
+            cv.create_text((x0 + x1) / 2, (y0 + y1) / 2 - 7, text=text, font=font or self.f_mid, fill=fg or P["champ"],
                            width=max(20, x1 - x0 - 10), justify="center")
-            cv.create_text((x0 + x1) / 2, y1 - 11, text=sub, font=self.f_tiny, fill=P["tx2"])
+            cv.create_text((x0 + x1) / 2, y1 - 9, text=sub, font=self.f_tiny,
+                           fill=P["black"] if fill in (P["gold"], P["emerald"], "#efe3c8") else P["tx2"])
         else:
             cv.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=text, font=font or self.f_mid, fill=fg or P["champ"],
                            width=max(20, x1 - x0 - 10), justify="center")
@@ -195,16 +296,15 @@ class KlangSeiteBaustein:
     def _kl_regler(self, st, x0, y0, w, h):
         cv = self.canvas
         kl = self.kl
-        cv.create_line(x0, y0 + 6, x0, y0 + h - 6, fill=P["line"])
         namen = kl.regler_belegung(st["seite"])
-        zh = (h - 34) / 4
+        zh = h / 4
         gedrueckt = getattr(self, "kl_regler_gedrueckt", None)
         for i, was in enumerate(namen):
-            ya = y0 + 6 + i * zh
+            ya = y0 + i * zh
             umbelegen = gedrueckt == i
-            self.rrect(x0 + 8, ya + 3, x0 + w - 8, ya + zh - 3, 8, fill="#2a2014" if umbelegen else P["card"],
+            self.rrect(x0, ya + 2, x0 + w - 8, ya + zh - 4, 8, fill="#2a2014" if umbelegen else P["card"],
                        outline=P["gold"] if umbelegen else P["line"], width=2 if umbelegen else 1)
-            cx, cy, r = x0 + 30, ya + zh / 2, min(17, zh / 2 - 8)
+            cx, cy, r = x0 + 22, ya + zh / 2 - 1, min(16, zh / 2 - 10)
             if was in WAEHLEN:
                 wert, txt = 0.0, WAEHLEN[was][1]
             else:
@@ -214,29 +314,37 @@ class KlangSeiteBaustein:
                 cv.create_arc(cx - r, cy - r, cx + r, cy + r, start=225, extent=-270 * max(0.0, min(1.0, wert)),
                               style="arc", outline=P["gold"], width=4)
             cv.create_text(cx, cy, text=str(i + 1), font=self.f_tiny, fill=P["tx2"])
-            cv.create_text(x0 + 54, cy - 8, anchor="w", text=self._clip_text(regler_name(was), w - 66, self.f_small),
+            cv.create_text(x0 + 46, cy - 8, anchor="w", text=self._clip_text(regler_name(was), w - 62, self.f_small),
                            font=self.f_small, fill=P["gold2"] if umbelegen else P["champ"])
-            cv.create_text(x0 + 54, cy + 9, anchor="w", text="drehen = Belegung" if umbelegen else txt, font=self.f_tiny,
-                           fill=P["tx2"])
+            cv.create_text(x0 + 46, cy + 9, anchor="w", text="drehen = Belegung" if umbelegen else
+                           self._clip_text(txt, w - 62, self.f_tiny), font=self.f_tiny, fill=P["tx2"])
             if kl.regler_umbelegt(st["seite"], i):          # goldener Punkt: hier liegt etwas anderes als ab Werk
-                cv.create_oval(x0 + w - 20, ya + 8, x0 + w - 12, ya + 16, fill=P["gold"], outline="")
-        cv.create_text(x0 + w / 2, y0 + h - 26, anchor="n", text="drücken = Grundwert · halten+drehen = belegen",
-                       font=self.f_tiny, fill=P["tx2"], width=w - 8, justify="center")
+                cv.create_oval(x0 + w - 22, ya + 7, x0 + w - 14, ya + 15, fill=P["gold"], outline="")
 
     def _kl_leiste(self, st, W, y, h):
-        from .klangteppich import SEITEN, SEITEN_TEXT
+        """Reiter des gewählten Aufbaus (ZS3 = nächster, nochmal = zweite Seite des Reiters) und ⇠ Mischpult."""
+        from .klangteppich import reiter, reiter_von
         cv = self.canvas
+        tabs = reiter(self._kl_aufbau())
+        aktiv = reiter_von(self._kl_aufbau(), st["seite"])
         cv.create_line(8, y + 1, W - 8, y + 1, fill=P["gold_dim"])
-        bw = (W - 16 - 6 * 4 - 120) / 4
+        zw = 128
+        bw = (W - 16 - 6 * len(tabs) - zw) / len(tabs)
         x = 8
-        for s in SEITEN:
-            an = st["seite"] == s
-            self._kl_knopf(x, y + 6, x + bw, y + h - 6, SEITEN_TEXT[s], "seite", s, fill=P["gold"] if an else P["card2"],
-                           fg=P["black"] if an else P["champ"], font=self.f_mid)
+        for i, (key, text, seiten) in enumerate(tabs):
+            an = i == aktiv
+            label = text
+            if an and len(seiten) > 1:                      # zwei Seiten in einem Reiter: kleine Striche zeigen, wo man ist
+                k = seiten.index(st["seite"])
+                label += "  " + "".join("▮" if j == k else "▯" for j in range(len(seiten)))
+            self._kl_knopf(x, y + 6, x + bw, y + h - 6, label, "tab", key, fill=P["gold"] if an else P["card2"],
+                           fg=P["black"] if an else P["champ"], font=self.f_small if len(tabs) > 4 else self.f_mid)
+            if an and len(tabs) <= 4:
+                self.rrect(x + bw - 34, y + 10, x + bw - 6, y + 24, 4, fill=P["black"], outline="")
+                cv.create_text(x + bw - 20, y + 17, text="ZS3", font=self.f_tiny, fill=P["gold"])
             x += bw + 6
-        self._kl_knopf(W - 8 - 120, y + 6, W - 8, y + h - 6, "⇠ Mischpult", "zurueck", None, fill=P["bg"], fg=P["gold"],
-                       outline=P["gold_dim"], font=self.f_small)
-        cv.create_text(x + 4, y + h / 2, anchor="w", text="ZS3", font=self.f_tiny, fill=P["tx2"])
+        self._kl_knopf(W - 8 - zw, y + 6, W - 8, y + h - 6, "⇠ Mischpult  BACK", "zurueck", None, fill=P["bg"], fg=P["gold"],
+                       outline=P["gold_dim"], font=self.f_tiny)
 
     # -- Auswahl ------------------------------------------------------------------------------------------------------
     def _kl_cur(self):
@@ -250,6 +358,7 @@ class KlangSeiteBaustein:
         return c
 
     def _kl_auswahl(self, st, x0, y0, x1, y1):
+        """Richtungen als Reihe oben (Farbe = Richtung), darunter die 8 Klänge der Richtung als Kacheln 4 × 2."""
         cv = self.canvas
         kl = self.kl
         rs = kl.richtungen()
@@ -257,66 +366,170 @@ class KlangSeiteBaustein:
         akt = st.get("aktuell") or {}
         ref = akt.get("ref") if st["quelle"] == "einzeln" else None
         eigen_name = akt.get("name") if st["quelle"] == "einzeln" and not ref else None
-        # Richtungen links
-        lw = 148
+        # Richtungen als Reihe
+        ch = 30
         n = len(rs)
-        rh = (y1 - y0) / n
+        cw = (x1 - x0 - (n - 1) * 4) / max(1, n)
         for i, r in enumerate(rs):
-            ya = y0 + i * rh
+            cx0 = x0 + i * (cw + 4)
             gew = i == cur["r"]
             spielt = (ref and ref[0] == i) or (eigen_name and r["key"] == "eigene"
                                                  and any(e.get("name") == eigen_name for e in r["eintraege"]))
-            fill = _mix(P["bg"], r["farbe"], 0.38) if gew else P["card"]
-            self.rrect(x0, ya + 2, x0 + lw, ya + rh - 2, 8, fill=fill, outline=r["farbe"] if gew else P["line"],
-                       width=2 if gew else 1)
-            cv.create_rectangle(x0 + 4, ya + 7, x0 + 10, ya + rh - 7, fill=r["farbe"], outline="")
-            cv.create_text(x0 + 18, ya + rh / 2, anchor="w", text=r["name"], font=self.f_mid if rh > 34 else self.f_small,
-                           fill=P["champ"] if gew else _mix(P["tx2"], r["farbe"], 0.35))
-            if spielt:
-                cv.create_oval(x0 + lw - 20, ya + rh / 2 - 6, x0 + lw - 8, ya + rh / 2 + 6, fill=r["farbe"], outline="")
-            self.kl_hits.append((x0, ya, x0 + lw, ya + rh, "richtung", i))
-        # Einträge rechts (8 je Seite)
+            self.rrect(cx0, y0, cx0 + cw, y0 + ch, 14, fill=_mix(P["bg"], r["farbe"], 0.38) if gew else P["card"],
+                       outline=r["farbe"] if (gew or spielt) else P["line"], width=2 if gew else 1)
+            cv.create_text(cx0 + cw / 2, y0 + ch / 2, text=self._clip_text(("● " if spielt else "") + r["name"], cw - 6,
+                                                                            self.f_tiny),
+                           font=self.f_tiny, fill=P["champ"] if gew else _mix(P["tx2"], r["farbe"], 0.35))
+            self.kl_hits.append((cx0, y0, cx0 + cw, y0 + ch, "richtung", i))
+        # Klänge: 4 × 2
         r = rs[cur["r"]]
         ein = r["eintraege"]
         seite0 = (cur["e"] // 8) * 8
-        gx0 = x0 + lw + 10
-        cols, rows = 2, 4
-        gw, gh = (x1 - gx0) / cols, (y1 - y0) / rows
+        gy0 = y0 + ch + 6
+        extra_zeile = 34 if self._kl_aufbau() == "b" else 0
+        gy1 = y1 - extra_zeile
+        cols, rows = 4, 2
+        gw, gh = (x1 - x0) / cols, (gy1 - gy0) / rows
         try:
             alt = bool(self.zyngui.get_alt_mode())
         except Exception:
             alt = False
         if not ein:
-            cv.create_text((gx0 + x1) / 2, (y0 + y1) / 2, text="Noch nichts gemerkt – auf der Würfel-Seite F4",
-                           font=self.f_mid, fill=P["tx2"], width=x1 - gx0 - 20, justify="center")
+            cv.create_text((x0 + x1) / 2, (gy0 + gy1) / 2, text="Noch nichts gemerkt – auf der Würfel-Seite ★ Merken",
+                           font=self.f_mid, fill=P["tx2"], width=x1 - x0 - 20, justify="center")
         for k in range(8):
             ei = seite0 + k
             if ei >= len(ein):
                 break
             e = ein[ei]
-            cx, cy = gx0 + (k % cols) * gw, y0 + (k // cols) * gh
+            cx, cy = x0 + (k % cols) * gw, gy0 + (k // cols) * gh
             spielt = (ref and ref[0] == cur["r"] and ref[1] == ei) or (r["key"] == "eigene" and e.get("name") == eigen_name)
             fokus = ei == cur["e"]
             fill = _mix(P["bg"], r["farbe"], 0.42) if spielt else P["card2"]
             ol = P["gold2"] if fokus else (r["farbe"] if spielt else P["line"])
-            self.rrect(cx + 4, cy + 4, cx + gw - 4, cy + gh - 4, 12, fill=fill, outline=ol, width=3 if (fokus or spielt) else 1)
+            self.rrect(cx + 3, cy + 3, cx + gw - 3, cy + gh - 3, 10, fill=fill, outline=ol, width=3 if (fokus or spielt) else 1)
             taste = f"ALT F{k - 3}" if k >= 4 else f"F{k + 1}"
             hell = (k >= 4) == alt
-            cv.create_text(cx + gw - 12, cy + 14, anchor="e", text=taste, font=self.f_tiny,
-                           fill=r["farbe"] if hell else P["tx2"])
-            cv.create_text(cx + 16, cy + gh * 0.40, anchor="w", text=self._clip_text(e.get("name", "?"), gw - 70, self.f_mid),
-                           font=self.f_mid, fill=P["champ"])
-            cv.create_text(cx + 16, cy + gh * 0.70, anchor="w",
-                           text=ART_ZEICHEN.get(e.get("art"), "≈") + "  " + self._clip_text(e.get("kurz", ""), gw - 50, self.f_tiny),
-                           font=self.f_tiny, fill=P["tx2"])
+            tw = 12 + len(taste) * 6
+            self.rrect(cx + gw - 8 - tw, cy + 8, cx + gw - 8, cy + 23, 4, fill="#2d2418", outline="")
+            cv.create_text(cx + gw - 8 - tw / 2, cy + 15, text=taste, font=self.f_tiny, fill=r["farbe"] if hell else P["tx2"])
+            cv.create_text(cx + 12, cy + 16, anchor="w", text=self._clip_text(e.get("name", "?"), gw - tw - 26, self.f_small),
+                           font=self.f_small, fill=P["champ"])
+            cv.create_text(cx + 12, cy + gh * 0.62, anchor="w",
+                           text=("▶ spielt" if spielt else
+                                 ART_ZEICHEN.get(e.get("art"), "≈") + "  " + self._clip_text(e.get("kurz", ""), gw - 40, self.f_tiny)),
+                           font=self.f_tiny if not spielt else self.f_small, fill=P["champ"] if spielt else P["tx2"])
             if r["key"] == "eigene":
-                self._kl_knopf(cx + gw - 34, cy + gh - 30, cx + gw - 10, cy + gh - 8, "✕", "eigen_weg", ei,
+                self._kl_knopf(cx + gw - 32, cy + gh - 28, cx + gw - 9, cy + gh - 8, "✕", "eigen_weg", ei,
                                fill=P["bg"], fg=P["rose"], font=self.f_tiny, r=6)
             self.kl_hits.append((cx, cy, cx + gw, cy + gh, "eintrag", ei))
         if len(ein) > 8:
             seiten = (len(ein) + 7) // 8
-            cv.create_text(x1 - 6, y1 - 2, anchor="se", text=f"Seite {cur['e'] // 8 + 1}/{seiten} · ◀ ▶", font=self.f_tiny,
+            cv.create_text(x1 - 6, gy1 + 2, anchor="ne", text=f"Seite {cur['e'] // 8 + 1}/{seiten} · ◀ ▶", font=self.f_tiny,
                            fill=P["tx2"])
+        if extra_zeile:                                      # Aufbau B: Würfeln und Merken gleich hier
+            yb = y1 - extra_zeile + 4
+            hw = (x1 - x0 - 6) / 2
+            self._kl_knopf(x0, yb, x0 + hw, y1, "⚄ Zufälligen Klang bauen  PAD", "wuerfeln", None, fill=P["bg"],
+                           outline=P["gold_dim"], fg=P["champ"], font=self.f_small)
+            self._kl_knopf(x0 + hw + 6, yb, x1, y1, "★ diesen merken", "merken", None, fill=P["bg"], outline=P["gold_dim"],
+                           fg=P["emerald"], font=self.f_small)
+
+    # -- Übersicht (Aufbau C) ------------------------------------------------------------------------------------------
+    def _kl_uebersicht(self, st, x0, y0, x1, y1):
+        cv = self.canvas
+        kl = self.kl
+        name, unter = self._kl_name_unter(st)
+        morph_an = st["quelle"] == "morph" and st["aktiv"]
+        ver = list(kl.st["verlauf"])
+        ng = sum(1 for g in (kl.st.get("gesten") or {}).values() if g)
+        n_klaenge = sum(len(r["eintraege"]) for r in kl.richtungen())
+        karten = [
+            ("≈", "Klänge", f"{n_klaenge} fertige Klänge in {len(kl.richtungen())} Richtungen. Einen antippen – er blendet weich über.",
+             ("▶ " + name + (" · " + unter.split(" · ")[0] if unter else "")) if st["aktiv"] and not morph_an else "aus",
+             P["emerald"] if st["aktiv"] and not morph_an else P["tx2"], "auswahl", "F1"),
+            ("⚄", "Würfeln", "Baut einen neuen Klang aus Fläche, Stütze, Funke und Atmosphäre. Gute merken.",
+             ("zuletzt: " + ver[-1].get("name", "")) if ver else "noch nichts gewürfelt", P["tx2"], "wuerfel", "F2"),
+            ("✥", "Morph", "Vier Klänge in den Ecken – dein Spiel schiebt den Punkt: hoch/tief, laut/leise.",
+             ("an · " + MORPH_UNTER.get(st["morph"]["modus"], "")) if morph_an else "aus",
+             P["emerald"] if morph_an else P["tx2"], "morph", "F3"),
+            ("✋", "Gesten", "Mit dem Instrument steuern: Ton halten, 2× tippen, zwei Töne zusammen.",
+             (f"an · {ng} belegt" if kl.st.get("gesten_an") else f"aus · {ng} belegt"),
+             P["emerald"] if kl.st.get("gesten_an") else P["tx2"], "steuerung", "F4"),
+        ]
+        g = 8
+        kw, kh = (x1 - x0 - g) / 2, (y1 - y0 - g) / 2
+        for i, (sym, titel, was, stand, sfarbe, seite, taste) in enumerate(karten):
+            cx, cy = x0 + (i % 2) * (kw + g), y0 + (i // 2) * (kh + g)
+            self.rrect(cx, cy, cx + kw, cy + kh, 12, fill=P["card"], outline=P["line"])
+            cv.create_text(cx + 14, cy + 22, anchor="w", text=sym, font=self.f_big, fill=P["gold"])
+            cv.create_text(cx + 14, cy + 50, anchor="w", text=titel, font=self.f_mid, fill=P["champ"])
+            cv.create_text(cx + 14, cy + 66, anchor="nw", text=was, font=self.f_tiny, fill=P["tx2"], width=kw - 28)
+            cv.create_text(cx + 14, cy + kh - 14, anchor="w", text=self._clip_text(stand, kw - 28, self.f_tiny),
+                           font=self.f_tiny, fill=sfarbe)
+            self.rrect(cx + kw - 40, cy + 10, cx + kw - 10, cy + 26, 4, fill="#2d2418", outline=P["gold_dim"])
+            cv.create_text(cx + kw - 25, cy + 18, text=taste, font=self.f_tiny, fill=P["gold"])
+            self.kl_hits.append((cx, cy, cx + kw, cy + kh, "seite", seite))
+
+    # -- Eingang (Aufbau B) --------------------------------------------------------------------------------------------
+    def _kl_eingang(self, st, x0, y0, x1, y1):
+        cv = self.canvas
+        lst = self._kl_quelle()[1]
+        ein = [e for e in lst.get("ein", []) if e["art"] == "midi"]
+        cv.create_text(x0 + 4, y0 + 10, anchor="w", font=self.f_small, fill=P["champ"],
+                       text="Auf welchen Eingang hört der Klangteppich?")
+        cv.create_text(x0 + 4, y0 + 28, anchor="w", font=self.f_tiny, fill=P["tx2"], width=x1 - x0 - 8,
+                       text="Seine Töne lenken Morph und Gesten. Was dranhängt, wird erkannt (oder unter Ein- & Ausgänge gewählt).")
+        ya = y0 + 44
+        rh = 46
+        if not ein:
+            cv.create_text((x0 + x1) / 2, ya + 40, text="Noch kein MIDI-Eingang – Instrument einstecken und einen Ton spielen",
+                           font=self.f_small, fill=P["tx2"], width=x1 - x0 - 20, justify="center")
+        for e in ein[:max(1, int((y1 - ya - 40) // (rh + 4)))]:
+            lenkt = "klang" in e["rollen"]
+            self.rrect(x0, ya, x1, ya + rh, 10, fill="#2e2414" if lenkt else P["card"], outline=P["gold"] if lenkt else P["line"],
+                       width=2 if lenkt else 1)
+            cv.create_text(x0 + 14, ya + rh / 2, text="🎹", font=self.f_mid, fill=P["champ"] if e["aktiv"] else P["tx2"])
+            cv.create_text(x0 + 34, ya + 15, anchor="w", text=self._clip_text(e["anschluss"] + (f" · {e['geraet']}" if e["geraet"] else ""),
+                                                                              (x1 - x0) * 0.5, self.f_small),
+                           font=self.f_small, fill=P["champ"])
+            cv.create_text(x0 + 34, ya + 32, anchor="w", font=self.f_tiny, fill=P["tx2"],
+                           text=self._clip_text(f"{e['typ_text']} · {e['grund']}" + (f" · {e['info']}" if e["info"] else ""),
+                                                (x1 - x0) * 0.62, self.f_tiny))
+            cv.create_text(x1 - 12, ya + rh / 2, anchor="e", text="≈ lenkt den Klangteppich" if lenkt else "antippen = lenkt",
+                           font=self.f_tiny, fill=P["gold"] if lenkt else P["tx2"])
+            self.kl_hits.append((x0, ya, x1, ya + rh, "lenker", e["name"]))
+            ya += rh + 4
+        self._kl_knopf(x0, y1 - 34, x0 + 260, y1, "⇄ alle Ein- & Ausgänge", "anschluesse", None, fill=P["bg"],
+                       outline=P["gold_dim"], fg=P["gold"], font=self.f_small)
+
+    # -- Ausgang (Aufbau B) --------------------------------------------------------------------------------------------
+    def _kl_ausgang(self, st, x0, y0, x1, y1):
+        cv = self.canvas
+        kl = self.kl
+        an = st["aktiv"]
+        hw = (x1 - x0 - 8) / 2
+        self._kl_knopf(x0, y0, x0 + hw, y0 + 64, "● Klangteppich spielt" if an else "○ Klangteppich ist aus", "an_aus", None,
+                       fill=P["emerald"] if an else P["card2"], fg=P["black"] if an else P["champ"], font=self.f_mid, sub="PLAY")
+        self._kl_knopf(x0 + hw + 8, y0, x1, y0 + 64, "❄ Halten: " + ("an – alles klingt weiter" if st["halten"] else "aus"),
+                       "halten", None, fill="#efe3c8" if st["halten"] else P["card2"],
+                       fg=P["black"] if st["halten"] else P["champ"], font=self.f_mid, sub="REC")
+        ya = y0 + 76
+        werte = ["lautstaerke", "hall", "echo", "raum"]
+        zh = min(40, (y1 - ya - 40) / len(werte))
+        for i, was in enumerate(werte):
+            yy = ya + i * zh
+            cv.create_text(x0 + 4, yy + zh / 2, anchor="w", text=regler_name(was), font=self.f_small, fill=P["champ"])
+            bx0, bx1 = x0 + 130, x1 - 120
+            v = kl.regler_wert(was)
+            self.rrect(bx0, yy + zh / 2 - 5, bx1, yy + zh / 2 + 5, 5, fill=P["black"], outline=P["line"])
+            cv.create_rectangle(bx0 + 1, yy + zh / 2 - 4, bx0 + 1 + (bx1 - bx0 - 2) * max(0.0, min(1.0, v)), yy + zh / 2 + 4,
+                                fill=P["gold"], outline="")
+            cv.create_text(bx1 + 8, yy + zh / 2, anchor="w", text=kl.regler_text(was), font=self.f_tiny, fill=P["tx2"])
+            self._kl_knopf(x1 - 66, yy + 4, x1 - 36, yy + zh - 4, "−", "schritt", (was, -1), fill=P["card2"], font=self.f_small, r=6)
+            self._kl_knopf(x1 - 32, yy + 4, x1 - 2, yy + zh - 4, "+", "schritt", (was, 1), fill=P["card2"], font=self.f_small, r=6)
+        self._kl_knopf(x0, y1 - 34, x0 + 300, y1, "🎛 Spur „Klangteppich“ im Mischpult", "zur_spur", None, fill=P["bg"],
+                       outline=P["gold_dim"], fg=P["gold"], font=self.f_small)
 
     # -- Würfel -------------------------------------------------------------------------------------------------------
     def _kl_wuerfel(self, st, x0, y0, x1, y1):
@@ -532,7 +745,8 @@ class KlangSeiteBaustein:
                round(st.get("stat", {}).get("last", 0) / 5), st.get("stat", {}).get("stimmen", 0) // 4,
                len(kl.st["verlauf"]), len(kl.st["eigene"]), len(st["bekannte"]), st["kein_loslassen"],
                getattr(self, "kl_zeile", 0), str(kl.st.get("gesten")), kl.st.get("gesten_an"), st.get("proben"),
-               st.get("proben_n"), getattr(self, "kl_regler_gedrueckt", None), str(kl.st.get("regler")))
+               st.get("proben_n"), getattr(self, "kl_regler_gedrueckt", None), str(kl.st.get("regler")),
+               self._kl_aufbau(), self._kl_quelle()[0], getattr(self, "_klq_zeit", 0) if st["seite"] == "eingang" else 0)
         if sig != getattr(self, "kl_sig", None):
             self.kl_sig = sig
             self.draw_klang()
@@ -560,6 +774,8 @@ class KlangSeiteBaustein:
         except Exception as e:
             log.warning(f"Klangteppich Touch {art}: {e}")
             self._flash(f"Klangteppich: {e}")
+        if self.mode != "klang":                   # die Aktion hat eine andere Seite geöffnet
+            return
         self.kl_sig = None
         self.draw_klang()
 
@@ -590,6 +806,44 @@ class KlangSeiteBaustein:
             kl.seite(extra)
             if kl.lern_aktion:
                 kl.geste_lernen_abbrechen()
+        elif art == "tab":                             # Reiter: antippen = seine erste Seite · nochmal = nächste Seite
+            from .klangteppich import reiter
+            seiten = next((t[2] for t in reiter(self._kl_aufbau()) if t[0] == extra), None)
+            if seiten:
+                s_ = kl.st["seite"]
+                kl.seite(seiten[(seiten.index(s_) + 1) % len(seiten)] if s_ in seiten else seiten[0])
+                if kl.lern_aktion:
+                    kl.geste_lernen_abbrechen()
+        elif art == "quelle":
+            if self._kl_aufbau() == "b":
+                kl.seite("eingang")
+            else:
+                return self.open_anschluesse(zurueck="klang")
+        elif art == "anschluesse":
+            return self.open_anschluesse(zurueck="klang")
+        elif art == "lenker":
+            from . import settings as st_
+            neu = {"handpan_geraet": extra, "handpan_kanal": None}
+            self.settings.update(neu)
+            st_.save(self.settings, neu)
+            self._klq_zeit = -9.0
+            try:
+                self.bridge.geraete.anstossen()
+            except Exception:
+                pass
+            self._flash(f"≈ Der Klangteppich hört jetzt auf „{extra}“")
+        elif art == "schritt":
+            was, d = extra
+            kl.regler(was, d)
+            self._flash(f"{regler_name(was)}: {kl.regler_text(was)}")
+        elif art == "zur_spur":
+            self.mode = "mix"
+            try:
+                self.selected = next(i for i, s_ in enumerate(self.strips) if s_["name"] == "Klangteppich")
+            except StopIteration:
+                pass
+            self.mix_ansicht_setzen("spuren")
+            return
         elif art == "zurueck":
             self.mode = "mix"
             self.sig = None
@@ -688,6 +942,10 @@ class KlangSeiteBaustein:
                         self._kl_aktion("eintrag", ei)
                 elif seite == "wuerfel":
                     self._kl_aktion(["wuerfeln", "w_zurueck", "w_richtung", "merken"][n], None)
+                elif seite == "uebersicht":
+                    self._kl_aktion("seite", ["auswahl", "wuerfel", "morph", "steuerung"][n])
+                elif seite in ("eingang", "ausgang"):
+                    pass
                 elif seite == "morph":
                     if alt:
                         v = kl.aktuell()
@@ -736,6 +994,8 @@ class KlangSeiteBaustein:
         return True
 
     def _kl_neu(self):
+        if self.mode != "klang":
+            return True
         self.kl_sig = None
         self.draw_klang()
         return True
@@ -752,6 +1012,12 @@ class KlangSeiteBaustein:
             self._kl_aktion("wuerfeln", None)
         elif seite == "morph":
             self._kl_aktion("morph_um", None)
+        elif seite == "uebersicht":
+            self._kl_aktion("seite", "auswahl")
+        elif seite == "ausgang":
+            self._kl_aktion("an_aus", None)
+        elif seite == "eingang":
+            return self.open_anschluesse(zurueck="klang")
         else:
             from .klangteppich import AKTIONEN
             self._kl_aktion("lernen", AKTIONEN[getattr(self, "kl_zeile", 0) % len(AKTIONEN)][0])
@@ -891,13 +1157,17 @@ class KlangSeiteBaustein:
                 g = morph_gewichte(*kl.lenker.pos)[n] if st["quelle"] == "morph" else 0.0
                 setz(name, f"Ecke {n + 1}" + (" · ALT: setzen" if alt else " · würfeln"),
                      rs[rr[0]]["led"] if rr and rr[0] < len(rs) else (120, 110, 90), 0.15 + 0.85 * g)
+            elif seite == "uebersicht":
+                setz(name, ["≈ Klänge", "⚄ Würfeln", "✥ Morph", "✋ Gesten"][n], gold, 0.6)
+            elif seite in ("eingang", "ausgang"):
+                setz(name, "", aus)
             else:
                 setz(name, ["Gesten an/aus", "Geste löschen", "anlernen", "Standard"][n],
                      [gruen if st.get("gesten_an") else rot, rot, gold, gold][n], 0.8 if n == 0 else 0.45)
         setz("REC", "❄ Halten", (120, 110, 90), 1.0 if kl.halten else 0.12)
         setz("PLAY", "Klangteppich an/aus", gruen if kl.ist_an() else rot, 1.0 if kl.ist_an() else 0.25)
         setz("STOP", "Panik", (90, 0, 10))
-        setz("ZS3", "Seite weiter", gold)
+        setz("ZS3", "nächster Reiter", gold)
         setz("PAD", "⚄ würfeln", orange, 0.8)
         setz("SEL", "antippen", (120, 110, 90))
         setz("BACK", "zurück", (150, 60, 20), 0.7)
@@ -915,7 +1185,8 @@ class KlangSeiteBaustein:
         return k
 
 
-MORPH_UNTER = {"lenken": "die Handpan lenkt", "treiben": "treibt von selbst", "fest": "steht fest"}
+MORPH_TEXT_KURZ = {"lenken": "lenkt", "treiben": "treibt", "fest": "fest"}
+MORPH_UNTER = {"lenken": "dein Spiel lenkt", "treiben": "treibt von selbst", "fest": "steht fest"}
 MORPH_ERKL = {"lenken": "Hohe Töne ziehen nach oben, tiefe nach unten, kräftige Schläge nach rechts, leise nach links. "
                         "Der Punkt gleitet mit der Trägheit hinterher.",
               "treiben": "Wandert langsam von selbst; dein Spiel lenkt mit. Spielst du nicht, übernimmt der Bogen.",
