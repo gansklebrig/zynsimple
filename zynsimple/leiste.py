@@ -7,7 +7,7 @@ Felder (Daten aus zyngemeinsam.zustand, hier nur gezeichnet):
   Handpan → Streichfett (zwei Lämpchen) · Tonart · Ton-Pegel (fällt der Ton aus: das ganze Feld rot „KEIN TON“) ·
   CPU/°C · Schloss (Auftritts-Modus) · ⋯
 Antippen: Takt oder Handpan → MIDI-Weg · Ton/CPU → Bühnen-Check · Schloss = Auftritts-Modus (wie bisher „🔒“:
-tippen = an, lang drücken = aus) · ⋯ = Mehr.
+3 s halten = an/aus) · ⋯ = Mehr.
 Ohne gemeinsame Bibliothek (API 2) bleibt die Leiste weg – das Mischpult sieht dann aus wie vorher.
 
 Baustein der Mischpult-Oberfläche: zynsimple_screen (screen.py) erbt LeisteBaustein; die Methoden laufen im
@@ -250,7 +250,7 @@ class LeisteBaustein:
             cv.create_text((r[0] + r[2]) / 2, ym + h * 0.2, text=self._clip_text(la.get("unter", ""), r[2] - r[0] - 4, self.f_tiny),
                            font=self.f_tiny, fill=P["tx2"], tags=tg)
             hit(r, "last")
-        # Schloss = Auftritts-Modus (tippen = an, lang = aus – derselbe Knopf wie unten)
+        # Schloss = Auftritts-Modus (3 s halten = an/aus – derselbe Knopf wie unten)
         r = platz("schloss")
         sc = f.get("schloss", {})
         an = bool(sc.get("wert"))
@@ -258,7 +258,7 @@ class LeisteBaustein:
         cv.create_text((r[0] + r[2]) / 2, ym, text="🔒" if an else "🔓", font=self.f_mid, fill="#ffffff" if an else P["purple"],
                        tags=tg)
         self.hits.append((r[0], r[1], r[2], r[3], "lock", None, "leiste"))
-        self._anchor(r[0], r[1], r[2], r[3], "🔒 Auftritts-Modus: tippen = an (keine Updates, nichts im Hintergrund) · lang = aus", "down")
+        self._anchor(r[0], r[1], r[2], r[3], "🔒 Auftritts-Modus: 3 s halten = an/aus (keine Updates, nichts im Hintergrund)", "down")
         # ⋯
         r = platz("mehr")
         cv.create_text((r[0] + r[2]) / 2, ym, text="⋯", font=self.f_big, fill=P["gold"], tags=tg)

@@ -408,7 +408,7 @@ class MischerBaustein:
                      "DJ-Pult: Mixxx im Vollbild mit dem DDJ (⇄ Apps)" if getattr(self, "dj_installed", False)
                      else "alle Effekte aller Spuren", "up")
         self._anchor(W - 2 * (pad + mw), y + pad, W - pad, y + h - pad,
-                     "🔒 Auftritts-Modus: tippen = an, lang = aus (keine Updates; Schutz fürs Mischpult wählbar) · "
+                     "🔒 Auftritts-Modus: 3 s halten = an/aus (keine Updates; Schutz fürs Mischpult wählbar) · "
                      "⋯ = Mehr: DJ, Barden Beats, Einstellungen", "up")
         try:
             from . import auftritt as _au

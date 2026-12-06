@@ -86,6 +86,22 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.18 – Auftritts-Modus nur nach 3 s Halten
+
+- **🔒 Auftritt** (unten im Mischpult, auf der Startseite und oben in der Leiste) schaltet den Auftritts-Modus nur noch
+  nach **3 Sekunden Halten** an oder aus. Während des Haltens zählt oben die Restzeit herunter. Kurz antippen ändert
+  nichts, es erscheint nur der Hinweis „zum Umschalten 3 s gedrückt halten“. So geht er nicht mehr aus Versehen an
+  oder aus.
+- **Start hing / „ERROR: Invalid snapshot“ – Ursache gefunden:**
+  - Laut den Hänger-Berichten vom 06.12. hat der Klangteppich alle 3 s seine Spur geprüft und umgebaut, auch während
+    der Zynthian beim Start noch den gespeicherten Stand lud. Beide warteten dann auf dieselbe Sperre.
+  - Folge: Das Laden hing über 25 Minuten, die Oberfläche stockte immer wieder. Oder der Stand scheiterte mitten im
+    Aufbau von Spur 1 („adding MI to chain 1“).
+  - Jetzt fasst ZynSimple keine Spur an, solange der Zynthian startet oder einen Snapshot lädt. Danach wartet es noch
+    10 s.
+- Die Spur **Klangteppich** zeigt in ihren Spur-Optionen nicht mehr rot „kein Eingang – stumm“. Sie braucht keinen
+  Eingang, denn der Klangteppich spielt direkt hinein. Dort steht jetzt „Klangteppich spielt direkt hinein“.
+
 ## Neu in Version 11.17 – Gespeicherter Stand übersteht „Invalid snapshot“
 
 - **Fehler:** Beim Start stand rot „ERROR: Invalid snapshot“ (darunter „adding MI to chain 1“). Dann ließ sich der

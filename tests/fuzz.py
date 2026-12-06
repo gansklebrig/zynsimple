@@ -1598,6 +1598,22 @@ try:
     _au_zs.warten()
     if _au_zs.an() or o.locked:
         raise AssertionError("Schloss lang drücken schaltet den Auftritts-Modus nicht aus")
+    # kurz tippen ändert nichts (aus Versehen) – nur 3 s halten schaltet an
+    o.press = ["lock", None, "leiste", None, time.monotonic(), False]
+    o.on_release(type("E", (), {"x": _h[0] + 2, "y": _h[1] + 2})())
+    _au_zs.warten()
+    if _au_zs.an():
+        raise AssertionError("Schloss kurz antippen schaltet den Auftritts-Modus ein (soll nur nach 3 s Halten)")
+    o.press = ["lock", None, "leiste", None, time.monotonic(), False]
+    o._long_press()
+    _au_zs.warten()
+    if not _au_zs.an():
+        raise AssertionError("Schloss 3 s halten schaltet den Auftritts-Modus nicht ein")
+    o.press = ["lock", None, "leiste", None, time.monotonic(), False]
+    o._long_press()
+    _au_zs.warten()
+    if _au_zs.an():
+        raise AssertionError("Schloss 3 s halten schaltet den Auftritts-Modus nicht wieder aus")
     _bilder_neu.update(_BILDER_MW)
     if os.environ.get("ZS_FUZZ_BILDER"):
         for _k, _v in _bilder_neu.items():

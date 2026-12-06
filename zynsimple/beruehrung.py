@@ -17,6 +17,9 @@ from .zeichen import P
 log = logging.getLogger("zynsimple")
 
 
+
+AUFTRITT_HALTEN_S = 3.0            # Auftritts-Modus-Knopf: so lange halten zum Ein-/Ausschalten
+
 class BeruehrungBaustein:
     """Touch-Bedienung des Mischers."""
 
@@ -118,7 +121,7 @@ class BeruehrungBaustein:
         art, cid, extra = h[4], h[5], h[6]
         if self.locked and art not in ("lock", "select", "fader", "scene", "szene_undo", "panic", "mute", "help", "rec",
                                                  "start_seite", "start_spur", "start_spuren"):
-            self._flash("🔒 Auftritts-Modus mit Schutz: nur Fader, Mute, Szenen und Panik – „🔒“ lang drücken = aus")
+            self._flash("🔒 Auftritts-Modus mit Schutz: nur Fader, Mute, Szenen und Panik – „🔒“ 3 s halten = aus")
             return
         if art == "leiste":
             return self.leiste_tippen(extra)
@@ -150,9 +153,12 @@ class BeruehrungBaustein:
                 b.action(cid, "preset_next" if extra > 0 else "preset_prev")
             elif art in ("fx", "scene", "lock", "p_freeze", "start_anschl"):
                 # kurz/lang unterscheiden
-                delay = {"fx": 550, "scene": 800, "lock": 900, "p_freeze": 350, "start_anschl": 600}[art]
+                delay = {"fx": 550, "scene": 800, "lock": int(AUFTRITT_HALTEN_S * 1000), "p_freeze": 350,
+                         "start_anschl": 600}[art]
                 aid = self.canvas.after(delay, lambda: self._long_press())
                 self.press = [art, cid, extra, aid, time.monotonic(), False]
+                if art == "lock":                      # Auftritts-Modus nur nach 3 s Halten – sonst aus Versehen an/aus
+                    self._lock_anzeige(0)
                 if art == "p_freeze":
                     chain = b._chain(cid)
                     self.press.append(self.x.is_frozen(chain))
@@ -286,19 +292,42 @@ class BeruehrungBaustein:
                 self.press = None
                 self.open_anschluesse()
                 return
-            elif art == "lock":                        # lang drücken = Auftritts-Modus aus (auch der Schutz)
+            elif art == "lock":                        # 3 s gehalten = Auftritts-Modus an bzw. aus
                 self.press = None
-                from . import auftritt as _au
+                self._lock_anzeige_stopp()
+                from . import auftritt as _au, dauertest
                 if _au.an():
                     _au.setzen(False)
                     self._au_zeit = -9.0
                     self._auftritt_sig()
                     self._flash("Auftritts-Modus aus – Updates wieder möglich, alles bedienbar")
-                else:
-                    self._flash("Auftritts-Modus ist aus · kurz tippen = an")
+                elif not dauertest.gesperrt("Auftritts-Modus"):
+                    _au.setzen(True)
+                    self._au_zeit = -9.0
+                    self._auftritt_sig()
+                    self._flash("🔒 Auftritts-Modus an: keine Updates, nichts im Hintergrund" +
+                                (" · Mischpult geschützt (nur Fader, Mute, Szenen, Panik)" if self.locked else "") +
+                                " · 3 s halten = aus")
         except Exception as e:
             self._flash(str(e))
         self.sig = None
+
+    def _lock_anzeige(self, s):
+        """Während des Haltens: Restzeit zeigen (jede Sekunde)."""
+        from . import auftritt as _au
+        rest = AUFTRITT_HALTEN_S - s
+        if rest <= 0 or not self.press or self.press[0] != "lock":
+            return
+        self._flash(f"🔒 weiter halten → Auftritts-Modus {'aus' if _au.an() else 'an'} ({rest:.0f} s)")
+        self._lock_takt = self.canvas.after(1000, lambda: self._lock_anzeige(s + 1))
+
+    def _lock_anzeige_stopp(self):
+        t, self._lock_takt = getattr(self, "_lock_takt", None), None
+        if t is not None:
+            try:
+                self.canvas.after_cancel(t)
+            except Exception:
+                pass
 
     def on_release(self, ev):
         if self.mode == "klang":
@@ -342,17 +371,11 @@ class BeruehrungBaustein:
                     self.bridge.action(None, "scene_load", extra)
                 except KeyError:
                     self._flash(f"Szene {extra} ist leer – lang drücken speichert")
-            elif art == "lock" and not long_done:      # tippen = Auftritts-Modus an (EIN Begriff statt „Sperre“)
-                from . import auftritt as _au, dauertest
-                if _au.an():
-                    self._flash("🔒 Auftritts-Modus ist an · lang drücken = aus")
-                elif not dauertest.gesperrt("Auftritts-Modus"):
-                    _au.setzen(True)
-                    self._au_zeit = -9.0
-                    self._auftritt_sig()
-                    self._flash("🔒 Auftritts-Modus an: keine Updates, nichts im Hintergrund" +
-                                (" · Mischpult geschützt (nur Fader, Mute, Szenen, Panik)" if self.locked else "") +
-                                " · lang drücken = aus")
+            elif art == "lock" and not long_done:      # zu kurz: nichts ändern (aus Versehen getippt)
+                self._lock_anzeige_stopp()
+                from . import auftritt as _au
+                self._flash(("🔒 Auftritts-Modus bleibt an" if _au.an() else "Auftritts-Modus bleibt aus") +
+                            f" · zum Umschalten {AUFTRITT_HALTEN_S:.0f} s gedrückt halten")
             elif art == "start_anschl" and not long_done:
                 self._flash("⇄ Ein- & Ausgänge: gedrückt halten (oder ⋯ → Ein- & Ausgänge)")
             elif art == "rec":

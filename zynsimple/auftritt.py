@@ -147,7 +147,7 @@ def _bibliothek():
 def updates_gesperrt():
     """→ (gesperrt, Grund): Auftritts-Modus ODER „Updates für heute sperren“ (gemeinsame Bibliothek)."""
     if an():
-        return True, "Auftritts-Modus ist an – keine Updates (ausschalten: ⇄ Apps → 🎤 oder 🔒 lang drücken)"
+        return True, "Auftritts-Modus ist an – keine Updates (ausschalten: ⇄ Apps → 🎤 oder 🔒 3 s halten)"
     m = _bibliothek()
     if m is not None:
         try:

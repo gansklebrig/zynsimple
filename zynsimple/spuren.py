@@ -134,7 +134,10 @@ class SpurenBaustein:
                 x0 = 110 + (k - 1) * (cw + 8)
                 self._tbtn(x0, y, x0 + cw, y + 46, str(k), "inp", k, fill=P["gold"] if on else P["bg"],
                            fg=P["black"] if on else P["champ"], outline=None if on else P["line"])
-            if not info["inputs"]:
+            if not info["inputs"] and info["name"] == "Klangteppich":    # der Klangkern spielt direkt hinein
+                cv.create_text(W - 18, y + 23, anchor="e", text="Klangteppich spielt direkt hinein", font=self.f_tiny,
+                               fill=P["gold2"])
+            elif not info["inputs"]:
                 cv.create_text(W - 18, y + 23, anchor="e", text="kein Eingang – stumm", font=self.f_tiny, fill=P["rose"])
             else:
                 dup = [f"{i} auch bei „{', '.join(info['used'][str(i)])}“" for i in info["inputs"] if str(i) in info.get("used", {})]

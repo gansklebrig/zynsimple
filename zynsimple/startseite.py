@@ -261,7 +261,7 @@ class StartseiteBaustein:
                          fill=fill, fg=fg, outline=ol or P["line"], font=self.f_small)
             bx += bw + pad
         self._anchor(x + 8, y, W - 8, y + h, "MIXER = alle Spuren mit Effekten · TAP = Tempo tippen · Panik beruhigt alles · "
-                     "🔒 Auftritt: tippen = an, lang = aus", "up")
+                     "🔒 Auftritt: 3 s halten = an/aus", "up")
 
     # ------------------------------------------------------------------
     def start_teil_neu(self, alt, glob, teile):

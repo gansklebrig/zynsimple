@@ -1386,6 +1386,11 @@ class Klangteppich:
 
     def _verbinden(self):
         try:
+            if not self.b.zynthian_bereit():          # Start / Snapshot läuft: Spur nicht anfassen (siehe core)
+                return
+        except Exception:
+            pass
+        try:
             jc = self._jack()
         except Exception as e:
             log.debug(f"Klangteppich JACK: {e}")

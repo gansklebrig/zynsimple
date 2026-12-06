@@ -187,6 +187,21 @@ class Bridge:
     # Zustand lesen
     # ------------------------------------------------------------------
 
+    def zynthian_bereit(self):
+        """Darf ZynSimple jetzt Spuren anlegen/umbauen? Nein, solange der Zynthian startet oder einen Snapshot lädt:
+        ein Umbau mittendrin hielt am 06.12. die Autoconnect-Sperre fest (Start hing 25 min) bzw. ließ den Snapshot mit
+        „ERROR: Invalid snapshot · adding MI to chain 1“ scheitern. Danach noch 10 s Ruhe."""
+        try:
+            if not getattr(self.zyngui, "startup_done", True):
+                self._nicht_bereit_t = time.monotonic()
+                return False
+            if self.sm.is_busy():
+                self._nicht_bereit_t = time.monotonic()
+                return False
+        except Exception:
+            pass
+        return time.monotonic() - getattr(self, "_nicht_bereit_t", -99.0) > 10.0
+
     def snapshot(self, meters=True):
         if meters:
             self._refresh_dpm()
