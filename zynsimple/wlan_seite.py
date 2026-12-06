@@ -166,7 +166,7 @@ class WlanBaustein:
             if ip and ip not in [i for i, _ in ips]:
                 ips.append((ip, wo))
         beste = ips[0][0] if ips else ""
-        qr_b = min(146, max(96, (W - 30) // 5))
+        qr_b = min(122, max(96, (W - 30) // 6))
         rx = W - 2 * qr_b - 24                                # rechts davon: zwei QR-Codes
         y0, y1 = 50, 50 + qr_b + 18
         self.rrect(10, y0, rx, y1, 12, fill=P["card"], outline=P["line"])
@@ -180,7 +180,7 @@ class WlanBaustein:
             cv.create_text(24, y0 + 100, anchor="w", text=self._clip_text(f"Handy-Seite  http://{beste}:8090", tb, self.f_small),
                            font=self.f_small, fill=P["champ"])
         if len(ips) > 1:
-            cv.create_text(24, y0 + 124, anchor="w", font=self.f_tiny, fill=P["tx2"],
+            cv.create_text(24, y0 + 120, anchor="w", font=self.f_tiny, fill=P["tx2"],
                            text=self._clip_text("auch: " + " · ".join(f"{i} ({wo})" if wo else i for i, wo in ips[1:]), tb, self.f_tiny))
         if apm:
             self._wlan_qr(rx + 8, y0, qr_b, apm.wlan_qr_text(ape), "① ins WLAN „%s“" % ape.get("ssid", "Zynthian"))
@@ -189,15 +189,15 @@ class WlanBaustein:
         # 📡 Eigenes WLAN: Schalter (antippen = nächste Stellung), Name, Passwort, was gerade läuft und warum
         y = y1 + 8
         if apm:
-            ya1 = y + 58
+            ya1 = y + 50
             self.rrect(10, y, W - 10, ya1, 12, fill=P["card"], outline=P["gold_dim"] if ap_an else P["line"])
-            cv.create_text(24, y + 16, anchor="w", font=self.f_small, fill=P["gold2"],
+            cv.create_text(24, y + 14, anchor="w", font=self.f_small, fill=P["gold2"],
                            text=self._clip_text(f"📡 Eigenes WLAN „{ape.get('ssid', '')}“ · Passwort {ape.get('passwort', '')}",
                                                 W - 300, self.f_small))
             warum = aps.get("grund") or aps.get("text") or "Wache startet …"
             if aps.get("fehler"):
                 warum += " · " + aps["fehler"]
-            cv.create_text(24, y + 41, anchor="w", font=self.f_tiny, fill=P["emerald"] if ap_an else P["tx2"],
+            cv.create_text(24, y + 36, anchor="w", font=self.f_tiny, fill=P["emerald"] if ap_an else P["tx2"],
                            text=self._clip_text(("● an · " if ap_an else "") + warum, W - 300, self.f_tiny))
             self._tbtn(W - 270, y + 6, W - 18, ya1 - 6, "Schalter: " + apm.MODUS_TEXT.get(ape.get("modus"), "?") + " ▸", "w_ap",
                        fill=P["card2"], fg=P["gold"], outline=P["gold_dim"], font=self.f_small)

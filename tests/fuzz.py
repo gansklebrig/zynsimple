@@ -837,8 +837,10 @@ try:
         time.sleep(0.02)
     o.tick_wlan()
     o.draw_wlan()
-    _netz = [h for h in o.trk_hits if h[4] == "w_netz"]
     _i = next(i for i, n in enumerate(v_.naehe) if n["ssid"] == "Proberaum")
+    o.wl["seite"] = _i // max(1, o.wl.get("zeilen", 5))          # Netz steht evtl. auf einer weiteren Seite
+    o.draw_wlan()
+    _netz = [h for h in o.trk_hits if h[4] == "w_netz"]
     _h = next(h for h in _netz if h[5] == _i)
     o.wlan_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
     if o.mode != "wlanpw":
