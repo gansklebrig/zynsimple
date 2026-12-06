@@ -467,6 +467,14 @@ def zeit(sek):
 
 
 SACKGASSE = collections.Counter()
+# Bühnen-Check im Zufallsteil: kurze Zeiten, damit kein Check-Faden in die festen Abläufe hineinläuft
+try:
+    _bc0 = o._bc()
+    if _bc0 is not None:
+        _bc0.warten_s, _bc0.clock_s = 0.6, 0.2
+except Exception:
+    pass
+
 for n in range(SCHRITTE):
     try:
         schritt()
@@ -594,13 +602,34 @@ os.remove(dt_.MARKE)
 if dt_.gesperrt("Probe"):
     FEHLER.setdefault("Dauertest: Sperre bleibt ohne Marke", ("", []))
 
-# Ab hier feste Abläufe: was der Zufall verstellt hat (eigene Tastenbelegung), zurücksetzen – sonst hängt das Ergebnis
-# davon ab, welche Seiten der Zufall zufällig erreicht hat
+# Ab hier feste Abläufe: was der Zufall verstellt hat (eigene Tastenbelegung, Auftritts-Modus mit Schutz, ein noch
+# laufender Bühnen-Check), zurücksetzen – sonst hängt das Ergebnis davon ab, welche Seiten der Zufall erreicht hat
 try:
     os.remove(_tb.DATEI)
 except OSError:
     pass
 _tb._cache.update(mt=None, d={}, karten={}, t=0.0)
+try:
+    if getattr(o, "_bc_check", None) is not None:
+        o._bc_check.warten(15)
+    from zynsimple import auftritt as _au0, hintergrund as _hg0
+    _au0.setzen(False, warten=True)
+    o.settings["auftritt_schutz"] = False
+    o._au_zeit, o.locked = -9.0, False
+    for _ in range(50):
+        _hg0.abholen()
+        time.sleep(0.01)
+    # noch fällige Aufträge des Zufallsteils (z. B. „Willkommen“-Hilfe 600 ms nach einer neuen Spur) jetzt erledigen –
+    # sonst öffnen sie mitten in einem festen Ablauf eine andere Seite
+    o.settings["help_seen_v6"] = True
+    zeit(2.0)
+    for _ in range(8):
+        if o.mode == "mix":
+            break
+        o.switch(16, "P"); o.switch(16, "S")
+except Exception:
+    FEHLER.setdefault("Aufräumen vor den festen Abläufen: " + traceback.format_exc().strip().splitlines()[-1],
+                      (traceback.format_exc(), []))
 
 # Der Mischer baut sich bei einem Tastendruck nicht komplett neu auf: wandert die Kanal-Wahl auf derselben Seite, werden nur die
 # beiden Kanäle und die LIVE-Spalte neu gezeichnet – und das Bild ist danach dasselbe wie nach einem vollständigen Neuaufbau.
