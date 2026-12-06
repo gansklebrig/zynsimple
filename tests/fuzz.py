@@ -1117,6 +1117,27 @@ def _mw_tests():
         o.draw_midiweg()
     from zynsimple import glatt as glatt_
     o.canvas.formen_bewegen = True
+
+    # Ausgangslage festlegen: der Zufallsteil davor hat womöglich angepinnt, verborgen, „alle zeigen“ getippt, Eingänge
+    # umgestellt oder BeatStep-Töne gemeldet – das soll diese Prüfungen nicht verfälschen
+    def _grund(d):
+        for q in d["quellen"]:
+            q["anzeige"] = "auto"
+            if q["id"] in ("handpan", "keytar"):
+                q["anschluss"], q["kanal"], q["erkennen"] = "din", 0, False
+        d["ansicht"]["alle"] = False
+        d["takt"] = {"modus": "extern", "geraet": "tr8s"}
+        return d
+    _mwm.aendern(_grund)
+    _mwm.kanal_setzen("ziel:streichfett", 5)
+    for _a in [a for a in _mwm._akt["quellen"] if a.startswith("usb:")]:
+        _mwm._akt["quellen"].pop(_a, None)
+    try:
+        os.remove(os.environ["ZG_MIDI_AKTIV"])
+    except OSError:
+        pass
+    o._mw_laden()
+    _abh()
     # 1) Takt-Schalter: drei Stellungen, jede direkt; Mischpult-Einstellung und Einstellungszeile ziehen mit
     from zynsimple import settings as _st_mw
     _save_alt = _st_mw.save
