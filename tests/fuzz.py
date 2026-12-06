@@ -1170,9 +1170,18 @@ try:
         def set_freeze(s, c, on=None): s.frz = (not s.frz) if on is None else bool(on)
     _x_vorher = o.bridge.extras
     o.bridge.extras = _XX = _X()
+    _snap_vorher = o.bridge.snapshot          # fester Stand: der Zufalls-Snapshot liefert manchmal nur die Summe (kein Kanal → kein Freeze)
+    _fest_rec = _snap_vorher()
+    _fest_rec["strips"] = [strip(1, "Handpan"), strip(2, "Didgeridoo"), strip(0, "Summe", "main")]
+    o.bridge.snapshot = lambda *a, **k: _fest_rec
+    o.data, o.strips, o.selected = _fest_rec, _fest_rec["strips"], 0
     _echt_uhr = o._halte_uhr
     o._halte_uhr = lambda: UHR[0]
     o._rec_ht = None                                  # neu anlegen – mit der simulierten Uhr
+    if getattr(o, "_erk", None) is not None:          # vom Zufallsteil „gehaltene“ Tasten vergessen (am Gerät gibt es kein Hängenbleiben)
+        o._erk.los()
+        o._erk_benutzt.clear()
+        o._erk._fest = []                             # ohne eigene Hotkeys: der Erkenner wartet mit echter Uhr (REC beginnt eine Übungs-Kombination)
     REC_I = next(i_ for i_ in range(4, 36) if o._pad_role(i_) == "REC")
     _REC_N = [0]
     _echt_action = o.bridge.action
@@ -1295,7 +1304,10 @@ try:
     o.bridge.action = _echt_action
     o._rec_ht = None
     o.bridge.extras = _x_vorher
+    o.bridge.snapshot = _snap_vorher
     o.rec_on = False
+    if getattr(o, "_erk", None) is not None:
+        o._erk._fest = None
     if os.environ.get("ZS_FUZZ_BILDER"):
         open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "mischpult-rec-halten.svg"), "w").write(_bilder_rec)
     print("REC: antippen = Freeze, 4,9 s nichts, 5 s = Aufnahme (Ring, Licht füllt/blinkt/pulsiert), andere Taste/Regler "
