@@ -56,6 +56,7 @@ ALT_BB = os.environ.get("ZG_ALT_BB", "/zynthian/zynthian-my-data/imres/optionen.
 ALT_BH = os.environ.get("ZG_ALT_BH", "/zynthian/zynthian-my-data/bardhero/einstellungen.json")
 
 ARTEN = ("thru", "spielt_mit", "takt")
+TAKT_VON_BB = {"slave": "extern", "master": "app", "aus": "aus"}     # Barden Beats „takt“ → Takt-Modus (umgekehrt zu TAKT_VON_MW dort)
 TAKT_MODI = ("extern", "app", "aus")
 TAKT_TEXT = {"extern": "von außen", "app": "die App führt", "aus": "aus"}
 # Farben (Glut, ohne Blau) – dieselben wie zyngemeinsam.tasten.GLUT
@@ -114,6 +115,7 @@ def _uebernehmen():
          "takt": {"modus": "extern", "geraet": "tr8s"}, "midi_verteiler": False, "eingang": {}, "regeln_extra": []}
     herkunft = []
     thru = None                         # (an, rein, raus)
+    takt_da = False                     # Takt-Modus schon aus einer jüngeren Quelle übernommen?
     mj, zs = _alt_lesen(ALT_MIDI_JSON), _alt_lesen(ALT_ZS)
     if mj is not None:
         thru = (bool(mj.get("din_thru", True)), _kanal(mj.get("thru_kanal_ein")), _kanal(mj.get("thru_kanal_aus")))
@@ -135,6 +137,7 @@ def _uebernehmen():
         if t not in ("senden", "folgen", "aus"):
             t = "senden" if zs.get("dj_clock", True) else "aus"
         d["takt"]["modus"] = {"senden": "app", "folgen": "extern", "aus": "aus"}[t]
+        takt_da = True
         for wer in ("handpan", "keytar"):
             g, k = zs.get(wer + "_geraet"), zs.get(wer + "_kanal")
             if g and k is not None and ("ttymidi" in str(g).lower() or "din" in str(g).lower()):
@@ -151,8 +154,12 @@ def _uebernehmen():
         herkunft.append("Tekk-Maschine")
     bb = _alt_lesen(ALT_BB)
     if bb is not None:
-        if thru is None and any(k in bb for k in ("thruKanalEin", "thruKanalAus")):
-            thru = (bool(bb.get("thru", True)), _kanal(bb.get("thruKanalEin")), _kanal(bb.get("thruKanalAus")))
+        # Barden Beats (imres/optionen.json, imres-bruecke.py): Thru heißt „midiThru“, Takt „takt“ = aus | slave | master
+        if thru is None and any(k in bb for k in ("midiThru", "thruKanalEin", "thruKanalAus")):
+            thru = (bool(bb.get("midiThru", True)), _kanal(bb.get("thruKanalEin")), _kanal(bb.get("thruKanalAus")))
+        if not takt_da and bb.get("takt") in TAKT_VON_BB:
+            d["takt"]["modus"] = TAKT_VON_BB[bb["takt"]]
+            takt_da = True
         herkunft.append("Barden Beats")
     bh = _alt_lesen(ALT_BH)
     if bh is not None:

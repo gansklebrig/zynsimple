@@ -85,6 +85,14 @@ In Listen und Einstellungen: Drehregler oder Pfeile wählen, SEL tippt an, BACK 
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 10.92 – MIDI-Weg: Einstellungen aus Barden Beats richtig übernommen
+
+- Die einmalige Übernahme alter Einstellungen in den gemeinsamen MIDI-Weg las bei Barden Beats den falschen Schlüssel
+  fürs MIDI-Thru (`thru` statt `midiThru`) – ein dort ausgeschaltetes Thru kam als „an“ an. Behoben.
+- Der Takt aus Barden Beats (`takt` in `imres/optionen.json`: Slave / Master / aus) wird jetzt mit übernommen
+  (Slave → Takt kommt von außen, Master → App führt). Stand in ZynSimple schon ein Takt, gilt weiter der.
+- Wirkt nur, wenn der MIDI-Weg noch nie angelegt wurde (`midi-weg.json` fehlt); ein bestehender MIDI-Weg bleibt, wie er ist.
+
 ## Neu in Version 10.91 – REC: Aufnahme nur noch mit 5 s Halten (in allen Programmen)
 
 **Neue Regel für das ganze Gerät:** REC startet oder stoppt eine Aufnahme **nur, wenn du die Taste 5 Sekunden am Stück

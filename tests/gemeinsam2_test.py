@@ -40,6 +40,10 @@ def pruef(text, ok, info=""):
     fehler += 0 if ok else 1
 
 
+def _kanal_or0(k):
+    return int(k) if isinstance(k, int) and 1 <= k <= 16 else 0
+
+
 def schreib(p, d):
     with open(p, "w", encoding="utf-8") as f:
         json.dump(d, f)
@@ -78,6 +82,35 @@ pruef("Übernahme: midi.json zuerst (Kanal 1 → 4)", midiweg.thru("din", "din",
 a = kanaele.laden()
 pruef("kanaele = alte Sicht auf den MIDI-Weg", (a["din_thru"], a["thru_kanal_ein"], a["thru_kanal_aus"], a["eingang"]) == (True, 1, 4, {"din": 2})
       and a["thru_regeln"][0]["von"] == "usb:x", a)
+
+# 1b) Übernahme nur aus Barden Beats (imres/optionen.json): „midiThru“ (nicht „thru“) und „takt“ (aus | slave | master)
+_alt = {n: getattr(midiweg, n) for n in ("ALT_MIDI_JSON", "ALT_ZS", "ALT_TEKK", "ALT_BB", "ALT_BH")}
+_bbdir = os.path.join(T, "nur-bb")
+os.makedirs(_bbdir)
+for n in ("ALT_MIDI_JSON", "ALT_ZS", "ALT_TEKK", "ALT_BH"):
+    setattr(midiweg, n, os.path.join(_bbdir, "fehlt-" + n + ".json"))
+midiweg.ALT_BB = os.path.join(_bbdir, "optionen.json")
+for opt, soll_an, soll_takt in (({"midiThru": False, "thruKanalEin": 2, "thruKanalAus": 9, "takt": "master"}, False, "app"),
+                                ({"midiThru": True, "takt": "slave"}, True, "extern"),
+                                ({"midiThru": False, "takt": "aus"}, False, "aus"),
+                                ({"thru": False, "takt": "quatsch"}, None, "extern")):
+    schreib(midiweg.ALT_BB, opt)
+    d_bb = midiweg._uebernehmen()
+    w_bb = next(w for w in d_bb["wege"] if (w["von"], w["nach"], w["art"]) == ("handpan", "streichfett", "thru"))
+    sf = next(z for z in d_bb["ziele"] if z["id"] == "streichfett")
+    if soll_an is not None:
+        pruef(f"Barden Beats: midiThru={opt.get('midiThru')} wird übernommen", w_bb["an"] is soll_an
+              and w_bb["kanal_rein"] == _kanal_or0(opt.get("thruKanalEin")) and sf["kanal"] == _kanal_or0(opt.get("thruKanalAus")),
+              (w_bb, sf))
+    else:
+        pruef("Barden Beats: alter Schlüssel „thru“ allein zählt nicht (Standard bleibt)", w_bb["an"] is True, w_bb)
+    pruef(f"Barden Beats: takt={opt['takt']} → Takt-Modus {soll_takt}", d_bb["takt"]["modus"] == soll_takt, d_bb["takt"])
+schreib(midiweg.ALT_BB, {"midiThru": False, "takt": "master"})
+midiweg.ALT_ZS = os.path.join(_bbdir, "zynsimple.json")
+schreib(midiweg.ALT_ZS, {"takt": "aus"})
+pruef("zynsimple.json (jünger) gewinnt beim Takt vor Barden Beats", midiweg._uebernehmen()["takt"]["modus"] == "aus")
+for n, v in _alt.items():
+    setattr(midiweg, n, v)
 
 # ---------------------------------------------------------------------------------------------------------
 # 2) Umstellen: alte Schlüssel, Spiegel, Menüzeilen

@@ -66,7 +66,7 @@ takt     {"modus": extern | app | aus, "geraet": "tr8s"} – NUR über midiweg.w
 
 - **Einmalige Übernahme** beim ersten `lesen()`: `midi.json` der Bibliothek (jüngste) > `zynsimple.json`
   (`din_thru`, `thru_kanal_ein/aus`, `takt`, `keytar_kanal`, `handpan_kanal`) > Tekk (`midi_thru`, `thru_rein`,
-  `thru_raus`) > Barden Beats (`thruKanalEin/Aus`); Bard Hero gibt `midi_kanal` als Keytar-Kanal. Die alten Dateien
+  `thru_raus`) > Barden Beats (`optionen.json`: `midiThru`, `thruKanalEin/Aus`, `takt` aus/slave/master → Takt-Modus aus/extern/app); Bard Hero gibt `midi_kanal` als Keytar-Kanal. Die alten Dateien
   bleiben unangetastet; was übernommen wurde, steht in `uebernommen`.
 - **Spiegel für den Altbestand**: jede Änderung schreibt `midi.json` (ganze alte Sicht – install.sh, Verteiler-Wache)
   und die geänderten Thru-/Takt-Schlüssel in `zynsimple.json` (Mischpult und DJ-Pult lesen sie dort).
