@@ -86,6 +86,46 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.10 – 📲 Updates übers Handy: der Zynthian braucht kein Internet mehr für Updates
+
+Die **Zentrale-App für Android (ab 1.3)** lädt Programm-Updates vor, sobald das Handy Internet hat – WLAN oder Mobilfunk –
+und bringt sie am Testort über das eigene WLAN „Zynthian“ aufs Gerät. Nur Programm-Updates (ZynSimple, Tekk-Maschine,
+Bard Hero), nie Musik oder große Klang-Dateien.
+
+**Zuhause (oder irgendwo mit Internet):**
+1. Zentrale-App öffnen – sie lädt von selbst vor („automatisch vorladen“, Standard an; höchstens alle 3 Stunden),
+   oder „⬇ Updates jetzt vorladen“ tippen.
+2. Warten, bis dort steht „bereit zum Übertragen: ZynSimple 11.10, Tekk 1.24 … (x MB)“.
+3. Fertig – das Handy hat alles, was der Zynthian braucht.
+
+**Am Testort (ohne Internet am Zynthian):**
+1. Handy mit dem WLAN „Zynthian“ verbinden (QR-Code am Zynthian: Einstellungen → 📶 WLAN).
+2. Zentrale-App öffnen → Übersicht → Karte „📲 Updates übers Handy“ → **„📲 An Zynthian übertragen“**.
+3. Zuschauen: Tekk-Maschine, Bard Hero, ZynSimple (immer zuletzt) werden übertragen und installiert; danach sind die
+   Dateien vom Handy gelöscht. Die Musik spielt weiter (wie beim normalen Update).
+
+**Sparsam:** Die App holt von GitHub nur die Dateiliste mit Prüfsummen (api.github.com) und dann nur die Dateien, die der
+Zynthian noch nicht hat (beim letzten Kontakt gefragt; kannte sie ihn noch nicht: alle, ohne Tests und Klänge – bei
+ZynSimple etwa 5 MB, sonst meist ein paar Kilobyte). Jede Datei einzeln über raw.githubusercontent.com am festen Commit,
+mit Prüfsumme; reißt die Verbindung ab, geht es mit dem Rest der Datei weiter. Bei sehr schwachem Netz (17 kB/s) lädt sie
+geduldig weiter, hängt aber nie (Zeitgrenzen, Wiederholen mit Pause, beim nächsten Mal weiter).
+(ZIP-Pakete von codeload.github.com erlauben Browsern keinen Zugriff – darum der Weg über einzelne Dateien.)
+
+**Prüfungen am Zynthian:** nur aus dem eigenen Netz (nie über den Fernzugriff), PIN wie immer, nur bekannte Programme,
+nie eine ältere oder gleiche Version, nicht im Auftritts-Modus, nicht während einer Installation, keine „..“-Pfade, jede
+Datei passt zur Prüfsumme aus der GitHub-Dateiliste, VERSION passt, install.sh und Hauptdatei dabei, genug Platz. Dann
+derselbe Weg wie das normale Update (install.sh, SCHRITT-Zeilen, `.vorher`, Neustart des Programms).
+Barden Beats kommt per git – sein Update braucht weiter Internet am Zynthian (die App zeigt nur die Version).
+
+**Das Handy müllt nicht voll:** je Programm nur die neueste vorgeladene Fassung; installierte und überholte Fassungen
+werden gelöscht; halbe Downloads nach 2 Tagen; höchstens 100 MB (Ältestes zuerst); Sicherungen und Protokolle, die die App
+vom Zynthian holt, nur die letzten 3 im Ordner „Download“. Aufgeräumt wird beim Start der App und nach jeder Übertragung,
+dazu der Knopf „🧹 Jetzt aufräumen“; angezeigt wird „belegt auf dem Handy: x MB“. Der Speicher liegt im App-Ordner – den
+räumt Android nicht von selbst weg (darum braucht es kein „persist()“ wie bei Web-Seiten).
+
+Für Fachleute: Zynthian `dj/handy_update.py` (`/api/update/handy`, `…/vergleich`, `PUT …/datei`, `…/installieren`),
+App `Bote.java` (ohne Android-Teile, Test `tests/handy_update_test.py` mit nachgestelltem GitHub und Zynthian).
+
 ## Neu in Version 11.09 – Eigenes WLAN des Zynthian: Zentrale und Handy-Seite ohne Internet
 
 Für Orte ohne WLAN und ohne Internet (Proberaum): Der Zynthian spannt sein eigenes WLAN **„Zynthian“** auf und ist darin

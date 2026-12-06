@@ -40,6 +40,7 @@ import bluetooth as bt  # noqa: E402   Musik zusätzlich über Bluetooth (alle P
 import steuerung_bib  # noqa: E402   Belegungen (Hotkeys, Pads, Regler …) unter Namen speichern und laden
 import bandcamp as bc  # noqa: E402          Bandcamp-Abgleich (Netz-Befehle laufen als eigener Prozess)
 import wlan  # noqa: E402                    WLAN-Netze verwalten (nmcli)
+import handy_update as hu  # noqa: E402       📲 Update übers Handy (die Zentrale-App bringt Updates ohne Internet am Zynthian)
 import wlan_ap  # noqa: E402                 📡 eigenes WLAN des Zynthian (Zugangspunkt, feste Adresse 10.42.0.1)
 import stems_pc  # noqa: E402                Stems am PC rechnen lassen (dj/pc/zynstems.py)
 import analyse_pc  # noqa: E402              Tempo/Tonart/Lautheit am PC rechnen lassen (dj/pc/zynanalyse.py)
@@ -1325,6 +1326,93 @@ def eigenes_wlan_befehl(d):
     if w is not None:
         w.anstossen()
     return text
+
+
+# ---------------------------------------------------------------------------------------------
+# 📲 Update übers Handy (dj/handy_update.py): die Zentrale-App lädt vor und schickt die Dateien über das eigene WLAN
+# ---------------------------------------------------------------------------------------------
+def handy_apps():
+    """Programme, die übers Handy kommen können – mit Repo/Zweig, aus denen das Handy laden soll."""
+    repo, zweig, _ = update_kanal.repo_zweig(einstellungen())
+    erg = {"zynsimple": {"name": "ZynSimple", "ordner": ZS_DIR, "repo": repo, "zweige": [zweig] + (["main"] if zweig != "main" else []),
+                         "haupt": "zynsimple_boot.py", "version": version()}}
+    for wer, a in APPS.items():
+        erg[wer] = {"name": a["name"], "ordner": a["app"], "repo": a["repo"], "zweige": list(a["zweige"]), "haupt": a["datei"],
+                    "version": _app_version(wer)}
+    b = {}
+    _barden_stand(b)
+    erg["barden"] = {"name": "Barden Beats", "repo": "gansklebrig/Imres-tales-Public", "zweige": ["main"], "version": b.get("version"),
+                     "nur_anzeige": True, "grund": "kommt per git – das Update braucht Internet am Zynthian"}
+    return erg
+
+
+def handy_stand():
+    apps = handy_apps()
+    for wer, a in apps.items():
+        a.pop("ordner", None)
+        a["laeuft"] = hu._lauf.get(wer) or _app_lauf.get(wer) or ""
+        a["fehler"] = hu._lauf.get(wer + "/fehler") or ""
+    hu.aufraeumen()
+    return {"apps": apps, "installation_laeuft": merker.installation_laeuft(), "auftritt": os.path.exists(AUFTRITT),
+            "ablage": hu.ablage_groesse(), "reihenfolge": ["tekk", "bardhero", "zynsimple"]}
+
+
+def _handy_app(d):
+    wer = str(d.get("app", ""))
+    a = handy_apps().get(wer)
+    if not a or a.get("nur_anzeige"):
+        raise ValueError("Dieses Programm kommt nicht übers Handy" + (f" ({a['grund']})" if a else ""))
+    return wer, a
+
+
+def handy_vergleich(d):
+    wer, a = _handy_app(d)
+    return dict(hu.vergleich(wer, a["ordner"], d.get("baum")), version=a["version"])
+
+
+def handy_installieren(d):
+    """Prüfen und im Hintergrund installieren – derselbe Weg wie das normale Update."""
+    import tempfile
+    wer, a = _handy_app(d)
+    neu = str(d.get("version", "")).strip()
+    if os.path.exists(AUFTRITT):
+        raise ValueError("Auftritts-Modus ist an – keine Updates")
+    if merker.installation_laeuft() or any(hu._lauf.get(w) for w in ("zynsimple", "tekk", "bardhero")):
+        raise ValueError("Es läuft schon eine Installation – gleich nochmal")
+    if not neu or hu.version_tupel(neu) <= hu.version_tupel(a["version"]):
+        raise ValueError(f"{a['name']} {neu or '?'} ist nicht neuer als die installierte {a['version']}")
+    baum = hu.baum_pruefen(d.get("baum"))
+    ort = os.path.dirname(a["ordner"].rstrip("/")) or "/"
+    brauch = sum(e["groesse"] for e in baum) * 2 + 100_000_000
+    frei = shutil.disk_usage(ort).free if os.path.isdir(ort) else 0
+    if frei < brauch:
+        raise ValueError(f"Zu wenig Platz auf der Karte: {frei / 1e6:.0f} MB frei, {brauch / 1e6:.0f} MB nötig")
+    tmp = tempfile.mkdtemp(prefix=f".{wer}-handy-", dir=ort)
+    try:
+        src = hu.quelle_bauen(wer, a["ordner"], baum, neu, a["haupt"], os.path.join(tmp, "quelle"))
+    except Exception:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    hu._lauf.pop(wer + "/fehler", None)
+    hu._lauf[wer] = f"installiert {neu} …"
+    zs_protokoll(f"Update übers Handy: {a['name']} {neu} (Commit {str(d.get('commit', ''))[:12]}, Zweig {d.get('zweig', '')})")
+
+    def lauf():
+        try:
+            if wer == "zynsimple":
+                hu.aufraeumen(wer)
+                _install_starten(src, tmp)               # losgelöst – startet am Ende auch die Zentrale neu
+                return
+            _app_installieren(wer, src, tmp, os.path.join(ort, f".{wer}-update.log"))
+            hu.aufraeumen(wer)
+        except Exception as e:
+            hu._lauf[wer + "/fehler"] = str(e)[:300]
+        finally:
+            if wer != "zynsimple":
+                shutil.rmtree(tmp, ignore_errors=True)
+            hu._lauf.pop(wer, None)
+    threading.Thread(target=lauf, daemon=True, name="handy-update-" + wer).start()
+    return f"✓ {a['name']} {neu} wird installiert – die Musik spielt weiter"
 
 
 def _dj_modul():
@@ -2730,6 +2818,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, wlan_stand(q.get("suchen", [""])[0] == "1"))
             if p == "/api/eigenes-wlan":
                 return self.antwort(200, eigenes_wlan_stand(self.server.server_port))
+            if p == "/api/update/handy":
+                if not hu.lokal(self.client_address[0]):
+                    return self.antwort(403, {"fehler": "Nur aus dem eigenen Netz"})
+                return self.antwort(200, handy_stand())
             if p == "/api/duplikate":
                 return self.antwort(200, duplikate_stand())
             if p == "/api/musik":
@@ -2846,6 +2938,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": midiweg_befehl(d)})
             if p == "/api/wlan":
                 return self.antwort(200, {"ok": True, "text": wlan_befehl(d)})
+            if p.startswith("/api/update/handy/") and not hu.lokal(self.client_address[0]):
+                return self.antwort(403, {"fehler": "Nur aus dem eigenen Netz"})
+            if p == "/api/update/handy/vergleich":
+                return self.antwort(200, dict(handy_vergleich(d), ok=True))
+            if p == "/api/update/handy/installieren":
+                return self.antwort(200, {"ok": True, "text": handy_installieren(d)})
             if p == "/api/eigenes-wlan":
                 return self.antwort(200, {"ok": True, "text": eigenes_wlan_befehl(d), "stand": eigenes_wlan_stand(self.server.server_port)})
             if p == "/api/usb":
@@ -2924,6 +3022,25 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/api/klangpack/hoch":
             return self.klangpack_hoch(u)
+        if u.path == "/api/update/handy/datei":                 # 📲 eine Datei eines Updates vom Handy
+            if not self.erlaubt():
+                return self.antwort(401, {"fehler": "pin"})
+            if not hu.lokal(self.client_address[0]):
+                return self.antwort(403, {"fehler": "Nur aus dem eigenen Netz"})
+            try:
+                q = parse_qs(u.query)
+                wer = str(q.get("app", [""])[0])
+                if wer not in ("zynsimple",) + tuple(APPS):
+                    raise ValueError("unbekanntes Programm")
+                n = int(self.headers.get("Content-Length") or -1)
+                if n < 0 or n > hu.DATEI_MAX:
+                    self.close_connection = True
+                    raise ValueError("Datei fehlt oder ist zu groß")
+                return self.antwort(200, {"ok": True, "text": hu.datei_annehmen(wer, str(q.get("sha", [""])[0]), self.rfile.read(n))})
+            except ValueError as e:
+                return self.antwort(400, {"fehler": str(e)})
+            except OSError as e:
+                return self.antwort(500, {"fehler": str(e)})
         if u.path == "/api/sicherung/hoch":
             if not self.erlaubt():
                 return self.antwort(401, {"fehler": "pin"})
@@ -3385,7 +3502,7 @@ def heim_schutz(klasse):
 heim_schutz(Handler)              # zuletzt: Host/Origin-Prüfung für alle ändernden Anfragen im Heimnetz
 
 # Nur im Heimnetz, nie von draußen: das Programm „Stems am PC“ und seine Schnittstelle, Starter-Dateien
-NUR_HEIMNETZ_PFADE = ("/pc/", "/starter/", "/api/stems/pc/", "/api/analyse/pc/", "/api/klangpack/")
+NUR_HEIMNETZ_PFADE = ("/pc/", "/starter/", "/api/stems/pc/", "/api/analyse/pc/", "/api/klangpack/", "/api/update/handy")
 # GET, die draußen trotzdem frisch bestätigt sein müssen (ganze Sicherung = alles auf einmal)
 GET_BESTAETIGEN = ("/api/sicherung/neu", "/api/sicherung/datei")
 

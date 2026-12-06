@@ -302,6 +302,19 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
           <p class="klein">Wechselt am Zynthian. Läuft gerade Musik, wird sie dabei angehalten.</p>
           <p class="klein" id="mischer-link" hidden>🎚 Die Kanäle des Mischpults steuern: <a id="mischer-a" href="#" target="_blank">Mischer-Seite öffnen</a></p>
         </div>
+        <div class="karte" id="k-bote" hidden>
+          <h2>📲 Updates übers Handy</h2>
+          <div class="klein" id="bt-belegt"></div>
+          <table class="klein" style="width:100%;margin:6px 0"><thead><tr><th style="text-align:left">Programm</th><th>Handy</th><th>Zynthian</th><th style="text-align:left">Stand</th></tr></thead><tbody id="bt-apps"></tbody></table>
+          <div id="bt-text" style="color:var(--gold2)"></div>
+          <div class="reihe" style="margin-top:8px">
+            <button class="haupt" id="bt-ueber">📲 An Zynthian übertragen</button>
+            <button id="bt-laden">⬇ Updates jetzt vorladen</button>
+            <button id="bt-auf">🧹 Jetzt aufräumen</button>
+          </div>
+          <label class="klein" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="bt-auto"> automatisch vorladen, sobald das Handy Internet hat (WLAN oder Mobilfunk)</label>
+          <p class="klein">Nur Programm-Updates (nur geänderte Dateien, mit Prüfsumme von GitHub), nie Musik oder große Klänge. ZynSimple kommt zuletzt.</p>
+        </div>
         <div class="karte" id="k-dj">
           <h2>DJ-Pult – Fernbedienung</h2>
           <div id="decks"></div>
@@ -2709,6 +2722,27 @@ $("#ap-wahl").onclick = async e => {
 $("#ap-gleich").onchange = async e => { await tu("/api/eigenes-wlan", { gleichzeitig: e.target.checked }); apLaden(); setTimeout(apLaden, 4000); };
 setInterval(() => { if (!document.hidden && $("#s-wlan").classList.contains("an")) apLaden(); }, 5000);
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
+// ---- 📲 Updates übers Handy (nur in der Zentrale-App für Android: sie lädt vor und bringt die Dateien her)
+const BT = window.ZentraleApp && window.ZentraleApp.boteStand ? window.ZentraleApp : null;
+const mbT = b => (b / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " MB";
+window.boteStand = (st, frei) => {
+  if (!st || !BT) return;
+  $("#k-bote").hidden = false;
+  $("#bt-belegt").textContent = `belegt auf dem Handy: ${mbT(st.belegt || 0)} von ${mbT(st.grenze || 0)}`;
+  $("#bt-apps").innerHTML = (st.apps || []).map(a => `<tr><td style="text-align:left">${esc(a.name)}</td><td>${esc(a.handy || "–")}</td>
+    <td>${esc(a.zynthian || "?")}</td><td style="text-align:left">${esc(a.zustand)}</td></tr>`).join("");
+  $("#bt-text").textContent = (frei ? `✓ aufgeräumt: ${mbT(frei)} frei · ` : "") + (st.laeuft ? (st.text || "…") : (st.bereit || st.text || ""));
+  $("#bt-ueber").disabled = $("#bt-laden").disabled = !!st.laeuft;
+};
+if (BT) {
+  BT.boteZynthian(location.origin, PIN);
+  window.boteStand(JSON.parse(BT.boteStand()));
+  $("#bt-ueber").onclick = () => { BT.boteZynthian(location.origin, PIN); BT.boteUebertragen(); };
+  $("#bt-laden").onclick = () => { BT.boteZynthian(location.origin, PIN); BT.boteVorladen(); };
+  $("#bt-auf").onclick = () => BT.boteAufraeumen();
+  $("#bt-auto").checked = BT.boteAutomatisch();
+  $("#bt-auto").onchange = e => BT.boteAutomatischSetzen(e.target.checked);
+}
 function laden() { statusLaden(); const s = (location.hash || "#uebersicht").slice(1); geh($("#s-" + s) ? s : "uebersicht"); }
 laden();
 setInterval(() => { if (!document.hidden) statusLaden(); }, 3000);

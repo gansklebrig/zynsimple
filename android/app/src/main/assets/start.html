@@ -55,6 +55,20 @@
     <div class="reihe"><button class="haupt" id="ap-los">📡 Mit 10.42.0.1 verbinden</button></div>
   </div>
 
+  <div class="karte" id="bote-karte">
+    <div class="reihe" style="justify-content:space-between"><b style="color:var(--gold2)">📲 Updates übers Handy</b><span class="klein" id="bote-belegt"></span></div>
+    <div class="klein" style="margin:6px 0">Die App lädt Programm-Updates vor, sobald das Handy Internet hat (WLAN oder Mobilfunk), und bringt sie
+      dann über das WLAN „Zynthian“ aufs Gerät – der Zynthian braucht kein Internet. Nie Musik oder große Klang-Dateien.</div>
+    <div id="bote-apps" class="klein"></div>
+    <div id="bote-text" style="margin-top:6px;color:var(--gold2)"></div>
+    <div class="reihe" style="margin-top:8px">
+      <button class="haupt" id="bote-laden">⬇ Updates jetzt vorladen</button>
+      <button id="bote-auf">🧹 Jetzt aufräumen</button>
+    </div>
+    <label class="klein" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="bote-auto" style="width:auto"> automatisch vorladen, sobald Internet da ist</label>
+    <div class="klein" style="margin-top:6px">Übertragen: in der Zentrale (Übersicht → „📲 An Zynthian übertragen“), sobald das Handy mit ihm verbunden ist.</div>
+  </div>
+
   <div class="karte" id="fern-karte">
     <div class="reihe" style="justify-content:space-between"><b style="color:var(--gold2)">🌍 Von unterwegs</b><span class="klein" id="fern-adr"></span></div>
     <div class="klein" id="fern-text" style="margin:6px 0">Über den Fernzugriff des Zynthian (Tailscale). Die Adresse merkt sich die App von selbst,
@@ -119,6 +133,23 @@ $("#ap-los").onclick = () => { document.body.classList.remove("still"); $("#fehl
 $("#wieder").onclick = () => { stand("Verbinde mit " + zuletzt + " …"); A && A.adresse(zuletzt); };
 if (q.get("wahl")) { document.body.classList.add("still"); stand(zuletzt ? "Verbunden war: " + zuletzt : "Nicht verbunden"); }
 else { if (q.get("weg")) $("#fehler").textContent = "Die Verbindung war weg – ich suche neu."; suchen(); }
+
+// 📲 Updates übers Handy
+const mb = b => (b / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " MB";
+window.boteStand = (st, frei) => {
+  if (!st) return;
+  $("#bote-belegt").textContent = "belegt auf dem Handy: " + mb(st.belegt || 0) + " von " + mb(st.grenze || 0);
+  $("#bote-apps").innerHTML = (st.apps || []).map(a => `<div>${a.name}: Handy ${a.handy || "–"} · Zynthian ${a.zynthian || "?"} · ${a.zustand}</div>`).join("");
+  $("#bote-text").textContent = (frei ? "✓ aufgeräumt: " + mb(frei) + " frei · " : "") + (st.laeuft ? (st.text || "…") : (st.bereit || st.text || ""));
+  $("#bote-laden").disabled = !!st.laeuft;
+};
+if (A && A.boteStand) {
+  window.boteStand(JSON.parse(A.boteStand()));
+  $("#bote-laden").onclick = () => A.boteVorladen();
+  $("#bote-auf").onclick = () => A.boteAufraeumen();
+  $("#bote-auto").checked = A.boteAutomatisch();
+  $("#bote-auto").onchange = e => A.boteAutomatischSetzen(e.target.checked);
+} else { $("#bote-karte").hidden = true; }
 
 // App-Update
 window.appUpdate = s => {

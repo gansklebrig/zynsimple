@@ -74,6 +74,7 @@ jobs:
           node tests/mapping_test.js
           python3 tests/wlan_test.py
           python3 tests/eigenes_wlan_test.py
+          python3 tests/handy_update_test.py
           python3 tests/wlan_kein_scan_test.py
           python3 tests/lan_test.py
           python3 tests/wlan_speicher_test.py

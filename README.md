@@ -17,6 +17,7 @@ Einfache Mischer-Ansicht für den **Zynthian** (V5, ZynthianOS Oram & Vangelis) 
 - Musik zusätzlich über Bluetooth (Lautsprecher, Anlage) – am Gerät unter 🎧 Bluetooth (Mischpult: Einstellungen → System, DJ-Pult: ☰ → SYSTEM) und in der Zentrale
 - „Was spielt gerade“-Leiste oben (Takt-Quelle, Handpan → Streichfett, Ton, CPU, Auftritts-Modus), MIDI-Weg als Bild (PAD) und Bühnen-Check, der die ganze Kette echt prüft (PAD zweimal) – auch in der Zentrale
 - Handpan-Audio sichtbar: „Audio Handpan: −xx dB“ roh an der Buchse (MIDI-Weg, Bühnen-Check), Seite „Eingang Handpan“ mit Soundkarten-Eingang (Eingangswahl, Capture, Pegel) und einem Tipp „Eingang öffnen“
+- 📲 Updates übers Handy: die Zentrale-App lädt vor (WLAN oder Mobilfunk) und bringt sie übers eigene WLAN aufs Gerät – der Zynthian braucht kein Internet
 - 📡 Eigenes WLAN „Zynthian“ (10.42.0.1) für Orte ohne WLAN/Internet: aus · automatisch · immer an · + Internet teilen, USB-WLAN-Stick für beides zugleich, QR-Codes und Adressen im Mischpult, Zentrale sucht den Zynthian am Handy selbst
 - Gemeinsame Bibliothek „zyngemeinsam“ (API 2) für alle eigenen Zynthian-Apps: ein MIDI-Weg (`midi-weg.json`), Leiste, Auftritts-Modus, Bühnen-Check, Grund-Karte der Tasten, Updates (ZIP, sparsam, Git), WLAN/LAN, Bluetooth, MIDI-Verteiler – siehe [gemeinsam/LIESMICH.md](gemeinsam/LIESMICH.md)
 - REC = Aufnahme nur nach **5 s Halten** (Mischpult, DJ-Pult, Handy-Seite; Antippen im Mischpult = Freeze) – gemeinsame Regel aller Apps (`tasten.HalteTaste`, Bibliothek 2.1)

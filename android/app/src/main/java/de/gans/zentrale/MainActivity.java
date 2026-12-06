@@ -5,6 +5,10 @@ import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -23,6 +27,10 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
 /**
  * Zynthian-Zentrale als Handy-App: sucht den Zynthian im WLAN und zeigt dann seine Zentrale (Musik, Hochladen,
  * Aufnahmen, Speicher, Tasten, Sichern, Stabilität, Updates). Hochladen geht mit der Dateiauswahl des Handys,
@@ -37,6 +45,8 @@ public class MainActivity extends Activity {
     private WebView web;
     private SharedPreferences merker;
     private Sucher sucher;
+    private Bote bote;                                   // 📲 Update übers Handy
+    private static final long BOTE_ALLE_MS = 3L * 3600 * 1000;
     private Aktualisierer update;
     private ValueCallback<Uri[]> dateiRueck;
     private volatile String zynthian = "";
@@ -46,6 +56,7 @@ public class MainActivity extends Activity {
         super.onCreate(zustand);
         merker = getSharedPreferences("zentrale", MODE_PRIVATE);
         sucher = new Sucher(this);
+        boteEinrichten();
         web = new WebView(this);
         web.setBackgroundColor(0xFF0B0908);
         setContentView(web);
@@ -146,6 +157,7 @@ public class MainActivity extends Activity {
             "u.textContent=s.laeuft?s.laeuft:(s.fehler?'⚠ '+s.fehler:'⬇ App-Update '+s.neu+(s.bereit?' installieren':''));};" +
             "window.appUpdate(JSON.parse(ZentraleApp.updateStand()));" +
             // im Heimnetz die Adresse für unterwegs (Tailscale Funnel) lernen – dann klappt es draußen ohne Eintippen
+            "if(location.protocol==='http:'&&ZentraleApp.boteZynthian){ZentraleApp.boteZynthian(location.origin,localStorage.getItem('zs_pin')||'');}" +
             "if(location.protocol==='http:'){fetch('/api/fern').then(function(r){return r.json()}).then(function(d){" +
             "if(d&&d.adresse)ZentraleApp.unterwegsMerken(d.adresse,!!d.offen)}).catch(function(){});}})();";
 
@@ -157,7 +169,8 @@ public class MainActivity extends Activity {
             r.setDescription("vom Zynthian");
             r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
-            ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(r);
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            geholtMerken(dm, dm.enqueue(r), name);
             Toast.makeText(this, "⬇ " + name + " → Ordner „Download“", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "Herunterladen ging nicht: " + e.getMessage(), Toast.LENGTH_LONG).show();
@@ -211,6 +224,7 @@ public class MainActivity extends Activity {
         }
         update.altesWegraeumen();
         update.suchen(true);
+        boteVonSelbst();
     }
 
     @Override
@@ -233,6 +247,82 @@ public class MainActivity extends Activity {
             web.destroy();
         }
         super.onDestroy();
+    }
+
+    // ---- 📲 Update übers Handy -------------------------------------------------------------------------------
+    /** Ein Netz mit Internet (auch Mobilfunk, wenn die App an das WLAN „Zynthian“ gebunden ist) – sonst der Standardweg. */
+    private Network internetNetz() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network gebunden = cm.getBoundNetworkForProcess();
+            Network ersatz = null;
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc == null || !nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        || !nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    continue;
+                }
+                if (!n.equals(gebunden)) {
+                    return n;
+                }
+                ersatz = n;
+            }
+            return ersatz;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void boteEinrichten() {
+        Bote.Netz internet = url -> {
+            Network n = internetNetz();
+            URL u = new URL(url);
+            return (HttpURLConnection) (n != null ? n.openConnection(u) : u.openConnection());
+        };
+        Bote.Netz zyn = url -> (HttpURLConnection) new URL(url).openConnection();
+        bote = new Bote(new File(getFilesDir(), "bote"), internet, zyn);
+        bote.melderSetzen(json -> rufen("window.boteStand && window.boteStand(" + json + ")"));
+        try {                                            // Internet da (WLAN oder Mobilfunk) → von selbst vorladen
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            cm.registerNetworkCallback(new NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network n) {
+                    boteVonSelbst();
+                }
+            });
+        } catch (Exception e) {
+            Log.w(TAG, "Netz-Melder: " + e);
+        }
+    }
+
+    /** Beim Start und wenn Internet kommt: aufräumen; höchstens alle 3 Stunden vorladen (GitHub zählt Anfragen). */
+    private void boteVonSelbst() {
+        new Thread(() -> {
+            bote.aufraeumen();
+            long zuletzt = new File(new File(getFilesDir(), "bote"), "zuletzt").lastModified();
+            if (merker.getBoolean("bote_auto", true) && !bote.laeuft() && System.currentTimeMillis() - zuletzt > BOTE_ALLE_MS) {
+                bote.vorladen();
+            }
+        }, "bote-selbst").start();
+    }
+
+    /** Sicherungen und Protokolle vom Zynthian: nur die letzten 3 im Ordner „Download“ behalten. */
+    private void geholtMerken(DownloadManager dm, long id, String name) {
+        if (!name.toLowerCase(java.util.Locale.ROOT).matches(".*(sicherung|protokoll|diagnose|bericht|\\.log|\\.txt).*")) {
+            return;
+        }
+        String alt = merker.getString("geholt", "");
+        java.util.List<String> ids = new java.util.ArrayList<>(java.util.Arrays.asList(alt.isEmpty() ? new String[0] : alt.split(",")));
+        ids.add(Long.toString(id));
+        while (ids.size() > 3) {
+            try {
+                dm.remove(Long.parseLong(ids.remove(0)));
+            } catch (Exception ignoriert) {
+                // schon weg
+            }
+        }
+        merker.edit().putString("geholt", String.join(",", ids)).apply();
     }
 
     private void rufen(final String js) {
@@ -357,6 +447,48 @@ public class MainActivity extends Activity {
                     rufen("window.sucheNichts && window.sucheNichts(" + js("Unter „" + h + "“ antwortet keine Zynthian-Zentrale.") + ")");
                 }
             }, "zentrale-adresse").start();
+        }
+
+        // ---- 📲 Update übers Handy
+        @JavascriptInterface
+        public String boteStand() {
+            return bote.stand();
+        }
+
+        @JavascriptInterface
+        public void boteZynthian(String basis, String pin) {
+            bote.zynthianSetzen(basis, pin);
+        }
+
+        @JavascriptInterface
+        public void boteVorladen() {
+            new Thread(bote::vorladen, "bote-vorladen").start();
+        }
+
+        @JavascriptInterface
+        public void boteUebertragen() {
+            new Thread(bote::uebertragen, "bote-uebertragen").start();
+        }
+
+        @JavascriptInterface
+        public void boteAufraeumen() {
+            new Thread(() -> {
+                long frei = bote.aufraeumen();
+                rufen("window.boteStand && window.boteStand(" + bote.stand() + ", " + frei + ")");
+            }, "bote-aufraeumen").start();
+        }
+
+        @JavascriptInterface
+        public boolean boteAutomatisch() {
+            return merker.getBoolean("bote_auto", true);
+        }
+
+        @JavascriptInterface
+        public void boteAutomatischSetzen(boolean an) {
+            merker.edit().putBoolean("bote_auto", an).apply();
+            if (an) {
+                boteVonSelbst();
+            }
         }
 
         @JavascriptInterface
