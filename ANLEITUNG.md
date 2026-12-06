@@ -58,14 +58,14 @@ Ton-Pegel (fällt der Ton aus: das ganze Feld rot „KEIN TON“) · CPU/°C · 
 Antippen: Takt oder Handpan → **MIDI-Weg** · Ton oder CPU → **Bühnen-Check** · 🔒 = Auftritts-Modus · ⋯ = Mehr.
 
 **Touch:** Fader ziehen, Tasten tippen, langer Druck auf M, S, ❄ … erklärt sie. Unten: ◀ ▶ blättern (mehr Kanäle als
-aufs Display passen), Szenen 1–4 (tippen = laden, lang = speichern), Überblenden, TAP (Tempo), ● REC (Set aufnehmen: **Finger 5 s drauf lassen**),
+aufs Display passen), Szenen 1–4 (tippen = laden, lang = speichern), Überblenden, TAP (Tempo), ● REC (Set aufnehmen: **ADMIN-Taste halten und den Finger 5 s auf ● REC lassen**),
 **⇄ Apps** (DJ-Pult, Barden Beats, Bard Hero, Tekk-Maschine, Auftritts-Modus, Bühnen-Check), 🔒 Auftritt, ⋯ Mehr.
 
 **Tasten** (so sitzen sie am V5; das Tastenbild steht unter ⋯ → ? Hilfe):
 
 | Taste | im Mischpult |
 |---|---|
-| MENU | ⋯ Mehr (Einstellungen, Speicher, Hilfe …) · in Menüs: schließt das Menü |
+| MENU (Aufdruck „OPT / ADMIN“, oben links) | ⋯ Mehr (Einstellungen, Speicher, Hilfe …) · in Menüs: schließt das Menü · mit REC zusammen 5 s halten = Aufnahme |
 | MIXER | alle Effekte · in Menüs: nur halten + Taste (antippen tut dort nichts) |
 | CTRL | ⇄ Apps (Programme wählen; gestartet wird erst mit Tipp oder SEL) |
 | ZS3 | ≈ Klangteppich |
@@ -74,7 +74,7 @@ aufs Display passen), Szenen 1–4 (tippen = laden, lang = speichern), Überblen
 | F1–F4 | Effekte des gewählten Kanals an/aus |
 | TEMPO | Tap-Tempo |
 | STOP | Panik (überall, auch in Menüs) |
-| REC | antippen = ❄ Freeze an/aus · **5 s halten = Aufnahme an/aus** (Ring im Bild, REC-Licht füllt sich) |
+| REC | antippen = ❄ Freeze an/aus · **ADMIN + REC zusammen 5 s halten = Aufnahme an/aus** (Ring im Bild, REC-Licht füllt sich); REC allein nimmt nie auf |
 | PLAY | ↯ Echo-Wurf (auf dem gewählten Kanal – siehe „Gemeinsame Grund-Karte“) |
 | ◀ ▶ | Kanal wählen · ▲ ▼ Tiefe des gewählten Kanals |
 | SEL | Kanal stumm · doppelt tippen = Solo |
@@ -85,6 +85,13 @@ In Menüs, Listen und Einstellungen: **Regler 1** oder Pfeile wählen, SEL oder 
 schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der letzten Seite** (siehe „Neu in Version 11.01“). Die frühere Belegung mit
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
+
+## Neu in Version 11.30 – Zentrale am Handy: größere Tipp-Flächen · Anleitung zur Aufnahme berichtigt
+
+- Am Handy sind die Häkchen, ▶ (Anhören) und ⇩ (Herunterladen) in Titeln und Aufnahmen größer und treffen sich leichter.
+- Die Übersicht oben in dieser Anleitung sagte noch „REC 5 s halten“ und „Finger 5 s auf ● REC“. Seit 11.21 gilt
+  aber: **ADMIN und REC zusammen 5 s halten**, auch beim ● REC-Knopf im Bild. Die Tabelle ist jetzt richtig.
+  ADMIN ist die Taste oben links (Aufdruck „OPT / ADMIN“), in den Tabellen heißt sie MENU.
 
 ## Neu in Version 11.29 – Hall und Echo übersteuern nicht mehr so leicht
 

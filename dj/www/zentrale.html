@@ -301,6 +301,10 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     #s-aufnahmen td:nth-child(5) { grid-column: 3; grid-row: 3; font-size: 12px; }
     #s-aufnahmen td:nth-child(6) { grid-column: 4; grid-row: 1; text-align: right; }
     #s-aufnahmen td:nth-child(7) { grid-column: 4; grid-row: 2; text-align: right; font-size: 18px; }
+    /* größere Tipp-Flächen: Häkchen, ▶, ⇩ */
+    main input[type=checkbox], main input[type=radio] { width: 22px; height: 22px; }
+    #s-musik .spielen, #s-aufnahmen .spielen { min-width: 40px; min-height: 40px; font-size: 18px; }
+    #s-aufnahmen td:nth-child(7) a { display: inline-block; min-width: 40px; min-height: 40px; line-height: 40px; text-align: center; }
     #s-musik td[colspan], #s-aufnahmen td[colspan] { grid-column: 1 / -1 !important; grid-row: auto !important; white-space: normal; }
   }
 </style>
