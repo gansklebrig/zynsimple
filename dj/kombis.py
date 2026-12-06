@@ -69,7 +69,7 @@ KATALOG = {
     "mischer": [
         _a("panik", "Panik (Hall, Echos, Töne aus)", "Allgemein"),
         _a("tap", "Tempo tippen", "Allgemein"),
-        _a("aufnahme", "Aufnahme an/aus", "Allgemein"),
+        _a("aufnahme", "Aufnahme an/aus (5 s halten)", "Allgemein"),
         _a("auftritt", "Auftritts-Modus an/aus", "Allgemein"),
         _a("kanal_links", "Kanal links", "Kanal"), _a("kanal_rechts", "Kanal rechts", "Kanal"),
         _a("stumm", "Kanal stumm an/aus", "Kanal"), _a("solo", "Kanal solo an/aus", "Kanal"),
@@ -122,7 +122,7 @@ KATALOG = {
         _a("stemB3", "Deck B Melodie stumm/an", "Spuren"), _a("stemB4", "Deck B Gesang stumm/an", "Spuren"),
         _a("ebene_vor", "Regler-Ebene vor", "Ansicht"), _a("ebene_zurueck", "Regler-Ebene zurück", "Ansicht"),
         _a("handpan", "Handpan im Mix an/aus", "Handpan"), _a("durchsage", "Durchsage (Talkover) an/aus", "Handpan"),
-        _a("aufnahme", "Set aufnehmen an/aus", "Allgemein"),
+        _a("aufnahme", "Set aufnehmen an/aus (5 s halten)", "Allgemein"),
         _a("panik", "Panik: Effekte, Filter, Loops aus", "Allgemein"),
         _a("normal", "↺ Alles auf normal", "Allgemein"),
         _a("d_lautA", "Lautstärke Deck A", "Drehregler", "drehen"),
@@ -518,14 +518,14 @@ SYMBOL = {"Allgemein": "⚑", "Kanal": "▤", "Effekte": "✦", "Szenen": "▣",
 # Was ohne eigene Belegung schon auf den Tasten liegt (nur zur Anzeige „Standard: …“)
 STANDARD = {
     "mischer": {"panik": "STOP", "tap": "METRONOM", "kanal_links": "◀", "kanal_rechts": "▶", "fx1": "F1", "fx2": "F2",
-                "fx3": "F3", "fx4": "F4", "freeze": "REC halten", "freeze_um": "REC", "echowurf": "PLAY",
+                "fx3": "F3", "fx4": "F4", "freeze_um": "REC antippen", "aufnahme": "REC 5 s halten", "echowurf": "PLAY",
                 "tiefe_hoch": "▲", "tiefe_runter": "▼", "szene1": "ALT + F1", "szene2": "ALT + F2", "szene3": "ALT + F3",
                 "szene4": "ALT + F4", "effekte": "MIXER", "apps": "CTRL", "menue": "MENU",
                 "klangteppich": "ZS3"},
     "dj": {"playA": "PLAY", "playB": "ALT + PLAY", "tap": "METRONOM", "syncA": "ALT + METRONOM", "ladenA": "◀",
            "ladenB": "▶", "laden": "SEL", "hoch": "▲", "runter": "▼", "sterne_plus": "ALT + ▲", "sterne_minus": "ALT + ▼",
            "liste": "ZS3", "uebergang": "MIXER", "autodj": "ALT + PAD kurz", "vorhoeren": "CTRL kurz", "padseite": "PAD kurz",
-           "ebene_vor": "ALT + MIXER", "aufnahme": "REC", "panik": "STOP"},
+           "ebene_vor": "ALT + MIXER", "aufnahme": "REC 5 s halten", "panik": "STOP"},
 }
 
 

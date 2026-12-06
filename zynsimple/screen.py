@@ -43,11 +43,12 @@ from .klang_seite import KlangSeiteBaustein
 from .leiste import LeisteBaustein
 from .midiweg_seite import MidiWegBaustein
 from .buehnencheck_seite import BuehnenCheckBaustein
+from .rec_halten import RecHaltenBaustein
 
 log = logging.getLogger("zynsimple")
 
 
-class zynsimple_screen(TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaustein, EinstellungenBaustein,
+class zynsimple_screen(RecHaltenBaustein, TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaustein, EinstellungenBaustein,
                        SpurenBaustein, EffekteBaustein, MehrBaustein, BeruehrungBaustein, MischerBaustein,
                        WerkzeugBaustein, HilfeBaustein, TastenSeitenBaustein, StickBaustein, PlaylistBaustein, WlanBaustein, BluetoothBaustein,
                        KlangSeiteBaustein, LeisteBaustein, MidiWegBaustein, BuehnenCheckBaustein, FokusBaustein, ZeichenBaustein,
@@ -441,6 +442,12 @@ class zynsimple_screen(TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaust
                 delay = 50
         except Exception as e:
             log.exception(f"ZynSimple Bildschirm: {e}")
+        try:                                        # REC wird gehalten: Ring über einer eben neu gezeichneten Seite halten
+            ht_ = getattr(self, "_rec_ht", None)
+            if ht_ is not None and ht_.gedrueckt():
+                self._rec_bild()
+        except Exception as e:
+            log.debug(f"REC halten: {e}")
         self.timer = self.canvas.after(delay, self.tick)
 
 

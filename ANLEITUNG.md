@@ -58,7 +58,7 @@ Ton-Pegel (fällt der Ton aus: das ganze Feld rot „KEIN TON“) · CPU/°C · 
 Antippen: Takt oder Handpan → **MIDI-Weg** · Ton oder CPU → **Bühnen-Check** · 🔒 = Auftritts-Modus · ⋯ = Mehr.
 
 **Touch:** Fader ziehen, Tasten tippen, langer Druck auf M, S, ❄ … erklärt sie. Unten: ◀ ▶ blättern (mehr Kanäle als
-aufs Display passen), Szenen 1–4 (tippen = laden, lang = speichern), Überblenden, TAP (Tempo), ● REC (Set aufnehmen),
+aufs Display passen), Szenen 1–4 (tippen = laden, lang = speichern), Überblenden, TAP (Tempo), ● REC (Set aufnehmen: **Finger 5 s drauf lassen**),
 **⇄ Apps** (DJ-Pult, Barden Beats, Bard Hero, Tekk-Maschine, Auftritts-Modus, Bühnen-Check), 🔒 Auftritt, ⋯ Mehr.
 
 **Tasten** (so sitzen sie am V5; das Tastenbild steht unter ⋯ → ? Hilfe):
@@ -74,7 +74,8 @@ aufs Display passen), Szenen 1–4 (tippen = laden, lang = speichern), Überblen
 | F1–F4 | Effekte des gewählten Kanals an/aus |
 | TEMPO | Tap-Tempo |
 | STOP | Panik (überall, auch in Menüs) |
-| REC · PLAY | ❄ Freeze · ↯ Echo-Wurf (auf dem gewählten Kanal – siehe „Gemeinsame Grund-Karte“) |
+| REC | antippen = ❄ Freeze an/aus · **5 s halten = Aufnahme an/aus** (Ring im Bild, REC-Licht füllt sich) |
+| PLAY | ↯ Echo-Wurf (auf dem gewählten Kanal – siehe „Gemeinsame Grund-Karte“) |
 | ◀ ▶ | Kanal wählen · ▲ ▼ Tiefe des gewählten Kanals |
 | SEL | Kanal stumm · doppelt tippen = Solo |
 | Drehregler 1–4 | die vier LIVE-Regler rechts |
@@ -83,6 +84,34 @@ aufs Display passen), Szenen 1–4 (tippen = laden, lang = speichern), Überblen
 In Listen und Einstellungen: Drehregler oder Pfeile wählen, SEL tippt an, BACK zurück. Die frühere Belegung mit
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
+
+## Neu in Version 10.91 – REC: Aufnahme nur noch mit 5 s Halten (in allen Programmen)
+
+**Neue Regel für das ganze Gerät:** REC startet oder stoppt eine Aufnahme **nur, wenn du die Taste 5 Sekunden am Stück
+hältst.** Ein versehentlicher Druck nimmt nie mehr etwas auf und beendet nie eine laufende Aufnahme.
+
+- **So sieht es aus:** Nach einem kurzen Moment erscheint ein Ring „● REC – weiter halten → Aufnahme starten (3 s)“, der
+  sich füllt; das REC-Licht füllt sich dabei von matt zu hellem Rot und **blinkt kurz**, wenn die Aufnahme umschaltet.
+  **Läuft eine Aufnahme, pulsiert REC rot.**
+- **Abbrechen:** vor den 5 s loslassen oder **eine andere Taste / einen Regler** benutzen – dann passiert nichts.
+- **Mischpult:** REC **antippen** (kürzer als knapp eine halbe Sekunde) = **❄ Freeze an/aus** wie bisher – Freeze schaltet
+  jetzt beim Loslassen um, damit ein langer Druck für die Aufnahme nichts einfriert. **REC 5 s halten = Set-Aufnahme
+  an/aus** (die gleiche Aufnahme wie der ● REC-Knopf unten). „Freeze, solange gedrückt“ liegt nicht mehr auf REC – dafür
+  gibt es den ❄-Knopf in der LIVE-Spalte (halten = nur solange gedrückt) oder einen eigenen Hotkey (Einstellungen → Hotkeys).
+- **● REC-Knopf** unten im Mischpult: Finger 5 s drauf lassen. Kurz antippen zeigt nur den Hinweis.
+- **Auf den anderen Seiten des Mischpults** (MIDI-Weg, Bühnen-Check, Einstellungen …) gilt REC 5 s halten ebenso;
+  im Klangteppich bleibt REC „Halten“ (dort wird nichts aufgenommen).
+- **DJ-Pult:** REC 5 s halten = Set aufnehmen an/aus (gespeichert unter DJ-Sets); die Hinweisleiste zeigt einen Balken
+  „▰▰▰▱▱ weiter halten → Aufnahme starten (3 s)“.
+- **Eigener Hotkey „Aufnahme an/aus“** (Mischpult und DJ-Pult): löst ebenfalls erst nach 5 s Halten aus.
+- **Handy-Seite (Port 8090) → ⏺ Aufnahmen:** neuer Knopf **„● REC – 5 s gedrückt halten“** mit Balken, der sich füllt
+  (Finger wegnehmen oder wegwischen = abbrechen; am Ende kurz Vibration). Er zeigt, ob gerade aufgenommen wird.
+  Bewusst kein Schiebe-Knopf: dieselbe Bewegung wie am Gerät, und Scrollen kann nichts auslösen.
+- **Auto-Aufnahme** des ganzen Auftritts (Einstellungen → Spielen) startet weiter von selbst; beenden: REC 5 s halten.
+- **Für alle Apps** (Tekk-Maschine, Bard Hero, Barden Beats …): die gemeinsame Bibliothek bringt die Regel mit –
+  `tasten-grund.json` (REC = „5 s halten: Aufnahme an/aus“), `tasten.REC_HALTEN_S = 5.0` und die Hilfsklasse
+  `tasten.HalteTaste` (Fortschritt, Text, LED). API bleibt 2 (nur ergänzt), Unterversion 2.1 – Apps prüfen
+  `tasten.HAT_HALTETASTE`. Beschreibung: `gemeinsam/LIESMICH.md`.
 
 ## Neu in Version 10.90 – Zynthian-Stems am PC: einmal einrichten, nie mehr herunterladen
 
@@ -1679,7 +1708,7 @@ In Chrome/Edge oben in der Adressleiste **„App installieren“** → die Zentr
   Klang wählen, der mitspielt. „Handpan-Töne weitergeben an“ schickt dieselben Töne zusätzlich an einen
   MIDI-Ausgang – z. B. den Streichfett. Zynthian-Synth und Streichfett spielen dann gleichzeitig.
 - **Auftritt automatisch aufnehmen:** Einstellungen → Spielen. Nimmt ab dem Einschalten den ganzen Mix auf; REC
-  beendet. Steckt ein USB-Stick, landet eine Kopie dort im Ordner „Auftritte“ (gilt auch für REC von Hand).
+  5 s halten beendet. Steckt ein USB-Stick, landet eine Kopie dort im Ordner „Auftritte“ (gilt auch für REC von Hand).
 
 **Gerät**
 - **Volle Leistung:** CPU taktet nicht mehr herunter (weniger Knackser bei Effekten), **WLAN-Stromsparen aus**
@@ -2253,7 +2282,7 @@ Bei jeder Bedienung erscheint kurz darüber, was passiert ist („Filter A: 62 %
 | EFFEKTE (grün) | Effekt 1 Stärke · ⏎ an/aus | Effekt 1 wählen · ⏎ Ziel A → B → A+B | Effekt 2 Stärke · ⏎ an/aus | Effekt 2 wählen · ⏎ Ziel | Loop 4 · 8 · 16 · Loop aus |
 | HANDPAN (rot) | Handpan-Lautstärke | Handpan-Effekt · ⏎ an/aus | Master | Kopfhörer | Handpan an/aus · Effekt an/aus · nächster Effekt · Durchsage |
 
-**Immer gleich:** SEL lädt den gewählten Titel ins **freie** Deck · ▲▼ Titel · ◀▶ Bereich · PLAY Deck A ▶/❚❚ (ALT: Deck B) · ALT+PAD Auto-DJ · REC Aufnahme ·
+**Immer gleich:** SEL lädt den gewählten Titel ins **freie** Deck · ▲▼ Titel · ◀▶ Bereich · PLAY Deck A ▶/❚❚ (ALT: Deck B) · ALT+PAD Auto-DJ · REC 5 s halten = Aufnahme ·
 PAD Handpan an/aus · TEMPO tippen (ALT + TEMPO: Sync) · CTRL Vorhören A → B → aus · ZS3 große Liste ·
 STOP kurz: Panik (alle Effekte und Filter aus), 3 s: ausschalten · ALT halten: fein drehen, Regler 1 springt seitenweise.
 
@@ -2363,13 +2392,13 @@ beim letzten Mal gedauert hat, und blendet sich aus, sobald Mixxx bereit ist.
 - **Schutz vor Übersteuern** (Einstellungen → Bedienung): Limiter am Hauptausgang.
 - **Auftritt** (statt „Sperre“): nur noch Fader, Mute, Szenen und Panik bedienbar. Lang drücken beendet. Am Zynthian gehen dann nur Panik, Szenen (ALT+F) und Kanalwahl.
 - **Tonart der Band** (Einstellungen → Bedienung) und **Stimmgerät** (Spur-Seite): zeigt Ton, Cent und ob der Ton zur Tonart passt.
-- **● REC** in der unteren Leiste: nimmt alles auf, was rauskommt. Herunterladen am Handy unter Extras → Aufnahmen.
+- **● REC** in der unteren Leiste: nimmt alles auf, was rauskommt – Finger 5 s drauf lassen (startet und beendet). Herunterladen am Handy unter Extras → Aufnahmen.
 - **Looper** als neue Spur: Aufnehmen, Darüber, Abspielen, Stumm, Zurück, Löschen (Spur-Name antippen → Looper).
 - **Sicherung:** am Handy (Extras → Sicherung) herunterladen/einspielen oder am Zynthian auf/vom USB-Stick (Einstellungen → System).
 
 ### DJ-Pult
 - **Fertig eingerichtet:** Ton, DDJ-200, Bibliothek, Aufnahmen und Ansicht stellt ZynSimple vor jedem Start selbst ein. Mit USB-Soundkarte: Kopfhörer automatisch auf der USB-Karte.
-- **Zynthian als Zusatz-Controller:** Regler 1 Bibliothek blättern (drücken: in Deck A laden) · Regler 2 Bereich wechseln (drücken: in Deck B) · Regler 3/4 Effekt 1/2 (drücken: an/aus) · F1–F4 Sampler · PLAY Deck A ▶/❚❚ (ALT: Deck B) · ALT+PAD Auto-DJ · REC Aufnahme · TEMPO Tempo tippen · PAD Handpan im Mix an/aus · MIXER/CTRL Vorhören Deck A/B · ZS3 große Bibliothek · ▲▼◀▶ SEL in der Bibliothek. Die LEDs zeigen, was läuft.
+- **Zynthian als Zusatz-Controller:** Regler 1 Bibliothek blättern (drücken: in Deck A laden) · Regler 2 Bereich wechseln (drücken: in Deck B) · Regler 3/4 Effekt 1/2 (drücken: an/aus) · F1–F4 Sampler · PLAY Deck A ▶/❚❚ (ALT: Deck B) · ALT+PAD Auto-DJ · REC 5 s halten = Aufnahme · TEMPO Tempo tippen · PAD Handpan im Mix an/aus · MIXER/CTRL Vorhören Deck A/B · ZS3 große Bibliothek · ▲▼◀▶ SEL in der Bibliothek. Die LEDs zeigen, was läuft.
 - **BACK 2 s halten** → System-Menü · **MENU halten** → Barden Beats · **STOP 3 s halten** → speichern und ausschalten.
 - **Eigene Ansicht „ZynSimple Glut“** für das 5-Zoll-Display: Wellenformen Bässe rot, Mitten gold, Höhen grün – kein Blau. Startet sie nicht, nimmt Mixxx automatisch LateNight.
 - **Handpan/Mikro im Mix:** Zynthian-Eingänge 1+2 laufen in Mixxx mit (Effekt-Einheit 2 = Regler 4).
@@ -2474,7 +2503,7 @@ Diagnose per SSH: `zynsimple-dj pruefen`
 |---|---|
 | **F1–F4** | Effekt 1–4 des gewählten Kanals an/aus · lang = seine Regler · Licht = Effektfarbe |
 | **ALT + F1–F4** | Szenen 1–4 (bzw. 5–8 auf dem Bildschirm): tippen = laden, lang = speichern |
-| **REC** | ❄ Freeze (tippen = an/aus, halten = solange gedrückt) |
+| **REC** | ❄ Freeze (antippen = an/aus) · 5 s halten = Aufnahme an/aus |
 | **PLAY** | ↯ Echo-Wurf, solange gedrückt |
 | **STOP** | Panik: Freeze und Echo-Würfe aus, Echos gezähmt |
 | **METRONOM** | Tap-Tempo |

@@ -123,7 +123,7 @@ class TastenlichtBaustein:
             return {}
         fenster = {"PAD": "MIDI-Weg" if self.mode != "buehnencheck" else "Bühnen-Check", "CTRL": "⇄ Apps",
                    "MIXER": "Mischer", "ZS3": "Klangteppich"}
-        eigene = {"REC": None, "TEMPO": None, "ALT": None, "F1": None, "F2": None, "F3": None, "F4": None}
+        eigene = {"TEMPO": None, "ALT": None, "F1": None, "F2": None, "F3": None, "F4": None}   # REC: Grund (5 s = Aufnahme)
         if self.mode == "buehnencheck":
             c = getattr(self, "_bc_check", None)
             warte = c is not None and c.wartet_auf_antwort()
@@ -134,7 +134,8 @@ class TastenlichtBaustein:
         else:
             ausnahmen = {"PLAY": "keine Musik-Steuerung auf dieser Seite"}
             eigene["PLAY"] = None
-        return tg.karte_erben(eigene, fenster=fenster, aktiv="PAD", ausnahmen=ausnahmen)
+        return tg.karte_erben(eigene, fenster=fenster, aktiv="PAD", ausnahmen=ausnahmen,
+                              zustand={"aufnahme": bool(self.rec_on), "rec_halte": self.rec_ht()})
 
     def _grund_leds(self, ws, col):
         k = self.karte_seite()
@@ -154,6 +155,17 @@ class TastenlichtBaustein:
     def paint_leds(self, ws):
         if not getattr(ws, "wsleds", None) or getattr(ws, "num_leds", 0) < 20:
             return
+        self._paint_leds_seite(ws)
+        # REC 5 s halten = Aufnahme: Fortschritt (matt → hellrot), Blinken beim Auslösen, Puls bei laufender Aufnahme –
+        # gilt auf jeder Seite außer Ruhebild und Klangteppich (dort ist REC „Halten“ und zeigt seinen eigenen Stand)
+        if self.mode not in ("idle", "klang", "splash"):
+            rgb = self.rec_led()
+            if rgb is not None:
+                nr = self._led("REC")
+                if nr < ws.num_leds:
+                    ws.wsleds[nr] = ws.create_color(*rgb)
+
+    def _paint_leds_seite(self, ws):
         col = lambda r, g, b: ws.create_color(r, g, b)
         if self.mode == "idle" and self._nacht_stand() is not None:
             # Nacht-Bild: ganz ruhiges, leicht waberndes Muster in den Farben des Bildes (Gold, Glut, Rubin, Samt);

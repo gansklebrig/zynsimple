@@ -22,6 +22,16 @@ Farben: GLUT (Bild) und die festen LED-Farben (Bedeutung immer gleich) – siehe
                                     aktiv="ZS3", zustand={"spielt": True})
      Die App ergänzt nur ihre Teile; feste Tasten bleiben, außer sie stehen mit Grund in ausnahmen
      (z. B. Bard Hero im Spiel: {"PLAY": "Saite"}). abweichungen(belegung) zeigt, wo eine App noch anders ist.
+
+  4. Seit API 2 (Unterversion 1, tasten.HAT_HALTETASTE): REC startet/stoppt eine Aufnahme nur nach 5 s Halten
+     (REC_HALTEN_S) – ein versehentlicher Druck nimmt nie etwas auf. Für alle Apps dieselbe Hilfsklasse:
+         rec = tasten.HalteTaste("REC", tasten.REC_HALTEN_S, bei_fertig=aufnahme_umschalten)
+         rec.druck() · rec.tick() (im Takt der App) · rec.los() → "fertig" | "antippen" | "abgebrochen" | ""
+         rec.andere_taste() (jede andere Taste/jeder Regler bricht ab) · rec.fortschritt() 0..1
+         rec.zeigt() → Fortschritt zeigen? · rec.text(laeuft) „weiter halten → Aufnahme starten (3 s)“
+         rec.led(laeuft) → Farbe für REC (füllt sich matt → hellrot, blinkt beim Auslösen, pulsiert bei laufender
+         Aufnahme) oder None (dann gilt die eigene Farbe der App). In karte_erben: zustand={"aufnahme": …, "rec_halte": rec}.
+     Antippen (< 0,45 s) bleibt frei für etwas anderes (Mischpult: ❄ Freeze).
 """
 import ctypes
 import os
@@ -70,6 +80,12 @@ GLUT = {
 BACK_LANG_S = 3.0
 NOTAUSGANG_S = 10.0
 
+# ---- REC: Aufnahme nur nach langem Halten (globale Regel aller Apps, seit API 2.1) ----
+HAT_HALTETASTE = True          # Apps prüfen: getattr(tasten, "HAT_HALTETASTE", False)
+REC_HALTEN_S = 5.0             # so lange REC halten = Aufnahme starten/stoppen
+ANTIPPEN_S = 0.45              # kürzer = Antippen (bleibt frei für die eigene Funktion der Taste, z. B. Freeze)
+ROT_HELL = (235, 25, 15)       # REC voll / Auslösen (Rot-Familie, nie Blau)
+
 
 _GRUND = {}
 
@@ -87,10 +103,163 @@ def grund_laden():
     return _GRUND
 
 
+class HalteTaste:
+    """Eine Taste, die erst nach langem Halten auslöst (REC: 5 s = Aufnahme an/aus). Reine Logik ohne Faden und ohne
+    Bildschirm – die App ruft druck()/los() aus ihrer Tasten-Auswertung und tick() aus ihrem Takt (50–100 ms) und
+    zeichnet aus fortschritt()/text()/led(). Uhr einsetzbar (Tests: simulierte Zeit); jedes jetzt= ist optional.
+
+    - Auslösen genau einmal je Druck, sobald `sekunden` erreicht sind (auch wenn erst los() es bemerkt).
+    - Loslassen vorher: nichts passiert ("antippen" unter ANTIPPEN_S, sonst "abgebrochen").
+    - andere_taste(): eine andere Taste oder ein Regler während des Haltens bricht ab – auch das Loslassen löst dann nichts aus.
+    - bei_fertig wird gefangen: ein Fehler darin bricht nie die Tasten-Auswertung der App ab."""
+
+    BLINK_S = 0.8              # so lange blinkt REC nach dem Auslösen
+    PULS_S = 1.2               # Pulsdauer bei laufender Aufnahme
+
+    def __init__(self, name="REC", sekunden=REC_HALTEN_S, bei_fertig=None, uhr=None, vorlauf=ANTIPPEN_S,
+                 was=("Aufnahme starten", "Aufnahme stoppen")):
+        self.name = name
+        self.sekunden = max(0.1, float(sekunden))
+        self.bei_fertig = bei_fertig
+        self.uhr = uhr or time.monotonic
+        self.vorlauf = min(float(vorlauf), self.sekunden)
+        self.was = was
+        self.seit = None           # Zeitpunkt des Drucks (None = nicht gedrückt)
+        self.erledigt = False      # in diesem Druck schon ausgelöst
+        self.abgebrochen = False   # in diesem Druck abgebrochen (andere Taste)
+        self.ausgeloest = None     # Zeitpunkt des letzten Auslösens (für das Blinken)
+        self.fehler = None
+
+    def _j(self, jetzt):
+        return self.uhr() if jetzt is None else jetzt
+
+    def druck(self, jetzt=None):
+        self.seit = self._j(jetzt)
+        self.erledigt = self.abgebrochen = False
+
+    def gedrueckt(self):
+        return self.seit is not None
+
+    def gehalten(self):
+        """Läuft der Fortschritt gerade (gedrückt, weder ausgelöst noch abgebrochen)?"""
+        return self.seit is not None and not self.erledigt and not self.abgebrochen
+
+    def dauer(self, jetzt=None):
+        return 0.0 if self.seit is None else max(0.0, self._j(jetzt) - self.seit)
+
+    def fortschritt(self, jetzt=None):
+        if self.seit is not None and self.erledigt:
+            return 1.0
+        if not self.gehalten():
+            return 0.0
+        return max(0.0, min(1.0, self.dauer(jetzt) / self.sekunden))
+
+    def rest(self, jetzt=None):
+        """Ganze Sekunden bis zum Auslösen (aufgerundet, mindestens 1 solange gehalten)."""
+        import math
+        if not self.gehalten():
+            return 0
+        return max(1, int(math.ceil(self.sekunden - self.dauer(jetzt) - 1e-9)))
+
+    def zeigt(self, jetzt=None):
+        """Fortschritt zeigen? Erst nach dem Vorlauf – ein kurzes Antippen zeigt nichts."""
+        return self.gehalten() and self.dauer(jetzt) >= self.vorlauf
+
+    def tick(self, jetzt=None):
+        """Im Takt der App aufrufen. → True genau in dem Aufruf, der auslöst."""
+        if not self.gehalten():
+            return False
+        j = self._j(jetzt)
+        if j - self.seit + 1e-9 < self.sekunden:
+            return False
+        self.erledigt = True
+        self.ausgeloest = j
+        if self.bei_fertig is not None:
+            try:
+                self.bei_fertig()
+                self.fehler = None
+            except Exception as e:           # nie die Tasten-Auswertung abbrechen
+                self.fehler = str(e)
+        return True
+
+    def los(self, jetzt=None):
+        """Taste losgelassen → "fertig" (hat ausgelöst), "antippen" (kurz, nichts anderes dazwischen),
+        "abgebrochen" (zu kurz gehalten oder andere Taste) oder "" (war nicht gedrückt)."""
+        if self.seit is None:
+            return ""
+        j = self._j(jetzt)
+        self.tick(j)                        # genau zur Zeit losgelassen zählt noch
+        d = j - self.seit
+        if self.erledigt:
+            erg = "fertig"
+        elif self.abgebrochen or d >= self.vorlauf:
+            erg = "abgebrochen"
+        else:
+            erg = "antippen"
+        self.seit = None
+        self.erledigt = self.abgebrochen = False
+        return erg
+
+    def andere_taste(self, jetzt=None):
+        """Andere Taste oder Regler während des Haltens: abbrechen. → True, wenn wirklich etwas abgebrochen wurde."""
+        if self.gehalten():
+            self.abgebrochen = True
+            return True
+        return False
+
+    abbrechen = andere_taste
+
+    def text(self, laeuft=False, jetzt=None):
+        """„weiter halten → Aufnahme starten (3 s)“ – laeuft: läuft die Aufnahme schon (dann „stoppen“)."""
+        return f"weiter halten → {self.was[1] if laeuft else self.was[0]} ({self.rest(jetzt)} s)"
+
+    def balken(self, n=10, jetzt=None):
+        """Fortschritt als Textbalken (für Hinweisleisten ohne Grafik): ▰▰▰▱▱▱▱▱▱▱"""
+        voll = int(round(self.fortschritt(jetzt) * n))
+        return "▰" * voll + "▱" * (n - voll)
+
+    def blinkt(self, jetzt=None):
+        return self.ausgeloest is not None and 0 <= self._j(jetzt) - self.ausgeloest < self.BLINK_S
+
+    def led(self, laeuft=False, jetzt=None):
+        """Farbe für die Taste oder None (= die App nimmt ihre eigene Farbe):
+        gehalten → füllt sich von matt zu hellem Rot · gerade ausgelöst → blinkt kurz · Aufnahme läuft → pulsiert rot."""
+        import math
+        j = self._j(jetzt)
+        if self.blinkt(j):
+            return ROT_HELL if int((j - self.ausgeloest) / 0.1) % 2 == 0 else AUS
+        if self.zeigt(j):
+            p = self.fortschritt(j)
+            a = matt(ROT, 0.15)
+            return tuple(int(a[i] + (ROT_HELL[i] - a[i]) * p) for i in range(3))
+        if laeuft:
+            f = 0.2 + 0.8 * (0.5 + 0.5 * math.sin(2 * math.pi * j / self.PULS_S))
+            return tuple(int(x * f) for x in ROT_HELL)
+        return None
+
+    def bild(self, laeuft=False, jetzt=None):
+        """Alles fürs Bild in einem: {"zeigen", "fortschritt", "text", "rest", "rgb", "blinkt"}"""
+        j = self._j(jetzt)
+        return {"zeigen": self.zeigt(j), "fortschritt": self.fortschritt(j), "text": self.text(laeuft, j),
+                "rest": self.rest(j), "rgb": self.led(laeuft, j), "blinkt": self.blinkt(j)}
+
+
+def rec_led(aufnahme=False, halte=None, jetzt=None):
+    """Farbe der REC-Taste nach der Grund-Regel: Halte-Fortschritt/Blinken > Puls bei laufender Aufnahme > matt rot."""
+    if halte is not None:
+        rgb = halte.led(aufnahme, jetzt)
+        if rgb is not None:
+            return rgb
+    elif aufnahme:
+        return HalteTaste(uhr=time.monotonic).led(True, jetzt)
+    return matt(ROT, 0.35)
+
+
 def grund_karte(fenster=None, aktiv=None, zustand=None, mit_navigation=True):
     """Die Grund-Karte als {TASTE: (beschriftung, rgb)}.
     fenster: {"PAD": "Raster", …} – Namen der vier Fenster der App (fehlende = aus) · aktiv: Taste des offenen Fensters
-    zustand: {"spielt": bool, "aufnahme": bool, "alt": bool} – hell = läuft/gewählt, matt = möglich"""
+    zustand: {"spielt": bool, "aufnahme": bool, "alt": bool, "rec_halte": HalteTaste} – hell = läuft/gewählt, matt = möglich.
+    REC: Beschriftung „5 s halten: Aufnahme an/aus“; Farbe aus rec_led() (Fortschritt beim Halten, Puls bei Aufnahme)."""
     g = grund_laden()
     z = zustand or {}
     k = {}
@@ -98,6 +267,8 @@ def grund_karte(fenster=None, aktiv=None, zustand=None, mit_navigation=True):
         rgb = FARB_NAMEN.get(e.get("farbe"), GOLD)
         an = (taste == "PLAY" and z.get("spielt")) or (taste == "REC" and z.get("aufnahme")) or (taste == "ALT" and z.get("alt"))
         k[taste] = (e.get("text", taste), rgb if an or taste in ("STOP", "BACK", "MENU", "TEMPO") else matt(rgb, 0.35))
+    if "REC" in k:                                      # REC: 5 s halten = Aufnahme (füllt sich, blinkt, pulsiert)
+        k["REC"] = (k["REC"][0], rec_led(z.get("aufnahme"), z.get("rec_halte")))
     for taste, e in g.get("halte", {}).items():
         k[taste] = (e.get("text", taste), matt(FARB_NAMEN.get(e.get("farbe"), ORANGE), 0.45))
     for taste in g.get("fenster", []):
@@ -113,7 +284,11 @@ def grund_karte(fenster=None, aktiv=None, zustand=None, mit_navigation=True):
 def karte_erben(eigene=None, fenster=None, aktiv=None, zustand=None, ausnahmen=None, mit_navigation=True):
     """karte() einer App = Grund-Karte + eigene Teile. Feste Tasten (PLAY, STOP, REC, TEMPO, BACK, MENU, ALT) behalten
     ihre Grund-Bedeutung; nur was in ausnahmen steht ({TASTE: Grund}), darf die App dort anders belegen.
-    Alles andere (F1–F4, Fenster, Pfeile, SEL) überschreibt die App frei; None als Wert = Taste aus."""
+    Alles andere (F1–F4, Fenster, Pfeile, SEL) überschreibt die App frei; None als Wert = Taste aus.
+    REC-Regel: belegt eine App REC (mit Grund in ausnahmen) für etwas anderes, nimmt REC trotzdem nach 5 s Halten auf,
+    sobald zustand["rec_halte"] gesetzt ist – dann steht „· 5 s halten: Aufnahme“ mit in der Beschriftung, und während
+    des Haltens/Aufnehmens zeigt die LED den Fortschritt bzw. den Puls."""
+    z = zustand or {}
     k = grund_karte(fenster, aktiv, zustand, mit_navigation)
     fest = set(grund_laden().get("fest", {}))
     for taste, wert in (eigene or {}).items():
@@ -123,7 +298,22 @@ def karte_erben(eigene=None, fenster=None, aktiv=None, zustand=None, ausnahmen=N
             k.pop(taste, None)
         else:
             k[taste] = wert
+    eigen_rec = (eigene or {}).get("REC")
+    if eigen_rec is not None and "REC" in (ausnahmen or {}) and z.get("rec_halte") is not None:
+        text, rgb = eigen_rec[0], eigen_rec[1]
+        regel = rec_regel_text()
+        if "5 s" not in str(text):
+            text = f"{text} · {regel}"
+        rgb_h = z["rec_halte"].led(z.get("aufnahme"))
+        k["REC"] = (text, rgb_h if rgb_h is not None else rgb)
     return k
+
+
+def rec_regel_text():
+    """Die REC-Regel als kurzer Text für Tastenkarten („5 s halten: Aufnahme“)."""
+    s_ = REC_HALTEN_S
+    zahl = int(s_) if float(s_).is_integer() else str(s_).replace(".", ",")
+    return f"{zahl} s halten: Aufnahme"
 
 
 def abweichungen(belegung):

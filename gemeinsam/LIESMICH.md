@@ -8,7 +8,8 @@ Einstellungen. Ein Fix hier wirkt sofort in jeder App. **Nur Logik und Daten –
 Installiert wird sie von ZynSimple (`install.sh`) nach `/usr/local/lib/zyngemeinsam`; je eine `zyngemeinsam.pth` in
 System-Python und Zynthian-venv macht `import zyngemeinsam` überall möglich. Version: `zyngemeinsam/VERSION`
 (= ZynSimple-Version). Schnittstelle: `zyngemeinsam.API_VERSION` = **2** (abwärtskompatibel zu 1: alles aus 1 gibt es
-unverändert weiter).
+unverändert weiter), `API_UNTERVERSION` = **1** (2.1: `tasten.HalteTaste` für „REC 5 s halten“ – rein ergänzend; prüfen mit
+`getattr(tasten, "HAT_HALTETASTE", False)`).
 
 ## Laden – immer die neuere Fassung (Ersatzkopie)
 
@@ -44,7 +45,7 @@ Die Bibliothek aktualisiert sich **vor** den Apps: Zentrale → „Alles aktuali
 | `zustand` | `zustand(app)` → Felder, `melden(feld, wert, dauer)`, `HOEHE` (52) | „Was spielt gerade“-Leiste |
 | `auftritt` | `an()`, `setzen(wert, von)`, `umschalten()`, `info()`, `zeile()`, `updates_gesperrt()`, `darf_hintergrund()`, `dauertest_laeuft()`, `dauertest_sperrt(was)`, `dauertest_stoppen()`, `spielt_melden()`, `spielt_gerade()` | Auftritts-Modus = EIN Begriff (statt Bühnen-/Mischpult-Sperre) |
 | `buehne` | `BuehnenCheck(app, senden=, testton=, ton_pegel=, eingang_pegel=)` → `.starten()`, `.antwort(klingt)`, `.note_gesehen()`, `.takt_tick()`, `.punkte()`, `.urteil()`, `.wartet_auf_antwort()`, `.als_text()`; dazu (API 1) `midi_von`, `clock_da`, `testnote`, `cpu`, `waerme`, `updates_sperren/gesperrt`, `check()` | Bühnen-Check |
-| `tasten` | `grund_karte(fenster, aktiv, zustand)`, `karte_erben(eigene, fenster, aktiv, zustand, ausnahmen)`, `abweichungen(belegung)`, `Licht(led_sock).karte(k)`, Tasten-Helfer `python3 -m zyngemeinsam.tasten …`, Farben `GOLD GRUEN ROT ORANGE VIOLETT GELB ROSA WARMWEISS MATT KUPFER`, `GLUT` | Tasten, LEDs, Grund-Karte (`tasten-grund.json`) |
+| `tasten` | `HalteTaste(name, sekunden, bei_fertig)`, `REC_HALTEN_S`, `HAT_HALTETASTE`, `rec_led(…)`, `grund_karte(fenster, aktiv, zustand)`, `karte_erben(eigene, fenster, aktiv, zustand, ausnahmen)`, `abweichungen(belegung)`, `Licht(led_sock).karte(k)`, Tasten-Helfer `python3 -m zyngemeinsam.tasten …`, Farben `GOLD GRUEN ROT ORANGE VIOLETT GELB ROSA WARMWEISS MATT KUPFER`, `GLUT` | Tasten, LEDs, Grund-Karte (`tasten-grund.json`) |
 | `update` | `App(…)`, `pruefen(app)`, `Updater(app, teilweise=True).starten(v)`, `bestand`, `aufraeumen`, `GitWeg(ordner, repo, zweig).aktualisieren()/.zurueck()`, `bibliothek_aktualisieren()`, `dateiliste`, `sparsam_holen`, `blob_sha` | Updates: ZIP, sparsam, Git-Weg, Bibliothek zuerst |
 | `midi` | `DinLeser(…)`, `Anmeldung(…)`, `Zerleger`, `thru_umschreiben`, `din_baud_einstellen`, `tty_benutzer`, `ttymidi_liest`, `stand_lesen`, `verteiler_schalten` | DIN-Buchse und Verteiler |
 | `netz` / `netz_lan` | `Verwalter(protokoll)` → `.auffrischen()`, `.suchen()`, `.verbinden(ssid, pw, sicherheit)`, `.kurz()`, `.ip()`, `.verbunden()`, `.fuer_handy()`, `.nr`; `Passwort(ssid)`; `netz_lan.stand()/.text()` | WLAN/LAN (vorher `dj/wlan.py`, Kopien in Tekk/Bard Hero) |
@@ -129,7 +130,7 @@ DIN-Ausgang hat – dann wird nie ins Leere geschickt. Ergebnis ins Protokoll un
 |---|---|
 | PLAY | Start/Stop |
 | STOP | Panik (nie Ausschalten) |
-| REC | Aufnahme |
+| REC | **5 s halten: Aufnahme an/aus** (nie mit einem Druck – siehe unten) |
 | TEMPO | Tap |
 | BACK | kurz zurück · 3 s System-Menü · 10 s Notausgang ins Mischpult |
 | MENU | Menü |
@@ -166,6 +167,30 @@ termios2 31250 bzw. Overlay 38400 (`din_baud_einstellen`) · wartet, solange tty
 Leser) · Running Status · Echtzeit-Bytes sofort · Thru mit Kanal-Filter/-Umschreiben, Note aus folgt Note an ·
 Wiederöffnen nach Fehlern · Aktivität für die Lämpchen. Läuft der Verteiler (`midi.stand_lesen()` nicht None), statt
 dessen `midi.Anmeldung(…)` nehmen.
+
+### tasten.HalteTaste – REC 5 s halten (globale Regel, seit 2.1)
+
+Ein versehentlicher Druck auf REC darf nie eine Aufnahme starten oder beenden. Jede App wertet REC deshalb so aus:
+
+```python
+rec = tasten.HalteTaste("REC", tasten.REC_HALTEN_S, bei_fertig=aufnahme_umschalten)   # uhr=… für Tests
+# Tasten:  REC gedrückt → rec.druck() · REC los → erg = rec.los()  ("fertig" | "antippen" | "abgebrochen" | "")
+#          jede ANDERE Taste / jeder Regler → rec.andere_taste()    (bricht ab, auch das Loslassen löst nichts aus)
+# Takt (50–100 ms, nur solange rec.gedrueckt() oder rec.blinkt()):  rec.tick()   → ruft bei_fertig genau einmal
+# Bild:    if rec.zeigt(): Ring/Balken mit rec.fortschritt() (0..1) und rec.text(laeuft) „weiter halten → Aufnahme starten (3 s)“
+# LED:     rec.led(laeuft) → füllt sich matt → hellrot, blinkt beim Auslösen, pulsiert bei laufender Aufnahme; None = eigene Farbe
+# karte(): tasten.karte_erben(…, zustand={"aufnahme": laeuft, "rec_halte": rec})
+```
+
+- Antippen (< `ANTIPPEN_S` = 0,45 s) bleibt frei für eine eigene Funktion (Mischpult: ❄ Freeze; dann REC in `ausnahmen`
+  – `karte_erben` hängt „· 5 s halten: Aufnahme“ an die Beschriftung, solange `rec_halte` im Zustand steht).
+- Fortschritt erst nach dem Vorlauf zeigen (`zeigt()`), damit ein Antippen nichts aufblitzen lässt.
+- Ohne Grafik (Hinweisleiste): `rec.balken()` → „▰▰▰▱▱▱▱▱▱▱“.
+- `bei_fertig` wird gefangen (`rec.fehler`), ein Fehler darin bricht nie die Tasten-Auswertung ab. Dauertest: in
+  `bei_fertig` selbst `auftritt.dauertest_sperrt("Aufnahme")` prüfen.
+- Ältere installierte Bibliothek ohne `HAT_HALTETASTE`: die Ersatzkopie der App laden (zg_laden wählt ohnehin die neuere).
+- Umgesetzt in ZynSimple (`zynsimple/rec_halten.py`: Taste, ● REC-Knopf, Hotkey), DJ-Pult (`dj/rec_halten.py`) und auf
+  der Handy-Seite (Halte-Knopf mit Balken). Tests: `tests/gemeinsam2_test.py` (7b), `tests/dj_rec_test.py`, `tests/fuzz.py`.
 
 ## Beispiele je Oberfläche
 

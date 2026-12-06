@@ -275,7 +275,7 @@ def _buehne(zyngui, bridge, settings):
                     scr = zyngui.screens.get(SCREEN_NAME)
                     if scr is not None:
                         scr.rec_on = True
-                        scr._flash("● Der Auftritt wird aufgenommen – REC beendet und speichert")
+                        scr._flash("● Der Auftritt wird aufgenommen – REC 5 s halten beendet und speichert")
             except Exception as e:
                 log.warning(f"ZynSimple: Auftritt aufnehmen: {e}")
         # Wird gerade gespielt? Dann ruhen Titel-Analyse und Stem-Trennung (sie lesen diese Datei) –

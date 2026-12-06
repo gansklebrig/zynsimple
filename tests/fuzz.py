@@ -1153,6 +1153,157 @@ except Exception:
     FEHLER.setdefault("MIDI-Weg/Bühnen-Check: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
     o.mode, o.sig = "mix", None
 
+# REC = globale Regel: antippen = ❄ Freeze (im Mischer), 5 s halten = Aufnahme an/aus; früher loslassen oder eine andere
+# Taste bricht ab; ● REC-Knopf und Hotkey ebenso; REC-Licht füllt sich, blinkt beim Auslösen, pulsiert bei Aufnahme
+try:
+    for _ in range(8):
+        if o.mode == "mix":
+            break
+        o.switch(16, "P"); o.switch(16, "S")
+    o.mode, o.sig, o.locked = "mix", None, False
+    o.settings["auftritt_schutz"] = False
+    o.draw()
+
+    class _X:
+        def __init__(s): s.frz = False
+        def is_frozen(s, c): return s.frz
+        def set_freeze(s, c, on=None): s.frz = (not s.frz) if on is None else bool(on)
+    _x_vorher = o.bridge.extras
+    o.bridge.extras = _XX = _X()
+    _echt_uhr = o._halte_uhr
+    o._halte_uhr = lambda: UHR[0]
+    o._rec_ht = None                                  # neu anlegen – mit der simulierten Uhr
+    REC_I = next(i_ for i_ in range(4, 36) if o._pad_role(i_) == "REC")
+    _REC_N = [0]
+    _echt_action = o.bridge.action
+
+    def _zaehl_action(cid, op, v=None):
+        if op == "hf_rec":
+            _REC_N[0] += 1
+            return {"text": "ok", "on": _REC_N[0] % 2 == 1}
+        return _echt_action(cid, op, v)
+    o.bridge.action = _zaehl_action
+    _recs = lambda: _REC_N[0]   # noqa: E731
+    o.rec_on = False
+    n0 = _recs()
+    # 1) Antippen = Freeze, keine Aufnahme
+    o.switch(REC_I, "P"); zeit(0.15); o.switch(REC_I, "S")
+    if not _XX.frz or _recs() != n0:
+        raise AssertionError(f"REC antippen: Freeze {_XX.frz}, Aufnahmen {_recs() - n0} (soll: Freeze an, keine Aufnahme)")
+    o.switch(REC_I, "P"); zeit(0.15); o.switch(REC_I, "S")
+    if _XX.frz:
+        raise AssertionError("REC nochmal antippen schaltet Freeze nicht aus")
+    # 2) 4,9 s halten: nichts (kein Freeze, keine Aufnahme), Ring und Licht zeigen den Fortschritt
+    _ws = type("WS", (), {"wsleds": [0] * 20, "num_leds": 20, "create_color": staticmethod(lambda r, g, b: (r, g, b))})()
+    o.switch(REC_I, "P")
+    leds_ = []
+    for _ in range(9):
+        zeit(0.5)
+        o.paint_leds(_ws)
+        leds_.append(_ws.wsleds[o._led("REC")])
+    zeit(0.4)
+    _svg = o.canvas.svg()
+    if "weiter halten" not in _svg or "Aufnahme starten (1 s)" not in _svg:
+        raise AssertionError("REC halten: kein Fortschrittsring/Text „weiter halten → Aufnahme starten (1 s)“ im Bild")
+    _bilder_rec = _svg
+    o.switch(REC_I, "B")
+    if _recs() != n0 or _XX.frz:
+        raise AssertionError(f"REC 4,9 s gehalten löst etwas aus (Aufnahmen {_recs() - n0}, Freeze {_XX.frz})")
+    rot = [c[0] for c in leds_[1:]]
+    if not all(b > a for a, b in zip(rot, rot[1:])) or any(c[2] > c[0] for c in leds_):
+        raise AssertionError(f"REC-Licht füllt sich nicht stetig rot (ohne Blau): {leds_}")
+    if "weiter halten" in o.canvas.svg():
+        raise AssertionError("Ring bleibt nach dem Loslassen stehen")
+    # 3) 5 s halten = Aufnahme an (genau einmal), Licht blinkt; Loslassen danach tut nichts mehr
+    o.switch(REC_I, "P")
+    for _ in range(10):
+        zeit(0.5)
+    zeit(0.06)
+    if _recs() != n0 + 1:
+        raise AssertionError(f"REC 5 s gehalten: Aufnahme {_recs() - n0}× umgeschaltet (soll 1×)")
+    blink = []
+    for _ in range(6):
+        zeit(0.05)
+        o.paint_leds(_ws)
+        blink.append(_ws.wsleds[o._led("REC")])
+    zeit(2.0)
+    o.switch(REC_I, "L")
+    if _recs() != n0 + 1 or _XX.frz or not o.rec_on:
+        raise AssertionError(f"Nach dem Auslösen: Aufnahmen {_recs() - n0}, Freeze {_XX.frz}, rec_on {o.rec_on}")
+    if (0, 0, 0) not in blink or not any(c[0] > 200 for c in blink):
+        raise AssertionError(f"REC blinkt beim Auslösen nicht: {blink}")
+    puls = set()
+    for _ in range(12):
+        zeit(0.1)
+        o.paint_leds(_ws)
+        puls.add(_ws.wsleds[o._led("REC")])
+    if len(puls) < 4 or any(c[2] > c[0] for c in puls):
+        raise AssertionError(f"REC pulsiert bei laufender Aufnahme nicht rot: {puls}")
+    # 4) andere Taste während des Haltens bricht ab (auch nach 5 s nichts)
+    o.switch(REC_I, "P")
+    zeit(2.0)
+    o.switch(REC_I + 2, "P"); o.switch(REC_I + 2, "S")          # PLAY (Echo-Wurf) dazwischen
+    zeit(4.0)
+    o.switch(REC_I, "L")
+    if _recs() != n0 + 1 or _XX.frz:
+        raise AssertionError("Andere Taste während REC gehalten wird bricht nicht ab")
+    # 5) Regler dazwischen bricht ebenfalls ab
+    o.switch(REC_I, "P"); zeit(1.0); o.zynpot_cb(0, 1); zeit(5.0); o.switch(REC_I, "L")
+    if _recs() != n0 + 1:
+        raise AssertionError("Regler während REC gehalten wird bricht nicht ab")
+    # 6) ● REC-Knopf: antippen = nur Hinweis, 5 s Finger drauf = Aufnahme aus
+    o.mode, o.sig = "mix", None
+    o.draw()
+    _h = next(h for h in o.hits if h[4] == "rec")
+    o.on_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2)); zeit(0.1); o.on_release(Ev(0, 0))
+    if _recs() != n0 + 1:
+        raise AssertionError("● REC-Knopf antippen schaltet die Aufnahme um")
+    o.on_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
+    for _ in range(11):
+        zeit(0.5)
+    o.on_release(Ev(0, 0))
+    if _recs() != n0 + 2 or o.rec_on:
+        raise AssertionError(f"● REC-Knopf 5 s gehalten: Aufnahmen {_recs() - n0}, rec_on {o.rec_on}")
+    # 7) Hotkey „Aufnahme an/aus“: auch nur nach 5 s
+    o.kombi_aktion("aufnahme", True); zeit(0.2); o.kombi_aktion("aufnahme", False)
+    o.kombi_aktion("aufnahme", True)
+    for _ in range(11):
+        zeit(0.5)
+    o.kombi_aktion("aufnahme", False)
+    if _recs() != n0 + 3:
+        raise AssertionError(f"Hotkey Aufnahme: {_recs() - n0 - 2}× statt 1× (antippen darf nie aufnehmen)")
+    # 8) Zufall: 400 wilde REC-Folgen – nie eine Aufnahme ohne 5 s am Stück, nie ein Hänger
+    rnd = random.Random(7)
+    erwartet = _recs()
+    for _ in range(400):
+        o.mode = "mix"
+        dauer = rnd.choice([0.05, 0.2, 0.44, 1.0, 3.0, 4.9, 5.0, 5.6])
+        andere = rnd.random() < 0.3 and dauer > 0.5
+        o.switch(REC_I, "P")
+        if andere:
+            zeit(0.3)
+            o.switch(REC_I + 1, "P"); o.switch(REC_I + 1, "S")       # STOP
+            zeit(dauer - 0.3)
+        else:
+            zeit(dauer)
+        o.switch(REC_I, rnd.choice("SBL"))
+        if dauer >= 5.0 and not andere:
+            erwartet += 1
+        if _recs() != erwartet:
+            raise AssertionError(f"Zufall REC: {dauer} s, andere Taste {andere}: {_recs()} Aufnahmen statt {erwartet}")
+    o._halte_uhr = _echt_uhr
+    o.bridge.action = _echt_action
+    o._rec_ht = None
+    o.bridge.extras = _x_vorher
+    o.rec_on = False
+    if os.environ.get("ZS_FUZZ_BILDER"):
+        open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "mischpult-rec-halten.svg"), "w").write(_bilder_rec)
+    print("REC: antippen = Freeze, 4,9 s nichts, 5 s = Aufnahme (Ring, Licht füllt/blinkt/pulsiert), andere Taste/Regler "
+          "bricht ab, ● REC-Knopf und Hotkey ebenso, 400 Zufallsfolgen ✓")
+except Exception:
+    FEHLER.setdefault("REC 5 s halten: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+    o.mode, o.sig = "mix", None
+
 print("Modi besucht:", dict(MODI))
 print("Hotkeys ausgelöst:", dict(HOTKEYS))
 if SCHRITTE >= 2000 and sum(HOTKEYS.values()) < 5:

@@ -33,6 +33,8 @@ Regel für Apps (Rückfall): siehe zg_laden.py (Ersatzkopie, immer die neuere) o
 import os
 
 API_VERSION = 2          # 2: midiweg, zustand, auftritt, netz, BuehnenCheck, Grund-Karte, Teil-/Git-Update – alles aus 1 bleibt
+API_UNTERVERSION = 1     # 2.1: tasten.HalteTaste / REC_HALTEN_S (REC 5 s halten = Aufnahme) – rein ergänzend, Apps prüfen
+                         #      getattr(zyngemeinsam.tasten, "HAT_HALTETASTE", False)
 HIER = os.path.dirname(os.path.abspath(__file__))
 
 

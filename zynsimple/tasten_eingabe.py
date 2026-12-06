@@ -29,6 +29,7 @@ class TastenEingabeBaustein:
 
     def zynpot_cb(self, i, dval):
         self._rollen_stopp()
+        self.rec_halten_andere()                              # Regler während REC gehalten wird: Aufnahme-Halten bricht ab
         # Drücken + Drehen: das Loslassen danach darf nichts auslösen (kein Ansichtswechsel, kein Klick)
         try:
             if self.zyngui.zynpot_pr_state[i] > 0:
@@ -126,6 +127,8 @@ class TastenEingabeBaustein:
 
     def switch(self, i, t):
         self._rollen_stopp()                                  # loslassen oder jede andere Taste: Rollen hält an
+        if t == "P":
+            self.rec_halten_andere(i)                         # andere Taste, während REC gehalten wird: abbrechen
         if self.mode == "hklernen" and i >= 4:
             return self._hk_taste(i, t)
         if i < 4 or self.mode != "mix":
@@ -204,6 +207,14 @@ class TastenEingabeBaustein:
             if cid is not None:
                 b.action(cid, "throw", bool(an))
             return
+        if aid == "aufnahme":                                 # auch als eigener Hotkey: erst nach 5 s Halten
+            if not an:
+                self.rec_halten_los()
+            elif self.locked:
+                self._flash("🔒 Auftritts-Modus mit Schutz – nur Panik, Szenen und Kanalwahl")
+            else:
+                self.rec_halten_start("hotkey")
+            return
         if not an:
             return
         self._touch()
@@ -215,9 +226,6 @@ class TastenEingabeBaustein:
             return self._flash("Panik – alles beruhigt")
         if aid == "tap":
             return self.do_tap()
-        if aid == "aufnahme":
-            r = b.action(None, "hf_rec") or {}
-            return self._flash(r.get("text", "Aufnahme"))
         if aid == "auftritt":
             from . import auftritt, dauertest
             if dauertest.gesperrt("Auftritts-Modus per Hotkey"):
@@ -391,6 +399,13 @@ class TastenEingabeBaustein:
                 self.fxedit["page"] += -1 if role == "LEFT" else 1
                 self.draw_editor()
                 return True
+            if role == "REC":
+                # REC 5 s halten = Aufnahme an/aus – auf jeder Seite (antippen tut hier nichts)
+                if t == "P":
+                    self.rec_halten_start("taste", i)
+                elif self.rec_halten_los() == "antippen":
+                    self._flash("● REC 5 s gedrückt halten = Aufnahme an/aus · ❄ Freeze wirkt im Mischer")
+                return True
             if role in ("TAP", "REC", "PLAY") or role.startswith("F"):
                 # Nie an den Zynthian weiterreichen: der würde sonst eigene Ansichten öffnen (Tempo, Pads …)
                 if t == "S":
@@ -437,14 +452,15 @@ class TastenEingabeBaustein:
                             self.open_editor(chain.chain_id, idx)
                     elif t == "S":
                         self.open_browser(chain.chain_id)
-            elif role == "REC" and chain is not None:     # ❄ Freeze: tippen = an/aus, halten = solange gedrückt
+            elif role == "REC":
+                # antippen (< 0,45 s) = ❄ Freeze an/aus · 5 s halten = Aufnahme an/aus (globale Regel, rec_halten.py).
+                # Freeze schaltet beim Loslassen um – so friert ein langer Druck für die Aufnahme nichts ein.
                 if t == "P":
-                    self.pad_t[i] = (time.monotonic(), self.x.is_frozen(chain))
-                    self.x.set_freeze(chain, True)
-                else:
-                    t0, was = self.pad_t.pop(i, (time.monotonic(), False))
-                    if was or time.monotonic() - t0 > 0.35:
-                        self.x.set_freeze(chain, False)
+                    self.rec_halten_start("taste", i)
+                elif self.rec_halten_los() == "antippen" and chain is not None:
+                    an_ = not self.x.is_frozen(chain)
+                    self.x.set_freeze(chain, an_)
+                    self._flash("❄ Freeze an · REC 5 s halten = Aufnahme" if an_ else "❄ Freeze aus")
             elif role == "PLAY" and chain is not None:    # ↯ Echo-Wurf: solange gedrückt
                 b.action(chain.chain_id, "throw", t == "P")
             elif role == "TAP":                           # Tap-Tempo auf der METRONOM-Taste

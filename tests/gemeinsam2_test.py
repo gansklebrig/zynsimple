@@ -262,7 +262,7 @@ k = tasten.karte_erben({"PLAY": ("Echo", tasten.ROT), "F1": ("Drums weg", tasten
                        zustand={"spielt": True})
 pruef("Grund-Karte: PLAY bleibt Start/Stop (hell, spielt)", k["PLAY"] == ("Start/Stop", tasten.GRUEN), k["PLAY"])
 pruef("Grund-Karte: STOP Panik, REC Aufnahme, TEMPO Tap, BACK, MENU", (k["STOP"][0], k["REC"][0], k["TEMPO"][0], k["BACK"][0], k["MENU"][0])
-      == ("Panik", "Aufnahme", "Tap", "Zurück", "Menü"))
+      == ("Panik", "5 s halten: Aufnahme an/aus", "Tap", "Zurück", "Menü"), k["REC"])
 pruef("Grund-Karte: Fenster, aktives hell", k["ZS3"] == ("Spielen", tasten.GOLD) and k["PAD"][0] == "Raster" and k["PAD"][1] != tasten.GOLD)
 pruef("Grund-Karte: App-Teile (F1) und None = aus", k["F1"] == ("Drums weg", tasten.ORANGE) and "UP" not in k)
 k2 = tasten.karte_erben({"PLAY": ("Saite", tasten.GRUEN)}, ausnahmen={"PLAY": "Bard Hero im Spiel"})
@@ -273,6 +273,102 @@ pruef("abweichungen: REC anders, Takt-Quelle auf Taste verboten", ("REC", "aufna
 licht = tasten.Licht(os.path.join(T, "led.sock"))
 pruef("LEDs aus der geerbten Karte, kein Blau", licht.karte(k) >= 0 and all(r[2] <= max(r[0], r[1]) or r[0] >= 0.6 * r[2]
                                                                             for r in licht.stand.values()))
+
+# ---------------------------------------------------------------------------------------------------------
+# 7b) REC = 5 s halten (HalteTaste) – simulierte Zeit
+# ---------------------------------------------------------------------------------------------------------
+pruef("API 2.1: HAT_HALTETASTE, REC_HALTEN_S = 5, API_VERSION bleibt 2",
+      tasten.HAT_HALTETASTE is True and tasten.REC_HALTEN_S == 5.0 and zyngemeinsam.API_VERSION == 2
+      and getattr(zyngemeinsam, "API_UNTERVERSION", 0) >= 1)
+UHR = [100.0]
+aus_ = []
+ht = tasten.HalteTaste("REC", tasten.REC_HALTEN_S, bei_fertig=lambda: aus_.append(UHR[0]), uhr=lambda: UHR[0])
+ht.druck()
+for t_ in (0.5, 1.0, 2.0, 3.0, 4.0, 4.9):
+    UHR[0] = 100.0 + t_
+    ht.tick()
+pruef("4,9 s gehalten: löst nicht aus", not aus_ and ht.gehalten() and abs(ht.fortschritt() - 0.98) < 1e-6, (aus_, ht.fortschritt()))
+pruef("Text: weiter halten → Aufnahme starten (1 s)", ht.text(False) == "weiter halten → Aufnahme starten (1 s)", ht.text(False))
+pruef("Text bei laufender Aufnahme: stoppen", "Aufnahme stoppen" in ht.text(True))
+UHR[0] = 104.95
+pruef("bei 4,95 s immer noch nichts", not ht.tick() and not aus_)
+pruef("4,9 s und dann loslassen: abgebrochen, nichts passiert", ht.los() == "abgebrochen" and not aus_)
+UHR[0] = 200.0
+ht.druck()
+UHR[0] = 205.0
+pruef("genau 5 s: löst aus (einmal)", ht.tick() is True and len(aus_) == 1 and ht.fortschritt() == 1.0)
+UHR[0] = 207.0
+pruef("weiter gehalten: kein zweites Mal", ht.tick() is False and len(aus_) == 1)
+pruef("loslassen nach dem Auslösen = fertig", ht.los() == "fertig" and len(aus_) == 1)
+UHR[0] = 300.0
+ht.druck()
+UHR[0] = 305.0
+pruef("Loslassen genau bei 5 s (ohne tick) löst noch aus", ht.los() == "fertig" and len(aus_) == 2)
+UHR[0] = 400.0
+ht.druck()
+UHR[0] = 400.2
+pruef("kurz angetippt (< 0,45 s) = antippen, nichts ausgelöst, kein Fortschritt gezeigt",
+      not ht.zeigt() and ht.los() == "antippen" and len(aus_) == 2)
+UHR[0] = 500.0
+ht.druck()
+UHR[0] = 502.0
+pruef("andere Taste während des Haltens bricht ab", ht.andere_taste() is True and not ht.gehalten())
+UHR[0] = 506.0
+ht.tick()
+pruef("… und auch nach 6 s passiert nichts, Loslassen = abgebrochen", ht.los() == "abgebrochen" and len(aus_) == 2)
+UHR[0] = 600.0
+ht.druck()
+UHR[0] = 600.1
+ht.andere_taste()
+pruef("andere Taste schon im Vorlauf: Loslassen ist kein Antippen", ht.los() == "abgebrochen")
+pruef("andere Taste ohne Halten: nichts", ht.andere_taste() is False)
+kaputt = tasten.HalteTaste(bei_fertig=lambda: 1 / 0, uhr=lambda: UHR[0])
+UHR[0] = 700.0
+kaputt.druck()
+UHR[0] = 706.0
+pruef("Fehler in bei_fertig wird gefangen", kaputt.tick() is True and "division" in (kaputt.fehler or ""))
+# LED-Fortschritt: matt → hellrot, Blinken beim Auslösen, Puls bei laufender Aufnahme, sonst None (App-Farbe)
+led_ht = tasten.HalteTaste(uhr=lambda: UHR[0])
+UHR[0] = 800.0
+pruef("LED ungehalten, keine Aufnahme: None (eigene Farbe der App)", led_ht.led(False) is None)
+led_ht.druck()
+UHR[0] = 800.2
+pruef("LED im Vorlauf (Antippen): noch None", led_ht.led(False) is None)
+reihe = []
+for t_ in (0.5, 1.5, 2.5, 3.5, 4.5, 4.99):
+    UHR[0] = 800.0 + t_
+    reihe.append(led_ht.led(False))
+pruef("LED füllt sich: Rot steigt stetig, kein Blau", all(b[0] < a[0] for b, a in zip(reihe, reihe[1:]))
+      and all(c[2] <= c[0] for c in reihe) and reihe[0][0] < 60 and reihe[-1][0] > 200, reihe)
+UHR[0] = 805.0
+led_ht.tick()
+blink = []
+for t_ in (0.0, 0.05, 0.1, 0.15, 0.2, 0.25):
+    UHR[0] = 805.0 + t_
+    blink.append(led_ht.led(False))
+pruef("LED blinkt kurz beim Auslösen (hell/aus im Wechsel)", tasten.ROT_HELL in blink and tasten.AUS in blink, blink)
+led_ht.los()
+UHR[0] = 810.0
+puls = set()
+for i_ in range(12):
+    UHR[0] = 810.0 + i_ * 0.1
+    puls.add(led_ht.led(True))
+pruef("LED pulsiert rot bei laufender Aufnahme", len(puls) > 4 and all(c[0] > c[1] and c[2] <= c[0] for c in puls), puls)
+pruef("rec_led: ohne alles matt rot", tasten.rec_led(False) == tasten.matt(tasten.ROT, 0.35))
+pruef("Balken", led_ht.balken() == "▱" * 10)
+# karte_erben zeigt die Regel: Grund-REC und App-Ausnahme (Freeze) mit Zusatz „5 s halten: Aufnahme“
+k3 = tasten.karte_erben({"REC": ("❄ Freeze", tasten.WARMWEISS)}, ausnahmen={"REC": "Mischpult: Antippen = Freeze"},
+                        zustand={"aufnahme": False, "rec_halte": led_ht})
+pruef("karte_erben: Ausnahme-Beschriftung zeigt die 5-s-Regel", k3["REC"][0] == "❄ Freeze · 5 s halten: Aufnahme", k3["REC"])
+UHR[0] = 900.0
+led_ht.druck()
+UHR[0] = 902.5
+k4 = tasten.karte_erben({"REC": ("❄ Freeze", tasten.WARMWEISS)}, ausnahmen={"REC": "Freeze"},
+                        zustand={"aufnahme": False, "rec_halte": led_ht})
+pruef("karte_erben: beim Halten zeigt REC den Fortschritt", k4["REC"][1] == led_ht.led(False) and k4["REC"][1] != tasten.WARMWEISS)
+k5 = tasten.karte_erben(zustand={"aufnahme": False, "rec_halte": led_ht})
+pruef("Grund-Karte: REC-LED aus der HalteTaste", k5["REC"] == ("5 s halten: Aufnahme an/aus", led_ht.led(False)), k5["REC"])
+led_ht.los()
 
 # ---------------------------------------------------------------------------------------------------------
 # 8) Updates: sparsam, Git-Weg, Bibliothek zuerst

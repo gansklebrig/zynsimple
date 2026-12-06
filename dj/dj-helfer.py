@@ -501,7 +501,19 @@ class Leds:
         self.stand["BACK"] = 2
         self.stand["MENU"] = 4
         self.stand["STOP"] = 3
+        self.ueber = {}             # Farbe, die den Mixxx-Code übersteuert (REC: Halte-Fortschritt, Puls bei Aufnahme)
+        self.rec_code = 0           # was Mixxx für REC meldet (3 = Aufnahme läuft)
         self.zeigen()
+
+    def ueber_setzen(self, name, rgb):
+        """REC 5 s halten: eigene Farbe (oder None = wieder die von Mixxx). Nur Änderungen gehen an die LEDs."""
+        rgb = tuple(rgb) if rgb else None
+        if self.ueber.get(name) != rgb:
+            if rgb is None:
+                self.ueber.pop(name, None)
+            else:
+                self.ueber[name] = rgb
+            self.zeigen()
 
     def setzen(self, name, code):
         if name in self.stand and name not in ("BACK", "MENU", "STOP"):
@@ -513,7 +525,7 @@ class Leds:
             return
         try:
             for name, i in LED_NR.items():
-                self.pix[i] = FARBE.get(self.stand.get(name, 0), (0, 0, 0))
+                self.pix[i] = self.ueber.get(name) or FARBE.get(self.stand.get(name, 0), (0, 0, 0))
             self.pix.show()
         except Exception:
             pass
@@ -704,6 +716,8 @@ def mixxx_lesen(v, clock, leds):
                 typ = st & 0xF0
                 if typ == 0x90:
                     name = TASTEN.get(d1)
+                    if name == "REC":
+                        leds.rec_code = d2              # 3 = Aufnahme läuft (für den Puls beim REC-Halten)
                     if name:
                         leds.setzen(tb.taste("dj", name) if name in tb.TASTEN["dj"] else name, d2)
                 elif typ == 0xB0:
@@ -801,6 +815,15 @@ def main():
     erk = kombis.Erkenner("dj")
     ids = kombis.dj_ids()
     kombi_benutzt = set()           # Tasten, die Teil einer ausgelösten Kombination waren
+    import rec_halten               # REC 5 s halten = Set-Aufnahme an/aus (globale Regel, nie ein versehentlicher Druck)
+
+    def rec_an_mixxx():
+        if "aufnahme" in ids:
+            n_ = ids.index("aufnahme")
+            v.send(0xB0, 119, n_)
+            v.send(0xB0, 120, n_)
+    rec = rec_halten.RecHalten(rec_an_mixxx, hud=an_hud, darf=lambda: not dauertest_laeuft())
+    rec_led = {"taste": "REC", "t": 0.0, "n": 0}
 
     def ausgeben(ereignisse):
         """Was der Kombi-Erkenner sagt, an Mixxx (oder ans Menü) weitergeben."""
@@ -808,6 +831,12 @@ def main():
             art = e[0]
             if art == "taste":
                 n, an = e[1], e[2]
+                if n == "REC":                      # REC geht nicht an Mixxx: erst 5 s halten = Aufnahme an/aus
+                    if an:
+                        rec.druck("REC")
+                    else:
+                        rec.los()
+                    continue
                 if n == "MENU":                     # MENU wertet der Helfer selbst aus (beim Loslassen)
                     if not an:
                         if n in kombi_benutzt:
@@ -823,8 +852,12 @@ def main():
                 if e[1] in NUMMER:
                     v.send(0xB0, 121, NUMMER[e[1]])
             elif art == "aktion":
-                if e[1] == "aufnahme" and dauertest_laeuft():
-                    continue                        # Dauertest: keine Aufnahme
+                if e[1] == "aufnahme":              # eigener Hotkey „Set aufnehmen“: ebenfalls erst nach 5 s Halten
+                    if e[2]:
+                        rec.druck(None)
+                    else:
+                        rec.los()
+                    continue
                 if e[1] in ids:
                     v.send(0xB0, 119 if e[2] else 120, ids.index(e[1]))
             elif art == "drehen":
@@ -847,6 +880,8 @@ def main():
             d = lib.get_zynswitch(idx, 20 * 1000000)
             if d == 0:
                 if idx not in seit:
+                    if name != "REC":
+                        rec.andere(name, jetzt)     # andere Taste, während REC gehalten wird: Aufnahme-Halten bricht ab
                     benutzt.update(seit)            # andere Taste gedrückt → gehaltene Tasten sind „benutzt“
                     seit[idx] = jetzt
                     # Menü offen? Dann steuern die Tasten das Menü, nicht Mixxx
@@ -922,9 +957,20 @@ def main():
                 ausgeben(erk.drehen(a1, a2, jetzt))
         if erk.wartet():
             ausgeben(erk.tick(jetzt))
+        rec_led["n"] += 1
+        if rec_led["n"] % 4 == 0:                   # REC-Licht ≈ 30 × je Sekunde: Fortschritt, Blinken, Puls bei Aufnahme
+            if jetzt - rec_led["t"] > 2.0:
+                rec_led["t"] = jetzt
+                try:
+                    rec_led["taste"] = tb.taste("dj", "REC")
+                except Exception:
+                    rec_led["taste"] = "REC"
+            rec.laeuft = leds.rec_code == 3
+            leds.ueber_setzen(rec_led["taste"], rec.tick(jetzt))
         for i in range(npots):
             d = lib.get_value_zynpot(i)
             if d:
+                rec.andere(None, jetzt)             # Regler während REC gehalten wird: abbrechen
                 benutzt.update(seit)                # gedreht, während eine Taste gehalten wird
                 if menue_offen() and os.path.exists(kombis.LERNEN):
                     an_menue(f"KD:{i + 1}:{int(d)}")

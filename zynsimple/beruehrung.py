@@ -217,9 +217,10 @@ class BeruehrungBaustein:
                 self.open_help()
                 return
             elif art == "rec":
-                from . import helfer
-                self._flash(helfer.aufnahme_umschalten(b))
-                self.rec_on = helfer.aufnahme_laeuft(b)
+                # ● REC: Finger 5 s drauf lassen = Aufnahme an/aus (ein versehentliches Antippen nimmt nie auf)
+                self.rec_halten_start("touch")
+                self.press = ["rec", None, None, None, time.monotonic(), False]
+                return
             elif art == "empty_tpl":
                 if extra == "synth":
                     self.open_synth_browser()
@@ -327,6 +328,8 @@ class BeruehrungBaustein:
                     self._flash("🔒 Auftritts-Modus an: keine Updates, nichts im Hintergrund" +
                                 (" · Mischpult geschützt (nur Fader, Mute, Szenen, Panik)" if self.locked else "") +
                                 " · lang drücken = aus")
+            elif art == "rec":
+                self.rec_halten_los()                      # zu kurz: Hinweis „5 s gedrückt halten“, sonst nichts
             elif art == "p_throw":
                 self.bridge.action(cid, "throw", False)
             elif art == "p_freeze":

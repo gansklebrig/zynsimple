@@ -27,7 +27,8 @@
 //             R3/R4 dasselbe für Effekt 2 · F1–F4 Loop 4 · 8 · 16 Schläge · Loop aus
 //             CTRL kurz tippen: Vorhören A → B → aus (nur mit Kopfhörer am DDJ)
 // IMMER
-//   SEL Titel ins freie Deck · ▲ ▼ Titel · ◀ in Deck A · ▶ in Deck B (spielt das Deck: nochmal drücken) · PLAY Deck A ▶/❚❚ (ALT: B) · REC Aufnahme
+//   SEL Titel ins freie Deck · ▲ ▼ Titel · ◀ in Deck A · ▶ in Deck B (spielt das Deck: nochmal drücken) · PLAY Deck A ▶/❚❚ (ALT: B) · REC 5 s halten = Aufnahme
+//   (REC wertet der DJ-Helfer aus – dj/rec_halten.py – und schickt nach 5 s die Hotkey-Aktion „aufnahme“)
 //   PAD Pad-Seite weiter (ALT: Auto-DJ) · TEMPO tippen (ALT: Sync) · ZS3 große Liste · ALT + ▲ ▼ Sterne
 //   STOP Panik: Effekte, Filter, Loops aus, alle Spuren wieder an
 
@@ -942,11 +943,8 @@ ZynV5._taste = function(control, an) {
         ZynV5.zeige((v ? "▶ " : "❚❚ ") + "Deck " + ZynV5.deckName(f) + (f === 1 ? "  ·  ALT + PLAY = Deck B" : ""));
         return;
     case N.REC:
-        ZynV5.setze("[Recording]", "toggle_recording", 1);
-        ZynV5.timer(300, function() {
-            var st = ZynV5.hole("[Recording]", "status");
-            ZynV5.zeige(st ? "● Aufnahme läuft (REC nochmal = Ende)" : "■ Aufnahme beendet – gespeichert unter DJ-Sets");
-        }, true);
+        // Nie mehr mit einem Druck: REC 5 s halten (das zählt der DJ-Helfer und schickt dann „aufnahme“)
+        ZynV5.zeige("● REC 5 s gedrückt halten = Aufnahme " + (ZynV5.hole("[Recording]", "status") ? "beenden" : "starten"));
         return;
     case N.TEMPO:
         // antippen = Tempo tippen (ALT: vorderes Deck in den Takt) · 1 s halten = Deck A ans Tempo von B anpassen
@@ -1682,8 +1680,11 @@ ZynV5.kombi = function(id, an) {
     case "handpan": ZynV5.auxUm("main_mix", "Handpan im Mix"); return;
     case "durchsage": ZynV5.auxUm("talkover", "Durchsage (Talkover)"); return;
     case "aufnahme":
+        // kommt vom DJ-Helfer erst nach 5 s REC halten (oder 5 s am eigenen Hotkey)
         ZynV5.setze("[Recording]", "toggle_recording", 1);
-        ZynV5.timer(300, function() { ZynV5.zeige(ZynV5.hole("[Recording]", "status") ? "● Aufnahme läuft" : "■ Aufnahme beendet"); }, true);
+        ZynV5.timer(300, function() {
+            ZynV5.zeige(ZynV5.hole("[Recording]", "status") ? "● Aufnahme läuft (REC 5 s halten = Ende)" : "■ Aufnahme beendet – gespeichert unter DJ-Sets");
+        }, true);
         return;
     case "panik": ZynV5.panik(); ZynV5.zeige("Panik: Effekte, Filter und Loops aus · alle Spuren wieder an"); return;
     case "normal": ZynV5.allesNormal(); ZynV5.zeige("↺ Alles auf normal"); return;

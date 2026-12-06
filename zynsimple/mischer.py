@@ -355,7 +355,7 @@ class MischerBaustein:
         self._button(rx, y + pad + 2, rw_, h - 2 * pad - 2, "● REC", True, "rec", None, None,
                      fill=P["rose"] if self.rec_on else P["bg"], fg="#ffffff" if self.rec_on else P["rose"],
                      outline=P["rose"], font=self.f_tiny)
-        self._anchor(rx, y + pad, rx + rw_, y + h - pad, "Set aufnehmen (alles, was rauskommt)", "up")
+        self._anchor(rx, y + pad, rx + rw_, y + h - pad, "Set aufnehmen (alles, was rauskommt): 5 s gedrückt halten = starten/beenden", "up")
         # rechts: Effekte, Sperre, Mehr
         mw = max(54, int(W * 0.08))
         ew = int(mw * 1.35)

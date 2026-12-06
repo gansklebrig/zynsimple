@@ -1,10 +1,10 @@
 {
-  "version": 1,
+  "version": 2,
   "beschreibung": "Gemeinsame Grund-Karte aller Zynthian-Apps: gleiche Taste = gleiche Wirkung. Fest = nie anders belegen (Ausnahme nur mit Grund, steht dann im Bild). Fenster = die vier Hauptfenster der App (nochmal = zweite Seite). Die Takt-Quelle liegt NIE auf einer Taste – nur im MIDI-Weg oder im Bühnen-Check.",
   "fest": {
     "PLAY":  {"text": "Start/Stop", "farbe": "GRUEN", "aktion": "start_stop"},
     "STOP":  {"text": "Panik", "farbe": "ROT", "aktion": "panik", "hinweis": "alles still – schaltet nie das Gerät aus"},
-    "REC":   {"text": "Aufnahme", "farbe": "ROT", "aktion": "aufnahme"},
+    "REC":   {"text": "5 s halten: Aufnahme an/aus", "farbe": "ROT", "aktion": "aufnahme", "halten_s": 5, "hinweis": "nur langes Halten startet/stoppt eine Aufnahme – Antippen nimmt nie auf; andere Taste oder früher loslassen bricht ab"},
     "TEMPO": {"text": "Tap", "farbe": "GELB", "aktion": "tap"},
     "BACK":  {"text": "Zurück", "farbe": "KUPFER", "aktion": "zurueck", "lang": {"3": "System-Menü", "10": "Notausgang ins Mischpult"}},
     "MENU":  {"text": "Menü", "farbe": "GOLD", "aktion": "menue"},
