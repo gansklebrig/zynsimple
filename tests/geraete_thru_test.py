@@ -27,13 +27,14 @@ class Jc:
         self.midi_outports = types.SimpleNamespace(register=lambda n: Port("zynsimple_midi:" + n))
 
     def get_all_connections(self, p):
-        return [Port(n) for (a, n) in self.verb if a == p.name]
+        p = p if isinstance(p, str) else p.name
+        return [Port(n) for (a, n) in self.verb if a == p]
 
     def connect(self, a, b):
         self.verb.add((a.name if hasattr(a, "name") else a, b if isinstance(b, str) else b.name))
 
     def disconnect(self, a, b):
-        self.verb.discard((a.name, b if isinstance(b, str) else b.name))
+        self.verb.discard((a if isinstance(a, str) else a.name, b if isinstance(b, str) else b.name))
 
 
 fehler = 0
@@ -50,7 +51,8 @@ g.jc = Jc()
 g.ports = {"DIN-5 MIDI in": object(), "Neotone USB": object()}
 g._thru_pflegen()
 pruef("Standard: DIN-Eingang ist die Quelle", g._hp == "DIN-5 MIDI in", g._hp)
-pruef("Standard: verbunden mit dem DIN-Ausgang", g.jc.verb == {("zynsimple_midi:thru_out", "ttymidi:MIDI_out")}, g.jc.verb)
+pruef("Standard: verbunden mit dem DIN-Ausgang (alle Kanäle: zusätzlich direkt in JACK)",
+      g.jc.verb == {("zynsimple_midi:thru_out", "ttymidi:MIDI_out"), ("ttymidi:MIDI_in", "ttymidi:MIDI_out")}, g.jc.verb)
 g.settings.update(handpan_geraet="Neotone USB", thru_ziel="Streichfett")
 g._thru_pflegen()
 pruef("Eigene Weitergabe geht vor", g._hp == "Neotone USB" and g.jc.verb == {("zynsimple_midi:thru_out", "system:midi_playback_3")}, (g._hp, g.jc.verb))

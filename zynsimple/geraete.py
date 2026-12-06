@@ -40,6 +40,10 @@ def notenname(n):
     return f"{NOTEN[n % 12]}{n // 12 - 1}"
 
 
+def _notenname(n):
+    return ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "H"][n % 12] + str(n // 12 - 1)
+
+
 def _name(port):
     try:
         al = list(port.aliases or [])
@@ -79,6 +83,9 @@ class Geraete:
         self._mw = None               # zyngemeinsam.midiweg (Lämpchen, Selbsterkennung) – None = ohne Bibliothek
         self._wecker = threading.Event()   # MIDI-Weg umgestellt → sofort neu verbinden (nicht erst nach 3 s)
         self.thru_n = 0               # so viele Nachrichten gingen an den Thru-Ausgang (nur zählen, im Echtzeit-Faden)
+        self.ein_zahl = {}            # Gerät → so viele Nachrichten kamen an (ohne Clock) – Diagnose im MIDI-Weg
+        self._direkt = set()          # eigene direkte JACK-Verbindungen DIN-Eingang → DIN-Ausgang (ttymidi:MIDI_in → _out)
+        self._direkt_an = False       # True: JACK leitet selbst weiter, _process gibt dann nichts doppelt weiter
         self.letzte_note = None       # (gerät, kanal 1–16, note, zeit) – für Protokoll und Bericht
         self._proto = {"zeile": None, "zeit": 0.0, "n": -1}
 
@@ -120,6 +127,7 @@ class Geraete:
         noch läuft – ein offener Anschluss mit Rückruf kann das Beenden sonst aufhalten. Wartet höchstens 1,5 s."""
         self._gestoppt = True
         self.lauf = False
+        self._direkt_weg(self.jc)
         jc, self.jc = self.jc, None
         self.ports, self.thru, self._hp = {}, None, None
         if jc is None:
@@ -152,8 +160,13 @@ class Geraete:
             for t, data in p.incoming_midi_events():
                 if len(data) == 1 and data[0] == 0xF8:
                     self._clock[name] = self._clock.get(name, 0) + 1    # nur zählen – Tempo rechnet der Auswerte-Faden
+                else:
+                    self.ein_zahl[name] = self.ein_zahl.get(name, 0) + 1
                 if out is not None and name == hp and len(data) >= 2 and 0x80 <= data[0] < 0xF0 \
                         and (not k_ein or (data[0] & 0x0F) == k_ein - 1):
+                    if self._direkt_an:             # JACK verbindet DIN-Eingang und -Ausgang direkt: nur zählen
+                        self.thru_n += 1
+                        continue
                     try:
                         if k_aus:                       # Kanal umschreiben (z. B. Handpan 1 → Streichfett 5)
                             d = bytearray(data)
@@ -227,6 +240,39 @@ class Geraete:
         return (f"MIDI-Thru: {'an' if an else 'aus'} · Kanal rein {k_ein or 'alle'} → raus {k_aus or 'wie gekommen'} · "
                 f"Mithörer läuft: {'ja' if self.lauf else 'nein'} · hört: {', '.join(self.ports) or 'nichts'} · "
                 f"verbunden von {von} nach {', '.join(nach) or 'nichts'} · weitergegeben {self.thru_n} · letzte Note {note}")
+
+    def diagnose_zeilen(self):
+        """Drei kurze Zeilen fürs Bild (MIDI-Weg), ohne Internet ablesbar: Eingang · Thru · Ausgang. Nur Speicher.
+        Ausführlich steht dasselbe in midi-thru.log (thru_zustand)."""
+        din = next((n for n in self.ports if RX_DIN.search(n)), None) or self._hp
+        ln = self.letzte_note
+        if not self.lauf:
+            ein = "Eingang: Mithörer läuft NICHT"
+        elif not din:
+            ein = "Eingang: kein DIN gefunden"
+        else:
+            ein = f"Eingang: {self.ein_zahl.get(din, 0)}"
+            if ln:
+                ein += f" · {_notenname(ln[2])} K{ln[1]} vor {max(0, int(time.time() - ln[3]))} s"
+        an = bool(self.settings.get("din_thru", True)) or bool(self.settings.get("thru_ziel"))
+        nach = von = []
+        try:
+            if self.thru is not None and self.jc is not None:
+                nach = [c.name.split(":")[-1] for c in self.jc.get_all_connections(self.thru)]
+            p = self.ports.get(self._hp) if self._hp else None
+            if p is not None and self.jc is not None:
+                von = [c.name.split(":")[-1] for c in self.jc.get_all_connections(p)]
+        except Exception:
+            pass
+        if not an:
+            th = "Thru: AUS – Linie antippen"
+        elif not nach:
+            th = "Thru: an, NICHT verbunden"
+        else:
+            th = f"Thru: {'/'.join(von) or '?'} → {'/'.join(nach)}"
+            if self._direkt_an:
+                th = "Thru: " + " · ".join(f"{q.split(':')[-1]} → {z.split(':')[-1]}" for q, z in sorted(self._direkt)) + " (direkt)"
+        return [ein, th, f"Ausgang: {self.thru_n} gesendet"]
 
     def _protokollieren(self, erzwingen=False):
         """Bei jedem Wechsel (und höchstens 1×/min, wenn seither etwas weitergegeben wurde) eine Zeile nach THRU_LOG."""
@@ -393,6 +439,51 @@ class Geraete:
         except Exception:
             return True
 
+    def _direkt_pflegen(self, hp, soll):
+        """Wie in 10.7, nur robuster: bei „alle Kanäle rein, wie gekommen raus“ verbindet JACK den DIN-Eingang
+        (ttymidi:MIDI_in) direkt mit dem DIN-Ausgang – das läuft im Ton-Server selbst, ohne dass unser Mithörer jede Note
+        anfassen muss. Mit Kanal-Filter oder -Umschreiben geht es über den eigenen Thru-Ausgang (_process)."""
+        k_ein, k_aus = self._thru_kanaele
+        quellen = []
+        if not k_ein and not k_aus:
+            try:
+                import zynautoconnect as za
+                quellen = [p.name for p in list(za.devices_in) if p is not None and _name(p) == hp and RX_DIN.search(_text(p))]
+            except Exception:
+                quellen = []
+        neu = {(q, z) for q in quellen for z in soll}
+        for v in list(self._direkt - neu):
+            try:
+                self.jc.disconnect(*v)
+            except Exception:
+                pass
+            self._direkt.discard(v)
+        for v in neu - self._direkt:
+            try:
+                if v[1] in [c.name for c in self.jc.get_all_connections(v[0])]:
+                    self._direkt.add(v)
+                    continue
+                self.jc.connect(*v)
+                self._direkt.add(v)
+                log.info(f"ZynSimple: MIDI-Thru direkt in JACK: {v[0]} → {v[1]}")
+            except Exception as e:
+                if "already" in str(e).lower() or "exist" in str(e).lower():
+                    self._direkt.add(v)
+                else:
+                    log.warning(f"ZynSimple: MIDI-Thru direkt geht nicht ({v[0]} → {v[1]}): {e}")
+        self._direkt_an = bool(self._direkt)
+
+    def _direkt_weg(self, jc=None):
+        jc = jc or self.jc
+        for v in list(self._direkt):
+            try:
+                if jc is not None:
+                    jc.disconnect(*v)
+            except Exception:
+                pass
+        self._direkt = set()
+        self._direkt_an = False
+
     def _thru_pflegen(self):
         try:
             self._thru_kanaele = (max(0, min(16, int(self.settings.get("thru_kanal_ein", 0) or 0))),
@@ -407,6 +498,7 @@ class Geraete:
             if self.thru is None:
                 self.thru = self.jc.midi_outports.register("thru_out")
             hp, soll = din
+            self._direkt_pflegen(hp, soll)
             ist = [c.name for c in self.jc.get_all_connections(self.thru)]
             for n in ist:
                 if n not in soll:
@@ -417,6 +509,7 @@ class Geraete:
                     log.info(f"ZynSimple: MIDI-Thru DIN-Eingang „{hp}“ → DIN-Ausgang")
             self._hp = hp
             return
+        self._direkt_weg(self.jc)
         if not ziel or not hp:
             self._hp = None
             if self.thru is not None:

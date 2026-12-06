@@ -75,7 +75,17 @@ class MidiWegBaustein:
 
     def _mw_sig(self, b):
         return repr(([(x["id"], x["kanal_text"], x["lampe"], x["aktiv"]) for x in b["links"] + b["rechts"]],
-                     [(li["text"], li["an"]) for li in b["linien"]], b["takt"]["wort"], b["takt"]["farbe"]))
+                     [(li["text"], li["an"]) for li in b["linien"]], b["takt"]["wort"], b["takt"]["farbe"], self._mw_diagnose()))
+
+    def _mw_diagnose(self):
+        """Eingang · Thru · Ausgang des Mischpults (geraete.py) – drei Zeilen, nur Speicher."""
+        g_ = getattr(getattr(self, "bridge", None), "geraete", None)
+        if g_ is None:
+            return ["Eingang: MIDI-Geräte nicht verfügbar"]
+        try:
+            return g_.diagnose_zeilen()
+        except Exception as e:
+            return [f"Diagnose: {e}"]
 
     def draw_midiweg(self):
         cv = self.canvas
@@ -146,6 +156,13 @@ class MidiWegBaustein:
             cv.create_text((mx0 + mx1) / 2, my0 + 44 + k * (self.f_tiny[1] * 1.6), font=self.f_tiny,
                            text=self._clip_text(z, mx1 - mx0 - 12, self.f_tiny), fill=P["gold"] if k == 1 else P["tx2"])
         pos["app"] = (mx0, (my0 + my1) / 2)
+        # Diagnose unten über die ganze Breite: Eingang · Thru · Ausgang (ohne Internet ablesbar)
+        dz = self._mw_diagnose()
+        zh = self.f_tiny[1] * 1.5
+        for k, z in enumerate(dz):
+            farbe = P["rose"] if ("NICHT" in z or "AUS" in z or "kein DIN" in z) else P["tx2"]
+            cv.create_text(mx0 - 4, my1 + 8 + k * zh, anchor="nw", text=self._clip_text(z, rx0 - mx0 + 2, self.f_tiny),
+                           font=self.f_tiny, fill=farbe)
         # Linien: Thru läuft über der Mitte hinweg nach rechts, „spielt mit“ und Takt münden links in die App.
         # (Einzelne Strecken statt einer Polylinie – dann sieht es auch in der Test-Attrappe richtig aus.)
         def strecke(punkte, farbe, an):

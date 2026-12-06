@@ -147,13 +147,14 @@ class Jc:
         self.midi_outports = types.SimpleNamespace(register=lambda n: Port("zynsimple_midi:" + n))
 
     def get_all_connections(self, p):
-        return [Port(n) for (a, n) in self.verb if a == p.name]
+        p = p if isinstance(p, str) else p.name
+        return [Port(n) for (a, n) in self.verb if a == p]
 
     def connect(self, a, b):
         self.verb.add((a.name if hasattr(a, "name") else a, b if isinstance(b, str) else b.name))
 
     def disconnect(self, a, b):
-        self.verb.discard((a.name, b if isinstance(b, str) else b.name))
+        self.verb.discard((a if isinstance(a, str) else a.name, b if isinstance(b, str) else b.name))
 
 
 class Ein:
@@ -185,13 +186,30 @@ g.jc = Jc()
 noten = [(0, bytes([0x90, 62, 100])), (5, bytes([0x80, 62, 0])), (9, bytes([0xF8]))]
 g.ports = {"DIN-5 MIDI": Ein(noten)}
 g._thru_pflegen()
-pruef("Mischpult: Thru-Ausgang mit ttymidi:MIDI_out verbunden", g.jc.verb == {("zynsimple_midi:thru_out", "ttymidi:MIDI_out")},
-      g.jc.verb)
+pruef("Mischpult: DIN-Eingang direkt in JACK mit dem DIN-Ausgang verbunden (wie 10.7, ohne Mithörer-Umweg)",
+      g.jc.verb == {("zynsimple_midi:thru_out", "ttymidi:MIDI_out"), ("ttymidi:MIDI_in", "ttymidi:MIDI_out")}, g.jc.verb)
 pruef("Mischpult: Quelle = DIN-Eingang", g._hp == "DIN-5 MIDI", g._hp)
 g.thru = Aus()
 g._process(128)
-pruef("Neotone Note an/aus Kanal 1 kommt unverändert am Streichfett an (ohne Clock)",
-      g.thru.raus == [bytes([0x90, 62, 100]), bytes([0x80, 62, 0])], g.thru.raus)
+pruef("Direkt: der eigene Thru-Ausgang gibt nichts doppelt weiter, zählt aber mit", g.thru.raus == [] and g.thru_n == 2,
+      (g.thru.raus, g.thru_n))
+# Mit Kanal-Umschreiben (Streichfett Kanal 5) geht es über den eigenen Ausgang, die direkte Verbindung fällt weg
+gk = Geraete(None, dict(einst, thru_kanal_aus=5))
+gk.jc = Jc()
+gk.ports = {"DIN-5 MIDI": Ein(noten)}
+gk._thru_pflegen()
+gk.thru = Aus()
+gk._process(128)
+pruef("Kanal raus 5: keine direkte Verbindung, Note an/aus auf Kanal 5 umgeschrieben",
+      not gk._direkt and gk.thru.raus == [bytes([0x94, 62, 100]), bytes([0x84, 62, 0])], (gk._direkt, gk.thru.raus))
+gk._thru_kanaele = (0, 0)
+gk.settings["thru_kanal_aus"] = 0
+gk.thru = None
+gk._thru_pflegen()
+pruef("… zurück auf „wie gekommen“ → direkte Verbindung wieder da", gk._direkt == {("ttymidi:MIDI_in", "ttymidi:MIDI_out")})
+gk.settings["din_thru"] = False
+gk._thru_pflegen()
+pruef("… Thru aus → alles getrennt", not gk.jc.verb and not gk._direkt_an, gk.jc.verb)
 
 g.thru = Port("zynsimple_midi:thru_out")
 g.letzte_note = ("DIN-5 MIDI", 1, 62, time.time())
@@ -200,7 +218,18 @@ zeile = open(os.environ["ZS_MIDI_THRU_LOG"], encoding="utf-8").read()
 pruef("Protokollzeile für den Fehlerbericht: an, Mithörer, verbunden nach, letzte Note",
       "MIDI-Thru: an" in zeile and "Mithörer läuft: nein" in zeile and "nach ttymidi:MIDI_out" in zeile
       and "Kanal 1 Note 62" in zeile and "weitergegeben 2" in zeile, zeile)
+dz = g.diagnose_zeilen()
+pruef("Diagnose im Bild: Mithörer aus wird rot benannt", dz[0] == "Eingang: Mithörer läuft NICHT", dz)
 g.lauf = True
+g.ein_zahl = {"DIN-5 MIDI": 2}
+g.ports["DIN-5 MIDI"] = Port("zynsimple_midi:in_0")
+g.jc.verb.add(("zynsimple_midi:in_0", "ttymidi:MIDI_in"))
+dz = g.diagnose_zeilen()
+pruef("Diagnose im Bild: Eingang, Thru-Weg, Ausgang", dz[0].startswith("Eingang: 2 · D4 K1 vor")
+      and dz[1] == "Thru: MIDI_in → MIDI_out (direkt)" and dz[2] == "Ausgang: 2 gesendet", dz)
+g.settings["din_thru"] = False
+pruef("Diagnose im Bild: Thru aus sagt, was zu tun ist", g.diagnose_zeilen()[1] == "Thru: AUS – Linie antippen")
+g.settings["din_thru"] = True
 g.start = lambda: None
 g.anstossen()
 pruef("anstossen() weckt die Pflege sofort", g._wecker.is_set())
@@ -210,7 +239,8 @@ g2 = Geraete(None, dict(einst, thru_ziel="Streichfett USB (alt)"))
 g2.jc = Jc()
 g2.ports = {"DIN-5 MIDI": Ein([])}
 g2._thru_pflegen()
-pruef("Verwaistes eigenes Ziel → DIN-Thru verbunden", g2.jc.verb == {("zynsimple_midi:thru_out", "ttymidi:MIDI_out")}, g2.jc.verb)
+pruef("Verwaistes eigenes Ziel → DIN-Thru verbunden", ("ttymidi:MIDI_in", "ttymidi:MIDI_out") in g2.jc.verb
+      and ("zynsimple_midi:thru_out", "ttymidi:MIDI_out") in g2.jc.verb, g2.jc.verb)
 
 print("Handpan-Thru-Test: alles in Ordnung" if not fehler else f"Handpan-Thru-Test: {fehler} FEHLER")
 sys.exit(1 if fehler else 0)

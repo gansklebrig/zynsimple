@@ -86,6 +86,22 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.05 – MIDI-Weg zeigt, wo es hängt · Thru direkt in JACK
+
+- **Drei Diagnose-Zeilen im MIDI-Weg** (unter dem Mischpult-Kasten in der Mitte, ohne Internet ablesbar):
+  - „Eingang: 37 · D4 K1 vor 2 s“ – so viele Nachrichten kamen vom DIN-Eingang, die letzte Note mit Kanal.
+    Rot „Mithörer läuft NICHT“ bzw. „kein DIN gefunden“ = das Mischpult hört die Buchse gar nicht.
+  - „Thru: MIDI_in → MIDI_out (direkt)“ – der Weg zum Streichfett. Rot „AUS – Linie antippen“ oder „an, NICHT verbunden“.
+  - „Ausgang: 37 gesendet“ – so viel ging an den Streichfett.
+- **Thru direkt in JACK:** Bei „alle Kanäle rein, wie gekommen raus“ (Standard) verbindet das Mischpult den DIN-Eingang
+  (ttymidi:MIDI_in) direkt mit dem DIN-Ausgang (ttymidi:MIDI_out), wie früher. Das läuft im Ton-Server selbst, ohne
+  dass der Mithörer jede Note anfasst. Mit Kanal-Filter oder Umschreiben (z. B. Streichfett Kanal 5) geht es wie bisher
+  über den eigenen Thru-Ausgang des Mischpults. Doppelte Noten gibt es nicht: Bei direkter Verbindung zählt der
+  Mithörer nur noch mit.
+- Kommt am Streichfett trotzdem nichts an und die Zeilen sagen „Eingang: … · Thru: … (direkt) · Ausgang: …“, dann
+  schreibt ttymidi nicht auf die Buchse. In dem Fall hilft der gemeinsame MIDI-Verteiler (Einstellungen → Geräte →
+  „⇶ Gemeinsamer MIDI-Verteiler“), der die Buchse selbst liest und schreibt wie die Tekk-Maschine.
+
 ## Neu in Version 11.04 – Handpan → Streichfett geht wieder (MIDI-Thru)
 
 **Was war:** Die Handpan kam am Zynthian an (das „M“ blinkte), aber am Streichfett kam nichts an, auch nicht mit allen
