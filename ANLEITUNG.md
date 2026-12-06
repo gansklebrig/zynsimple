@@ -86,7 +86,19 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
-<<<<<<< Updated upstream
+## Neu in Version 11.29 – Hall und Echo übersteuern nicht mehr so leicht
+
+- Zugeschaltete Effekte kamen mit den Grundwerten des Plugins. Manche Halls (Dragonfly, Shiroverb, GVerb …) setzen
+  Effekt- und Trockenanteil so, dass zusammen deutlich mehr herauskommt, als hineingeht. Mit Handpan und
+  Klangteppich davor übersteuerte die Summe leicht.
+- **Jetzt** wird Hall/Echo beim Einsetzen zahm gestellt. Das gilt auch für die Vorlagen Handpan/Gesang/Instrument.
+  Es wird nur gesenkt, nie angehoben, und danach regelst du selbst:
+  - Effekt-Anteil höchstens 35 % (dB-Regler höchstens −6 dB),
+  - Echo-Rückkopplung höchstens 45 %,
+  - Trockenanteil höchstens 80 % (dB-Regler höchstens 0 dB).
+- **Übersteuerungs-Warnung:** Steht die Summe mehrmals in 5 s am Anschlag, erscheint höchstens alle 30 s
+  „⚠ Summe übersteuert – am lautesten: …“. ZynSimple verstellt dabei selbst nichts.
+
 ## Neu in Version 11.28 – Zentrale am Handy: zwei Ansichten zum Umschalten
 
 Am Handy steht nicht mehr alles in einer langen Leiste oben, durch die man seitlich wischen musste. Oben rechts
@@ -104,20 +116,6 @@ wechselst du zwischen zwei Ansichten. Das Handy merkt sich deine Wahl.
 - **Titel und Aufnahmen** stehen am Handy als Liste mit zwei Zeilen statt als breite Tabelle: Titel und Interpret links,
   BPM, Tonart und Dauer rechts. Nichts muss mehr seitlich gewischt werden.
 - Am Computer bleibt alles, wie es war.
-=======
-## Neu in Version 11.28 – Hall und Echo übersteuern nicht mehr so leicht
-
-- Zugeschaltete Effekte kamen mit den Grundwerten des Plugins. Manche Halls (Dragonfly, Shiroverb, GVerb …) setzen
-  Effekt- und Trockenanteil so, dass zusammen deutlich mehr herauskommt, als hineingeht. Mit Handpan und
-  Klangteppich davor übersteuerte die Summe leicht.
-- **Jetzt** wird Hall/Echo beim Einsetzen zahm gestellt. Das gilt auch für die Vorlagen Handpan/Gesang/Instrument.
-  Es wird nur gesenkt, nie angehoben, und danach regelst du selbst:
-  - Effekt-Anteil höchstens 35 % (dB-Regler höchstens −6 dB),
-  - Echo-Rückkopplung höchstens 45 %,
-  - Trockenanteil höchstens 80 % (dB-Regler höchstens 0 dB).
-- **Übersteuerungs-Warnung:** Steht die Summe mehrmals in 5 s am Anschlag, erscheint höchstens alle 30 s
-  „⚠ Summe übersteuert – am lautesten: …“. ZynSimple verstellt dabei selbst nichts.
->>>>>>> Stashed changes
 
 ## Neu in Version 11.27 – ♫ Begleitung: hört dir zu und spielt dazu
 
