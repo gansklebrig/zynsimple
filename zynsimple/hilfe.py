@@ -54,9 +54,9 @@ class HilfeBaustein:
         y0 = H * 0.30
         self.rrect((W - tw) / 2, y0, (W + tw) / 2, y0 + 150, 14, fill=P["card"], outline=P["gold"], width=2)
         cv.create_text(W / 2, y0 + 24, text="Willkommen im Mischpult!", font=self.f_big, fill=P["gold"])
-        sp = max(self._textbreite(t, self.f_small) for t in ("CTRL", "MENU", "BACK · STOP")) + 16
+        sp = max(self._textbreite(t, self.f_small) for t in ("CTRL", "ADMIN", "BACK · STOP")) + 16
         for k, (taste, was) in enumerate((("CTRL", "⇄ Apps: DJ-Pult, Barden Beats … · MIXER: Startseite → Spuren → Effekte"),
-                                          ("MENU", "⋯ Menü · Barden Beats: Einstellungen → System"),
+                                          ("ADMIN", "⋯ Menü · Barden Beats: Einstellungen → System"),
                                           ("BACK · STOP", "überall: zurück · Panik"))):
             yy = y0 + 56 + k * 24
             cv.create_text((W - tw) / 2 + 24, yy, anchor="w", text=taste, font=self.f_small, fill=P["gold2"])
@@ -175,5 +175,5 @@ class HilfeBaustein:
                     cv.create_text(x0 + 12, y0 + ch - 6, anchor="sw", text=self._clip_text(mehr, cw - 22, self.f_tiny),
                                    font=self.f_tiny, fill=P["tx2"])
         cv.create_text(W / 2, H - 10, font=self.f_tiny, fill=P["tx2"],
-                       text=self._clip_text("Überall gleich: BACK zurück · STOP Panik · MENU Menü · Programme: ⇄ Apps",
+                       text=self._clip_text("Überall gleich: BACK zurück · STOP Panik · ADMIN Menü · Programme: ⇄ Apps",
                                             W - 20, self.f_tiny))

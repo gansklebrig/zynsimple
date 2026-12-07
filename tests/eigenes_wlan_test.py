@@ -423,7 +423,8 @@ else:
         knopf = seite.evaluate("Math.min(...[...document.querySelectorAll('#k-handy .handy-links > *')].map(e => e.getBoundingClientRect().height))")
         pruef(f"große Knöpfe am Handy ({knopf:.0f} px)", knopf >= 44)
         pruef("Handy-Seite verlinkt (:8090)", seite.get_attribute("#hd-handy", "href") == "http://127.0.0.2:8090/")
-        seite.click('nav button[data-s="wlan"]')
+        # seit 11.28 am Handy keine Leiste oben mehr: Bereich „Netz“ unten (erste Seite dort = WLAN)
+        seite.click('#mob-faecher [data-mobg="netz"]')
         seite.wait_for_function("document.querySelector('#ap-pw').textContent.length > 5", timeout=8000)
         pruef("📡 Karte zeigt Passwort und QR-Codes", seite.inner_text("#ap-pw") == ap.lesen()["passwort"]
               and seite.locator("#ap-qr-wlan svg").count() == 1 and seite.locator("#ap-qr-url svg").count() == 1)

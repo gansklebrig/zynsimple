@@ -607,7 +607,7 @@ class TastenEingabeBaustein:
             self.sig = None
             self._flash(f"DJ-Pult: {e}")
 
-    ANSICHT_HINWEIS = "CTRL = ⇄ Apps · MIXER = Startseite → Spuren → Effekte · PAD = MIDI-Weg · MENU = ⋯ · Tastenbild: ⋯ → ? Hilfe"
+    ANSICHT_HINWEIS = "CTRL = ⇄ Apps · MIXER = Startseite → Spuren → Effekte · PAD = MIDI-Weg · ADMIN = ⋯ · Tastenbild: ⋯ → ? Hilfe"
 
     def cuia_v5_zynpot_switch(self, params):
         """Drehknopf drücken (V5). In ZynSimple nur Funktionen der aktuellen Seite – nie eine andere Ansicht

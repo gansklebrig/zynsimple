@@ -59,21 +59,21 @@ class StartseiteBaustein:
         """Zeichnet die Startseite unterhalb der Leiste (oben = Höhe der Leiste). Aufgerufen aus MischerBaustein.draw."""
         cv = self.canvas
         bar_h = max(40, H // 11)
-        info_h = 28
+        info_h = 40                # Knöpfe oben gut 36 px hoch – fingertauglich (vorher 24 px, Bedien-Test 7.12.2026)
         y0 = oben + info_h + 4
         y1 = H - bar_h - 4
         # ---- Zeile „Hört auf“ + kleine Knöpfe rechts
         ex1 = W - 8
-        self._button(ex1 - 44, oben + 3, 44, info_h - 4, "⋯", True, "more", None, None, font=self.f_mid, fg=P["gold"],
+        self._button(ex1 - 56, oben + 3, 56, info_h - 4, "⋯", True, "more", None, None, font=self.f_mid, fg=P["gold"],
                      outline=P["line"])
-        self._anchor(ex1 - 44, oben + 3, ex1, oben + info_h, "⋯ Mehr: Apps (DJ-Pult, Barden Beats, Tekk …), Einstellungen, Hilfe",
+        self._anchor(ex1 - 56, oben + 3, ex1, oben + info_h, "⋯ Mehr: Apps (DJ-Pult, Barden Beats, Tekk …), Einstellungen, Hilfe",
                      "left")
-        ew = 150
-        ex0 = ex1 - 52 - ew
+        ew = 170
+        ex0 = ex1 - 64 - ew
         self._button(ex0, oben + 3, ew, info_h - 4, "⇄ Ein- & Ausgänge", True, "start_anschl", None, None,
                      font=self.f_tiny, fg=P["tx2"], outline=P["line"])
-        self._anchor(ex0, oben + 3, ex0 + ew, oben + info_h, "Ein- & Ausgänge: gedrückt HALTEN öffnet (beim Spielen kein "
-                     "versehentliches Antippen)", "left")
+        self._anchor(ex0, oben + 3, ex0 + ew, oben + info_h, "Ein- & Ausgänge: antippen öffnet · im Auftritts-Modus erst "
+                     "gedrückt halten (beim Spielen kein versehentliches Antippen)", "left")
         cv.create_text(10, oben + info_h / 2 + 1, anchor="w", font=self.f_tiny, fill=P["tx2"],
                        text=self._clip_text("Hört auf: " + self._hoert_auf(), ex0 - 20, self.f_tiny))
         # ---- kleiner Mischer links
@@ -108,15 +108,15 @@ class StartseiteBaustein:
             self.hits.append((x0, y0, x1, y1, "newtrack", None, None))
             return
         zy0, zy1 = y0 + 28, y1 - 6
-        rechts = x1 - (26 if seiten > 1 else 0)
+        rechts = x1 - (34 if seiten > 1 else 0)
         n = MINI_SPUREN
         zw = (rechts - x0 - 6) / n
         for k, s in enumerate(spuren[seite * n:(seite + 1) * n]):
             idx = self.strips.index(s)
             self._start_zug_zeichnen(s, idx, x0 + 6 + k * zw, zy0, zw - 6, zy1 - zy0)
         if seiten > 1:
-            self._button(rechts + 2, zy0, 20, (zy1 - zy0) / 2 - 3, "▲", seite > 0, "start_seite", None, -1, font=self.f_tiny)
-            self._button(rechts + 2, zy0 + (zy1 - zy0) / 2, 20, (zy1 - zy0) / 2, "▼", seite < seiten - 1, "start_seite",
+            self._button(rechts + 2, zy0, 28, (zy1 - zy0) / 2 - 3, "▲", seite > 0, "start_seite", None, -1, font=self.f_tiny)
+            self._button(rechts + 2, zy0 + (zy1 - zy0) / 2, 28, (zy1 - zy0) / 2, "▼", seite < seiten - 1, "start_seite",
                          None, 1, font=self.f_tiny)
 
     def _start_zug_zeichnen(self, s, index, x, y, w, h):
@@ -143,7 +143,7 @@ class StartseiteBaustein:
                        fill=P["tx2"])
         self.hits.append((x, y, x + w, y + 38, "start_spur", cid, index))
         # Fader + Pegel (wie im großen Mischer – update_dynamic zieht sie nach)
-        ms_h = 24
+        ms_h = 38                  # M / S fingertauglich (vorher 24 px)
         fy0, fy1 = y + 44, y + h - ms_h - 12
         mx = x + 8
         it["meterA"] = (mx, fy0, mx + 3, fy1)
@@ -221,10 +221,10 @@ class StartseiteBaustein:
         sx0 = x0 + kw + g
         scenes = self.data.get("scenes") or {}
         cur = str(self.data.get("last_scene") or "")
-        self._start_kachel(sx0, y0, x1, y0 + kh, "▦", "Szenen", "tippen = laden · lang drücken = jetzt speichern",
-                           fuss=0)
+        # (der Satz „tippen = laden · lang = speichern“ steht in der Erklärung beim ersten Antippen und unter ?)
+        self._start_kachel(sx0, y0, x1, y0 + kh, "▦", "Szenen", "", fuss=0)
         bw = (x1 - sx0 - 24 - 3 * 5) / 4
-        bh = min(26, (kh - 96) / 2 - 3)
+        bh = max(26, min(40, (kh - 62) / 2 - 3))      # gut 40 px hoch (vorher 26)
         for n in range(1, 9):
             bx = sx0 + 12 + ((n - 1) % 4) * (bw + 5)
             by = y0 + kh - 8 - (2 - (n - 1) // 4) * (bh + 5)
@@ -235,7 +235,7 @@ class StartseiteBaustein:
                          outline=P["gold_dim"] if has and not on else P["line"], font=self.f_small)
         # ● Aufnehmen – 5 s halten
         y2 = y0 + kh + g
-        self._start_kachel(x0, y2, x0 + kw, y1, "●", "Aufnehmen", "alles, was rauskommt · Finger 5 s drauf = an/aus",
+        self._start_kachel(x0, y2, x0 + kw, y1, "●", "Aufnehmen", "alles, was rauskommt · ADMIN halten + Finger 5 s drauf = an/aus",
                            taste="ADMIN+REC 5 s", stand="● läuft – ADMIN+REC 5 s = stopp" if self.rec_on else "bereit",
                            stand_farbe=P["rose"] if self.rec_on else None, art="rec", rand=P["rose"] if self.rec_on else None)
         # ✥ Live-Effekte auf der gewählten Spur
@@ -243,16 +243,17 @@ class StartseiteBaustein:
         if s is not None and s["kind"] == "main":
             s = next((t for t in self.strips if t["kind"] != "main"), None)
         self._start_kachel(sx0, y2, x1, y1, "✥", "Live-Effekte", "auf der gewählten Spur · Freeze wirkt, solange gehalten",
-                           stand=("auf: " + s["name"]) if s else "erst eine Spur anlegen", fuss=34)
+                           stand=("auf: " + s["name"]) if s else "erst eine Spur anlegen", fuss=46)
         if s is not None:
             bw = (x1 - sx0 - 24 - 2 * 5) / 3
-            by = y1 - 38
+            by = y1 - 50
+            kh_ = 40                                       # fingertauglich (vorher 28)
             frz, thr = s.get("freeze"), s.get("throw")
-            self._button(sx0 + 12, by, bw, 28, "❄ Freeze", frz is not None, "p_freeze", s["id"], None,
+            self._button(sx0 + 12, by, bw, kh_, "❄ Freeze", frz is not None, "p_freeze", s["id"], None,
                          fill=P["ice"] if frz else P["bg"], fg=P["black"] if frz else None, font=self.f_tiny, outline=P["line"])
-            self._button(sx0 + 17 + bw, by, bw, 28, "↯ Echo", True, "p_throw", s["id"], None,
+            self._button(sx0 + 17 + bw, by, bw, kh_, "↯ Echo", True, "p_throw", s["id"], None,
                          fill=P["gold"] if thr else P["bg"], fg=P["black"] if thr else None, font=self.f_tiny, outline=P["line"])
-            self._button(sx0 + 22 + 2 * bw, by, bw, 28, "XY-Feld", True, "xy", s["id"], None, fill=P["bg"], fg=P["gold"],
+            self._button(sx0 + 22 + 2 * bw, by, bw, kh_, "XY-Feld", True, "xy", s["id"], None, fill=P["bg"], fg=P["gold"],
                          font=self.f_tiny, outline=P["gold_dim"])
 
     def _start_leiste(self, x, y, W, h):

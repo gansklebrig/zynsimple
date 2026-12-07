@@ -145,7 +145,7 @@ class MenueWeicheBaustein:
                     self.tasten_echo(n)
                 self._als_seite(self.switch, idx, tt)
             elif ziel == "angetippt":
-                self._flash(f"{n}: im Menü nur halten + Taste · MENU schließt das Menü")
+                self._flash(f"{n}: im Menü nur halten + Taste · ADMIN schließt das Menü")
         if t == "P" and w.wartend:
             self.canvas.after(int(TASTENKARTE_S * 1000), self._tastenkarte_pruefen)
         elif w.ebene_gehalten() is None:
@@ -285,7 +285,10 @@ class MenueWeicheBaustein:
                 rgb = e[1] if e else (0, 0, 0)
                 fill = _hex(tuple(min(255, x * 1.4) for x in rgb)) if e else P["card"]
                 cv.create_rectangle(bx + 2, by + 2, bx + bw - 2, by + bh - 2, fill=fill, outline=P["line"], tags=tag)
-                cv.create_text(bx + 6, by + 5, anchor="nw", text=name, font=self.f_tiny, fill=P["champ"], tags=tag)
+                # Tastenname wie aufgedruckt: die Taste oben links heißt im Bild überall ADMIN (Aufdruck „OPT / ADMIN“),
+                # intern weiter MENU – vorher drei Namen für eine Taste (Bedien-Test 7.12.2026)
+                cv.create_text(bx + 6, by + 5, anchor="nw", text="ADMIN" if name == "MENU" else name, font=self.f_tiny,
+                               fill=P["champ"], tags=tag)
                 if e:
                     cv.create_text(bx + bw / 2, by + bh * 0.62, text=str(e[0])[:40], font=self.f_tiny, width=bw - 10,
                                    fill="#ffffff", tags=tag)

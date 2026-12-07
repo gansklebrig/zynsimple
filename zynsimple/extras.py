@@ -15,6 +15,7 @@ import os
 import re
 import threading
 import time
+from . import sperre
 
 log = logging.getLogger("zynsimple")
 
@@ -428,8 +429,7 @@ class Extras:
                     cm.rebuild_optimisation_cache()
                 except Exception:
                     pass
-                zynautoconnect.request_audio_connect(True)
-                zynautoconnect.request_midi_connect(True)
+                sperre.verbinden(audio=True, midi=True)
                 # Ersten Klang laden, damit sofort etwas zu hören ist
                 try:
                     banks = proc.get_bank_list() or []
@@ -540,7 +540,7 @@ class Extras:
             try:
                 zynautoconnect.autoconnect()
             except Exception:
-                zynautoconnect.request_audio_connect(True)
+                sperre.verbinden(audio=True)
             if keep:
                 self.trials.pop(chain.chain_id, None)
             else:
@@ -568,7 +568,7 @@ class Extras:
             chain.rebuild_graph()
         except Exception:
             pass
-        zynautoconnect.request_audio_connect(True)
+        sperre.verbinden(audio=True)
         if hasattr(self, "trials") and self.trials.get(chain.chain_id) == proc.id:
             self.trials.pop(chain.chain_id, None)
         self.state["sync"].pop(str(proc.id), None)
@@ -1009,8 +1009,7 @@ class Extras:
                 cm.rebuild_optimisation_cache()
             except Exception:
                 pass
-            zynautoconnect.request_audio_connect(True)
-            zynautoconnect.request_midi_connect(True)
+            sperre.verbinden(audio=True, midi=True)
             # Sinnvolle Startwerte
             for rolle_ in ("delay", "reverb"):
                 if procs.get(rolle_):

@@ -189,6 +189,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
   nav a.nav-handy { display: block; text-decoration: none; color: var(--tx); background: transparent; border: 1px solid transparent;
     border-radius: 8px; padding: 7px 12px; white-space: nowrap; }
   nav a.nav-handy:hover { border-color: var(--gold); }
+  nav a.nav-handy.an { border-color: var(--gold); color: var(--gold2); }
 
   /* 🛟 Notfall */
   nav button.nf-nav { color: rgb(255,144,0); font-weight: 700; }
@@ -244,6 +245,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     .gh-zeile .wert, .gh-zeile .tun { grid-column: 2; }
     #gh-kopf .reihe { width: 100%; } #gh-kopf .reihe button { flex: 1; padding: 11px 12px; }
   }
+  /* 🎛 Mischpult (Handy-Seite) eingebettet */
+  .mp-kopf { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; }
+  #mp-rahmen { display: block; width: 100%; height: calc(100vh - 150px); min-height: 420px; border: 1px solid var(--line);
+    border-radius: 10px; background: #000; }
+  #mp-rahmen[hidden], #mp-fenster[hidden] { display: none; }
   /* 📱 Handy: zwei umschaltbare Layouts – A „Fächer unten“ (5 Bereiche + Unterseiten als Knöpfe),
      B „Start-Kacheln“ (Startseite mit allen Seiten als Kacheln, oben links zurück). Nichts scrollt mehr seitlich. */
   #mob-kopf, #mob-unter, #mob-faecher, #s-start { display: none; }
@@ -269,6 +275,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
       font-size: 11px; color: var(--tx2); min-height: 54px; padding: 6px 0; }
     #mob-faecher button.an { color: var(--gold); background: var(--panel3); }
     body.mob-faecher main { padding-bottom: 150px; }
+    #mp-rahmen { height: calc(100dvh - 120px); min-height: 360px; }
+    body.mob-faecher #mp-rahmen { height: calc(100dvh - 230px); }
     body.mob-faecher #auswahl { bottom: calc(66px + env(safe-area-inset-bottom)); }
     body.mob-faecher #spieler { bottom: 150px; }
     .werkzeug { top: 44px; }
@@ -328,7 +336,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <button data-s="stabil">📈 Stabilität</button>
     <button data-s="pruefen">🩺 Alles prüfen</button>
     <button data-s="wlan">📶 WLAN</button>
-    <a class="nav-handy" id="nav-handy" href="#" title="Die Handy-Seite des Mischpults (Port 8090): Kanäle, Effekte, Wechseln">📱 Handy-Seite</a>
+    <a class="nav-handy" id="nav-handy" href="#" title="Das Mischpult (Handy-Seite, Port 8090) hier in der Zentrale: Kanäle, Effekte, Wechseln · mit Strg = eigenes Fenster">🎛 Mischpult</a>
     <button data-s="bluetooth">🎧 Bluetooth</button>
     <button data-s="fern">🌐 Fernzugriff</button>
     <button data-s="system">⚙ System &amp; Updates</button>
@@ -350,6 +358,16 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <div id="dt-band" hidden><span class="dt-punkt"></span><b>🧪 Dauertest läuft</b> <span id="dt-band-text"></span>
       <span style="flex:1"></span><button data-geh="stabil">Ansehen</button><button class="gefahr" id="dt-band-stopp">■ Beenden</button></div>
     <!-- ÜBERSICHT -->
+    <!-- 🎛 MISCHPULT: die Handy-Seite (Port 8090) hier drin – eine Adresse für alles (nur im Heimnetz) -->
+    <section class="seite" id="s-mischpult">
+      <h1>🎛 Mischpult</h1>
+      <div class="mp-kopf">
+        <span class="klein" id="mp-text">Kanäle, Fader, Effekte – wie am Zynthian.</span>
+        <a id="mp-fenster" href="#" target="_blank" rel="noopener" class="klein">in eigenem Fenster ↗</a>
+      </div>
+      <p class="klein" id="mp-nicht" hidden>Das Mischpult geht nur im Heimnetz (über den Fernzugriff nicht).</p>
+      <iframe id="mp-rahmen" title="Mischpult (Handy-Seite des Zynthian)"></iframe>
+    </section>
     <section class="seite an" id="s-uebersicht">
       <h1>Übersicht</h1>
       <div class="raster">
@@ -1255,10 +1273,20 @@ function geh(s) {
   if (s === "fern") fernLaden();
   if (s === "notfall") notfallLaden();
   $("#auswahl").classList.toggle("da", s === "musik" && WAHL.size > 0);
+  if (s === "mischpult") mischpultLaden();
   if (mobNachGeh(s) && HANDY.matches) $("main").scrollTop = 0;
 }
 $$("nav button").forEach(b => b.onclick = () => geh(b.dataset.s));
 window.addEventListener("hashchange", () => { const s = location.hash.slice(1); if ($("#s-" + s) && !$("#s-" + s).classList.contains("an")) geh(s); });
+// ---- 🎛 Mischpult (Handy-Seite, Port 8090) in der Zentrale: erst laden, wenn die Seite geöffnet wird
+function mischpultLaden() {
+  const a = $("#nav-handy"), url = a.hidden ? "" : a.href;
+  $("#mp-nicht").hidden = !!url;
+  $("#mp-rahmen").hidden = !url;
+  $("#mp-fenster").hidden = !url;
+  if (url) { $("#mp-fenster").href = url; if ($("#mp-rahmen").getAttribute("src") !== url) $("#mp-rahmen").setAttribute("src", url); }
+}
+$("#nav-handy").addEventListener("click", e => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) { e.preventDefault(); geh("mischpult"); } });
 // ---- 📱 Handy: zwei umschaltbare Layouts. „faecher“ = A (5 Bereiche unten, Unterseiten oben als Knöpfe),
 // „kacheln“ = B (Startseite mit allen Seiten als Kacheln, ‹ zurück). Gemerkt im Browser (zs_handy_layout).
 const HANDY = window.matchMedia("(max-width: 760px)");
@@ -1277,7 +1305,7 @@ const MOB_D = {
   faecher: "M4 5h16v10H4z M4 19h3M10.5 19h3M17 19h3"
 };
 const MOB_GRUPPEN = [
-  { k: "start", name: "Start", d: "start", seiten: [["uebersicht", "Übersicht", "jetzt"], ["@handy", "Handy-Seite", "handy"], ["@auftritt", "Auftritt", "auftritt"]] },
+  { k: "start", name: "Start", d: "start", seiten: [["uebersicht", "Übersicht", "jetzt"], ["mischpult", "Mischpult", "handy"], ["@auftritt", "Auftritt", "auftritt"]] },
   { k: "musik", name: "Musik", d: "musik", seiten: [["musik", "Titel", "musik"], ["bandcamp", "Bandcamp", "bandcamp"], ["hochladen", "Hochladen", "hoch"], ["aufnahmen", "Aufnahmen", "aufn"]] },
   { k: "spielen", name: "Spielen", d: "spielen", seiten: [["tasten", "Tasten", "tasten"], ["midiweg", "MIDI-Weg", "midi"]] },
   { k: "netz", name: "Netz", d: "netz", seiten: [["wlan", "WLAN", "netz"], ["bluetooth", "Bluetooth", "bt"], ["fern", "Fernzugriff", "fern"]] },
@@ -1293,13 +1321,12 @@ function mobSetzen(sel, html) { const el = $(sel); if (el.dataset.stand !== html
 const mobSvg = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOB_D[k] || ""}"/></svg>`;
 const mobGruppe = s => MOB_GRUPPEN.find(g => g.seiten.some(x => x[0] === s)) || MOB_GRUPPEN[0];
 const mobName = s => { for (const g of MOB_GRUPPEN) for (const x of g.seiten) if (x[0] === s) return x[1]; return "Zynthian-Zentrale"; };
-function mobSichtbar(x) { return x[0] !== "@handy" || !$("#nav-handy").hidden; }
+function mobSichtbar(x) { return x[0] !== "mischpult" || !$("#nav-handy").hidden; }
 function mobKlasse(x, s) {
   if (x[0] === "@auftritt") return $("#auftritt-knopf").classList.contains("haupt") ? "auftritt-an" : "";
   return x[0] === s ? "an" : "";
 }
 function mobTippen(ziel) {
-  if (ziel === "@handy") { const a = $("#nav-handy"); if (a.href && !a.hidden) location.href = a.href; return; }
   if (ziel === "@auftritt") { $("#auftritt-knopf").click(); return; }
   geh(ziel);
 }
@@ -1325,6 +1352,7 @@ function mobZeichnen() {
 function mobNachGeh(s) {   // → true, wenn die Seite gewechselt hat
   const neu = s !== MOB_SEITE;
   MOB_SEITE = s;
+  $("#nav-handy").classList.toggle("an", s === "mischpult");
   if (s !== "start") MOB_LETZTE[mobGruppe(s).k] = s;
   mobZeichnen();
   return neu;

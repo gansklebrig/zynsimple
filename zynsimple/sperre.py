@@ -14,6 +14,10 @@ Darum, für alles, was im Tk-Faden einen Umbau auslöst:
                    statt zu warten. (Probe: nehmen und sofort zurückgeben; danach holt der Zynthian sie selbst.)
   im_hintergrund() Umbauten, die nicht sofort klappen müssen (Rückfälle), in einen eigenen Faden – der wartet höchstens
                    GRENZE_S auf die Sperre, sonst gibt er auf und protokolliert. Die Oberfläche wartet nie darauf.
+  verbinden()      Zynthians request_audio_connect(True)/request_midi_connect(True) – die holen die Sperre selbst und
+                   warten ohne Grenze. Nacht-Dauertest 2026-12-07, 04:23:29: Spur-Eingang umgeschaltet, pruefen() war
+                   noch frei, danach hielt der Zynthian die Sperre → _reconnect() stand im Tk-Faden 20 s → Neustart der
+                   Oberfläche. Darum laufen sie in EINEM Hintergrund-Faden; mehrere Wünsche werden zusammengefasst.
 """
 import logging
 import sys
@@ -123,5 +127,51 @@ def im_hintergrund(fn, was="Umbau", grenze=GRENZE_S, fertig=None):
             except Exception:
                 pass
     t = threading.Thread(target=lauf, name="zs-umbau", daemon=True)
+    t.start()
+    return t
+
+
+_verb = {"audio": False, "midi": False, "laeuft": False}
+_verb_lk = threading.Lock()
+
+
+def verbinden(audio=True, midi=False, grenze=GRENZE_S):
+    """Audio-/MIDI-Wege neu verbinden lassen, ohne dass der Aufrufer wartet. Läuft schon ein Verbinden, wird der Wunsch
+    nur vorgemerkt (kein Stapel wartender Fäden, wenn die Sperre länger hängt). → der Faden oder None."""
+    with _verb_lk:
+        _verb["audio"] = _verb["audio"] or bool(audio)
+        _verb["midi"] = _verb["midi"] or bool(midi)
+        if _verb["laeuft"]:
+            return None
+        _verb["laeuft"] = True
+
+    def lauf():
+        try:
+            while True:
+                with _verb_lk:
+                    a, m = _verb["audio"], _verb["midi"]
+                    _verb["audio"] = _verb["midi"] = False
+                    if not (a or m):
+                        _verb["laeuft"] = False
+                        return
+                if not frei(grenze):
+                    letzte.update(fehler=f"Verbinden: Autoconnect-Sperre seit über {grenze:g} s belegt – aufgegeben",
+                                  t=time.time())
+                    log.warning("ZynSimple: " + letzte["fehler"])
+                    continue
+                try:
+                    import zynautoconnect as za
+                    if a:
+                        za.request_audio_connect(True)
+                    if m:
+                        za.request_midi_connect(True)
+                except Exception as e:
+                    log.debug(f"ZynSimple: Verbinden: {e}")
+        except BaseException:
+            with _verb_lk:
+                _verb["laeuft"] = False
+            raise
+
+    t = threading.Thread(target=lauf, name="zs-verbinden", daemon=True)
     t.start()
     return t

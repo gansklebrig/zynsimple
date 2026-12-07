@@ -396,10 +396,6 @@ class Tracks:
             self.cm.rebuild_optimisation_cache()
         except Exception:
             pass
-        try:
-            import zynautoconnect
-            zynautoconnect.request_audio_connect(True)
-            if midi:
-                zynautoconnect.request_midi_connect(True)
-        except Exception:
-            pass
+        # nie im Tk-Faden auf die Autoconnect-Sperre warten (Dauertest 2026-12-07, 04:23: 20 s Hänger) – siehe sperre.py
+        from . import sperre
+        sperre.verbinden(audio=True, midi=midi)

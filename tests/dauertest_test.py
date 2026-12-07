@@ -155,6 +155,43 @@ e = dt.abschnitt(dt.PROGRAMME[0], 600, schlaf=w.schlaf, uhr=w.uhr)
 pruef("Stopp-Datei beendet den Abschnitt", e.get("abbruch"))
 os.remove(dt.STOPP)
 
+# 5b) Nacht zum 7.12.: Wächter startet die hängende Mischpult-Oberfläche neu → kein „von Hand gewechselt“, Test geht weiter,
+#     der Hänger zählt als Fehler; kurze Hänger (2 s) stehen nur im Verlauf
+dt.HAENGER = os.path.join(tmp, "haenger.log")
+w.an = {"zynthian"}
+w.gestartet["zynthian"] = w.t
+_basis = w.schlaf
+_merk = {}
+
+
+def schlaf_waechter(s):
+    _basis(s)
+    b = _merk.setdefault("b", w.t)
+    if "kurz" not in _merk and w.t - b > 20:
+        _merk["kurz"] = 1
+        with open(dt.HAENGER, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%F %T", time.localtime(w.t)) + " HÄNGER Mischpult: Oberfläche steht seit 2,1 s · in tracks.py:224 set_inputs\n  --- Tk ---\n")
+    if "neu" not in _merk and w.t - b > 60:
+        _merk["neu"] = 1
+        with open(dt.HAENGER, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%F %T", time.localtime(w.t - 20)) + " HÄNGER Mischpult: Oberfläche steht seit 2,1 s · in tracks.py:401 _reconnect\n"
+                    "  --- Tk-Hauptfaden ---\n    lock.acquire()\n    → steht seit 20,2 s · Oberfläche wird neu gestartet (Neustart 1 von höchstens 3 in 30 min)\n")
+        w.an = set()
+        w.kommt["zynthian"] = w.t + 8
+
+
+w.schlaf = schlaf_waechter
+e = dt.abschnitt(dt.PROGRAMME[0], 200, schlaf=w.schlaf, uhr=w.uhr)
+w.schlaf = _basis
+pruef("Wächter-Neustart der Oberfläche: Test läuft weiter (kein „von Hand gewechselt“)", not e.get("abbruch")
+      and "von Hand" not in e["meldung"] and e["ende"] - e["beginn"] >= 190)
+pruef("der lange Hänger zählt als Fehler, mit Stelle und Neustart", e.get("fehler") and "_reconnect" in e["meldung"]
+      and "neu gestartet" in e["meldung"] and "20 s" in e["meldung"])
+pruef("kurze Hänger stehen im Verlauf", "2 Hänger der Oberfläche (längster 20 s, 1× vom Wächter neu gestartet)" in e["aktion"])
+_h = dt.haenger_im_fenster(0, 4e9)
+pruef("haenger_im_fenster liest Dauer und Neustart", len(_h) == 2 and _h[1]["neustart"] and abs(_h[1]["s"] - 20.2) < 0.01
+      and not _h[0]["neustart"])
+
 # 6) sichern und zurückspielen
 a, b, c = os.path.join(tmp, "stand.zss"), os.path.join(tmp, "einst.json"), os.path.join(tmp, "speicher")
 os.makedirs(c)

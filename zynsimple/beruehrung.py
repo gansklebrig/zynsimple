@@ -20,8 +20,48 @@ log = logging.getLogger("zynsimple")
 
 AUFTRITT_HALTEN_S = 3.0            # Auftritts-Modus-Knopf: so lange halten zum Ein-/Ausschalten
 
+# Beim allerersten Antippen ein Satz, was das ist (Bedien-Test 7.12.2026: Neue verstehen Klangteppich, Freeze & Co.
+# nicht sofort). Danach nie wieder – gemerkt in der Einstellung „erklaert“. Lang drücken erklärt weiterhin jederzeit.
+ERST_ERKLAERUNG = {
+    "klang": "≈ Klangteppich: Hintergrund-Klänge, die dein Spiel tragen – die Handpan lenkt sie. Taste ZS3.",
+    "begleitung": "♫ Begleitung: hört dir zu und spielt passend dazu (Teppich, Bass, Antworten in Pausen).",
+    "scene": "▦ Szenen: tippen = gespeicherten Stand laden · lang drücken = jetzigen Stand hier speichern.",
+    "rec": "● Aufnehmen: ADMIN-Taste halten und den Finger 5 s hier lassen = Aufnahme an/aus.",
+    "p_freeze": "❄ Freeze: hält den Klang der Spur fest, solange du drückst – loslassen = weiter wie vorher.",
+    "p_throw": "↯ Echo-Wurf: schickt das, was gerade klingt, in ein Echo, das langsam ausklingt.",
+    "xy": "XY-Feld: mit einem Finger zwei Effekte zugleich steuern (links/rechts und oben/unten).",
+    "start_anschl": "⇄ Ein- & Ausgänge: welches Gerät wo angesteckt ist und wohin der Ton geht.",
+}
+
+
 class BeruehrungBaustein:
     """Touch-Bedienung des Mischers."""
+
+    def _erst_erklaeren(self, art):
+        """Beim ersten Antippen eines Fachbegriffs kurz erklären (einmal je Begriff, nie im Auftritts-Modus)."""
+        text = ERST_ERKLAERUNG.get(art)
+        if not text or not self.settings.get("erst_erklaerung", True):
+            return
+        schon = self.settings.get("erklaert") or []
+        if art in schon:
+            return
+        try:
+            from . import auftritt as _au
+            if _au.an():
+                return
+        except Exception:
+            pass
+        neu = list(schon) + [art]
+        self.settings["erklaert"] = neu
+        try:
+            from . import settings as st
+            st.save_intern(self.settings, "erklaert", neu)
+        except Exception as e:
+            log.debug(f"Erklärung merken: {e}")
+        try:
+            self.set_title(text, timeout=6)              # länger als ein normaler Hinweis (2,5 s): ein ganzer Satz
+        except Exception:
+            self._flash(text)
 
     # ------------------------------------------------------------------
     # Touch
@@ -125,6 +165,7 @@ class BeruehrungBaustein:
                                                  "start_seite", "start_spur", "start_spuren"):
             self._flash("🔒 Auftritts-Modus mit Schutz: nur Fader, Mute, Szenen und Panik – „🔒“ 3 s halten = aus")
             return
+        self._erst_erklaeren(art)
         if art == "leiste":
             return self.leiste_tippen(extra)
         if art in self.DEFER:
@@ -382,7 +423,13 @@ class BeruehrungBaustein:
                 self._flash(("🔒 Auftritts-Modus bleibt an" if _au.an() else "Auftritts-Modus bleibt aus") +
                             f" · zum Umschalten {AUFTRITT_HALTEN_S:.0f} s gedrückt halten")
             elif art == "start_anschl" and not long_done:
-                self._flash("⇄ Ein- & Ausgänge: gedrückt halten (oder ⋯ → Ein- & Ausgänge)")
+                # Antippen öffnet (Bedien-Test 7.12.2026: nur gehalten war für Tipper eine Hürde) – nur im
+                # Auftritts-Modus bleibt es beim Halten, damit beim Spielen nichts versehentlich aufgeht
+                from . import auftritt as _au
+                if _au.an():
+                    self._flash("🔒 Auftritts-Modus: ⇄ Ein- & Ausgänge gedrückt halten (oder ⋯ → Ein- & Ausgänge)")
+                else:
+                    self.open_anschluesse()
             elif art == "rec":
                 self.rec_halten_los()                      # zu kurz: Hinweis „5 s gedrückt halten“, sonst nichts
             elif art == "p_throw":

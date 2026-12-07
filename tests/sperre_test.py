@@ -150,5 +150,31 @@ za.lock.acquire()
 pruef("fremde Ausnahme: Sperre bleibt, wie sie ist", not sperre.nach_fehler_freigeben(ValueError("x")) and not sperre.frei(0))
 za.lock.release()
 
+# 7) Nacht-Dauertest 2026-12-07, 04:23:29: pruefen() war frei, danach hielt der Zynthian die Sperre, und _reconnect()
+#    (request_audio_connect(True) → wartet ohne Grenze auf die Sperre) stand im Tk-Faden 20 s. Jetzt: im Hintergrund.
+verbunden = []
+
+
+def _verbinden_wie_zynthian(*a):
+    za.lock.acquire()
+    verbunden.append("audio")
+    za.lock.release()
+
+
+za.request_audio_connect = _verbinden_wie_zynthian
+za.lock.acquire()
+r, d = gemessen(lambda: t._reconnect())
+r2, d2 = gemessen(lambda: [t._reconnect() for _ in range(20)])
+pruef("Neu verbinden bei belegter Sperre: Oberfläche kommt sofort zurück", d < 0.2 and d2 < 0.5, (d, d2))
+faeden = [th for th in threading.enumerate() if th.name == "zs-verbinden"]
+pruef("mehrere Wünsche → höchstens ein wartender Faden", len(faeden) <= 1, len(faeden))
+za.lock.release()
+for _ in range(150):
+    if verbunden and not [th for th in threading.enumerate() if th.name == "zs-verbinden"]:
+        break
+    time.sleep(0.02)
+pruef("nach Freigabe wird verbunden (zusammengefasst, nicht 21×)", 1 <= len(verbunden) <= 2, verbunden)
+za.request_audio_connect = lambda *a: None
+
 print("\nSperren-Test:", "alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

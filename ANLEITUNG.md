@@ -86,6 +86,37 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.31 – leichter zu bedienen · Fehler aus dem Nacht-Dauertest behoben
+
+**Fehler aus dem Dauertest (Nacht zum 7.12.)**
+- **Die Oberfläche hing 20 s, wenn man auf der Spur-Seite einen Eingang umschaltete.** Das passierte, wenn der
+  Zynthian gerade die Audio-Wege umbaute. Danach startete der Wächter die Oberfläche neu. Das Neu-Verbinden läuft jetzt
+  im Hintergrund, und die Oberfläche wartet nie darauf. Das gilt auch beim Hinzufügen und Entfernen von Effekten.
+- Der Dauertest selbst konnte die Oberfläche 44 s anhalten, als er ins Mischpult zurückwollte. Das tut er nicht mehr.
+- **Dauertest-Bericht:** Startet der Wächter die hängende Oberfläche neu, läuft der Test jetzt weiter. Bisher endete er
+  mit „von Hand das Programm gewechselt“. Hänger der Oberfläche stehen jetzt im Bericht: kurze nur im Verlauf, lange
+  (ab 6 s oder mit Neustart) als Fehler. Bisher stand dort „0 Hänger“, obwohl die Oberfläche gehangen hatte.
+
+**Startseite des Mischpults**
+- **Größere Knöpfe:** M und S, die Szenen 1–8, ⋯, „⇄ Ein- & Ausgänge“ sowie Freeze, Echo und XY sind jetzt etwa 40 Pixel
+  hoch statt 24–28. Damit trifft man sie auch mit dem Finger.
+- **„⇄ Ein- & Ausgänge“ öffnet schon beim Antippen.** Nur im Auftritts-Modus muss man es weiterhin halten.
+- **Erklärung beim ersten Mal:** Tippst du zum ersten Mal auf Klangteppich, Begleitung, Szenen, Aufnehmen, Freeze, Echo,
+  XY-Feld oder Ein- & Ausgänge, steht oben ein Satz, was das ist. Das passiert nur einmal und nie im Auftritts-Modus.
+  Lang drücken erklärt weiterhin jederzeit.
+
+**Für alle**
+- **Die Taste oben links heißt im Bild jetzt überall ADMIN**, so wie sie beschriftet ist. Das gilt für das Tastenbild,
+  die Tastenkarte und die Hinweise. In den Tabellen dieser Anleitung heißt sie noch MENU, gemeint ist dieselbe Taste.
+- **Takt-Anzeige oben:** „TR-8S? · kein Takt!“ leuchtet nur noch rot, wenn gerade etwas läuft oder in den letzten
+  10 Minuten Takt kam, er also wirklich weggefallen ist. Ist die TR-8S einfach aus und nichts läuft, steht dort ruhig in
+  Grau „TR-8S · kein Takt“. Das gilt in allen Programmen.
+
+**Zentrale**
+- **Das Mischpult ist jetzt in der Zentrale.** Die Handy-Seite (Port 8090) öffnet sich als Seite „🎛 Mischpult“ direkt
+  in der Zentrale. Am Handy liegt sie unter Start → Mischpult. Du brauchst also nur noch eine Adresse. „In eigenem
+  Fenster ↗“ öffnet sie wie bisher allein. Über den Fernzugriff geht das Mischpult weiterhin nicht, nur im Heimnetz.
+
 ## Neu in Version 11.30 – Zentrale am Handy: größere Tipp-Flächen · Anleitung zur Aufnahme berichtigt
 
 - Am Handy sind die Häkchen, ▶ (Anhören) und ⇩ (Herunterladen) in Titeln und Aufnahmen größer und treffen sich leichter.

@@ -6,6 +6,7 @@ Feste Felder von links nach rechts:
   start    ▶ läuft / ■ steht                         (App meldet: melden("spielt", True/False))
   tempo    128                                       (App meldet: melden("tempo", 128.0))
   takt     Takt-Quelle als Wort und Farbe: „TR-8S · Takt kommt“ (grün) · rot „TR-8S? · kein Takt!“ · „App führt“
+           (rot nur, wenn etwas läuft oder in den letzten 10 min Takt kam – sonst grau „TR-8S · kein Takt“)
            (aus dem MIDI-Weg; liest die App die Clock selbst: melden("clock", time.time()) bei jedem Takt-Schlag genügt)
   midi     Lämpchen Handpan → Streichfett            (aus der Aktivität im MIDI-Weg)
   tonart   „D Moll“ – nur, wenn die App sie meldet   (melden("tonart", "D Moll"))
@@ -84,6 +85,17 @@ def _f(feld, text, farbe, wichtig=1, unter="", wert_=None):
             "wichtig": wichtig, "wert": wert_}
 
 
+TAKT_WEG_S = 600            # so lange nach dem letzten Takt gilt ein fehlender Takt noch als Fehler (rot)
+_takt = {"gesehen": None}
+
+
+def takt_erwartet(spielt):
+    """Soll ein fehlender Takt rot warnen? Ja, wenn gerade etwas läuft oder in den letzten TAKT_WEG_S Takt kam (dann ist
+    er wirklich weggefallen). Sonst (TR-8S gar nicht an, nichts läuft) nur ruhig in Grau."""
+    g = _takt["gesehen"]
+    return bool(spielt) or (g is not None and time.monotonic() - g < TAKT_WEG_S)
+
+
 def midi_lampen(weg=None, akt=None):
     """Handpan → Streichfett: [(name, farbe), (name, farbe)] – das erste Gerät mit Thru und sein Ziel."""
     weg = weg or midiweg.lesen()
@@ -113,7 +125,16 @@ def zustand(app="", weg=None):
     t = wert("tempo")
     erg.append(_f("tempo", f"{t:.0f}" if isinstance(t, (int, float)) and t else "–", "gold", 1, wert_=t))
     tz = midiweg.takt_zustand(clock_zeit=wert("clock"), d=weg, akt=akt)
-    erg.append(_f("takt", tz["wort"], tz["farbe"], 1 if tz["gut"] else 3, unter=tz["unter"], wert_=tz))
+    if tz["gut"]:
+        _takt["gesehen"] = time.monotonic()
+        erg.append(_f("takt", tz["wort"], tz["farbe"], 1, unter=tz["unter"], wert_=tz))
+    elif takt_erwartet(sp):
+        erg.append(_f("takt", tz["wort"], tz["farbe"], 3, unter=tz["unter"], wert_=tz))
+    else:
+        # Noch nie (bzw. seit TAKT_WEG_S nicht mehr) Takt gesehen und es läuft nichts: das ist kein Fehler, nur „aus“.
+        # Bedien-Test 7.12.2026: das rote „TR-8S? · kein Takt!“ beim Einschalten ohne TR-8S wirkte wie ein Defekt.
+        ruhig = tz["wort"].replace("?", "").replace("!", "").strip()
+        erg.append(_f("takt", ruhig, "matt", 1, unter=tz["unter"], wert_=tz))
     lampen = midi_lampen(weg, akt)
     if lampen:
         (qn, qf), (zn, zf) = lampen

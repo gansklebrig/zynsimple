@@ -505,6 +505,37 @@ def zeilen_im_fenster(pfad, von, bis, n=12):
     return erg[-n:]
 
 
+def haenger_im_fenster(von, bis, pfad=None):
+    """Hänger der Mischpult-Oberfläche aus haenger.log zwischen von und bis: je Eintrag Zeit, wie lange (s), wo, und ob
+    der Wächter die Oberfläche deshalb neu gestartet hat. Bis 11.30 zählte der Bericht sie nicht mit: „0 Hänger“, obwohl
+    in der Nacht zum 7.12. die Oberfläche 44 s stand und einmal neu gestartet wurde."""
+    erg, akt = [], None
+    try:
+        with open(pfad or HAENGER, encoding="utf-8", errors="replace") as f:
+            for z in f:
+                m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) HÄNGER (.*)", z)
+                if m:
+                    akt = None
+                    try:
+                        t = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
+                    except ValueError:
+                        continue
+                    if von <= t <= bis:
+                        s_ = re.search(r"seit ([\d.,]+) s", m.group(2))
+                        akt = {"t": t, "text": m.group(2).strip()[:160], "neustart": False,
+                               "s": float(s_.group(1).replace(",", ".")) if s_ else 0.0}
+                        erg.append(akt)
+                    continue
+                if akt is not None and "neu gestartet" in z:
+                    akt["neustart"] = True
+                    s_ = re.search(r"seit ([\d.,]+) s", z)
+                    if s_:
+                        akt["s"] = max(akt["s"], float(s_.group(1).replace(",", ".")))
+    except OSError:
+        return []
+    return erg
+
+
 def prozesse(dienst, warten=0.5):
     """Was tun die Prozesse eines Dienstes gerade? Zustand (R läuft, S schläft, D wartet aufs Gerät), Rechenzeit über
     eine halbe Sekunde, Speicher und worauf der Kern sie warten lässt (wchan). Kostet nur ein paar Dateizugriffe."""
@@ -1436,6 +1467,17 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
                 break
         if not aktiv(dienst):
             schlaf(3)
+            if not aktiv(dienst) and ziel == "zynthian" and [h for h in haenger_im_fenster(start - 5, uhr() + 5)
+                                                                if h["neustart"]]:
+                # Der Wächter hat die hängende Oberfläche neu gestartet – das ist kein Wechsel von Hand (bis 11.30
+                # endete der Test so: „von Hand das Programm gewechselt“, 7.12. 04:23). Warten, ob sie wiederkommt.
+                t1 = uhr()
+                while uhr() - t1 < 90 and not aktiv(dienst) and not os.path.exists(STOPP):
+                    marke()
+                    schlaf(2)
+                if aktiv(dienst):
+                    notiere(f"{name}: vom Wächter neu gestartet – Test läuft weiter")
+                    continue
             if not aktiv(dienst):
                 if ergebnis(dienst) == "success":
                     e["meldung"] = "von Hand das Programm gewechselt – Test beendet"
@@ -1457,6 +1499,22 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
                           if ohne_synth else f"Ton kam an: {'ja' if ton else ton_erklaerung(tz)}")
                        if noten.zahl else f"{getattr(noten, 'grund', '') or 'kein MIDI-Anschluss für Töne'} – ohne Töne")
     e["ende"] = uhr()
+    if ziel == "zynthian":
+        hg = haenger_im_fenster(e["beginn"] - 5, e["ende"] + 5)
+        e["haenger"] = hg
+        lang = [h for h in hg if h["neustart"] or h["s"] >= 6]
+        if hg:
+            e["aktion"] += (f" · {len(hg)} Hänger der Oberfläche (längster {max(h['s'] for h in hg):.0f} s"
+                            + (f", {sum(1 for h in hg if h['neustart'])}× vom Wächter neu gestartet" if any(h["neustart"] for h in hg) else "")
+                            + ")")
+        if lang:
+            e["fehler"] = True
+            e["meldung"] = (e["meldung"] + " · " if e["meldung"] else "") + "Oberfläche hing: " + "; ".join(
+                f"{time.strftime('%H:%M:%S', time.localtime(h['t']))} {h['s']:.0f} s ({h['text'][h['text'].find(' in ') + 4:][:60] if ' in ' in h['text'] else h['text'][:60]})"
+                + (" → neu gestartet" if h["neustart"] else "") for h in lang)
+            for h in lang:
+                e["kontext"].append(_kontext_sicher(ziel, dienst, "Oberfläche hing", h["t"], max(e["beginn"], h["t"] - 60),
+                                                    mit_prozessen=False))
     if ziel == "imres":                       # Barden Beats zählt seine Ruckler selbst (Bild oder Ton stand kurz)
         j = http("http://127.0.0.1:8790/zyn/haenger", zeit=4) or {}
         def _seit_beginn(h):

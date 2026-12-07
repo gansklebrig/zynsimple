@@ -137,6 +137,17 @@ def schritt(scr, zyngui, zufall=random):
         # Ist eine fremde (Zynthian-)Seite vorne oder eine Ansicht, in der nicht gedrückt werden soll? → zurück ins Mischpult
         if getattr(zyngui, "current_screen", None) not in (None, "zynsimple") and hasattr(zyngui, "show_screen_reset"):
             was = "zurück ins Mischpult"
+            # nur, wenn die Bildschirm-Sperre des Zynthian gerade frei ist: show_screen wartet sonst ohne Grenze darauf
+            # (Dauertest 2026-12-07, 02:39: 44 s Hänger der Oberfläche in show_screen → screen_lock.acquire)
+            lk = getattr(zyngui, "screen_lock", None)
+            if lk is not None and hasattr(lk, "acquire"):
+                try:
+                    if not lk.acquire(False):
+                        was = "zurück ins Mischpult: Bildschirm-Sperre belegt – nächster Schritt"
+                        return
+                    lk.release()
+                except (TypeError, RuntimeError):
+                    pass
             zyngui.show_screen_reset("zynsimple")
             return
         if scr.mode not in ERLAUBT:

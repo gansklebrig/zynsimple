@@ -27,7 +27,7 @@ LED_NR = {"MENU": 0, "MIXER": 1, "CTRL": 2, "ZS3": 3, "F1": 4, "PAD": 5, "TEMPO"
 LAYOUT = [["MENU", "MIXER", "CTRL", "ZS3"], ["ALT", "TEMPO", "PAD", "F1"], ["REC", "STOP", "PLAY", "F2"],
           ["BACK", "UP", "SEL", "F3"], ["LEFT", "DOWN", "RIGHT", "F4"]]
 
-ANZEIGE = {"MENU": "MENU", "MIXER": "MIXER", "CTRL": "CTRL", "ZS3": "ZS3", "ALT": "ALT", "TEMPO": "METRONOM",
+ANZEIGE = {"MENU": "ADMIN", "MIXER": "MIXER", "CTRL": "CTRL", "ZS3": "ZS3", "ALT": "ALT", "TEMPO": "METRONOM",
            "PAD": "PAD", "REC": "REC", "STOP": "STOP", "PLAY": "PLAY", "BACK": "BACK", "SEL": "SEL",
            "UP": "▲", "DOWN": "▼", "LEFT": "◀", "RIGHT": "▶", "F1": "F1", "F2": "F2", "F3": "F3", "F4": "F4"}
 
