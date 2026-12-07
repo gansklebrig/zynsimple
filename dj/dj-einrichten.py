@@ -200,6 +200,61 @@ def wiedergabe_kanaele(nr):
     return 2
 
 
+BT_KONF = os.environ.get("ZS_BT_KONF", "/zynthian/zynthian-my-data/zynsimple/bluetooth.json")
+AUFTRITT = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus")
+
+
+def spiegel_gewuenscht():
+    """Soll die Musik zusätzlich an Bluetooth / Netz-Lautsprecher (WiiM) gehen? Nie im Auftritts-Modus."""
+    if os.path.exists(AUFTRITT):
+        return False
+    try:
+        with open(BT_KONF, encoding="utf-8") as f:
+            k = json.load(f)
+        return bool(k.get("an") and k.get("ziel"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def spiegel_laden(karte_id):
+    """Ton-Schleife „ZynStrom“ laden, im Takt der Haupt-Soundkarte. → True, wenn sie da ist."""
+    try:
+        from zyngemeinsam import netzton
+    except Exception as e:
+        log("Bluetooth/WLAN im DJ-Pult: Bibliothek fehlt –", e)
+        return False
+    return netzton.loopback_laden(f"hw:{karte_id},0")
+
+
+def spiegel_zeilen(alt, mixxx_kanaele):
+    """Die fertigen .asoundrc-Zeilen um einen dritten Ausgang erweitern: die Schleife „ZynStrom“ (Bluetooth/WLAN holt
+    sich dort den Ton – im DJ-Pult läuft kein JACK). Kanal 1/2 von Mixxx (Main) geht zusätzlich dorthin."""
+    zeilen = [z for z in alt if not z.startswith("pcm.!default")]
+    zeilen.append('pcm.zs_spiegel { type plug; slave.pcm "hw:ZynStrom,0,0" }')
+    i = next(j for j, z in enumerate(zeilen) if z.startswith("pcm.zs_aus"))
+    aus = zeilen[i]
+    if "zs_multi" not in aus:                                   # nur die Haupt-Karte: neues multi aus Karte + Schleife
+        zeilen[i:i + 1] = [
+            "pcm.zs_multi {", "  type multi",
+            '  slaves.a.pcm "zs_haupt"', "  slaves.a.channels 2",
+            '  slaves.s.pcm "zs_spiegel"', "  slaves.s.channels 2",
+            "  bindings.0 { slave a; channel 0 }", "  bindings.1 { slave a; channel 1 }",
+            "  bindings.2 { slave s; channel 0 }", "  bindings.3 { slave s; channel 1 }",
+            "}",
+            'pcm.zs_aus { type plug; slave.pcm "zs_multi"; slave.channels 4; ttable.0.0 1; ttable.1.1 1; ttable.0.2 1; ttable.1.3 1 }',
+        ]
+    else:                                                       # multi gibt es schon: zwei Kanäle mehr
+        m_ende = next(j for j, z in enumerate(zeilen) if z == "}" and j > zeilen.index("pcm.zs_multi {"))
+        n = sum(1 for z in zeilen[:m_ende] if z.strip().startswith("bindings."))
+        zeilen[m_ende:m_ende] = ['  slaves.s.pcm "zs_spiegel"', "  slaves.s.channels 2",
+                                 f"  bindings.{n} {{ slave s; channel 0 }}", f"  bindings.{n + 1} {{ slave s; channel 1 }}"]
+        i = next(j for j, z in enumerate(zeilen) if z.startswith("pcm.zs_aus"))
+        aus = re.sub(r"; slave\.channels \d+", "", zeilen[i]).rstrip(" }")
+        zeilen[i] = aus + f"; slave.channels {n + 2}; ttable.0.{n} 1; ttable.1.{n + 1} 1 }}"
+    zeilen.append('pcm.!default { type asym; playback.pcm "zs_aus"; capture.pcm "plug:zs_haupt" }')
+    return zeilen
+
+
 def ton_einrichten(s):
     k = karten()
     haupt = next((c for c in k if c[4] and c[3] != "USB-Audio" and not re.search(r"hdmi|vc4|headphones|loopback", c[1] + c[2], re.I)), None)
@@ -258,10 +313,23 @@ def ton_einrichten(s):
     if kh and not ton_probe(4):
         # Zusammenschalten klappt mit dieser Karte nicht → lieber ohne Kopfhörer als ganz ohne Ton
         log(f"Kopfhörer über {kh[2]} lässt sich nicht öffnen – DJ-Pult spielt nur über den Zynthian-Ausgang")
+        zeilen = zeilen[:3] + ['pcm.zs_aus { type plug; slave.pcm "zs_haupt" }',
+                               'pcm.!default { type asym; playback.pcm "zs_aus"; capture.pcm "plug:zs_haupt" }']
         with open(os.path.join(DATEN, ".asoundrc"), "w", encoding="utf-8") as f:
-            f.write("\n".join(zeilen[:3] + ['pcm.zs_aus { type plug; slave.pcm "zs_haupt" }',
-                                           'pcm.!default { type asym; playback.pcm "zs_aus"; capture.pcm "plug:zs_haupt" }']) + "\n")
-        return True, None
+            f.write("\n".join(zeilen) + "\n")
+        kh = None
+    # Bluetooth / Netz-Lautsprecher an: Mixxx schreibt zusätzlich in die Ton-Schleife (seit 11.42). Klappt das
+    # Öffnen nicht, bleibt alles wie ohne – der Kabelausgang geht immer vor.
+    if spiegel_gewuenscht() and spiegel_laden(haupt[1]):
+        mit = spiegel_zeilen(zeilen, 4 if kh else 2)
+        with open(os.path.join(DATEN, ".asoundrc"), "w", encoding="utf-8") as f:
+            f.write("\n".join(mit) + "\n")
+        if ton_probe(4 if kh else 2):
+            log("Bluetooth/WLAN: Mixxx spielt zusätzlich in die Ton-Schleife (für Bluetooth bzw. den Netz-Lautsprecher)")
+        else:
+            log("Bluetooth/WLAN: Ton-Schleife ließ sich nicht mit öffnen – DJ-Pult spielt ohne")
+            with open(os.path.join(DATEN, ".asoundrc"), "w", encoding="utf-8") as f:
+                f.write("\n".join(zeilen) + "\n")
     return True, kh
 
 

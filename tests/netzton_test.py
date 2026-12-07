@@ -111,6 +111,98 @@ pruef("Trennen stoppt den Netz-Lautsprecher", r.get("ok") and befehle[-1] == "se
 r = bt.befehl(["vergessen", g[0]["mac"]])
 pruef("Vergessen nimmt ihn aus der Liste", r.get("ok") and not bt.konf().get("netz"), bt.konf())
 
+# ---- DJ-Pult: kein JACK – Mixxx schreibt in die Ton-Schleife, der Dienst holt den Ton dort ab (seit 11.42) ----
+if shutil.which("ffmpeg"):
+    bt.netz_merken([dict(i, ip="127.0.0.1")])
+    bt.befehl(["verbinden", "wlan:" + i["uuid"]])
+    asr = os.path.join(T, "asoundrc")
+    os.environ.update(ZS_BT_DJ="1", ZS_BT_DJ_ASOUNDRC=asr)
+    bt.DJ_ASOUNDRC = asr
+    with open(asr, "w") as f:
+        f.write('pcm.!default { type plug; slave.pcm "hw:0" }\n')
+    d = bt.Dienst()
+    st = d.schritt()
+    pruef("DJ-Pult ohne Schleife in Mixxx: klare Meldung statt Fehlstart", not st["bruecke"] and "Neustart des DJ-Pults" in st["meldung"]
+          and d.start_fehler == 0, st)
+    with open(asr, "w") as f:
+        f.write('pcm.zs_spiegel { type plug; slave.pcm "hw:ZynStrom,0,0" }\n')
+    _laden, nt.loopback_laden = nt.loopback_laden, lambda *a: True
+    _port, nt.PORT = nt.PORT, 18096
+    zahl = len(befehle)
+    st = d.schritt()
+    pruef("DJ-Pult: Strom-Server liest die Schleife direkt (keine JACK-Brücke)", st["bruecke"] and d.art == "schleife"
+          and d.strom is d.proz, (st, d.art))
+    time.sleep(2.0)
+    st = d.schritt()
+    pruef("DJ-Pult: WiiM bekommt die Strom-Adresse", any(b.startswith("setPlayerCmd:play:http://") and ":18096/" in b
+                                                         for b in befehle[zahl:]), befehle[zahl:])
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:18096/zynthian.mp3", timeout=10) as r:
+            daten = r.read(8000)
+        pruef("DJ-Pult: Musik kommt beim WiiM an (MP3)", len(daten) >= 8000)
+    except Exception as e:
+        pruef("DJ-Pult: Musik kommt beim WiiM an (MP3)", False, e)
+    os.environ["ZS_BT_DJ"] = "0"
+    st = d.schritt()
+    pruef("Wechsel DJ-Pult → Mischpult: Schleifen-Weg wird abgebaut", d.dj_vorher is not True or not st["bruecke"], st)
+    d.bruecke_stoppen("Testende")
+    nt.loopback_laden, nt.PORT = _laden, _port
+    del os.environ["ZS_BT_DJ"]
+    cmd = bt.dj_bruecken_befehl("bluealsa:DEV=AA:BB:CC:DD:EE:FF,PROFILE=a2dp", "sicher")
+    pruef("DJ-Pult + Bluetooth: alsaloop von der Schleife zum Gerät", cmd[0] == bt.ALSALOOP and cmd[cmd.index("-C") + 1] == nt.LESEN
+          and cmd[cmd.index("-P") + 1].startswith("bluealsa:DEV="), cmd)
+    bt.befehl(["trennen"])
+
+# ---- DJ-Pult: .asoundrc mit dem dritten Ausgang (Schleife) ----
+import importlib.util  # noqa: E402
+spec = importlib.util.spec_from_file_location("dj_einrichten", os.path.join(HIER, "dj", "dj-einrichten.py"))
+dje = importlib.util.module_from_spec(spec)
+sys.path.insert(0, os.path.join(HIER, "dj"))
+try:
+    spec.loader.exec_module(dje)
+    allein = ['# x', 'pcm.zs_haupt { type hw; card "sndrpihifiberry"; device 0 }', 'ctl.!default { type hw; card "sndrpihifiberry" }',
+              'pcm.zs_aus { type plug; slave.pcm "zs_haupt" }', 'pcm.!default { type asym; playback.pcm "zs_aus"; capture.pcm "plug:zs_haupt" }']
+    z1 = dje.spiegel_zeilen(allein, 2)
+    t1 = "\n".join(z1)
+    pruef(".asoundrc nur Karte: Karte + Schleife, Main geht an beide", 'slaves.s.pcm "zs_spiegel"' in t1 and "ttable.0.2 1" in t1
+          and "ttable.1.3 1" in t1 and t1.count("pcm.!default") == 1 and z1[-1].startswith("pcm.!default"), t1)
+    mit_kh = allein[:3] + ['pcm.zs_kh { type hw; card "Device"; device 0 }', "pcm.zs_multi {", "  type multi",
+                           '  slaves.a.pcm "zs_haupt"', "  slaves.a.channels 2", '  slaves.b.pcm "zs_kh"', "  slaves.b.channels 2",
+                           "  bindings.0 { slave a; channel 0 }", "  bindings.1 { slave a; channel 1 }",
+                           "  bindings.2 { slave b; channel 0 }", "  bindings.3 { slave b; channel 1 }", "}",
+                           'pcm.zs_aus { type plug; slave.pcm "zs_multi"; ttable.0.0 1; ttable.1.1 1; ttable.2.2 1; ttable.3.3 1 }',
+                           allein[-1]]
+    t2 = "\n".join(dje.spiegel_zeilen(mit_kh, 4))
+    pruef(".asoundrc mit Kopfhörer-Karte: Schleife als Kanal 5/6, Kopfhörer bleibt", "bindings.4 { slave s; channel 0 }" in t2
+          and "slave.channels 6; ttable.0.4 1; ttable.1.5 1 }" in t2 and "ttable.2.2 1; ttable.3.3 1" in t2, t2)
+    ddj = mit_kh[:-2] + ['pcm.zs_aus { type plug; slave.pcm "zs_multi"; slave.channels 6; ttable.0.0 1; ttable.1.1 1; ttable.2.2 1; '
+                         'ttable.3.3 1; ttable.0.4 1; ttable.1.5 1 }', allein[-1]]
+    ddj[ddj.index("}") - 1:ddj.index("}")] = [ddj[ddj.index("}") - 1], "  bindings.4 { slave b; channel 0 }",
+                                              "  bindings.5 { slave b; channel 1 }"]
+    t3 = "\n".join(dje.spiegel_zeilen(ddj, 4))
+    pruef(".asoundrc mit DDJ: Schleife als Kanal 7/8", "bindings.6 { slave s; channel 0 }" in t3 and "slave.channels 8;" in t3
+          and t3.count("slave.channels 6") == 0 and "ttable.0.6 1; ttable.1.7 1 }" in t3, t3)
+    if shutil.which("aplay"):
+        home = os.path.join(T, "alsahome")
+        os.makedirs(home, exist_ok=True)
+        for n, t_ in (("Karte", t1), ("Kopfhörer", t2), ("DDJ", t3)):
+            with open(os.path.join(home, ".asoundrc"), "w") as f:
+                f.write(t_ + "\n")
+            r = __import__("subprocess").run(["aplay", "-L"], env=dict(os.environ, HOME=home), capture_output=True, text=True)
+            pruef(f".asoundrc ({n}) wird von ALSA gelesen", "zs_spiegel" in r.stdout and "rror" not in r.stderr, r.stderr[-300:])
+    os.environ["ZS_AUFTRITT"] = os.path.join(T, "auftritt")
+    dje.AUFTRITT = os.environ["ZS_AUFTRITT"]
+    dje.BT_KONF = bt.KONF
+    bt.konf_setzen(an=True, ziel="wlan:" + i["uuid"])
+    pruef("Spiegel gewünscht, wenn Bluetooth/WLAN an", dje.spiegel_gewuenscht())
+    open(dje.AUFTRITT, "w").close()
+    pruef("… nie im Auftritts-Modus", not dje.spiegel_gewuenscht())
+    os.remove(dje.AUFTRITT)
+    bt.konf_setzen(an=False)
+    pruef("… nicht, wenn aus", not dje.spiegel_gewuenscht())
+except SystemExit:
+    pass
+
 # ---- Doktor-Bausteine ----
 mc = os.path.join(T, "main.conf")
 with open(mc, "w") as f:

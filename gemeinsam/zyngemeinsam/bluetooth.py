@@ -1086,6 +1086,10 @@ def doktor(reparieren=True):
         else:
             merk("✓", "Bluetooth-Dienst läuft")
         zeig("journalctl bluetooth", ["journalctl", "-u", "bluetooth", "-n", "40", "--no-pager"], 10)
+    # Brücke / Netz-Lautsprecher: was der eigene Dienst zuletzt meldete (Start, Abbruch mit Grund, DJ-Pult-Schleife)
+    zeig("journalctl zynsimple-bluetooth", ["journalctl", "-u", "zynsimple-bluetooth", "-n", "60", "--no-pager", "-o", "cat"], 10)
+    zeig("Ton-Schleife (snd-aloop)", ["sh", "-c", "grep -i zynstrom /proc/asound/cards; cat /sys/module/snd_aloop/parameters/timer_source "
+                                     "2>/dev/null; systemctl is-active zynsimple-dj jack2 2>/dev/null"], 5)
     # 6 · Benutzt bluetoothd den Funkchip? (sonst: Platzhalter-Adresse – Chip bleibt „unkonfiguriert“)
     if chips and dienst_aktiv():
         ctrl = controller()
@@ -1241,6 +1245,41 @@ def _protokoll(text):
     print(time.strftime("%F %T ") + text, flush=True)
 
 
+# ---- DJ-Pult (seit 11.42) -----------------------------------------------------------------------------------
+# Im DJ-Pult läuft kein JACK: Mixxx spielt direkt über ALSA. Dann schreibt Mixxx (über die .asoundrc, die
+# dj-einrichten.py beim Start schreibt) zusätzlich in die Ton-Schleife „ZynStrom“, und der Dienst holt den Ton dort ab:
+# WLAN = ffmpeg liest die Schleife direkt (keine Brücke nötig), Bluetooth/USB-Sender = alsaloop Schleife → Gerät.
+DJ_ASOUNDRC = os.environ.get("ZS_BT_DJ_ASOUNDRC", "/zynthian/zynthian-my-data/dj/.asoundrc")
+ALSALOOP = os.environ.get("ZS_BT_ALSALOOP", "alsaloop")
+_DJ = {"t": -99.0, "an": False}
+
+
+def dj_modus(uhr=time.time):
+    """Läuft gerade das DJ-Pult (Mixxx ohne JACK)? Höchstens alle 5 s nachgefragt."""
+    if os.environ.get("ZS_BT_DJ") is not None:
+        return os.environ["ZS_BT_DJ"] == "1"
+    if uhr() - _DJ["t"] > 5:
+        c, t = _lauf([SYSTEMCTL, "is-active", "zynsimple-dj"], 5)
+        _DJ.update(t=uhr(), an=t.strip() in ("active", "activating"))
+    return _DJ["an"]
+
+
+def dj_spiegel_da():
+    """Schreibt Mixxx schon in die Schleife? (steht in der .asoundrc des DJ-Pults)"""
+    try:
+        with open(DJ_ASOUNDRC, encoding="utf-8") as f:
+            return "zs_spiegel" in f.read()
+    except OSError:
+        return False
+
+
+def dj_bruecken_befehl(geraet, stufe):
+    """Schleife → Bluetooth/USB-Sender (alsaloop; puffert und gleicht die Uhren selbst aus)."""
+    p, n = STUFEN.get(stufe, STUFEN["sicher"])
+    us = int(p * n / 48.0 * 1000)
+    return [ALSALOOP, "-C", _netz.LESEN, "-P", geraet, "-r", "48000", "-c", "2", "-f", "S16_LE", "-t", str(us), "-S", "1"]
+
+
 def bruecken_befehl(prog, art, geraet, stufe):
     p, n = STUFEN.get(stufe, STUFEN["sicher"])
     cmd = [prog, "-j", JACK_NAME, "-d", geraet, "-r", "48000", "-p", str(p), "-n", str(n), "-c", "2"]
@@ -1269,12 +1308,18 @@ class Dienst:
         self.netz_geprueft, self.netz_da = 0.0, False
         self.netz_gespielt = None         # für welches Ziel „abspielen“ schon geschickt wurde
         self.info_t = 0.0
+        self.dj_vorher = None             # lief die Brücke für das DJ-Pult (Schleife) oder für JACK?
+        self.letzter_fehler = ""          # letzte Zeile, die die Brücke auf stderr schrieb
+        self._dj_meldung = ""
 
     def _stderr_lesen(self, proz):
         try:
             for z in iter(proz.stderr.readline, b""):
-                if UNTERLAUF.search(z.decode("utf-8", "replace")) and self.uhr() - self.bruecke_seit > 10:
+                t = z.decode("utf-8", "replace").strip()
+                if UNTERLAUF.search(t) and self.uhr() - self.bruecke_seit > 10:
                     self.unterlaeufe.append(self.uhr())
+                elif t:
+                    self.letzter_fehler = t[:120]            # für die Meldung, wenn die Brücke gar nicht erst läuft
         except (OSError, ValueError):
             pass
 
@@ -1354,6 +1399,36 @@ class Dienst:
                 return False, ""
         return False, f"„{k.get('name') or ziel}“ nicht erreichbar – neuer Versuch in {self.PAUSEN[min(self.versuche - 1, 3)]} s"
 
+    def _dj_starten(self, k, ziel, netz, usb, stufe):
+        """DJ-Pult: Ton aus der Schleife holen. WLAN → Strom-Server liest die Schleife selbst; sonst alsaloop."""
+        self._dj_meldung = ""
+        if not _netz.loopback_laden():
+            self._dj_meldung = "Die Ton-Schleife (snd-aloop) lässt sich nicht laden"
+            self.start_fehler += 1
+            return
+        try:
+            if netz:
+                self.proz = subprocess.Popen([sys.executable, "-m", "zyngemeinsam.netzton", "strom", str(_netz.PORT)],
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                             env=dict(os.environ, PYTHONPATH=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+                self.strom, self.art = self.proz, "schleife"
+            else:
+                if not (shutil.which(ALSALOOP) or os.path.isfile(ALSALOOP)):
+                    self._dj_meldung = "alsaloop fehlt (Paket alsa-utils)"
+                    self.start_fehler += 1
+                    return
+                geraet = f"plughw:CARD={ziel[4:]},DEV=0" if usb else f"bluealsa:DEV={ziel},PROFILE=a2dp"
+                self.proz = subprocess.Popen(dj_bruecken_befehl(geraet, stufe), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                self.art = "alsaloop"
+            self.bruecke_seit = self.uhr()
+            threading.Thread(target=self._stderr_lesen, args=(self.proz,), daemon=True, name="bt-stderr").start()
+            self.ziel_vorher, self.stufe_vorher, self.dj_vorher = ziel, stufe, True
+            _protokoll(f"DJ-Pult: Ton aus der Schleife ({self.art}) zu {k.get('name') or ziel} gestartet")
+        except OSError as e:
+            self._dj_meldung = f"startet nicht: {e}"
+            self.letzter_fehler = str(e)[:120]
+            self.start_fehler += 1
+
     def schritt(self):
         k = konf()
         an, ziel = bool(k.get("an")), k.get("ziel") or ""
@@ -1413,12 +1488,22 @@ class Dienst:
             self.bruecke_stoppen(f"Aussetzer in „{stufe}“")
             stufe = neu
         # Brücke ab- oder neu aufbauen
-        if self.proz is not None and (not soll or self.proz.poll() is not None or ziel != self.ziel_vorher or stufe != self.stufe_vorher):
+        dj = dj_modus(self.uhr)
+        if soll and dj and not dj_spiegel_da():
+            soll = False
+            meldung = ("Im DJ-Pult kommt der Ton erst nach einem Neustart des DJ-Pults an (Mixxx öffnet die Ausgänge nur "
+                       "beim Start) – einmal ins Mischpult und zurück, dann spielt es mit")
+        if self.proz is not None and (not soll or self.proz.poll() is not None or ziel != self.ziel_vorher
+                                      or stufe != self.stufe_vorher or dj != self.dj_vorher):
             if self.proz.poll() is not None and soll:
                 self.start_fehler += 1
-                _protokoll(f"Brücke ({self.art}) beendet (Code {self.proz.returncode})")
+                _protokoll(f"Brücke ({self.art}) beendet (Code {self.proz.returncode})"
+                           + (f": {self.letzter_fehler}" if getattr(self, "letzter_fehler", "") else ""))
             self.bruecke_stoppen("" if soll else "Verbindung weg oder aus")
-        if soll and self.proz is None and self.start_fehler < 6:
+        if soll and self.proz is None and self.start_fehler < 6 and dj:
+            self._dj_starten(k, ziel, netz, usb, stufe)
+            meldung = meldung or self._dj_meldung
+        elif soll and self.proz is None and self.start_fehler < 6:
             prog, self.art = bruecken_programm()
             if prog is None:
                 meldung = "Bluetooth-Ton ist noch nicht eingerichtet (Einstellungen → System → 🎧 Bluetooth oder Zentrale → Einrichten)"
@@ -1439,7 +1524,7 @@ class Dienst:
                     self.proz = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
                     self.bruecke_seit = self.uhr()
                     threading.Thread(target=self._stderr_lesen, args=(self.proz,), daemon=True, name="bt-stderr").start()
-                    self.ziel_vorher, self.stufe_vorher = ziel, stufe
+                    self.ziel_vorher, self.stufe_vorher, self.dj_vorher = ziel, stufe, False
                     _protokoll(f"Brücke ({self.art}, „{stufe}“) zu {k.get('name') or ziel} gestartet")
                     if netz:
                         time.sleep(1.0)                    # erst schreibt die Brücke, dann liest ffmpeg (gleiches Format)
@@ -1452,15 +1537,16 @@ class Dienst:
         if not soll:
             self.start_fehler = 0
         if self.proz is not None and self.proz.poll() is None:
-            try:
-                spiegeln()
-            except Exception as e:
-                _protokoll(f"Spiegeln: {e}")
+            if not self.dj_vorher:
+                try:
+                    spiegeln()
+                except Exception as e:
+                    _protokoll(f"Spiegeln: {e}")
             if netz and self.strom is not None:
                 if self.strom.poll() is not None:
                     _protokoll("Strom-Server beendet – startet neu")
                     self.bruecke_stoppen("Strom-Server weg")
-                elif self.netz_gespielt != ziel and self.uhr() - self.bruecke_seit > 2.5:
+                elif self.netz_gespielt != ziel and self.uhr() - self.bruecke_seit > (1.5 if self.dj_vorher else 2.5):
                     ip = ((k.get("netz") or {}).get(ziel[5:]) or {}).get("ip", "")
                     try:
                         url = _netz.abspielen(ip)
@@ -1469,7 +1555,9 @@ class Dienst:
                     except _netz.Fehler as e:
                         meldung = f"Netz-Lautsprecher: {e}"
         elif self.start_fehler >= 6:
-            meldung = "Die Bluetooth-Brücke startet nicht – Gerät aus- und einschalten, dann neu verbinden"
+            meldung = ("Der Ton für " + ("den Netz-Lautsprecher" if netz else "das Bluetooth-Gerät") + " startet nicht"
+                       + (f" ({self.letzter_fehler})" if getattr(self, "letzter_fehler", "") else "")
+                       + " – „Prüfen & reparieren“ schickt einen Bericht")
         if not meldung and self.meldung_bis > self.uhr():
             meldung = self.meldung_dauer
         ms = (1500 if netz else verzoegerung(stufe, self.codec or ("FASTSTREAM" if usb else "SBC"), 40 if usb else self.geraet_ms)) if ziel else None

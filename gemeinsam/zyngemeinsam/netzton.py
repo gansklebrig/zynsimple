@@ -212,19 +212,46 @@ def loopback_da():
         return False
 
 
-def loopback_laden():
-    if loopback_da():
-        return True
+ALOOP_TIMER = os.environ.get("ZS_NETZ_ALOOP_TIMER", "/sys/module/snd_aloop/parameters/timer_source")
+
+
+def _modprobe(*args):
     try:
-        subprocess.run(["modprobe", "snd-aloop", f"id={LOOP_ID}", "pcm_substreams=1", "index=9"],
-                       capture_output=True, timeout=15)
+        return subprocess.run(["modprobe"] + list(args), capture_output=True, timeout=15).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def loopback_laden(takt=None):
+    """Die Ton-Schleife „ZynStrom“ (snd-aloop) laden. takt = Soundkarte, nach deren Uhr die Schleife läuft
+    (z. B. „hw:sndrpihifiberry,0“ – für das DJ-Pult: Mixxx schreibt zugleich auf die Karte und in die Schleife; laufen
+    beide nach derselben Uhr, gibt es kein Auseinanderlaufen und damit keine Aussetzer). Ist die Schleife schon mit
+    der Systemuhr geladen und gerade unbenutzt, wird sie mit dem Kartentakt neu geladen; benutzt = so lassen."""
+    if loopback_da():
+        if not takt or takt in _takt_roh():
+            return True
+        if not _modprobe("-r", "snd-aloop"):
+            return True                                      # in Benutzung – geht trotzdem (Systemuhr)
+        for _ in range(20):
+            if not loopback_da():
+                break
+            time.sleep(0.1)
+    basis = ["snd-aloop", f"id={LOOP_ID}", "pcm_substreams=1", "index=9"]
+    if not (takt and _modprobe(*basis, f"timer_source={takt}")):
+        _modprobe(*basis)
     for _ in range(20):
         if loopback_da():
             return True
         time.sleep(0.1)
     return False
+
+
+def _takt_roh():
+    try:
+        with open(ALOOP_TIMER, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
 
 
 # ---------------------------------------------------------------------------------------------------------

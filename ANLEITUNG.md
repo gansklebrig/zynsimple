@@ -86,6 +86,23 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.42 – WiiM & Bluetooth spielen auch im DJ-Pult mit
+
+Im DJ-Pult kam beim WiiM (übers WLAN) und beim Bluetooth-Gerät nichts an: Die Zentrale zeigte „verbunden“, dann „Die
+Bluetooth-Brücke startet nicht“. Grund: Die Weiterleitung greift den Ton an JACK ab – das DJ-Pult schaltet JACK aber ab,
+Mixxx spielt direkt auf die Soundkarte. Der Hinweis „auch das DJ-Pult spielt mit“ stimmte also nie.
+
+- **Ist Bluetooth/WLAN an, schreibt Mixxx jetzt zusätzlich in eine Ton-Schleife** („ZynStrom“), im Takt der
+  Soundkarte (kein Auseinanderlaufen, keine Aussetzer). Daraus holt sich der WiiM übers WLAN den Ton direkt (ohne
+  Zwischenschritt); für Bluetooth und den USB-Sender reicht alsaloop ihn weiter.
+- **Erst beim Start des DJ-Pults** öffnet Mixxx seine Ausgänge. Wird der WiiM erst *während* das DJ-Pult läuft
+  eingeschaltet, sagt die Zentrale das jetzt klar: einmal ins Mischpult und zurück, dann spielt es mit.
+- Der Kabelausgang geht immer vor: Lässt sich die Schleife nicht öffnen, spielt das DJ-Pult wie bisher ohne. Im
+  **Auftritts-Modus** wird die Schleife nie eingerichtet.
+- Startet der Ton zum Gerät nicht, steht der Grund jetzt in der Meldung. **„Prüfen & reparieren“** schreibt zusätzlich
+  das Protokoll des Bluetooth-/WLAN-Dienstes und den Zustand der Ton-Schleife in den Bericht.
+- Im Mischpult und den anderen Programmen (mit JACK) bleibt der Weg wie bisher.
+
 ## Neu in Version 11.41 – Zynthian-Stems am PC findet den Zynthian selbst
 
 Bisher musste nach dem Start vom Desktop oft erst in der Zentrale „🖥 Stems am PC rechnen“ gedrückt werden: der PC kannte
