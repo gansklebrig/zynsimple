@@ -306,8 +306,9 @@ class MidiWegBaustein:
         self.rrect(x0, y0, x1, y1, 18, fill=P["card"], outline=P["gold"], width=2)
         self.trk_hits.append((x0, y0, x1, y1, "mw_blatt_innen", None))
         titel = d["titel"] if d else "lädt …"
-        cv.create_text(x0 + 18, y0 + 24, anchor="w", text=self._clip_text(titel, x1 - 150 - (x0 + 18), self.f_big),
-                       font=self.f_big, fill=P["gold"])
+        f_titel = self.f_big if d else self.f_small      # „lädt …“ klein: ragte im großen Schriftgrad 4 px aus dem Feld
+        cv.create_text(x0 + 18, y0 + 24, anchor="w", text=self._clip_text(titel, x1 - 150 - (x0 + 18), f_titel),
+                       font=f_titel, fill=P["gold"])
         self._tbtn(x1 - 130, y0 + 8, x1 - 10, y0 + 42, "✕ schließen", "mw_blatt_zu", font=self.f_small)
         if not d:
             return
