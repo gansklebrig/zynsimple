@@ -86,6 +86,19 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.43 – Bluetooth & WiiM: kein endgültiges Aufgeben mehr · gilt für alle Programme
+
+- **Nach 6 Fehlstarts gab der Dienst bisher für immer auf** – erst Trennen und neu Verbinden half. Wer im DJ-Pult
+  scheiterte (siehe 11.42), bekam danach auch in der Tekk-Maschine keinen Ton mehr zum WiiM bzw. Bluetooth-Gerät.
+  Jetzt: **bei jedem Programmwechsel sofort neu**, sonst nach einer Minute Pause von vorn. Die Meldung sagt, wann.
+- **Für alle Programme, auch künftige:**
+  - Programme **mit JACK** (Mischpult, Tekk-Maschine, Bard Hero, Barden Beats und jedes neue) brauchen nichts – alles,
+    was an den Ausgang des Zynthian geht, wird mitgeschickt.
+  - Programme **ohne JACK** (bisher nur das DJ-Pult): erkannt wird das jetzt allgemein daran, dass JACK nicht läuft.
+    Der Baustein für ihre Ton-Einstellung liegt in der gemeinsamen Bibliothek (`zyngemeinsam.netzton.asoundrc_mit_spiegel`
+    und `loopback_laden(takt)`, Bibliothek 2.8). Ob ein Programm in die Ton-Schleife spielt, sieht der Dienst
+    direkt an der Schleife – nicht mehr nur an der Datei des DJ-Pults.
+
 ## Neu in Version 11.42 – WiiM & Bluetooth spielen auch im DJ-Pult mit
 
 Im DJ-Pult kam beim WiiM (übers WLAN) und beim Bluetooth-Gerät nichts an: Die Zentrale zeigte „verbunden“, dann „Die

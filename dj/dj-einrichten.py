@@ -226,33 +226,10 @@ def spiegel_laden(karte_id):
     return netzton.loopback_laden(f"hw:{karte_id},0")
 
 
-def spiegel_zeilen(alt, mixxx_kanaele):
-    """Die fertigen .asoundrc-Zeilen um einen dritten Ausgang erweitern: die Schleife „ZynStrom“ (Bluetooth/WLAN holt
-    sich dort den Ton – im DJ-Pult läuft kein JACK). Kanal 1/2 von Mixxx (Main) geht zusätzlich dorthin."""
-    zeilen = [z for z in alt if not z.startswith("pcm.!default")]
-    zeilen.append('pcm.zs_spiegel { type plug; slave.pcm "hw:ZynStrom,0,0" }')
-    i = next(j for j, z in enumerate(zeilen) if z.startswith("pcm.zs_aus"))
-    aus = zeilen[i]
-    if "zs_multi" not in aus:                                   # nur die Haupt-Karte: neues multi aus Karte + Schleife
-        zeilen[i:i + 1] = [
-            "pcm.zs_multi {", "  type multi",
-            '  slaves.a.pcm "zs_haupt"', "  slaves.a.channels 2",
-            '  slaves.s.pcm "zs_spiegel"', "  slaves.s.channels 2",
-            "  bindings.0 { slave a; channel 0 }", "  bindings.1 { slave a; channel 1 }",
-            "  bindings.2 { slave s; channel 0 }", "  bindings.3 { slave s; channel 1 }",
-            "}",
-            'pcm.zs_aus { type plug; slave.pcm "zs_multi"; slave.channels 4; ttable.0.0 1; ttable.1.1 1; ttable.0.2 1; ttable.1.3 1 }',
-        ]
-    else:                                                       # multi gibt es schon: zwei Kanäle mehr
-        m_ende = next(j for j, z in enumerate(zeilen) if z == "}" and j > zeilen.index("pcm.zs_multi {"))
-        n = sum(1 for z in zeilen[:m_ende] if z.strip().startswith("bindings."))
-        zeilen[m_ende:m_ende] = ['  slaves.s.pcm "zs_spiegel"', "  slaves.s.channels 2",
-                                 f"  bindings.{n} {{ slave s; channel 0 }}", f"  bindings.{n + 1} {{ slave s; channel 1 }}"]
-        i = next(j for j, z in enumerate(zeilen) if z.startswith("pcm.zs_aus"))
-        aus = re.sub(r"; slave\.channels \d+", "", zeilen[i]).rstrip(" }")
-        zeilen[i] = aus + f"; slave.channels {n + 2}; ttable.0.{n} 1; ttable.1.{n + 1} 1 }}"
-    zeilen.append('pcm.!default { type asym; playback.pcm "zs_aus"; capture.pcm "plug:zs_haupt" }')
-    return zeilen
+def spiegel_zeilen(alt, mixxx_kanaele=2):
+    """Siehe zyngemeinsam.netzton.asoundrc_mit_spiegel (gemeinsam für alle Programme ohne JACK)."""
+    from zyngemeinsam import netzton
+    return netzton.asoundrc_mit_spiegel(alt)
 
 
 def ton_einrichten(s):

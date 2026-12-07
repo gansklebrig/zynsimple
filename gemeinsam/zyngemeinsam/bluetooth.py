@@ -1245,27 +1245,39 @@ def _protokoll(text):
     print(time.strftime("%F %T ") + text, flush=True)
 
 
-# ---- DJ-Pult (seit 11.42) -----------------------------------------------------------------------------------
-# Im DJ-Pult läuft kein JACK: Mixxx spielt direkt über ALSA. Dann schreibt Mixxx (über die .asoundrc, die
-# dj-einrichten.py beim Start schreibt) zusätzlich in die Ton-Schleife „ZynStrom“, und der Dienst holt den Ton dort ab:
+# ---- Programme ohne JACK (seit 11.42: DJ-Pult; gilt für jedes künftige Programm ohne JACK) --------------------
+# Läuft kein JACK, spielt das Programm direkt über ALSA. Dann schreibt es (über seine .asoundrc, gebaut mit
+# netzton.asoundrc_mit_spiegel) zusätzlich in die Ton-Schleife „ZynStrom“, und der Dienst holt den Ton dort ab:
 # WLAN = ffmpeg liest die Schleife direkt (keine Brücke nötig), Bluetooth/USB-Sender = alsaloop Schleife → Gerät.
+# Programme MIT JACK (Mischpult, Tekk-Maschine, Bard Hero, Barden Beats, künftige) brauchen nichts: alles, was an
+# system:playback geht, wird gespiegelt.
 DJ_ASOUNDRC = os.environ.get("ZS_BT_DJ_ASOUNDRC", "/zynthian/zynthian-my-data/dj/.asoundrc")
 ALSALOOP = os.environ.get("ZS_BT_ALSALOOP", "alsaloop")
 _DJ = {"t": -99.0, "an": False}
 
 
 def dj_modus(uhr=time.time):
-    """Läuft gerade das DJ-Pult (Mixxx ohne JACK)? Höchstens alle 5 s nachgefragt."""
+    """Läuft gerade ein Programm OHNE JACK (DJ-Pult oder ein künftiges)? = JACK antwortet nicht. Höchstens alle 5 s."""
     if os.environ.get("ZS_BT_DJ") is not None:
         return os.environ["ZS_BT_DJ"] == "1"
     if uhr() - _DJ["t"] > 5:
-        c, t = _lauf([SYSTEMCTL, "is-active", "zynsimple-dj"], 5)
-        _DJ.update(t=uhr(), an=t.strip() in ("active", "activating"))
+        c, _ = _lauf([JACK_LSP], 4)
+        _DJ.update(t=uhr(), an=c != 0)
     return _DJ["an"]
 
 
+SCHLEIFE_STATUS = os.environ.get("ZS_BT_SCHLEIFE_STATUS", "/proc/asound/ZynStrom/pcm0p/sub0/status")
+
+
 def dj_spiegel_da():
-    """Schreibt Mixxx schon in die Schleife? (steht in der .asoundrc des DJ-Pults)"""
+    """Schreibt das laufende Programm in die Schleife? Ja, wenn jemand sie zum Abspielen offen hat (gilt für jedes
+    Programm) – oder die .asoundrc des DJ-Pults sie enthält (Mixxx öffnet sie, sobald es spielt)."""
+    try:
+        with open(SCHLEIFE_STATUS, encoding="utf-8") as f:
+            if "closed" not in f.read():
+                return True
+    except OSError:
+        pass
     try:
         with open(DJ_ASOUNDRC, encoding="utf-8") as f:
             return "zs_spiegel" in f.read()
@@ -1284,6 +1296,10 @@ def bruecken_befehl(prog, art, geraet, stufe):
     p, n = STUFEN.get(stufe, STUFEN["sicher"])
     cmd = [prog, "-j", JACK_NAME, "-d", geraet, "-r", "48000", "-p", str(p), "-n", str(n), "-c", "2"]
     return cmd + (["-q", "1"] if art == "alsa_out" else [])
+
+
+MAX_FEHLSTARTS = 6
+NEUER_VERSUCH_S = 60            # nach so vielen Fehlstarts: so lange Pause, dann von vorn
 
 
 class Dienst:
@@ -1309,6 +1325,8 @@ class Dienst:
         self.netz_gespielt = None         # für welches Ziel „abspielen“ schon geschickt wurde
         self.info_t = 0.0
         self.dj_vorher = None             # lief die Brücke für das DJ-Pult (Schleife) oder für JACK?
+        self.modus_zuletzt = None         # zuletzt gesehen: DJ-Pult (True) oder Programm mit JACK (False)
+        self.aufgegeben_seit = 0.0        # seit wann nach MAX_FEHLSTARTS pausiert wird
         self.letzter_fehler = ""          # letzte Zeile, die die Brücke auf stderr schrieb
         self._dj_meldung = ""
 
@@ -1489,10 +1507,25 @@ class Dienst:
             stufe = neu
         # Brücke ab- oder neu aufbauen
         dj = dj_modus(self.uhr)
+        # Aufgegeben (6 Fehlstarts)? Nicht für immer: bei jedem Programmwechsel (DJ-Pult ⇄ Programme mit JACK) und
+        # nach einer Minute neu versuchen. Bis 11.42 blieb es aufgegeben, bis man trennte – wer im DJ-Pult
+        # (ohne JACK) scheiterte, bekam danach auch in der Tekk-Maschine keinen Ton mehr.
+        if dj != self.modus_zuletzt:
+            if self.modus_zuletzt is not None and self.start_fehler:
+                _protokoll("Programm gewechselt (" + ("DJ-Pult" if dj else "mit JACK") + ") – neuer Versuch")
+            self.modus_zuletzt, self.start_fehler = dj, 0
+        if self.start_fehler >= MAX_FEHLSTARTS:
+            if not self.aufgegeben_seit:
+                self.aufgegeben_seit = self.uhr()
+            elif self.uhr() - self.aufgegeben_seit > NEUER_VERSUCH_S:
+                _protokoll("neuer Versuch nach Fehlstarts")
+                self.start_fehler, self.aufgegeben_seit = 0, 0.0
+        else:
+            self.aufgegeben_seit = 0.0
         if soll and dj and not dj_spiegel_da():
             soll = False
-            meldung = ("Im DJ-Pult kommt der Ton erst nach einem Neustart des DJ-Pults an (Mixxx öffnet die Ausgänge nur "
-                       "beim Start) – einmal ins Mischpult und zurück, dann spielt es mit")
+            meldung = ("Dieses Programm (ohne JACK, z. B. DJ-Pult) öffnet seine Ausgänge nur beim Start – einmal ins "
+                       "Mischpult und zurück, dann spielt es mit")
         if self.proz is not None and (not soll or self.proz.poll() is not None or ziel != self.ziel_vorher
                                       or stufe != self.stufe_vorher or dj != self.dj_vorher):
             if self.proz.poll() is not None and soll:
@@ -1500,10 +1533,10 @@ class Dienst:
                 _protokoll(f"Brücke ({self.art}) beendet (Code {self.proz.returncode})"
                            + (f": {self.letzter_fehler}" if getattr(self, "letzter_fehler", "") else ""))
             self.bruecke_stoppen("" if soll else "Verbindung weg oder aus")
-        if soll and self.proz is None and self.start_fehler < 6 and dj:
+        if soll and self.proz is None and self.start_fehler < MAX_FEHLSTARTS and dj:
             self._dj_starten(k, ziel, netz, usb, stufe)
             meldung = meldung or self._dj_meldung
-        elif soll and self.proz is None and self.start_fehler < 6:
+        elif soll and self.proz is None and self.start_fehler < MAX_FEHLSTARTS:
             prog, self.art = bruecken_programm()
             if prog is None:
                 meldung = "Bluetooth-Ton ist noch nicht eingerichtet (Einstellungen → System → 🎧 Bluetooth oder Zentrale → Einrichten)"
@@ -1554,10 +1587,11 @@ class Dienst:
                         self._hinweis(f"„{k.get('name') or ziel}“ spielt jetzt mit ({url})")
                     except _netz.Fehler as e:
                         meldung = f"Netz-Lautsprecher: {e}"
-        elif self.start_fehler >= 6:
+        elif self.start_fehler >= MAX_FEHLSTARTS:
             meldung = ("Der Ton für " + ("den Netz-Lautsprecher" if netz else "das Bluetooth-Gerät") + " startet nicht"
                        + (f" ({self.letzter_fehler})" if getattr(self, "letzter_fehler", "") else "")
-                       + " – „Prüfen & reparieren“ schickt einen Bericht")
+                       + f" – neuer Versuch in {max(5, int(NEUER_VERSUCH_S - (self.uhr() - (self.aufgegeben_seit or self.uhr()))))} s"
+                       + " · „Prüfen & reparieren“ schickt einen Bericht")
         if not meldung and self.meldung_bis > self.uhr():
             meldung = self.meldung_dauer
         ms = (1500 if netz else verzoegerung(stufe, self.codec or ("FASTSTREAM" if usb else "SBC"), 40 if usb else self.geraet_ms)) if ziel else None

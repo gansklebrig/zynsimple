@@ -254,6 +254,39 @@ def _takt_roh():
         return ""
 
 
+def asoundrc_mit_spiegel(alt):
+    """Für Programme OHNE JACK (DJ-Pult und jedes künftige): ihre .asoundrc-Zeilen um einen Ausgang in die Ton-Schleife
+    „ZynStrom“ erweitern – Kanal 1/2 geht zusätzlich dorthin, und Bluetooth / Netz-Lautsprecher holen sich den Ton dort
+    ab (zyngemeinsam.bluetooth, ohne JACK). Erwartet: „pcm.zs_haupt“ (die Karte), „pcm.zs_aus“ (was das Programm
+    benutzt, plug auf zs_haupt oder auf ein „pcm.zs_multi“) und „pcm.!default“ als letzte Zeile.
+    Vorher netzton.loopback_laden("hw:<karte>,0") aufrufen (Takt der Karte = keine Aussetzer). Programme MIT JACK
+    brauchen nichts: alles, was an system:playback geht, wird von selbst gespiegelt."""
+    zeilen = [z for z in alt if not z.startswith("pcm.!default")]
+    zeilen.append('pcm.zs_spiegel { type plug; slave.pcm "hw:ZynStrom,0,0" }')
+    i = next(j for j, z in enumerate(zeilen) if z.startswith("pcm.zs_aus"))
+    aus = zeilen[i]
+    if "zs_multi" not in aus:                                   # nur die Haupt-Karte: neues multi aus Karte + Schleife
+        zeilen[i:i + 1] = [
+            "pcm.zs_multi {", "  type multi",
+            '  slaves.a.pcm "zs_haupt"', "  slaves.a.channels 2",
+            '  slaves.s.pcm "zs_spiegel"', "  slaves.s.channels 2",
+            "  bindings.0 { slave a; channel 0 }", "  bindings.1 { slave a; channel 1 }",
+            "  bindings.2 { slave s; channel 0 }", "  bindings.3 { slave s; channel 1 }",
+            "}",
+            'pcm.zs_aus { type plug; slave.pcm "zs_multi"; slave.channels 4; ttable.0.0 1; ttable.1.1 1; ttable.0.2 1; ttable.1.3 1 }',
+        ]
+    else:                                                       # multi gibt es schon: zwei Kanäle mehr
+        m_ende = next(j for j, z in enumerate(zeilen) if z == "}" and j > zeilen.index("pcm.zs_multi {"))
+        n = sum(1 for z in zeilen[:m_ende] if z.strip().startswith("bindings."))
+        zeilen[m_ende:m_ende] = ['  slaves.s.pcm "zs_spiegel"', "  slaves.s.channels 2",
+                                 f"  bindings.{n} {{ slave s; channel 0 }}", f"  bindings.{n + 1} {{ slave s; channel 1 }}"]
+        i = next(j for j, z in enumerate(zeilen) if z.startswith("pcm.zs_aus"))
+        aus = re.sub(r"; slave\.channels \d+", "", zeilen[i]).rstrip(" }")
+        zeilen[i] = aus + f"; slave.channels {n + 2}; ttable.0.{n} 1; ttable.1.{n + 1} 1 }}"
+    zeilen.append('pcm.!default { type asym; playback.pcm "zs_aus"; capture.pcm "plug:zs_haupt" }')
+    return zeilen
+
+
 # ---------------------------------------------------------------------------------------------------------
 # Strom-Server: ffmpeg (MP3 320 kbit/s) → alle verbundenen Hörer
 # ---------------------------------------------------------------------------------------------------------

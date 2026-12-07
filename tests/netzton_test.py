@@ -117,12 +117,13 @@ if shutil.which("ffmpeg"):
     bt.befehl(["verbinden", "wlan:" + i["uuid"]])
     asr = os.path.join(T, "asoundrc")
     os.environ.update(ZS_BT_DJ="1", ZS_BT_DJ_ASOUNDRC=asr)
+    bt.SCHLEIFE_STATUS = os.path.join(T, "kein-status")
     bt.DJ_ASOUNDRC = asr
     with open(asr, "w") as f:
         f.write('pcm.!default { type plug; slave.pcm "hw:0" }\n')
     d = bt.Dienst()
     st = d.schritt()
-    pruef("DJ-Pult ohne Schleife in Mixxx: klare Meldung statt Fehlstart", not st["bruecke"] and "Neustart des DJ-Pults" in st["meldung"]
+    pruef("DJ-Pult ohne Schleife in Mixxx: klare Meldung statt Fehlstart", not st["bruecke"] and "nur beim Start" in st["meldung"]
           and d.start_fehler == 0, st)
     with open(asr, "w") as f:
         f.write('pcm.zs_spiegel { type plug; slave.pcm "hw:ZynStrom,0,0" }\n')
@@ -151,6 +152,42 @@ if shutil.which("ffmpeg"):
     cmd = bt.dj_bruecken_befehl("bluealsa:DEV=AA:BB:CC:DD:EE:FF,PROFILE=a2dp", "sicher")
     pruef("DJ-Pult + Bluetooth: alsaloop von der Schleife zum Gerät", cmd[0] == bt.ALSALOOP and cmd[cmd.index("-C") + 1] == nt.LESEN
           and cmd[cmd.index("-P") + 1].startswith("bluealsa:DEV="), cmd)
+    # ---- Fehlstarts: nicht für immer aufgeben (bis 11.42: nach 6 Fehlstarts im DJ-Pult auch in der Tekk-Maschine stumm) ----
+    bt.befehl(["verbinden", "wlan:" + i["uuid"]])
+    uhr = [1000.0]
+    os.environ.update(ZS_BT_DJ="1", ZS_BT_BRUECKE="/bin/false")
+    _laden, nt.loopback_laden = nt.loopback_laden, lambda *a: True
+    _alsaloop, bt.ALSALOOP = bt.ALSALOOP, "/kein/alsaloop"
+    with open(asr, "w") as f:
+        f.write("pcm.zs_spiegel {}\n")
+    _sp_popen = bt.subprocess.Popen
+
+    def kaputt(cmd, **kw):                                   # jede Brücke / jeder Strom-Server stirbt sofort
+        return _sp_popen(["/bin/false"], **kw)
+    bt.subprocess.Popen = kaputt
+    d = bt.Dienst(uhr=lambda: uhr[0])
+    for _ in range(14):
+        d.schritt()
+        time.sleep(0.05)
+        uhr[0] += 2
+    st = d.schritt()
+    pruef("DJ-Pult: nach 6 Fehlstarts Pause mit klarer Meldung", d.start_fehler >= bt.MAX_FEHLSTARTS and "neuer Versuch in" in st["meldung"], st)
+    os.environ["ZS_BT_DJ"] = "0"                             # → Tekk-Maschine (mit JACK)
+    d.schritt()
+    pruef("Programmwechsel → sofort neuer Versuch", d.start_fehler <= 1, d.start_fehler)
+    for _ in range(14):
+        d.schritt()
+        time.sleep(0.05)
+        uhr[0] += 2
+    pruef("auch mit JACK nach 6 Fehlstarts Pause", d.start_fehler >= bt.MAX_FEHLSTARTS)
+    uhr[0] += bt.NEUER_VERSUCH_S + 5
+    d.schritt()
+    d.schritt()
+    pruef("nach einer Minute: von vorn", d.start_fehler <= 1, d.start_fehler)
+    d.bruecke_stoppen("Testende")
+    bt.subprocess.Popen = _sp_popen
+    nt.loopback_laden, bt.ALSALOOP = _laden, _alsaloop
+    del os.environ["ZS_BT_DJ"], os.environ["ZS_BT_BRUECKE"]
     bt.befehl(["trennen"])
 
 # ---- DJ-Pult: .asoundrc mit dem dritten Ausgang (Schleife) ----
