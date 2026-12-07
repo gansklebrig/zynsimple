@@ -92,6 +92,7 @@ jobs:
           python3 tests/zynthian_bereit_test.py
           python3 tests/audio_weg_test.py
           python3 tests/ladebild_test.py
+          python3 tests/bootbild_test.py
           python3 tests/bildschirm_sperre_test.py
           python3 tests/schonend_test.py
           python3 tests/naechster_test.py

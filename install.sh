@@ -28,6 +28,16 @@ merker() {  # darf nie scheitern (set -e): /run nicht beschreibbar = eben kein M
 schritt() { echo "SCHRITT $*"; merker; }
 trap '[ -n "$INST_MERKER" ] && rm -f "$INST_MERKER"' EXIT
 
+# Baut der Zynthian gerade seine Startdateien neu (Lade-Animation, update-initramfs – viel Schreibarbeit auf der Karte)?
+# Dann erst abwarten (höchstens 10 min): beides zugleich ließ am 07.12. das Gerät 13 min stehen, das Update brach ab.
+if [ -z "$ZS_OHNE_SYSTEM" ]; then
+    for _ in $(seq 1 60); do
+        pgrep -f "plymouth-gans.sh|update-initramfs|mkinitramfs" >/dev/null 2>&1 || break
+        echo "SCHRITT 1/6 Warte, bis der Zynthian seine Startdateien fertig gebaut hat …"; merker
+        sleep 10
+    done
+fi
+
 # Update und Dauertest schließen sich aus: räumt der Dauertest gerade auf (Stand zurückspielen, Mischpult starten),
 # wartet die Installation, statt mittendrin Dienste neu zu starten. Läuft ein Test ohne Stopp-Wunsch: lieber nicht.
 DT_MARKE="${ZS_DT_MARKE:-/run/zynsimple-dauertest.laeuft}"

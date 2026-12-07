@@ -86,6 +86,24 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.47 – Update bricht nicht mehr wegen der Lade-Animation ab
+
+Fehlerbild 07.12. (Update 11.43 → 11.45): Die Installation blieb bei Schritt 3/6 stehen, das Gerät reagierte 13 min
+kaum (auch die Wache schrieb nichts mehr), danach griff der Rückfall; der zweite Versuch klappte.
+
+Was gleichzeitig lief (Hänger-Bericht 22:26): Beim Start der Oberfläche baute ZynSimple die Startdateien des Systems neu
+(`update-initramfs`, weil die Lade-Animation „aus“ sollte) – viel Schreibarbeit auf der Karte, genau während das Update
+Dateien kopierte, dazu Unterspannung. Außerdem lief dieses Neubauen im Dienst der Oberfläche: jeder Neustart der
+Oberfläche (z. B. am Ende eines Updates) brach es ab, und beim nächsten Start begann es von vorn.
+
+- **Startdateien werden nie mehr beim Start der Oberfläche gebaut.** Ein eigener, losgelöster Ablauf übernimmt das
+  (übersteht Neustarts der Oberfläche), mit niedrigster Priorität für Rechnen und Schreiben, erst 5 min nach dem
+  Einschalten und nie, solange ein Update installiert wird oder der Auftritts-Modus an ist. Scheitert er, gibt es
+  höchstens einen neuen Versuch am Tag.
+- **Ein Update wartet** (höchstens 10 min, mit Anzeige), wenn die Startdateien gerade neu gebaut werden.
+- Hinweis aus demselben Bericht: Der Zynthian meldet seit dem Einschalten **Unterspannung**. Das macht Karte und USB
+  langsam und unzuverlässig – vor allem mit einer USB-Festplatte ohne eigenes Netzteil.
+
 ## Neu in Version 11.46 – Handpan-Töne kommen wieder überall an · Auftritts-Modus vorerst aus
 
 - **Fehler behoben: Anlernen, Begleitung, Gesten und Morph bekamen keinen Handpan-Ton.** Ist MIDI-Thru direkt in JACK
