@@ -688,6 +688,8 @@ post("/api/midiweg", {"was": "weiter", "schluessel": "takt"}); post("/api/midiwe
 soll("fehler" in post("/api/midiweg", {"was": "weiter", "schluessel": "../x"}), "MIDI-Weg: unbekannte Zeile abgelehnt")
 soll(post("/api/midiweg", {"was": "check"}).get("ok") and "check" in get("/api/midiweg"), "Bühnen-Check: startet, Stand abrufbar")
 soll('id="s-midiweg"' in seite and 'data-s="midiweg"' in seite and "mwSvg" in seite, "MIDI-Weg: Seite in der Zentrale")
+soll('id="s-saetze"' in seite and 'data-s="saetze"' in seite and ":8790/zyn/fern#saetze" in seite and '["saetze", "Sätze", "sprache"]' in seite,
+     "Barden Beats: „Sätze & Stimme“ (Handy-Seite der Bühne) in der Zentrale, auch am Handy erreichbar")
 
 z.subprocess.call = subprocess_call
 print("\nalles gut" if not probleme else f"\n{probleme} Problem(e)")

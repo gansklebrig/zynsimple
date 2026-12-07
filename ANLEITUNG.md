@@ -86,6 +86,14 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.34 – Zentrale: „🎙 Sätze & Stimme“ für Barden Beats
+
+- Barden Beats hört jetzt zu (Barden Beats 1.20): Sätze wie „Wir schlagen das Lager auf“ schalten Ort, Wetter, Tageszeit
+  und Geräusche auf einmal. In der Zentrale gibt es dafür die Seite **🎙 Sätze & Stimme** (am Handy unter „Spielen“):
+  eigene Sätze eintippen, mit Aktionen versehen, am Gerät testen, löschen (rückgängig möglich) und sehen, was die Bühne
+  zuletzt gehört hat. Es ist dieselbe Seite wie auf der Fernbedienung der Bühne (Port 8790) – nur im Heimnetz.
+- Stimme anlernen (Einhör-Runde) geht am Gerät: in Barden Beats MENU → 🎙 Zuhören.
+
 ## Neu in Version 11.33 – Zentrale am Handy: nichts liegt mehr übereinander
 
 - Der runde ⇄-Knopf der Handy-App (Verbindung/anderen Zynthian suchen) schwebte unten rechts über Kacheln und der
