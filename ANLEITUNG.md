@@ -86,6 +86,12 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.39 – Knöpfe passen ihre Beschriftung ein
+
+Alle Knöpfe im Mischpult (Leiste unten, Szenen, TAP, REC, 🔒 Auftritt …) messen jetzt ihre Beschriftung: passt sie nicht,
+wird die Schrift kleiner, erst dann kommt „…“. Emoji wie 🎤 oder 🔒 sind je nach Schrift verschieden breit – auch dann
+ragt nichts mehr aus dem Knopf. Gefunden hat das die neue Lesbarkeits-Prüfung auf GitHub (11.37).
+
 ## Neu in Version 11.38 – Stems am PC: weniger Warten zwischen den Titeln
 
 Das Trennen auf der Grafikkarte dauerte nur etwa 8 s – das Drumherum aber länger, und die Grafikkarte wartete darauf:

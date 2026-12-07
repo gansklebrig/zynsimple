@@ -40,7 +40,7 @@ def _schaetzen(text, font):
         pt *= 0.88                                     # DejaVu ist schmaler als Audiowide
     b = 0.0
     for c in text:
-        b += 0.35 if c in _SCHMAL else 0.7 if c in _HALB else 1.3 if c in _BREIT else 1.1 if (c.isupper() or c.isdigit() or ord(c) > 0x2000) else 0.9
+        b += 1.8 if ord(c) >= 0x1F000 else 0.35 if c in _SCHMAL else 0.7 if c in _HALB else 1.3 if c in _BREIT else 1.1 if (c.isupper() or c.isdigit() or ord(c) > 0x2000) else 0.9
     return b * pt
 
 
@@ -55,7 +55,14 @@ class ZeichenBaustein:
 
     def _button(self, x, y, w, h, text, enabled, art, cid, extra, fill=None, fg=None, font=None, outline=None, r=8):
         self.rrect(x, y, x + w, y + h, r, fill=fill or P["card2"], outline=outline or "", width=1)
-        self.canvas.create_text(x + w / 2, y + h / 2, text=text, font=font or self.f_mid,
+        f = font or self.f_mid
+        text = str(text).strip()
+        if text and "\n" not in text and self._textbreite(text, f) > w - 8:
+            # passt nicht: erst kleinere Schrift, dann „…“ (schmale Knöpfe unten, Emoji sind je nach Schrift breiter)
+            kleiner = [g for g in (self.f_small, self.f_tiny) if abs(g[1]) < abs(f[1])]
+            f = next((g for g in kleiner if self._textbreite(text, g) <= w - 8), kleiner[-1] if kleiner else f)
+            text = self._clip_text(text, w - 8, f)
+        self.canvas.create_text(x + w / 2, y + h / 2, text=text, font=f, justify="center",
                                 fill=(fg or P["champ"]) if enabled else P["tx2"])
         if enabled:
             self.hits.append((x, y, x + w, y + h, art, cid, extra))
