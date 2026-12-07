@@ -86,6 +86,11 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.32 – ADMIN + REC: kein „hängendes“ ADMIN mehr
+
+- Gefunden im großen Zufallstest: Ging das Loslassen von ADMIN verloren (z. B. beim Seitenwechsel), galt ADMIN als
+  weiter gehalten. Dann hätte REC allein irgendwann doch aufgenommen.
+- Jetzt zählt ADMIN höchstens 2 Minuten nach dem Drücken als gehalten. Danach braucht es einen neuen Druck.
 ## Neu in Version 11.31 – leichter zu bedienen · Fehler aus dem Nacht-Dauertest behoben
 
 **Fehler aus dem Dauertest (Nacht zum 7.12.)**

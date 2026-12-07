@@ -25,6 +25,7 @@ from .zeichen import P
 log = logging.getLogger("zynsimple")
 
 TAKT_MS = 50
+ADMIN_GUELTIG_S = 120.0         # länger „gehaltenes“ ADMIN zählt nicht mehr (verlorenes Loslassen)
 _KLASSE = {}
 
 
@@ -87,7 +88,14 @@ class RecHaltenBaustein:
 
     def _admin_gehalten(self):
         """Wird gerade ADMIN gehalten (Taste oben links, „OPT / ADMIN“, Funktion MENU)? (tasten_eingabe.switch merkt es)"""
-        return bool(getattr(self, "_admin_unten", False))
+        # Zählt nur frisch: geht ein Loslassen verloren (Seitenwechsel, Hänger), darf ADMIN nicht ewig „gehalten“ bleiben –
+        # sonst nähme REC allein irgendwann doch auf (Zufallstest, Saat 10/11)
+        if not getattr(self, "_admin_unten", False):
+            return False
+        if self._halte_uhr() - getattr(self, "_admin_seit", 0.0) > ADMIN_GUELTIG_S:
+            self._admin_unten = False
+            return False
+        return True
 
     def rec_halten_start(self, quelle="taste", idx=None):
         """REC (bzw. der Knopf oder der Hotkey) wurde gedrückt."""

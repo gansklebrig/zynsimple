@@ -1662,6 +1662,7 @@ try:
         o._erk_benutzt.clear()
         o._erk._fest = []                             # ohne eigene Hotkeys: der Erkenner wartet mit echter Uhr (REC beginnt eine Übungs-Kombination)
     REC_I = next(i_ for i_ in range(4, 36) if o._pad_role(i_) == "REC")
+    o._admin_unten = False                            # (der Zufallsteil drückt Tasten ohne Loslassen – am Gerät gibt es das nicht)
     _REC_N = [0]
     _echt_action = o.bridge.action
 
@@ -1781,6 +1782,8 @@ try:
         o.mode = "mix"
         dauer = rnd.choice([0.05, 0.2, 0.44, 1.0, 3.0, 4.9, 5.0, 5.6])
         andere = rnd.random() < 0.3 and dauer > 0.5
+        o.switch(ADMIN_I, "S")                            # ADMIN je Versuch neu drücken – wie am Gerät
+        o.switch(ADMIN_I, "P")
         o.switch(REC_I, "P")
         if andere:
             zeit(0.3)

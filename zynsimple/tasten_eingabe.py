@@ -146,6 +146,7 @@ class TastenEingabeBaustein:
         if i >= 4 and self._ist_admin(i):                     # ADMIN + REC = Aufnahme (rec_halten.py)
             if t == "P":
                 self._admin_unten, self._admin_benutzt = True, False
+                self._admin_seit = self._halte_uhr()
             else:
                 self._admin_unten = False
                 if getattr(self, "_admin_benutzt", False):    # war Teil von ADMIN + REC: kein Menü öffnen
