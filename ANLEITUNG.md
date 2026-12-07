@@ -86,6 +86,20 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.33 – Zentrale am Handy: nichts liegt mehr übereinander
+
+- Der runde ⇄-Knopf der Handy-App (Verbindung/anderen Zynthian suchen) schwebte unten rechts über Kacheln und der
+  Fächer-Leiste. Er sitzt jetzt oben in der Kopfzeile neben „Fächer“/„Kacheln“ (am Tablet quer: oben im Menü als
+  „⇄ Verbindung“). Das „⬇ App-Update“ erscheint als Leiste oben im Inhalt statt unten links. Gilt auch mit der
+  bisherigen App-Version – kein neues App-Update nötig.
+- MIDI-Weg: die drei Takt-Schalter stehen untereinander statt als drei schmale Säulen; bei den Einstellungen steht
+  der Name oben, darunter ◂ und der Wert in einer Zeile.
+- Stabilität → Dauertest: Häkchen und Programmname bleiben beisammen („Bard Hero“ lag über dem Text darunter),
+  doppelte Beschriftung „je Abschnitt“ entfernt. Häkchen mit Text überall mit größerer Tipp-Fläche.
+- Fernzugriff: Passwortfelder je eine Zeile (der Hinweis „mind. 10 Zeichen“ war abgeschnitten).
+- Neuer Test prüft jede Seite in beiden Handy-Ansichten auf zwei Handy-Größen, mit und ohne App-Knöpfe: nichts
+  verdeckt, nichts ragt seitlich heraus, Knöpfe groß genug.
+
 ## Neu in Version 11.32 – ADMIN + REC: kein „hängendes“ ADMIN mehr
 
 - Gefunden im großen Zufallstest: Ging das Loslassen von ADMIN verloren (z. B. beim Seitenwechsel), galt ADMIN als

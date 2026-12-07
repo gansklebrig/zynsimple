@@ -253,6 +253,10 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
   /* 📱 Handy: zwei umschaltbare Layouts – A „Fächer unten“ (5 Bereiche + Unterseiten als Knöpfe),
      B „Start-Kacheln“ (Startseite mit allen Seiten als Kacheln, oben links zurück). Nichts scrollt mehr seitlich. */
   #mob-kopf, #mob-unter, #mob-faecher, #s-start { display: none; }
+  /* App-Knöpfe eingeordnet (siehe appKnoepfeEinordnen) */
+  #app-knopf.eingeordnet { position: static !important; width: auto !important; height: auto !important; border-radius: 8px !important; }
+  nav #app-knopf.eingeordnet { margin: 0 0 6px; padding: 8px 10px !important; font-size: 14px !important; text-align: left; }
+  #app-update.eingeordnet { position: static !important; display: block; width: 100%; margin: 0 0 10px; min-height: 44px; text-align: center; }
   @media (max-width: 760px) {
     #app > nav { display: none; }
     #app { grid-template-rows: 1fr; }
@@ -263,6 +267,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
       display: flex; align-items: center; gap: 6px; font-size: 13px; }
     #mob-kopf button[hidden] { display: none; }
     #mob-layout { color: var(--tx2) !important; border-color: var(--line2) !important; }
+    /* Knöpfe der Android-App (⇄ Verbindung, ⬇ App-Update) sitzen in der Kopfzeile statt schwebend über Kacheln und Fächern */
+    #mob-kopf #app-knopf { font-size: 20px !important; justify-content: center; padding: 6px !important; }
     #mob-kopf svg, #mob-faecher svg, #mob-kacheln svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2;
       stroke-linecap: round; stroke-linejoin: round; flex: none; }
     body.mob-faecher #mob-unter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
@@ -314,6 +320,23 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     #s-musik .spielen, #s-aufnahmen .spielen { min-width: 40px; min-height: 40px; font-size: 18px; }
     #s-aufnahmen td:nth-child(7) a { display: inline-block; min-width: 40px; min-height: 40px; line-height: 40px; text-align: center; }
     #s-musik td[colspan], #s-aufnahmen td[colspan] { grid-column: 1 / -1 !important; grid-row: auto !important; white-space: normal; }
+    /* Häkchen mit Text: Kästchen und Wort bleiben beisammen, nichts rutscht übereinander */
+    main label:has(> input[type=checkbox]), main label:has(> input[type=radio]) { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; }
+    main label.reihe:has(> input[type=checkbox]) { display: flex; flex-wrap: nowrap; align-items: flex-start; }
+    main input[type=checkbox], main input[type=radio] { padding: 0; margin: 0; flex: none; }
+    #dt-nur > label.klein { width: 100%; }
+    /* MIDI-Weg: die drei Takt-Schalter untereinander statt drei schmaler Säulen */
+    #mw-takt-reihe { flex-direction: column; }
+    #mw-takt-reihe > b { align-self: flex-start !important; }
+    #mw-takt { flex-direction: column; }
+    #mw-takt button { flex: none !important; text-align: left; }
+    /* Fernzugriff: Passwortfelder je eine Zeile, damit der Hinweis lesbar bleibt */
+    #fe-neu input { min-width: 0 !important; flex: 1 1 100% !important; }
+    body.mob-kacheln #verbindung { margin-top: 14px; }
+    /* MIDI-Weg-Einstellungen: oben der Name, darunter ◂ und der Wert in einer Zeile */
+    .mw-z .mw-z-text { flex: 1 1 100% !important; }
+    .mw-z .mw-zur { flex: 0 0 52px; min-height: 44px; }
+    .mw-z .mw-wert { flex: 1 1 0; min-height: 44px; }
   }
 </style>
 </head>
@@ -828,7 +851,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <section class="seite" id="s-midiweg">
       <h1>MIDI-Weg <span class="klein">gilt in jedem Programm · eine Einstellung für alle</span></h1>
       <div class="karte">
-        <div class="reihe" style="align-items:stretch; gap:8px; margin-bottom:8px">
+        <div class="reihe" id="mw-takt-reihe" style="align-items:stretch; gap:8px; margin-bottom:8px">
           <b style="align-self:center; color:var(--gold); min-width:44px">Takt</b>
           <div id="mw-takt" class="reihe" style="flex:1; gap:8px; align-items:stretch"></div>
         </div>
@@ -879,7 +902,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
             <label class="klein">Dauer</label>
             <select id="dt-std"><option value="1">1 Stunde</option><option value="2">2 Stunden</option><option value="4">4 Stunden</option>
               <option value="6" selected>6 Stunden</option><option value="8">8 Stunden (über Nacht)</option><option value="12">12 Stunden</option></select>
-            <label class="klein">je Abschnitt</label>            <label class="klein">je Abschnitt</label>
+            <label class="klein">je Abschnitt</label>
             <select id="dt-min"><option value="3">3 Minuten</option><option value="5" selected>5 Minuten</option><option value="10">10 Minuten</option></select>
           </div>
           <div class="reihe" style="margin-top:8px" id="dt-nur" title="Was nicht angehakt ist, bleibt beim Test außen vor. Nur eins angehakt: gezielter Stresstest – es wird alle paar Minuten beendet und neu gestartet">
@@ -1290,6 +1313,30 @@ $("#nav-handy").addEventListener("click", e => { if (!e.ctrlKey && !e.metaKey &&
 // ---- 📱 Handy: zwei umschaltbare Layouts. „faecher“ = A (5 Bereiche unten, Unterseiten oben als Knöpfe),
 // „kacheln“ = B (Startseite mit allen Seiten als Kacheln, ‹ zurück). Gemerkt im Browser (zs_handy_layout).
 const HANDY = window.matchMedia("(max-width: 760px)");
+// 📱 Die Android-App hängt zwei schwebende Knöpfe an (⇄ Verbindung unten rechts, ⬇ App-Update unten links). Schwebend
+// lagen sie über Kacheln und der Fächer-Leiste – deshalb hier einordnen: ⇄ in die Kopfzeile (am PC/Tablet oben ins Menü),
+// das App-Update als Leiste oben im Inhalt. Wirkt auch mit älteren App-Versionen (die Seite ordnet um, nicht die App).
+function appKnoepfeEinordnen() {
+  const k = document.getElementById("app-knopf"), u = document.getElementById("app-update");
+  if (k) {
+    const ziel = HANDY.matches ? $("#mob-kopf") : $("#app > nav");
+    const vor = HANDY.matches ? $("#mob-layout") : $("#auftritt-knopf");
+    if (k.parentElement !== ziel || k.nextElementSibling !== vor) ziel.insertBefore(k, vor);
+    if (!k.classList.contains("eingeordnet")) {
+      k.classList.add("eingeordnet");
+      k.setAttribute("aria-label", "Verbindung: anderen Zynthian suchen oder neu verbinden");
+    }
+    const text = HANDY.matches ? "⇄" : "⇄ Verbindung";
+    if (k.textContent !== text) k.textContent = text;
+  }
+  if (u) {
+    const ziel = $("main"), vor = HANDY.matches ? $("#mob-unter") : ziel.firstElementChild;
+    if (u.parentElement !== ziel || (vor && u.nextElementSibling !== vor && vor !== u)) ziel.insertBefore(u, vor);
+    u.classList.add("eingeordnet");
+  }
+}
+new MutationObserver(appKnoepfeEinordnen).observe(document.body, { childList: true });
+HANDY.addEventListener("change", appKnoepfeEinordnen);
 const MOB_D = {
   start: "M3 11l9-7 9 7v9H3z", jetzt: "M3 12h4l3-8 4 16 3-8h4", handy: "M7 3h10v18H7z M11 18h2",
   auftritt: "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3",
@@ -2350,10 +2397,10 @@ async function mwLaden() {
   $("#mw-verborgen").textContent = nv && !d.bild.alle_zeigen ? "ausgeblendet: " + d.bild.verborgen.map(v => `${v.name} (${v.grund})`).join(" · ") : "";
   if ($("#d-mw").open && MW_BLATT) mwBlatt(MW_BLATT.ref, true);
   $("#mw-zeilen").innerHTML = (d.zeilen || []).map(z => z.art === "titel" ? `<h3>${esc(z.text)}</h3>` :
-    `<div class="reihe" style="align-items:center; border-top:1px solid var(--line); padding:6px 0">
-       <span style="flex:1; min-width:150px">${esc(z.text)}<br><span class="klein">${esc(z.hinweis)}</span></span>
-       ${z.art === "dreh" ? `<button data-mwzur="${esc(z.schluessel)}">◂</button>` : ""}
-       <button data-mw="${esc(z.schluessel)}">${esc(z.wert)}${z.art === "dreh" ? " ▸" : ""}</button></div>`).join("");
+    `<div class="reihe mw-z" style="align-items:center; border-top:1px solid var(--line); padding:6px 0">
+       <span class="mw-z-text" style="flex:1; min-width:150px">${esc(z.text)}<br><span class="klein">${esc(z.hinweis)}</span></span>
+       ${z.art === "dreh" ? `<button class="mw-zur" data-mwzur="${esc(z.schluessel)}" aria-label="voriger Wert">◂</button>` : ""}
+       <button class="mw-wert" data-mw="${esc(z.schluessel)}">${esc(z.wert)}${z.art === "dreh" ? " ▸" : ""}</button></div>`).join("");
   const c = d.check;
   if (c) {
     const u = c.urteil, f = MW_STUFE[u.stufe] || "#a69a8a";
@@ -2442,8 +2489,8 @@ async function midiLaden() {
       (st.takt_quelle ? ` · Takt von ${esc(st.takt_quelle)} (${Math.round(st.bpm || 0)} BPM)` : "") : "") + "</p>" +
     (d.rueckfall ? `<p class="klein" style="color:var(--rot)">Rückfall aktiv: ${esc(d.rueckfall)}</p>` : "");
   $("#midi-zeilen").innerHTML = (d.zeilen || []).map(z =>
-    `<div class="reihe" style="align-items:center; border-top:1px solid var(--line); padding:6px 0">
-       <span style="flex:1; min-width:150px">${esc(z.text)}<br><span class="klein">${esc(z.hinweis)}</span></span>
+    `<div class="reihe mw-z" style="align-items:center; border-top:1px solid var(--line); padding:6px 0">
+       <span class="mw-z-text" style="flex:1; min-width:150px">${esc(z.text)}<br><span class="klein">${esc(z.hinweis)}</span></span>
        ${z.art === "dreh" ? `<button data-midizur="${esc(z.schluessel)}">◂</button>` : ""}
        <button data-midizeile="${esc(z.schluessel)}">${esc(z.wert)}${z.art === "dreh" ? " ▸" : ""}</button></div>`).join("");
   $("#midi-an").hidden = d.verteiler; $("#midi-aus").hidden = !d.verteiler;
