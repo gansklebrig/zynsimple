@@ -95,7 +95,7 @@ pruef("link.ps1 räumt alte Einrichter-Kopien im Download-Ordner weg", 'Zynthian
 lauf = cmd.decode()
 pruef("lauf.cmd: alter Einrichter → fester Starter wird nachgerüstet; Autostart ohne Pause/Einrichtung",
       "call starten.cmd einrichten" in lauf and "if defined ZS_HINTERGRUND exit /b 1" in lauf and "--hintergrund" in lauf)
-pruef("PC-Version wird gemeldet", sp.version() == "9")
+pruef("PC-Version wird gemeldet", sp.version() == "10")
 pruef("noch kein PC-Programm bekannt", sp.stand()["bekannt"] == {})
 sp.naechster("Studio-PC", True, "2")
 b = sp.stand()["bekannt"]
@@ -306,6 +306,25 @@ sys.path.insert(0, pc_ordner)
 spec.loader.exec_module(zs)
 zs.ARBEIT = os.path.join(T, "pc-arbeit")
 zp = zs.Zynthian(ADR)
+
+# ---- Zynthian im Heimnetz selbst finden (neue IP, zynthian.local geht am PC nicht) ----
+pruef("Ping erkennt die Zentrale", zs.ist_zynthian(ADR) == ADR and zs.ist_zynthian("127.0.0.1:9") is None)
+pruef("alte Adresse stimmt noch → sofort genommen", zs.zynthian_suchen(ADR) == ADR)
+_netze, zs.eigene_netze = zs.eigene_netze, lambda: ["127.0.0"]       # 127.0.0.x ist hier „das Heimnetz“
+_t0 = time.time()
+gef = zs.zynthian_suchen(f"127.0.0.77:{srv.server_port}")
+pruef(f"neue IP im Heimnetz gefunden ({gef}, {time.time() - _t0:.1f} s)", gef is not None and gef.endswith(f":{srv.server_port}")
+      and zs.ist_zynthian(gef))
+_stopp = threading.Event()
+_stopp.set()
+pruef("Suche lässt sich anhalten", zs.zynthian_suchen("127.0.0.77:9", stop=_stopp) is None)
+zs.eigene_netze = _netze
+pruef("nur private Netze werden durchsucht", zs._privat("192.168.0.5") and zs._privat("10.1.2.3") and zs._privat("172.20.0.1")
+      and not zs._privat("8.8.8.8") and not zs._privat("172.32.0.1"))
+_alt_ordner, zs.ORDNER = zs.ORDNER, T
+zs.adresse_merken_fuer_starter("192.168.0.99:8091")
+pruef("neue Adresse auch für den Starter gemerkt (adresse.txt)", open(os.path.join(T, "adresse.txt")).read().strip() == "192.168.0.99:8091")
+zs.ORDNER = _alt_ordner
 ablage = os.path.join(T, "ablage")
 halt = threading.Event()
 schritte = []

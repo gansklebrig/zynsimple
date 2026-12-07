@@ -86,6 +86,23 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.41 – Zynthian-Stems am PC findet den Zynthian selbst
+
+Bisher musste nach dem Start vom Desktop oft erst in der Zentrale „🖥 Stems am PC rechnen“ gedrückt werden: der PC kannte
+nur die zuletzt gemerkte Adresse, und hatte der Zynthian im Heimnetz inzwischen eine andere IP bekommen (und geht
+„zynthian.local“ am PC nicht), fand er ihn nicht. Erst der Knopf brachte die neue Adresse mit.
+
+- **Der PC sucht jetzt selbst:** antwortet die gemerkte Adresse nicht, probiert er „zynthian.local“ und fragt dann im
+  eigenen Heimnetz jede Adresse kurz, ob dort eine Zynthian-Zentrale ist (dauert wenige Sekunden). Gefunden = verbunden,
+  und die neue Adresse wird gemerkt – auch für den Starter auf dem Desktop.
+- **Ist der Zynthian noch aus**, sucht der PC leise weiter (erst alle 10 s, dann seltener, höchstens jede Minute) und
+  verbindet sich, sobald er da ist – ohne Klick.
+- Gesucht wird nur in privaten Heimnetzen (192.168.x.x, 10.x.x.x, 172.16–31.x.x), gefragt wird nur „/api/ping“
+  (ohne PIN, verrät nichts Geheimes).
+- Läuft das Fenster schon und wird in der Zentrale trotzdem der Knopf gedrückt, nimmt das offene Fenster die Adresse
+  daraus und verbindet sich neu.
+- Zynthian-Stems 10 kommt am PC von selbst.
+
 ## Neu in Version 11.40 – kein 🎤 mehr zwischen REC und ⇄ Apps
 
 Das kleine 🎤 neben „⇄ Apps“ (Auftritts-Modus an) stand je nach Schrift halb über dem REC-Knopf. Den Auftritts-Modus zeigt

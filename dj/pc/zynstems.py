@@ -49,7 +49,7 @@ import urllib.request
 
 import stemdatei          # liegt daneben (kommt mit diesem Skript vom Zynthian): Bau der Stem-Datei, sichere Ordnernamen
 
-VERSION = "9"
+VERSION = "10"
 VORAUS = 3              # so viele Titel liegen höchstens fertig geladen bereit
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 EINSTELLUNG = os.path.join(ORDNER, "einstellung.json")
@@ -171,6 +171,93 @@ def merken(d):
     with open(EINSTELLUNG + ".neu", "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False)
     os.replace(EINSTELLUNG + ".neu", EINSTELLUNG)
+
+
+# ---- Zynthian im Heimnetz finden (seit Fassung 10) ------------------------------------------------------------
+# Der Starter am Desktop kennt nur die zuletzt gemerkte Adresse. Bekommt der Zynthian im Heimnetz eine andere IP und
+# geht „zynthian.local“ am PC nicht, fand ihn das Programm nicht – erst der Knopf in der Zentrale brachte die neue
+# Adresse mit. Jetzt sucht der PC selbst: er fragt in seinem eigenen Heimnetz (x.x.x.1–254) jede Adresse kurz nach
+# „/api/ping“ (antwortet ohne PIN, verrät nichts Geheimes). Gesucht wird nur in privaten Netzen.
+SUCH_ZEIT = 0.7          # Sekunden je Adresse
+SUCH_FAEDEN = 64
+
+
+def _privat(ip):
+    t = [int(x) for x in ip.split(".")]
+    return t[0] == 10 or (t[0] == 192 and t[1] == 168) or (t[0] == 172 and 16 <= t[1] <= 31)
+
+
+def eigene_netze():
+    """Die /24-Netze dieses PCs (nur private), das wahrscheinlichste zuerst."""
+    import socket
+    ips = []
+    try:
+        s_ = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)       # schickt nichts – fragt nur, welche Karte ins Netz geht
+        s_.connect(("192.168.0.1", 9))
+        ips.append(s_.getsockname()[0])
+        s_.close()
+    except OSError:
+        pass
+    try:
+        for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.append(a[4][0])
+    except OSError:
+        pass
+    netze = []
+    for ip in ips:
+        try:
+            if _privat(ip):
+                n = ip.rsplit(".", 1)[0]
+                if n not in netze:
+                    netze.append(n)
+        except ValueError:
+            pass
+    return netze
+
+
+def ist_zynthian(adresse, zeit=SUCH_ZEIT):
+    """Antwortet unter adresse eine Zynthian-Zentrale? → ihre bevorzugte Adresse („ip:port“) oder None"""
+    try:
+        with urllib.request.urlopen("http://" + adresse + "/api/ping", timeout=zeit) as r:
+            d = json.loads(r.read(4096))
+    except Exception:
+        return None
+    if not (isinstance(d, dict) and d.get("zynthian") and d.get("app") == "Zynthian-Zentrale"):
+        return None
+    return adresse
+
+
+def zynthian_suchen(alt="", port=8091, stop=None):
+    """Den Zynthian im Heimnetz suchen. → „ip:port“ oder None. Erst die alte Adresse und zynthian.local, dann das Netz."""
+    import concurrent.futures as cf
+    if alt and ":" in alt:
+        try:
+            port = int(alt.rsplit(":", 1)[1])
+        except ValueError:
+            pass
+    for a in [alt, f"zynthian.local:{port}"]:
+        if a and ist_zynthian(a, 2.0):
+            return a
+    for netz in eigene_netze():
+        if stop is not None and stop.is_set():
+            return None
+        kandidaten = [f"{netz}.{i}:{port}" for i in range(1, 255)]
+        if alt.startswith(netz + "."):                               # die alte IP zuerst
+            kandidaten.sort(key=lambda k: k != alt)
+        with cf.ThreadPoolExecutor(max_workers=SUCH_FAEDEN) as pool:
+            for erg in pool.map(ist_zynthian, kandidaten):
+                if erg:
+                    return erg
+    return None
+
+
+def adresse_merken_fuer_starter(adresse):
+    """Auch der Starter (starten.cmd) soll beim nächsten Mal die neue Adresse nehmen."""
+    try:
+        with open(os.path.join(ORDNER, "adresse.txt"), "w", encoding="ascii") as f:
+            f.write(adresse + "\n")
+    except (OSError, UnicodeEncodeError):
+        pass
 
 
 class _GrossBlock(urllib.request.HTTPHandler):
@@ -553,6 +640,14 @@ def main():
             merken(e)
         except Fehler as f:
             versuche += 1
+            if versuche == 1:
+                sag(f"{f} – suche den Zynthian im Heimnetz …")
+                gefunden = zynthian_suchen(adresse)
+                if gefunden and gefunden != adresse:
+                    adresse = gefunden
+                    adresse_merken_fuer_starter(adresse)
+                    sag(f"Gefunden: {adresse}")
+                    continue
             if versuche == 2 and e.get("adresse") and e["adresse"] != adresse:
                 adresse = e["adresse"]                    # der Starter kennt nur die alte Adresse → die zuletzt gemerkte nehmen
                 continue
@@ -1077,20 +1172,37 @@ def fenster(adresse="", hintergrund=False):
             z_stand.configure(text="Adresse eintragen (steht in der Zentrale)")
             return
 
+        if zustand.get("verb_halt"):                       # ein früherer Versuch sucht vielleicht noch – der hört auf
+            zustand["verb_halt"].set()
+        halt = zustand["verb_halt"] = threading.Event()
+
+        def versuch(a):
+            z = Zynthian(a, e.get("pin", ""))
+            z.frage("/api/stems/pc/naechster?nur_melden=1&wer=" + urllib.parse.quote(platform.node() or "PC"))
+            return z
+
         def lauf():
-            z = Zynthian(adr, e.get("pin", ""))
-            for _ in range(3):
+            a = adr
+            runde = 0
+            while not halt.is_set():
                 try:
-                    z.frage("/api/stems/pc/naechster?nur_melden=1&wer=" + urllib.parse.quote(platform.node() or "PC"))
+                    z = versuch(a)
+                    if a != adr:
+                        post.put(("neue_adresse", a))
                     post.put(("verbunden", z))
                     return
                 except PinNoetig:
                     post.put(("pin", None))
                     return
                 except Fehler as f:
-                    post.put(("zstand", str(f)))
-                    time.sleep(3)
-            post.put(("zstand", "nicht erreichbar – Zynthian an? Gleiches WLAN? Adresse prüfen"))
+                    post.put(("zstand", f"{f} – suche den Zynthian im Heimnetz …"))
+                gefunden = zynthian_suchen(a, stop=halt)
+                if gefunden and gefunden != a:
+                    a = gefunden
+                    continue
+                runde += 1                                  # Zynthian (noch) aus? Leise weiter versuchen
+                post.put(("zstand", "Zynthian nicht gefunden – an? Im selben Heimnetz? Ich suche weiter …"))
+                halt.wait(min(60, 10 * runde))
         z_stand.configure(text="verbinde …")
         threading.Thread(target=lauf, daemon=True).start()
 
@@ -1300,9 +1412,25 @@ def fenster(adresse="", hintergrund=False):
                     root.attributes("-topmost", True)
                     root.after(400, lambda: root.attributes("-topmost", False))
                     root.focus_force()
+                    if zustand["z"] is None:          # noch nicht verbunden: Knopf in der Zentrale bringt vielleicht eine neue Adresse
+                        try:
+                            with open(os.path.join(ORDNER, "adresse.txt"), encoding="ascii") as f:
+                                neu = f.read().strip()
+                            if neu and neu != adr_var.get().strip():
+                                adr_var.set(neu)
+                        except (OSError, UnicodeDecodeError):
+                            pass
+                        verbinden()
                 elif art == "zstand":
                     z_stand.configure(text=wert)
+                elif art == "neue_adresse":
+                    adr_var.set(wert)
+                    e["adresse"] = wert
+                    merken(e)
+                    adresse_merken_fuer_starter(wert)
+                    sag(f"Zynthian unter neuer Adresse gefunden: {wert}")
                 elif art == "verbunden":
+                    adresse_merken_fuer_starter(adr_var.get().strip())
                     zustand["z"] = wert
                     z_stand.configure(text="● verbunden")
                     sag(f"Verbunden mit dem Zynthian ({adr_var.get().strip()})")
