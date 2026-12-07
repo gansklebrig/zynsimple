@@ -47,6 +47,7 @@ with open(os.environ["ZS_KOMBIS"], "w", encoding="utf-8") as _f:
                             {"tasten": ["UP", "F1"], "aktion": "freeze"}, {"tasten": ["ZS3"], "aktion": "kanal_links"},
                             {"tasten": ["REC", "PLAY"], "aktion": "fx2"}, {"tasten": ["F4", "DREH3"], "aktion": "d_tempo"},
                             {"tasten": ["ALT", "UP"], "aktion": "szene_zurueck"}, {"tasten": ["DOWN", "DREH4"], "aktion": "d_summe"}]}, _f)
+_KOMBIS_TEXT = open(os.environ["ZS_KOMBIS"], encoding="utf-8").read()
 
 # ---------- Canvas-Ersatz ----------
 from canvas_attrappe import C  # noqa: E402
@@ -1878,6 +1879,11 @@ except Exception:
 
 # ---- „Der Beat bleibt in der Hand“: Menü offen → Hotkeys und Regler 2–4 wirken wie auf der letzten Seite (11.01) ----
 try:
+    # der Zufallsteil darf Tasten umbelegen und Hotkeys anlernen (z. B. F1 allein = Tap) – hier gilt wieder die Übungsbelegung
+    _tb.zuruecksetzen("mischer")
+    with open(os.environ["ZS_KOMBIS"], "w", encoding="utf-8") as _f:
+        _f.write(_KOMBIS_TEXT)
+    o._erk = None
     _aktionen = []
     _echt_action2, _fx_vorher = o.bridge.action, o.bridge._fx_procs
     o.bridge.action = lambda cid, op, v=None: (_aktionen.append((cid, op, v)), _echt_action2(cid, op, v))[1]
