@@ -86,6 +86,21 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.37 – Hänger-Berichte mit Strom und Grafiktreiber · Lesbarkeit bei jedem Update geprüft
+
+- **Hänger-Berichte:** steht die Oberfläche, steht jetzt zusätzlich im Bericht, ob der Pi *in diesem Moment* zu wenig
+  Strom hat oder gedrosselt läuft (vorher nur „seit dem Einschalten“), der CPU-Takt und die Meldungen des Kernels zu
+  Grafik, Strom, Karte und USB aus den letzten 30 s. So zeigt der nächste Hänger im Ruhebild, ob der Grafikchip hängt
+  oder ob es am Netzteil liegt. Alles wird nur gelesen, ohne zu warten – im Wächter-Faden, nie in der Oberfläche.
+- **Startseite:** die halben Kacheln „Klangteppich“ und „Begleitung“ zeigten nur „Klangt…“/„Begleit…“ – der Titel wird
+  jetzt kleiner statt abgeschnitten, der Satz darunter läuft nicht mehr in die Zeile „aus“/„● spielt“.
+- **MIDI-Weg-Blatt:** Auswahlfelder wie „wie gekommen“ passen in ihr Feld, lange Titel kürzen sich vor „✕ schließen“.
+- **Bei jedem Update geprüft:** die Lesbarkeits-Prüfung (Text über Text, Text aus dem Feld/Bild, gemessen mit der
+  Gerät-Schrift Audiowide) läuft jetzt auf GitHub mit (`tests/lesbar_test.py`). Steht irgendwo Text übereinander,
+  kommt die Version nicht auf „Stabil“. Die Schrift liegt dafür unter `tests/schriften` (frei, SIL Open Font License).
+
+Zum Ruhebild: dass es nach Hängern weniger Bilder zeichnet (4 bzw. 1 Bild/s für 10 min), gibt es schon seit 11.15.
+
 ## Neu in Version 11.36 – DJ-Pult startet schneller · der Dauertest zeigt, wo die Zeit hingeht
 
 - **Weniger Warten beim Start des DJ-Pults.** Was sicher ging, ist schneller:

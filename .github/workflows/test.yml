@@ -24,6 +24,10 @@ jobs:
           pip install JACK-Client || true
       - name: Code-Prüfung
         run: bash tests/statisch.sh
+      - name: Lesbarkeit (Texte überlappen nicht – echtes Tk, Schrift Audiowide)
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends xvfb python3-tk fontconfig fonts-dejavu-core >/dev/null || true
+          python3 tests/lesbar_test.py 2000
       - name: Tasten-Test (3 × 3000 zufällige Eingaben)
         run: |
           set -o pipefail

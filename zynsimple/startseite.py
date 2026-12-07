@@ -178,11 +178,20 @@ class StartseiteBaustein:
         cv = self.canvas
         self.rrect(x0, y0, x1, y1, 12, fill=P["card"], outline=rand or P["line"], width=2 if rand else 1)
         cv.create_text(x0 + 12, y0 + 18, anchor="w", text=sym, font=self.f_big, fill=P["gold"])
-        cv.create_text(x0 + 12, y0 + 44, anchor="w", text=self._clip_text(titel, x1 - x0 - 24, self.f_mid), font=self.f_mid,
-                       fill=P["champ"])
-        cv.create_text(x0 + 12, y0 + 58, anchor="nw", text=was, font=self.f_tiny, fill=P["tx2"], width=x1 - x0 - 22)
+        # Titel gemessen: passt er nicht, wird die Schrift kleiner (halbe Kacheln: „Klangteppich“), erst dann „…“
+        tb = x1 - x0 - 18
+        ft = next((f for f in (self.f_mid, self.f_small, self.f_tiny) if self._textbreite(titel, f) <= tb), self.f_tiny)
+        cv.create_text(x0 + 10, y0 + 44, anchor="w", text=self._clip_text(titel, tb, ft), font=ft, fill=P["champ"])
+        if was:
+            # der Satz bekommt so viele Zeilen, wie bis zum Stand unten Platz ist – er läuft nie in den Stand
+            lh = self._zeilenhoehe(self.f_tiny)
+            unten = y1 - 12 - fuss - (lh / 2 + 3 if stand else 0)
+            nz = int((unten - (y0 + 58)) // lh)
+            if nz >= 1:
+                cv.create_text(x0 + 12, y0 + 58, anchor="nw", text=self._passend(was, x1 - x0 - 22, self.f_tiny, nz),
+                               font=self.f_tiny, fill=P["tx2"])
         if taste:
-            tw = 10 + len(taste) * 6
+            tw = 10 + self._textbreite(taste, self.f_tiny)
             self.rrect(x1 - 8 - tw, y0 + 8, x1 - 8, y0 + 24, 4, fill="#2d2418", outline=P["gold_dim"])
             cv.create_text(x1 - 8 - tw / 2, y0 + 16, text=taste, font=self.f_tiny, fill=P["gold"])
         if stand:

@@ -466,6 +466,29 @@ st = helfer.strom_gepuffert()
 subprocess.run = _run
 pruef("gepuffert(): neuer Messwert ist da, sobald das Werkzeug antwortet", isinstance(st, dict) and st["seit_start"], st)
 
+# Beim Hänger zusätzlich Strom/Drossel, CPU-Takt und passende Kernel-Meldungen (nie wartend)
+_dr = os.path.join(TMP, "get_throttled")
+with open(_dr, "w") as _f:
+    _f.write("0x50005\n")
+waechter.DROSSEL_DATEI = _dr
+_tk = os.path.join(TMP, "scaling_cur_freq")
+with open(_tk, "w") as _f:
+    _f.write("1500000\n")
+waechter.TAKT_DATEI = _tk
+_z = waechter.Waechter.drossel_jetzt()
+pruef("Hänger-Zusatz: Strom jetzt (Unterspannung/gedrosselt) und CPU-Takt stehen drin",
+      "Unterspannung JETZT" in _z and "gedrosselt JETZT" in _z and "seit Start Unterspannung" in _z and "1500 MHz" in _z, _z)
+waechter.DROSSEL_DATEI = os.path.join(TMP, "gibt-es-nicht")
+waechter.TAKT_DATEI = os.path.join(TMP, "gibt-es-nicht")
+pruef("Hänger-Zusatz: ohne Pi (keine Dateien) einfach nichts", waechter.Waechter.drossel_jetzt() == "")
+waechter.KMSG = os.path.join(TMP, "gibt-es-nicht")
+pruef("Hänger-Zusatz: Kernel-Meldungen ohne /dev/kmsg → nichts, kein Fehler", waechter.Waechter.kernel_meldungen() == "")
+pruef("Kernel-Muster: Grafik-/Strom-Meldungen ja, „capacity change“ nicht",
+      bool(waechter.KERNEL_MUSTER.search("v3d 1002000000.v3d: MMU error from client CLE"))
+      and bool(waechter.KERNEL_MUSTER.search("hwmon hwmon2: Undervoltage detected!"))
+      and bool(waechter.KERNEL_MUSTER.search("[drm:vc4_crtc] *ERROR* flip_done timed out"))
+      and not waechter.KERNEL_MUSTER.search("vdb: detected capacity change from 1 to 2"))
+
 tk.lauf = False
 print("\nHänger-Test:", "alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

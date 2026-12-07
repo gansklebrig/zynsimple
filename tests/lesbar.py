@@ -35,9 +35,24 @@ def verfuegbar():
                                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
 
 
+def _schrift_einrichten():
+    """Audiowide (die Schrift am Zynthian) liegt in tests/schriften – fehlt sie dem System (z. B. auf GitHub),
+    wird sie für den Benutzer eingetragen, damit Tk wirklich mit ihr misst."""
+    try:
+        if b"Audiowide" in subprocess.run(["fc-list"], capture_output=True, timeout=20).stdout:
+            return
+        ziel = os.path.expanduser("~/.local/share/fonts")
+        os.makedirs(ziel, exist_ok=True)
+        shutil.copy(os.path.join(HIER, "schriften", "Audiowide-Regular.ttf"), ziel)
+        subprocess.run(["fc-cache", "-f", ziel], capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def _starten():
     if _mess["proz"] and _mess["proz"].poll() is None:
         return
+    _schrift_einrichten()
     anzeige = ":97"
     _mess["xvfb"] = subprocess.Popen(["Xvfb", anzeige, "-screen", "0", "1280x800x24", "-dpi", "96", "-nolisten", "tcp"],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

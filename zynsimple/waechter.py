@@ -48,6 +48,7 @@ import atexit
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -75,6 +76,17 @@ SNAPSHOT_MAX_S = 300.0                                              # Schonzeit 
 # „snapshot“ im Namen, oder im state_manager eine dieser Funktionen
 STATE_MANAGER_FUNKTIONEN = ("load", "restore", "set_state")
 HERZ_NACH_AUSSEN_S = 10.0
+# Woher der Wächter beim Hänger Strom/Drossel und Kernel-Meldungen liest (für Tests umlenkbar)
+DROSSEL_DATEI = os.environ.get("ZS_DROSSEL", "/sys/devices/platform/soc/soc:firmware/get_throttled")
+TAKT_DATEI = os.environ.get("ZS_CPU_TAKT", "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
+KMSG = os.environ.get("ZS_KMSG", "/dev/kmsg")
+# Kernel-Meldungen, die bei einem stockenden Bild zählen: Grafik (drm, v3d, vc4, Fence, Flip), Strom, Karte, USB
+KERNEL_MUSTER = re.compile(r"\b(drm|v3d|vc4|fence|flip|vblank|gpu|hang|hung|timeout|timed out|undervoltage|voltage|"
+                           r"throttl\w*|mmc\d*|usb|error|fail\w*|reset)\b", re.I)
+DROSSEL_BITS = ((0x1, "Unterspannung JETZT"), (0x2, "Takt begrenzt JETZT"), (0x4, "gedrosselt JETZT"),
+                (0x8, "Temperaturgrenze JETZT"), (0x10000, "seit Start Unterspannung gewesen"),
+                (0x20000, "seit Start Takt begrenzt gewesen"), (0x40000, "seit Start gedrosselt gewesen"),
+                (0x80000, "seit Start Temperaturgrenze gewesen"))
 WECHSEL_MERKER = os.environ.get("ZS_WECHSEL_MERKER", "/run/zynsimple-wechsel")   # dj/merker.py: „<bis> <wer>“
 # Daran erkennt man im Stapel des Tk-Fadens, dass sich Python gerade beendet (wartet auf die übrigen Fäden)
 ENDE_FUNKTIONEN = (("threading.py", "_shutdown"),)
@@ -427,9 +439,63 @@ class Waechter:
             args = ["setsid", "/bin/sh", "-c", cmd]
         subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
+    @staticmethod
+    def drossel_jetzt():
+        """Strom/Drossel und CPU-Takt in diesem Moment – eine Zeile, oder "" wenn nicht lesbar (kein Pi)."""
+        teile = []
+        try:
+            with open(DROSSEL_DATEI) as f:
+                wert = int(f.read().strip() or "0", 16)
+            text = ", ".join(t for b, t in DROSSEL_BITS if wert & b) or "alles gut"
+            teile.append(f"Strom 0x{wert:x}: {text}")
+        except (OSError, ValueError):
+            pass
+        try:
+            with open(TAKT_DATEI) as f:
+                teile.append(f"CPU-Takt {int(f.read().strip()) // 1000} MHz")
+        except (OSError, ValueError):
+            pass
+        return ("  --- Strom/Takt: " + " · ".join(teile) + " ---\n") if teile else ""
+
+    @staticmethod
+    def kernel_meldungen(sek=30.0, hoechstens=15):
+        """Kernel-Meldungen der letzten `sek` Sekunden, die zu einem stockenden Bild passen (Grafiktreiber, Strom,
+        Karte, USB). Liest /dev/kmsg ohne zu warten; nie mehr als `hoechstens` Zeilen."""
+        try:
+            fd = os.open(KMSG, os.O_RDONLY | os.O_NONBLOCK)
+        except OSError:
+            return ""
+        ab_us = (time.monotonic() - sek) * 1e6
+        zeilen = []
+        try:
+            for _ in range(20000):                  # der Puffer ist endlich – aber nie ewig lesen
+                try:
+                    roh = os.read(fd, 8192)
+                except BlockingIOError:
+                    break
+                except OSError:                     # EPIPE: Eintrag wurde überschrieben – weiterlesen
+                    continue
+                if not roh:
+                    break
+                kopf, _, text = roh.decode("utf-8", "replace").partition(";")
+                try:
+                    us = int(kopf.split(",")[2])
+                except (IndexError, ValueError):
+                    continue
+                text = text.split("\n", 1)[0].strip()
+                if us >= ab_us and KERNEL_MUSTER.search(text):
+                    zeilen.append(f"    [{us / 1e6:.1f}] {text[:200]}")
+        finally:
+            os.close(fd)
+        if not zeilen:
+            return f"  --- Kernel: keine Meldung zu Grafik/Strom/Karte/USB in den letzten {sek:.0f} s ---\n"
+        return (f"  --- Kernel: Meldungen der letzten {sek:.0f} s (Grafik/Strom/Karte/USB) ---\n"
+                + "\n".join(zeilen[-hoechstens:]) + "\n")
+
     def zusatz(self):
-        """Mehr Hinweise für Hänger mitten in Tcl/Tk (Stapel nur „mainloop“): was der X-Server gerade tut und welche
-        Eingaben der Dauertest kurz davor machte. Nur /proc lesen – im Wächter-Faden."""
+        """Mehr Hinweise für Hänger mitten in Tcl/Tk (Stapel nur „mainloop“): was der X-Server gerade tut, Strom/Drossel
+        und CPU-Takt in diesem Moment, Kernel-Meldungen zu Grafik/Strom der letzten 30 s und welche Eingaben der
+        Dauertest kurz davor machte. Nur /proc, /sys und /dev/kmsg lesen (ohne Warten) – im Wächter-Faden."""
         teile = []
         try:
             for pid in os.listdir("/proc"):
@@ -450,6 +516,11 @@ class Waechter:
                     continue
         except OSError:
             pass
+        for teil in (self.drossel_jetzt, self.kernel_meldungen):
+            try:
+                teile.append(teil())
+            except Exception:
+                pass
         try:
             from . import dauertest
             ein = dauertest.letzte_eingaben()

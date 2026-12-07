@@ -306,7 +306,8 @@ class MidiWegBaustein:
         self.rrect(x0, y0, x1, y1, 18, fill=P["card"], outline=P["gold"], width=2)
         self.trk_hits.append((x0, y0, x1, y1, "mw_blatt_innen", None))
         titel = d["titel"] if d else "lädt …"
-        cv.create_text(x0 + 18, y0 + 24, anchor="w", text=titel, font=self.f_big, fill=P["gold"])
+        cv.create_text(x0 + 18, y0 + 24, anchor="w", text=self._clip_text(titel, x1 - 150 - (x0 + 18), self.f_big),
+                       font=self.f_big, fill=P["gold"])
         self._tbtn(x1 - 130, y0 + 8, x1 - 10, y0 + 42, "✕ schließen", "mw_blatt_zu", font=self.f_small)
         if not d:
             return
@@ -327,8 +328,10 @@ class MidiWegBaustein:
             self.rrect(a, o, e, u, 12, fill="#2a2014" if gewaehlt else P["card2"],
                        outline=P["gold2"] if fokus else (P["gold"] if gewaehlt else P["line"]),
                        width=4 if fokus else (2 if gewaehlt else 1))
-            gross = len(text) <= 4
-            cv.create_text((a + e) / 2, (o + u) / 2, text=text, font=self.f_big if gross else self.f_mid,
+            # so groß wie es passt (Zahlen groß, „wie gekommen“ kleiner), notfalls auf zwei Zeilen
+            fo = next((f for f in ((self.f_big,) if len(text) <= 4 else ()) + (self.f_mid, self.f_small)
+                       if self._textbreite(text, f) <= e - a - 10), self.f_small)
+            cv.create_text((a + e) / 2, (o + u) / 2, text=self._passend(text, e - a - 10, fo, 2), font=fo, justify="center",
                            fill=P["gold"] if gewaehlt else P["champ"])
             self.trk_hits.append((a, o, e, u, "mw_blatt_opt", wert))
         if zusatz:
@@ -346,8 +349,9 @@ class MidiWegBaustein:
                 cv.create_text((a + e) / 2, (zy0 + zy1) / 2, text=self._clip_text(text, e - a - 10, self.f_small),
                                font=self.f_small, fill=P["gold"] if an else P["champ"])
                 self.trk_hits.append((a, zy0, e, zy1, "mw_blatt_zusatz", z["schluessel"]))
-        cv.create_text((x0 + x1) / 2, y1 - 10, text="Tipp wählt · Regler 1 / Pfeile bewegen · SEL wählt · BACK schließt",
-                       font=self.f_tiny, fill=P["tx2"])
+        cv.create_text((x0 + x1) / 2, y1 - 10, font=self.f_tiny, fill=P["tx2"],
+                       text=self._clip_text("Tipp wählt · Regler 1 / Pfeile bewegen · SEL wählt · BACK schließt", x1 - x0 - 30,
+                                            self.f_tiny))
 
     # ------------------------------------------------------------------
     # Touch
