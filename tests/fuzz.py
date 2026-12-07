@@ -25,6 +25,8 @@ SCHRITTE = int(sys.argv[1]) if len(sys.argv) > 1 else 3000
 SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 random.seed(SEED)
 os.environ["ZS_AUFTRITT"] = os.path.join(tempfile.mkdtemp(), "auftritt-modus")   # nie die echte Datei anfassen
+import zynsimple.auftritt as _au_vorerst  # noqa: E402
+_au_vorerst.ABGESCHALTET = False     # Auftritts-Modus ist vorerst abgeschaltet – hier wird sein Verhalten weiter geprüft
 _zg_tmp = tempfile.mkdtemp()                                                       # gemeinsame Bibliothek: nie die echten Dateien
 os.environ.update(ZG_DATEN=_zg_tmp, ZG_MIDI_WEG=os.path.join(_zg_tmp, "midi-weg.json"),
                   ZG_MIDI_AKTIV=os.path.join(_zg_tmp, "aktiv.json"), ZG_CHECK_LOG=os.path.join(_zg_tmp, "check.log"))
@@ -1582,6 +1584,9 @@ try:
     # PAD nochmal = Bühnen-Check
     o.open_buehnencheck(starten=False)
     _c = o._bc()
+    for _n, _m in list(sys.modules.items()):           # Auftritts-Modus vorerst abgeschaltet – hier sein Verhalten prüfen
+        if _n.endswith("auftritt") and hasattr(_m, "ABGESCHALTET"):
+            _m.ABGESCHALTET = False
     _c.warten_s, _c.clock_s = 1.0, 0.2
     o.buehnencheck_taste("PLAY", "S")
     time.sleep(0.6)
@@ -1596,7 +1601,10 @@ try:
         raise AssertionError(f"Bühnen-Check endet nicht ({_c.urteil()})")
     _bilder_neu["mischpult-buehnencheck"] = o.canvas.svg()
     from zynsimple import auftritt as _au_zs
-    if not _au_zs.an():
+    if getattr(_au_zs, "ABGESCHALTET", False):          # vorerst abgeschaltet (7.12.2026): darf nie angehen
+        if _au_zs.an() or os.path.exists(os.environ["ZS_AUFTRITT"]):
+            raise AssertionError("Bühnen-Check schaltet den abgeschalteten Auftritts-Modus ein")
+    elif not _au_zs.an():
         raise AssertionError("Bühnen-Check schaltet am Ende den Auftritts-Modus nicht ein")
     o.back_action()
     if o.mode != "mix":
