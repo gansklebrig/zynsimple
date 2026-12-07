@@ -694,6 +694,13 @@ pruef("Ruckler-Zeile: Länge, Kern, Wärme", "ton (Ton im Browser stockte) 180 m
 b = dt.bericht([dict(e, name="Barden Beats", wechsel=8.0)], w.t - 60, w.t + 60, "fertig")
 pruef("Bericht zeigt die Ruckler einzeln unter dem Abschnitt", b.count("            Ruckler ") == 2, b[-600:])
 pruef("kaputter Eintrag bricht den Bericht nicht", isinstance(dt._ruckler_text({"t": "x"}), str))
+# Barden Beats 1.22 schreibt zu jedem Stillstand über 1 s die Ursache (Skript/Funktion) als „info“ – die gehört zum Ruckler
+alle = [{"t": 1765108661.0, "art": "ui", "ms": 6203}, {"t": 1765108662.5, "art": "info", "ms": 6100,
+        "info": "Ursache Stillstand: kulWahl (lautenwerk.js 5900 ms) · Stimmung spannung"},
+        {"t": 1765108700.0, "art": "info", "info": "Ursache Stillstand: anderes (x.js 1100 ms)"}]
+rt = dt._ruckler_text(alle[0], alle)
+pruef("Ruckler-Zeile nennt die Ursache, die zeitlich dazugehört", "kulWahl (lautenwerk.js 5900 ms)" in rt and "anderes" not in rt, rt)
+pruef("ohne passende Ursache wie bisher", "Ursache" not in dt._ruckler_text({"t": 1765108900.0, "art": "ui", "ms": 400}, alle))
 
 # ---- Prüfer: hängt ein Programm (läuft, aber nicht bedienbar), wird es hart beendet – sonst lädt danach nichts mehr ----
 w2 = Welt()

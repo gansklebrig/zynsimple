@@ -27,6 +27,7 @@ import tastenbelegung as tb  # noqa: E402
 import kombis  # noqa: E402
 import dj_einstellungen as dje  # noqa: E402
 import ordner  # noqa: E402
+import naechster  # noqa: E402   ☰ → 🎯 Passt als Nächstes (nur beim Öffnen gerechnet)
 import sicher_schreiben as sicher  # noqa: E402   gemeinsame Dateien atomar, mit .bak und Sperre
 import wlan_dj  # noqa: E402   ☰ → SYSTEM → 📶 WLAN (Liste, Bildschirm-Tastatur)
 import bluetooth_dj  # noqa: E402   ☰ → SYSTEM → 🎧 Bluetooth (Musik zusätzlich an Lautsprecher/Anlage)
@@ -406,6 +407,10 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
                 self.fokus = 0
                 self.zeichnen()
                 continue
+            if self.seite == "naechster" and (ev in ("UP", "DOWN", "LEFT", "RIGHT", "SEL", "BACK") or ev.startswith("DREH:")):
+                if not self.n_taste(ev):
+                    return                              # Menü ist zu (Titel geladen)
+                continue
             if self.seite == "ordner" and (ev in ("UP", "DOWN", "LEFT", "RIGHT", "SEL", "BACK") or ev.startswith("DREH:")):
                 if not self.o_taste(ev):
                     return                              # Menü ist zu (geladen oder BACK ganz oben)
@@ -651,6 +656,8 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             return self.zeichnen_einstellungen()
         if self.seite == "ordner":
             return self.zeichnen_ordner()
+        if self.seite == "naechster":
+            return self.zeichnen_naechster()
         if self.seite == "doppelte":
             return self.zeichnen_doppelte()
         if self.seite == "wlan":
@@ -705,6 +712,7 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         # drei Reihen
         reihen = [
             ("MUSIK", [("auflegen", "▶  Auflegen", "Menü schließen, zurück zu Mixxx", GOLD, True),
+                       ("naechster", "🎯  Passt als Nächstes", "Tonart und Tempo passen zum laufenden Titel", GOLD, False),
                        ("einlesen", "⟳  USB-Stick neu einlesen", "nach dem Einstecken – Mixxx startet kurz neu", GRUEN, False),
                        ("importieren", "⇩  Musik kopieren", "vom Stick auf den Zynthian · nur Neues", None, False),
                        ("playlists", "♫  Playlist wählen", "als Titelliste (Set-Auswahl) oder Auto-DJ", None, False),
@@ -1644,6 +1652,114 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             return False
         return True
 
+    # ---------- 🎯 Passt als Nächstes ----------
+    def n_daten(self, neu=False):
+        if neu or getattr(self, "n_erg", None) is None:
+            try:
+                self.n_erg = naechster.liste()
+            except Exception as e:
+                print("DJ-Menü: Passt als Nächstes:", e, file=sys.stderr)
+                self.n_erg = {"bezug": None, "titel": [], "grund": "geht gerade nicht"}
+            self.n_index = 0
+            self.n_scroll = 0
+        return self.n_erg
+
+    def zeichnen_naechster(self):
+        cv, W, H = self.cv, self.W, self.H
+        d = self.n_daten()
+        cv.create_text(18, 26, anchor="w", text="🎯 Passt als Nächstes", font=(SCHRIFT, 18, "bold"), fill=GOLD)
+        self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
+        b = d.get("bezug")
+        if b:
+            zu = f"zu: {b['artist'] + ' – ' if b['artist'] else ''}{b['titel']} · {naechster.camelot_text(b['key_id'])} · {b['bpm']:.0f} BPM"
+            cv.create_text(18, 58, anchor="w", font=(SCHRIFT, 10), fill=TX2, text=textpassen.kuerzen(cv, zu, W - 200, (SCHRIFT, 10)))
+        titel = d.get("titel") or []
+        if not titel:
+            cv.create_text(W / 2, H / 2, text=d.get("grund") or "Nichts gefunden", font=(SCHRIFT, 13, "bold"), fill=TX2,
+                           width=W - 80, justify="center")
+            return
+        oben, unten, rechts = 74, H - 22, W - 12
+        zh = self.O_ZEILE
+        self.n_index = max(0, min(self.n_index, len(titel) - 1))
+        sichtbar = max(1, (unten - oben) // zh)
+        if self.n_index < self.n_scroll:
+            self.n_scroll = self.n_index
+        elif self.n_index >= self.n_scroll + sichtbar:
+            self.n_scroll = self.n_index - sichtbar + 1
+        for n, t in enumerate(titel[self.n_scroll:self.n_scroll + sichtbar]):
+            i = self.n_scroll + n
+            y0 = oben + n * zh
+            y1 = y0 + zh - 3
+            ym = (y0 + y1) / 2
+            gew = i == self.n_index
+            self.rrect(12, y0, rechts, y1, 9, fill=CARD2 if gew else CARD, outline=GOLD2 if gew else LINIE, width=3 if gew else 1)
+            name = (t["artist"] + " – " if t["artist"] else "") + t["titel"]
+            cv.create_text(24, ym - 7, anchor="w", font=(SCHRIFT, 10, "bold" if gew else "normal"), fill=GOLD if gew else CHAMP,
+                           text=textpassen.kuerzen(cv, name, rechts - 24 - 190, (SCHRIFT, 10, "bold")))
+            cv.create_text(24, ym + 9, anchor="w", font=(SCHRIFT, 8), fill=TX2 if "schon gespielt" in t["grund"] else GRUEN,
+                           text=textpassen.kuerzen(cv, t["grund"], rechts - 24 - 190, (SCHRIFT, 8)))
+            for j, (deck, txt) in enumerate(((1, "◀ A"), (2, "B ▶"))):
+                bx0 = rechts - 124 + j * 58
+                self.rrect(bx0, y0 + 5, bx0 + 52, y1 - 5, 7, fill=CARD, outline=GOLD if gew else LINIE, width=1)
+                cv.create_text(bx0 + 26, ym, text=txt, font=(SCHRIFT, 9, "bold"), fill=GOLD)
+                self.hits.append((bx0, y0, bx0 + 52, y1, f"n-laden:{deck}:{i}"))
+            self.hits.append((12, y0, rechts - 130, y1, f"n:{i}"))
+        cv.create_text(W / 2, H - 10, font=(SCHRIFT, 8), fill=TX2,
+                       text="▲▼ / Regler wählen · SEL = freies Deck · ◀ ▶ = Deck A / B · BACK zurück")
+
+    def n_laden(self, i, deck):
+        t = (self.n_daten().get("titel") or [])[i]
+        self.cv.delete("all")
+        self.cv.create_text(self.W / 2, self.H / 2, font=(SCHRIFT, 15, "bold"), fill=GOLD, justify="center", width=self.W - 60,
+                            text=f"{t['titel']}\n→ {'Deck A' if deck == 1 else 'Deck B' if deck == 2 else 'freies Deck'}")
+        self.root.update()
+        losgeloest(["laden", str(t["id"]), str(deck)])
+        self.n_erg = None                               # nach dem Laden ist die Lage eine andere
+        self.root.after(300, self.schliessen)
+
+    def n_taste(self, ev):
+        """Tasten auf „Passt als Nächstes“. False = Menü ist jetzt zu."""
+        titel = self.n_daten().get("titel") or []
+        if ev == "BACK":
+            self.n_erg = None
+            self.zurueck()
+            return True
+        if not titel:
+            return True
+        if ev.startswith("DREH:") or ev in ("UP", "DOWN"):
+            try:
+                n = int(ev[5:]) if ev.startswith("DREH:") else (1 if ev == "DOWN" else -1)
+            except ValueError:
+                return True
+            neu = max(0, min(len(titel) - 1, self.n_index + n))
+            if neu != self.n_index:
+                self.n_index = neu
+                self.zeichnen()
+            return True
+        self.n_laden(self.n_index, {"LEFT": 1, "RIGHT": 2, "SEL": 3}[ev])
+        return False
+
+    def n_ausloesen(self, key):
+        """Antippen auf „Passt als Nächstes“. True = erledigt."""
+        if key == "naechster":
+            self.seite = "naechster"
+            self.fokus = 0
+            self.n_daten(neu=True)                      # beim Öffnen einmal rechnen (oder aus dem 60-s-Speicher)
+            self.zeichnen()
+        elif key.startswith("n:"):
+            i = int(key[2:])
+            if self.n_index == i:
+                self.n_laden(i, 3)                      # gewählten nochmal antippen = ins freie Deck
+                return True
+            self.n_index = i
+            self.zeichnen()
+        elif key.startswith("n-laden:"):
+            _, d, i = key.split(":")
+            self.n_laden(int(i), int(d))
+        else:
+            return False
+        return True
+
     def import_text(self):
         try:
             with open(IMPORT_LOG, encoding="utf-8", errors="replace") as f:
@@ -1677,6 +1793,8 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         if self.bt_ausloesen(key):
             return
         if self.o_ausloesen(key):
+            return
+        if self.n_ausloesen(key):
             return
         if key == "auflegen":
             self.schliessen()

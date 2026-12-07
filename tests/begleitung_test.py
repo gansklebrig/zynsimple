@@ -120,11 +120,20 @@ class Bridge:
 
 br = Bridge()
 bg = B.Begleitung(br, {"handpan_geraet": "Neotone", "handpan_kanal": 0})
+# 7.12.2026: Begleitung aus → die Seite zeigte „noch keine Töne“, obwohl der Klangteppich die Handpan hörte.
+# Zuhören (Tonart, Tempo, Punkte im Bild) läuft immer, gespielt wird nur, wenn sie an ist.
+pruef("ausgeschaltet: hört trotzdem zu", not bg.st["an"] and bg._faden is not None and bg._faden.is_alive())
 bg.midi("Neotone", 0, 0x90, 62, 100)
 bg.midi("Neotone", 1, 0x90, 63, 100)
 bg.midi("KeyStep", 0, 0x90, 64, 100)
 bg.midi("Neotone", 0, 0x80, 62, 0)
-pruef("nur die Handpan (Gerät + Kanal, nur Anschläge)", [x[1] for x in bg.q] == [62], list(bg.q))
+for _ in range(100):
+    if bg.zeiten:
+        break
+    time.sleep(0.01)
+time.sleep(0.1)
+pruef("nur die Handpan wird gehört (Gerät + Kanal, nur Anschläge) – auch ausgeschaltet", [x[1] for x in bg.zeiten] == [62], list(bg.zeiten))
+pruef("ausgeschaltet: spielt nichts", not br.geraete.gesendet and not br.klang.gesendet, (br.geraete.gesendet, br.klang.gesendet))
 pruef("auto-Ziele: Bass → erste Synth-Spur, Antwort → letzte", bg._ziel_aufgeloest("bass") == "synth:2"
       and bg._ziel_aufgeloest("antwort") == "synth:3")
 bg._senden("bass", "an", 38, 100)

@@ -750,8 +750,10 @@ def mixxx_bericht(t, fenster=120):
 RUCKLER_ART = {"ui": "Bedienung stand", "ton": "Ton im Browser stockte", "xrun": "JACK-Aussetzer"}
 
 
-def _ruckler_text(h):
-    """Ein Eintrag aus /zyn/haenger der Brücke → „11:57:41 ton (Ton im Browser stockte) 180 ms · vollster Kern 92 % · 41 °C · …“."""
+def _ruckler_text(h, alle=None):
+    """Ein Eintrag aus /zyn/haenger der Brücke → „11:57:41 ton (Ton im Browser stockte) 180 ms · vollster Kern 92 % · 41 °C · …“.
+    alle: das ganze Bühnen-Protokoll – steht darin eine „Ursache Stillstand“ (Barden Beats 1.22: welches Skript, welche
+    Funktion) bis 10 s nach dem Ruckler, kommt sie dazu."""
     try:
         t = h["t"] if h["t"] < 1e11 else h["t"] / 1000
         teile = [f"{time.strftime('%H:%M:%S', time.localtime(t))} {h.get('art', '?')} ({RUCKLER_ART.get(h.get('art'), '?')})"
@@ -764,6 +766,11 @@ def _ruckler_text(h):
             teile.append(str(h["drossel"])[:40])
         if h.get("info"):
             teile.append(str(h["info"])[:80])
+        if alle and h.get("art") == "ui":
+            u = next((x for x in alle if isinstance(x, dict) and "Ursache Stillstand" in str(x.get("info", ""))
+                      and isinstance(x.get("t"), (int, float)) and -2 <= (x["t"] if x["t"] < 1e11 else x["t"] / 1000) - t <= 10), None)
+            if u:
+                teile.append("→ " + str(u["info"]).replace("Ursache Stillstand: ", "Ursache: ")[:140])
         return " · ".join(teile)
     except Exception:
         return str(h)[:120]
@@ -1640,7 +1647,7 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
         e["ruckler"] = sum(1 for h in (j.get("liste") or []) if _seit_beginn(h))
         # jeden echten Ruckler einzeln: Uhrzeit, Art, wie lang, Kern-Last/Wärme – nur die Zahl je Abschnitt verriet nicht,
         # ob er am Anfang (Start der Seite) oder mitten im Spielen kam und wie groß er war (Dauertest 7.12.2026)
-        e["ruckler_einzeln"] = [_ruckler_text(h) for h in (j.get("liste") or []) if _seit_beginn(h)][:8]
+        e["ruckler_einzeln"] = [_ruckler_text(h, j.get("alle")) for h in (j.get("liste") or []) if _seit_beginn(h)][:8]
         # „arten“ der Brücke zählt die letzten 120 Einträge, nicht diesen Abschnitt – im Bericht stand so „xrun 116“ je
         # Runde, obwohl es 1–7 waren (Dauertest 6.12.). Darum selbst aus „alle“ zählen, nur seit Beginn des Abschnitts.
         if isinstance(j.get("alle"), list):

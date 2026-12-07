@@ -86,6 +86,25 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.45 – Begleitung hört immer zu · kein Stillstand beim Lade-Bild · 🎯 Passt als Nächstes
+
+- **♫ Begleitung erkennt die Handpan auch, wenn sie aus ist.** Bisher hörte sie erst nach PLAY (an) zu – vorher stand
+  auf ihrer Seite „noch keine Töne“, obwohl die Handpan im Klangteppich klang. Jetzt siehst du Tonart, Tempo und die
+  Anschläge sofort; gespielt wird weiterhin nur, wenn sie an ist.
+- **Kein Stillstand mehr beim Schließen des Lade-Bilds.** Ein Teil des Zynthian hielt die Bildschirm-Sperre und wartete
+  dabei selbst auf die Oberfläche – die wartete auf die Sperre (Hänger-Berichte 7.12.: bis 44 s). Jetzt wartet die
+  Oberfläche nie darauf: ist die Sperre belegt, kommt der Wechsel einen Augenblick später.
+- **Große Übertragungen bremsen die Live-Programme nicht.** Holt der PC Titel (Analyse) oder schickt Stems zurück,
+  läuft das mit niedrigster Festplatten- und Rechen-Priorität, wird in kleinen Häppchen auf den Speicher geschrieben
+  und belegt den Arbeitsspeicher nicht mehr. Anlass: im Dauertest vom 7.12. ruckelte Barden Beats währenddessen deutlich
+  öfter. Gilt auch für „Musik hochladen“ und Klang-Packs.
+- **DJ-Pult: ☰ → 🎯 Passt als Nächstes.** Zum laufenden Titel passende Titel aus deiner Bibliothek: Tonart nach dem
+  Camelot-Rad (gleich, Nachbar, Dur/Moll) und Tempo höchstens ±6 % weg (auch halbes/doppeltes Tempo); noch nicht
+  gespielte zuerst. Je Zeile steht, warum er passt.
+  - ▲▼ oder Regler wählen · SEL = ins freie Deck · ◀ A / B ▶ antippen = in Deck A/B · BACK zurück.
+  - Sparsam: gerechnet wird nur beim Öffnen (eine Abfrage, wenige Millisekunden), danach 60 s aus dem Zwischenspeicher.
+- **Dauertest-Bericht:** Steht bei Barden Beats die Bedienung, steht die Ursache jetzt direkt am Ruckler (ab Barden Beats 1.22).
+
 ## Neu in Version 11.44 – Effekt zuschalten/entfernen und Spur löschen „rechnen“ nicht mehr endlos
 
 Fehlerbild: Beim Zuschalten oder Entfernen eines Effekts oder beim Löschen einer Spur blieb das Arbeits-Bild des

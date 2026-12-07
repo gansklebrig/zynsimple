@@ -48,6 +48,7 @@ import stems_liste  # noqa: E402             eingereihte Titel für die Stems (L
 import stems_ordner  # noqa: E402            Stems im gleichen Unterordner wie ihr Original, flache sortieren
 import usbspeicher  # noqa: E402             USB-Stick/Festplatte als Speicher-Erweiterung
 import duplikate  # noqa: E402               Duplikate finden und aufräumen, Bibliothek pflegen
+import schonend  # noqa: E402                große Übertragungen ohne Live-Programme zu bremsen (Priorität, Cache)
 import mixxx_analyse  # noqa: E402           Tempo/Beatgrid/Tonart wie Mixxx (was noch offen ist)
 import mixxx_korrektur  # noqa: E402         Mixxx 2.6 mit unseren Korrekturen aktuell halten
 import fern  # noqa: E402                    Fernzugriff von unterwegs (Tailscale Funnel + Anmeldung)
@@ -2720,6 +2721,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command == "HEAD":
             return
+        if bis - von + 1 > 4 * 1024 * 1024:            # große Datei (Titel für den PC …): Live-Programme haben Vorrang
+            schonend.faden_schonen()
         with open(pfad, "rb") as f:
             rest = bis - von + 1
             try:
@@ -2727,6 +2730,7 @@ class Handler(BaseHTTPRequestHandler):
                 # wichtig, wenn ein PC Titel zum Analysieren holt, auch während des Dauertests)
                 self.wfile.flush()
                 self.connection.sendfile(f, von, rest)
+                schonend.nach_senden(f, von, rest)
                 return
             except (BrokenPipeError, ConnectionResetError):
                 return
@@ -3072,13 +3076,9 @@ class Handler(BaseHTTPRequestHandler):
                     ziel = stems_pc.stem_ziel(h) if ganz else stems_pc.spur_ziel(h, q.get("spur", [""])[0])
                 if not stems_pc.platz_fuer(n):
                     raise ValueError("Speicher des Zynthian fast voll – Stems angehalten")
+                schonend.faden_schonen()
                 with open(ziel + ".teil", "wb") as f:
-                    while n > 0:
-                        s = self.rfile.read(min(1024 * 1024, n))
-                        if not s:
-                            raise ValueError("Die Übertragung brach ab")
-                        f.write(s)
-                        n -= len(s)
+                    schonend.empfangen(self.rfile, f, n)
                 if zurueck:                                      # gesicherte Stem-Datei vom PC: prüfen und ablegen
                     stems_pc.pruefe_stem(ziel + ".teil")
                     os.replace(ziel + ".teil", ziel)
@@ -3117,14 +3117,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": "schon da", "uebersprungen": True})
             os.makedirs(os.path.dirname(ziel), exist_ok=True)
             teil = os.path.join(os.path.dirname(ziel), f".teil-{os.getpid()}-{threading.get_ident()}-{os.path.basename(ziel)}")
-            rest = n
+            schonend.faden_schonen()
             with open(teil, "wb") as f:
-                while rest > 0:
-                    stueck = self.rfile.read(min(1024 * 1024, rest))
-                    if not stueck:
-                        raise ValueError("Verbindung abgebrochen")
-                    f.write(stueck)
-                    rest -= len(stueck)
+                schonend.empfangen(self.rfile, f, n)
             os.replace(teil, ziel)
             teil = None
             _dateien_cache["t"] = 0
@@ -3152,14 +3147,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Zu wenig Platz auf dem Zynthian")
             os.makedirs(os.path.dirname(ziel), exist_ok=True)
             teil = ziel + ".teil"
-            rest = n
+            schonend.faden_schonen()
             with open(teil, "wb") as f:
-                while rest > 0:
-                    stueck = self.rfile.read(min(1024 * 1024, rest))
-                    if not stueck:
-                        raise ValueError("Verbindung abgebrochen")
-                    f.write(stueck)
-                    rest -= len(stueck)
+                schonend.empfangen(self.rfile, f, n)
             os.replace(teil, ziel)
             teil = None
             return self.antwort(200, {"ok": True})

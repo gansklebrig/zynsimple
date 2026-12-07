@@ -321,8 +321,10 @@ class Begleitung:
         self.zeiten = collections.deque(maxlen=40)        # für das Bild: (Zeit, Note, Anschlag)
         self._ports = {}                 # rolle → Ziel-Ports (für die Pflege)
         self._pflege_t = 0.0
-        if self.st["an"]:
-            self.starten()
+        # Zuhören läuft immer (Tonart, Tempo, Punkte auf der Seite) – gespielt wird nur, wenn sie an ist. Bis 11.43
+        # startete der Faden erst mit „an“: ausgeschaltet zeigte die Seite „noch keine Töne“, obwohl die Handpan im
+        # Klangteppich klang (7.12.2026). Ausgeschaltet kostet der Faden fast nichts (Pause 50 ms).
+        self.starten()
 
     # ---- Zustand ----
     def _laden(self):

@@ -52,6 +52,9 @@ def _patch(module):
 
     orig_create = cls.create_screens
     orig_show = cls.show_screen
+    import threading
+    import time
+    _warten_seit, _gemeldet = {}, {}
 
     def create_screens(self, *args, **kwargs):
         result = orig_create(self, *args, **kwargs)
@@ -73,6 +76,31 @@ def _patch(module):
                 kwargs["screen"] = zynsimple.redirect(self, kwargs["screen"], hmode)
         except Exception:
             pass
+        # Der Tk-Faden wartet nie auf screen_lock: hält ein Nebenfaden des Zynthian die Sperre und ruft dabei Tk auf,
+        # wartet er seinerseits auf den Tk-Faden – Stillstand (Hänger-Berichte 7.12.2026: 44 s beim Schließen des
+        # Lade-Bilds). Belegt → kurz darauf noch einmal versuchen, die Oberfläche läuft solange weiter.
+        if threading.current_thread() is threading.main_thread():
+            lk = getattr(self, "screen_lock", None)
+            try:
+                frei = lk.acquire(False) if lk is not None else True
+            except Exception:
+                frei = True
+            if not frei:
+                try:
+                    import zynthian_gui_config
+                    top = zynthian_gui_config.top
+                    _warten_seit.setdefault(id(self), time.monotonic())
+                    if time.monotonic() - _warten_seit[id(self)] > 5.0 and not _gemeldet.get(id(self)):
+                        _gemeldet[id(self)] = True
+                        log.warning("ZynSimple: Bildschirm-Sperre seit über 5 s belegt – Wechsel wartet, Oberfläche läuft weiter")
+                    top.after(30, lambda: show_screen(self, *args, **kwargs))
+                    return None
+                except Exception:
+                    pass                              # ohne Tk-Wurzel: wie bisher warten
+            else:
+                lk.release() if lk is not None else None
+            _warten_seit.pop(id(self), None)
+            _gemeldet.pop(id(self), None)
         return orig_show(self, *args, **kwargs)
 
     cls.create_screens = create_screens
