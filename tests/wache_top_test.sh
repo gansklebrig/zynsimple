@@ -33,5 +33,50 @@ WC_PID=""; WC_WECHSEL=""; r=""
 for i in 1 2 3; do webconf_pruefen "" $((4000 + i * 10)) && r=stopp; done
 pruef "keine Webconf: nichts" "${r:-weiter}" "weiter"
 
+# Rechenzeit JETZT statt Schnitt seit Prozessstart (Dauertest 7.12.2026: „zynsimple-stems 103%“, obwohl die Stems
+# pausierten). Attrappe /proc: Stems hat früher viel gerechnet und steht jetzt, Tekk rechnet jetzt, ein Helfer ist neu.
+eval "$(sed -n '/^top_jetzt() {/,/^}/p' "$HIER/dj/zynsimple-wache.sh")"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+CPU_STAND="$T/stand"; CPU_PROC="$T/proc"
+stat_zeile() {   # pid comm utime stime starttime → /proc/<pid>/stat (Felder wie im Kernel; comm mit Leerzeichen/Klammer)
+  mkdir -p "$CPU_PROC/$1"
+  echo "$1 ($2) S 1 1 1 0 -1 4194304 100 0 0 0 $3 $4 0 0 20 0 3 0 $5 1000 500 18446744073709551615" > "$CPU_PROC/$1/stat"
+}
+mkdir -p "$CPU_PROC"
+echo "1000.00 3000.00" > "$CPU_PROC/uptime"
+stat_zeile 400 "python" 300000 1000 1000          # Stems: 3000 s Rechenzeit seit Start (Schnitt hoch)
+stat_zeile 500 "python3" 100 10 90000              # Tekk
+stat_zeile 600 "Web Content (x)" 5 5 95000         # Name mit Leerzeichen und Klammer
+ps() {   # Attrappe: ps -o pid=,rss=,unit=,comm=,args= -p LISTE
+  local p
+  for p in $(echo "${@: -1}" | tr , ' '); do
+    case $p in
+      400) echo "  400 1688576 zynsimple-stems.service python /usr/bin/python /z/dj/stems.py" ;;
+      500) echo "  500 170000 tekk-maschine.service python3 /usr/bin/python3 /a/maschine.py" ;;
+      600) echo "  600 4000 - Web /x" ;;
+      700) echo "  700 50000 zynsimple-analyse.service python3 /usr/bin/python3 /z/dj/analyse-arbeiter.py" ;;
+    esac
+  done
+}
+ist=$(top_jetzt)
+pruef "erste Messung: nichts (dann Rückfall auf ps)" "$ist" ""
+pruef "Stand gemerkt" "$(grep -c . "$CPU_STAND")" "4"
+echo "1010.00 3000.00" > "$CPU_PROC/uptime"           # 10 s später
+stat_zeile 400 "python" 300000 1000 1000          # Stems: steht
+stat_zeile 500 "python3" 400 10 90000              # Tekk: 300 Ticks in 10 s = 30 %
+stat_zeile 600 "Web Content (x)" 15 5 95000        # 10 Ticks = 1 %
+stat_zeile 700 "python3" 800 0 100500              # neu gestartet (1005 s), 800 Ticks = 80 %
+ist=$(top_jetzt | top_text)
+pruef "Rechenzeit der letzten 10 s, neue Prozesse zählen, Pausierte nicht" "$ist" \
+  "python3(analyse-arbeiter.py)@zynsimple-analyse 80.0% 48MB | python3(maschine.py)@tekk-maschine 30.0% 166MB | Web 1.0% 3MB | "
+case "$ist" in *stems*) echo "FEHLER pausierte Stems stehen noch oben"; fehler=$((fehler + 1)) ;; *) echo "ok   pausierte Stems nicht mehr oben" ;; esac
+rm -rf "$CPU_PROC/700"                                # Prozess weg: kein Fehler
+echo "1020.00 3000.00" > "$CPU_PROC/uptime"
+ist=$(top_jetzt | top_text)
+pruef "verschwundener Prozess stört nicht" "$ist" ""
+unset -f ps
+grep -q 'TOP=$(top_jetzt | top_text)' "$HIER/dj/zynsimple-wache.sh" \
+  && echo "ok   Schleife nimmt die Rechenzeit JETZT" || { echo "FEHLER Schleife nimmt noch den Schnitt seit Start"; fehler=$((fehler + 1)); }
+
 [ "$fehler" -eq 0 ] && echo "Wache-Test: alles in Ordnung" || echo "$fehler Fehler"
 exit "$fehler"

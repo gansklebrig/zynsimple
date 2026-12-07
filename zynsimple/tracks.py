@@ -204,7 +204,7 @@ class Tracks:
 
     def set_inputs(self, chain_id, inputs):
         """Eingänge einer Spur setzen. Läuft im Tk-Faden: nie auf die Autoconnect-Sperre warten (siehe sperre.py) –
-        belegt → Belegt (der Nutzer sieht „gleich nochmal versuchen“); Rückfälle nach einem Fehler im Hintergrund."""
+        belegt → Belegt (der Nutzer sieht „gleich nochmal versuchen“); der Umbau selbst läuft immer im Hintergrund."""
         from . import sperre
         chain = self.b._chain(chain_id)
         inputs = sorted({int(i) for i in inputs if 1 <= int(i) <= 32})
@@ -220,23 +220,16 @@ class Tracks:
                 raise ValueError(f"Eingang {', '.join(map(str, zu_viel))} gibt es gerade nicht "
                                  f"({'kein Eingang' if not da else f'nur {da}'} am Zynthian)")
         sperre.pruefen(was="Spur-Eingänge")
-        try:
-            self.cm.set_chain_audio_inputs(chain.chain_id, inputs or None)
-        except Exception as e:
-            # Früher hier synchron chain.rebuild_audio_graph() – hielt die gescheiterte Zynthian-Funktion die Sperre
-            # noch, wartete der Tk-Faden für immer (Dauertest 2026-12-04, 07:12:32: 20 s, Neustart der Oberfläche).
-            log.warning(f"Spur-Eingänge: set_chain_audio_inputs ging nicht ({e!r}) – Umbau im Hintergrund")
-            sperre.nach_fehler_freigeben(e)               # hat der Zynthian die Sperre liegen lassen? → wieder frei
-            chain.audio_in = inputs
-            sperre.im_hintergrund(chain.rebuild_audio_graph, was="Spur-Eingänge umbauen")
-            self._reconnect()
-            return list(inputs)
-        if not inputs:
-            # Zynthian setzt bei leerer Liste „SYSTEM“ – wir wollen wirklich gar keinen Eingang (Umbau im Hintergrund)
-            chain.audio_in = []
-            sperre.im_hintergrund(chain.rebuild_audio_graph, was="Spur ohne Eingang umbauen")
+        # Zynthians set_chain_audio_inputs macht genau zwei Dinge: chain.audio_in setzen und rebuild_audio_graph() – und
+        # das wartet ohne Grenze auf die Autoconnect-Sperre. pruefen() oben sah sie frei, doch ein Hintergrund-Faden
+        # (Effekt tauschen, Verbinden) kann sie im selben Augenblick nehmen: Dauertest 7.12.2026, 13:10:27 und 14:13:42 –
+        # Spur-Eingang angetippt, Oberfläche stand 2,2 s in set_chain_audio_inputs. Darum hier nur den Wert setzen (kein
+        # Warten) und den Umbau in den Hintergrund geben; die Oberfläche zeigt sofort den neuen Stand.
+        # Leere Liste = wirklich gar kein Eingang (Zynthian würde „SYSTEM“ setzen).
+        chain.audio_in = list(inputs)
+        sperre.im_hintergrund(chain.rebuild_audio_graph, was="Spur-Eingänge umbauen", grenze=30.0)
         self._reconnect()
-        return [i for i in (getattr(chain, "audio_in", None) or []) if isinstance(i, int)]
+        return list(inputs)
 
     def _echte_eingaenge(self):
         """Zahl der Audio-Eingänge, die JACK gerade wirklich hat (None = unbekannt)."""

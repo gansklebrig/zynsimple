@@ -61,6 +61,39 @@ top_text() {
          printf "%s%s%s %s%% %dMB | ", $4, (s != "" ? "(" s ")" : ""), (u != "" ? "@" u : ""), $1, $2 / 1024 }'
 }
 
+# Rechenzeit JETZT (seit der letzten Messung), nicht „ps pcpu“: das ist der Schnitt seit dem Start des Prozesses. Im
+# Dauertest 7.12.2026 stand so „python@zynsimple-stems 103%“ oben, während die Stems längst pausierten (der Wert sank
+# danach stundenlang wie 1/t), und ein lange laufender Prozess, der plötzlich viel rechnet, ging unter.
+# Liest einmal alle /proc/<pid>/stat (wie ps auch), merkt utime+stime je Prozess in einer Datei in /run und gibt die
+# Zeilen „pcpu rss unit comm args“ der 4 größten für top_text aus. Erste Messung (keine alte Datei) → leer.
+CPU_STAND="${ZS_CPU_STAND:-/run/zynsimple-wache-cpu}"
+CPU_PROC="${ZS_PROC:-/proc}"
+top_jetzt() {
+  local hz up liste pids
+  hz=$(getconf CLK_TCK 2>/dev/null); hz=${hz:-100}
+  up=$(cut -d' ' -f1 "$CPU_PROC/uptime" 2>/dev/null)
+  [ -n "$up" ] || return 0
+  liste=$(cat "$CPU_PROC"/[0-9]*/stat 2>/dev/null | awk -v alt="$CPU_STAND" -v hz="$hz" -v up="$up" '
+    BEGIN { t0 = ""; while ((getline z < alt) > 0) { split(z, a, " "); if (a[1] == "T") t0 = a[2]; else v[a[1]] = a[2] }
+            close(alt); aus = alt ".neu"; print "T", up > aus }
+    { pid = $1; s = $0; sub(/^.*\) /, "", s); n = split(s, f, " "); if (n < 20) next
+      k = pid ":" f[20]; t = f[12] + f[13]; print k, t > aus
+      if (t0 == "" || up <= t0) next
+      if (k in v) p = (t - v[k]) * 100 / hz / (up - t0)
+      else if (f[20] / hz >= t0) p = t * 100 / hz / (up - t0)   # seit der letzten Messung neu gestartet: alles zählt
+      else next
+      if (p >= 0.05) printf "%.1f %s\n", p, pid }')
+  mv -f "$CPU_STAND.neu" "$CPU_STAND" 2>/dev/null
+  [ -n "$liste" ] || return 0
+  liste=$(echo "$liste" | sort -rn | head -4)
+  pids=$(echo "$liste" | awk '{printf "%s%s", (NR > 1 ? "," : ""), $2}')
+  # „pcpu rss unit comm args“ in der Reihenfolge von liste (ps -p sortiert nach PID)
+  ps -o pid=,rss=,unit=,comm=,args= -p "$pids" 2>/dev/null | awk -v liste="$liste" '
+    BEGIN { n = split(liste, z, "\n"); for (i = 1; i <= n; i++) { split(z[i], a, " "); p[a[2]] = a[1]; r[i] = a[2] } }
+    { pid = $1; $1 = ""; zeile[pid] = $0 }
+    END { for (i = 1; i <= n; i++) if (r[i] in zeile) print p[r[i]] zeile[r[i]] }'
+}
+
 strom_text() {
   local w=$(( ${1:-0} )) t=""
   (( w & 0x1 )) && t="$t JETZT Unterspannung (Netzteil zu schwach – Ton-Aussetzer und Abstürze möglich);"
@@ -210,7 +243,9 @@ while true; do
   if [ "$au" = 0 ] || [ $((N % 6)) -eq 1 ] || [ -z "$TOP" ]; then
     # mit Skriptname und Dienst, z. B. „python3(analyse-arbeiter.py)@zynsimple-analyse 90.1% 220MB“ – sonst bleibt
     # ein kurzlebiges „python3 90% 220MB“ alle 20 s ein Rätsel (Dauertest 04.12.: wer war das?)
-    TOP=$(ps -eo pcpu=,rss=,unit=,comm=,args= --sort=-pcpu 2>/dev/null | head -4 | top_text)
+    # Rechenzeit seit der letzten Messung (top_jetzt); nur beim allerersten Mal der Schnitt seit Prozessstart (ps)
+    TOP=$(top_jetzt | top_text)
+    [ -n "$TOP" ] || TOP=$(ps -eo pcpu=,rss=,unit=,comm=,args= --sort=-pcpu 2>/dev/null | head -4 | top_text)
     [ -n "$TOP" ] || TOP=$(ps -eo pcpu,rss,comm --sort=-pcpu --no-headers 2>/dev/null | head -3 | awk '{printf "%s %s%% %dMB | ", $3, $1, $2/1024}')
   fi
   top="$TOP"

@@ -46,12 +46,17 @@ sys.modules["zynautoconnect"] = za
 
 
 class Kette:
+    kaputt = False
+
     def __init__(self):
         self.chain_id, self.audio_in, self.umbauten = 3, [1], 0
 
     def rebuild_audio_graph(self):     # wie zynthian_chain.rebuild_audio_graph: Sperre ohne try/finally
         if not za.acquire_lock():
             return
+        if Kette.kaputt:                                  # Zynthian-Fehler mitten in der Sperre (liegen gelassen)
+            Kette.kaputt = False
+            raise IndexError("list index out of range")
         ports = za.get_audio_capture_ports()
         for i in range(0, len(self.audio_in), 2):
             a = self.audio_in[i]
@@ -106,16 +111,22 @@ pruef("Sperre belegt: Spur-Eingänge warten höchstens ~0,25 s, dann klarer Satz
 za.lock.release()
 
 # 2) Zynthian-Fehler mitten in der Sperre (liegengelassen) → Oberfläche wartet nicht, Sperre wieder frei, Umbau im Hintergrund
-CM.kaputt = True
+Kette.kaputt = True
 r, d = gemessen(lambda: t.set_inputs(3, [1, 2]))
-CM.kaputt = False
 pruef("Fehler im Zynthian-Umbau: set_inputs kommt sofort zurück (< 1 s)", d < 1.0 and not isinstance(r, Exception), (r, d))
-pruef("liegengelassene Sperre wieder freigegeben (sonst stünde auch der Autoconnect-Faden für immer)", sperre.frei(0.5))
 for _ in range(100):
-    if kette.umbauten:
+    if not Kette.kaputt and sperre.frei(0):
         break
     time.sleep(0.02)
-pruef("Rückfall-Umbau lief im Hintergrund", kette.umbauten >= 1 and kette.audio_in == [1, 2], (kette.umbauten, kette.audio_in))
+pruef("liegengelassene Sperre wieder freigegeben (sonst stünde auch der Autoconnect-Faden für immer)", sperre.frei(0.5))
+pruef("Grund gemerkt (für die Anzeige)", "Sperre wieder freigegeben" in sperre.letzte["fehler"], sperre.letzte)
+vorher = kette.umbauten
+t.set_inputs(3, [1, 2])
+for _ in range(100):
+    if kette.umbauten > vorher:
+        break
+    time.sleep(0.02)
+pruef("danach klappt der Umbau im Hintergrund wieder", kette.umbauten > vorher and kette.audio_in == [1, 2], (kette.umbauten, kette.audio_in))
 
 # 3) Hintergrund-Umbau bei hängender Sperre: gibt nach der Grenze auf, meldet es, die Oberfläche merkt nichts
 za.lock.acquire()
@@ -175,6 +186,47 @@ for _ in range(150):
     time.sleep(0.02)
 pruef("nach Freigabe wird verbunden (zusammengefasst, nicht 21×)", 1 <= len(verbunden) <= 2, verbunden)
 za.request_audio_connect = lambda *a: None
+
+# 8) Dauertest 2026-12-07, 13:10:27 und 14:13:42: pruefen() sah die Sperre frei, im selben Augenblick nahm ein
+#    Hintergrund-Faden (Effekt tauschen) sie → set_chain_audio_inputs stand im Tk-Faden 2,2 s. Nachgestellt: pruefen()
+#    lässt einen anderen Faden die Sperre 1,5 s halten, sobald es „frei“ gesagt hat.
+echt_pruefen = sperre.pruefen
+gehalten = threading.Event()
+
+
+def _halter():
+    za.lock.acquire()
+    gehalten.set()
+    time.sleep(1.5)
+    za.lock.release()
+
+
+def _pruefen_dann_belegt(*a, **k):
+    echt_pruefen(*a, **k)
+    threading.Thread(target=_halter, daemon=True).start()
+    gehalten.wait(2)
+
+
+sperre.pruefen = _pruefen_dann_belegt
+za.ports = ["system:capture_1", "system:capture_2"]
+kette.audio_in = [1]
+vorher = kette.umbauten
+r, d = gemessen(lambda: t.toggle_input(3, 2))
+sperre.pruefen = echt_pruefen
+pruef("Sperre wird direkt nach der Prüfung belegt: Oberfläche wartet trotzdem nicht (< 0,3 s)", d < 0.3 and r == [1, 2], (r, d))
+pruef("neuer Stand sofort sichtbar (Spur zeigt Eingang 1+2)", kette.audio_in == [1, 2], kette.audio_in)
+for _ in range(200):
+    if kette.umbauten > vorher:
+        break
+    time.sleep(0.02)
+pruef("Umbau folgt im Hintergrund, sobald die Sperre frei ist", kette.umbauten > vorher, kette.umbauten)
+# Leere Auswahl = wirklich kein Eingang (nicht „SYSTEM“)
+r = t.set_inputs(3, [])
+pruef("alle Eingänge ab: Spur ohne Eingang", r == [] and kette.audio_in == [], (r, kette.audio_in))
+for _ in range(100):
+    if sperre.frei(0) and not [th for th in threading.enumerate() if th.name == "zs-umbau"]:
+        break
+    time.sleep(0.02)
 
 print("\nSperren-Test:", "alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

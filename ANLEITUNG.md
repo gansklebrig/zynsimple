@@ -86,6 +86,20 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.35 – Spur-Eingang antippen hält das Mischpult nicht mehr an · Wache misst die Rechenzeit von jetzt
+
+- **Kein 2-s-Stocken mehr beim Umschalten eines Spur-Eingangs.** Im Dauertest vom 7.12. stand das Mischpult zweimal
+  2,2 s (13:10 und 14:13 Uhr): Der Eingang wurde angetippt, die Prüfung sah die Audio-Wege frei, doch im selben Augenblick
+  baute ein Hintergrund-Faden (Effekt tauschen) um – und der Zynthian wartete im Bild-Faden darauf. Jetzt zeigt die Spur
+  den neuen Eingang sofort, umgebaut wird im Hintergrund (sobald die Audio-Wege frei sind, höchstens 30 s Geduld).
+  Scheitert ein Umbau mitten drin, gibt ZynSimple die liegengebliebene Sperre wieder frei.
+- **Wache: „top“ zeigt die Rechenzeit der letzten 10 s.** Bisher stand dort der Schnitt seit dem Start des Programms –
+  so erschien „zynsimple-stems 103 %“ stundenlang ganz oben, obwohl die Stems längst Pause machten, und wer plötzlich viel
+  rechnete, ging unter. Neu gestartete Helfer zählen mit. Kostet nicht mehr als vorher (ein Blick in /proc je Messung).
+- **Dauertest-Bericht: Ruckler von Barden Beats einzeln.** Unter jedem Abschnitt steht jetzt jeder Ruckler mit Uhrzeit,
+  Art (Bedienung stand · Ton im Browser stockte · JACK-Aussetzer), Länge in ms, vollstem Prozessorkern und Wärme – statt
+  nur „ton 1“. So sieht man, ob er beim Start der Seite oder mitten im Spielen kam.
+
 ## Neu in Version 11.34 – Zentrale: „🎙 Sätze & Stimme“ für Barden Beats
 
 - Barden Beats hört jetzt zu (Barden Beats 1.20): Sätze wie „Wir schlagen das Lager auf“ schalten Ort, Wetter, Tageszeit

@@ -116,6 +116,13 @@ def im_hintergrund(fn, was="Umbau", grenze=GRENZE_S, fertig=None):
                 ok = True
         except Exception as e:
             text = f"{was}: {e}"
+            # Zynthian-Umbau ohne try/finally (rebuild_audio_graph …) ist mitten in der Sperre gescheitert: dieser Faden
+            # hat sie genommen und liegen lassen → wieder freigeben, sonst steht danach jeder Umbau für immer
+            try:
+                if nach_fehler_freigeben(e):
+                    text += " (Sperre wieder freigegeben)"
+            except Exception:
+                pass
         if not ok:
             letzte.update(fehler=text, t=time.time())
             log.warning(f"ZynSimple: {text}")

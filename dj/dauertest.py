@@ -652,6 +652,28 @@ def mixxx_bericht(t, fenster=120):
     return beste[1] if beste else ""
 
 
+RUCKLER_ART = {"ui": "Bedienung stand", "ton": "Ton im Browser stockte", "xrun": "JACK-Aussetzer"}
+
+
+def _ruckler_text(h):
+    """Ein Eintrag aus /zyn/haenger der Brücke → „11:57:41 ton (Ton im Browser stockte) 180 ms · vollster Kern 92 % · 41 °C · …“."""
+    try:
+        t = h["t"] if h["t"] < 1e11 else h["t"] / 1000
+        teile = [f"{time.strftime('%H:%M:%S', time.localtime(t))} {h.get('art', '?')} ({RUCKLER_ART.get(h.get('art'), '?')})"
+                 + (f" {h['ms']} ms" if isinstance(h.get("ms"), (int, float)) else "")]
+        if isinstance(h.get("cpu"), (int, float)):
+            teile.append(f"vollster Kern {h['cpu']:.0f} %")
+        if isinstance(h.get("temp"), (int, float)):
+            teile.append(f"{h['temp']:.0f} °C")
+        if h.get("drossel"):
+            teile.append(str(h["drossel"])[:40])
+        if h.get("info"):
+            teile.append(str(h["info"])[:80])
+        return " · ".join(teile)
+    except Exception:
+        return str(h)[:120]
+
+
 def kontext(ziel, dienst, meldung, t, von, pruefung=None, mit_prozessen=True):
     """Alles, was zu einem Fehler im Bericht stehen soll: letzte Aktionen, Prüfung, Prozesse, Speicher/Last, Wache,
     Protokolle des Programms. → Liste von Zeilen (schon eingerückt)."""
@@ -1521,6 +1543,9 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
             return (isinstance(h, dict) and isinstance(h.get("t"), (int, float))
                     and (h["t"] if h["t"] < 1e11 else h["t"] / 1000) >= e["beginn"])
         e["ruckler"] = sum(1 for h in (j.get("liste") or []) if _seit_beginn(h))
+        # jeden echten Ruckler einzeln: Uhrzeit, Art, wie lang, Kern-Last/Wärme – nur die Zahl je Abschnitt verriet nicht,
+        # ob er am Anfang (Start der Seite) oder mitten im Spielen kam und wie groß er war (Dauertest 7.12.2026)
+        e["ruckler_einzeln"] = [_ruckler_text(h) for h in (j.get("liste") or []) if _seit_beginn(h)][:8]
         # „arten“ der Brücke zählt die letzten 120 Einträge, nicht diesen Abschnitt – im Bericht stand so „xrun 116“ je
         # Runde, obwohl es 1–7 waren (Dauertest 6.12.). Darum selbst aus „alle“ zählen, nur seit Beginn des Abschnitts.
         if isinstance(j.get("alle"), list):
@@ -1672,6 +1697,8 @@ def bericht(liste, beginn, ende, grund, nur=None):
                      + " je Art: ") + ", ".join(f"{k} {v}" for k, v in sorted(x["ruckler_arten"].items())) + ")"
                     if x.get("ruckler_arten") else "")
                  + (f"  ← {x['meldung']}" if x.get("meldung") else ""))
+        for r in x.get("ruckler_einzeln") or []:
+            z.append(f"            Ruckler {r}")
         for k in x.get("kernel") or []:
             z.append(f"            {k}")
     mit = [x for x in liste if x.get("kontext")]

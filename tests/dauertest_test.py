@@ -685,6 +685,15 @@ e = dt.abschnitt(dt.PROGRAMME[2], 20, schlaf=w.schlaf, uhr=w.uhr)
 dt.http = _alt_http
 pruef("Barden Beats: Ruckler-Arten nur seit Beginn des Abschnitts", e.get("ruckler") == 2
       and e.get("ruckler_arten") == {"xrun": 1, "kern": 1, "ui": 1}, (e.get("ruckler"), e.get("ruckler_arten")))
+# jeder Ruckler einzeln mit Uhrzeit, Art und Länge (7.12.2026: nur „ton 1“ – wann, wie lang?)
+pruef("Barden Beats: Ruckler einzeln (nur seit Beginn, mit Art)", len(e.get("ruckler_einzeln") or []) == 2
+      and "xrun (JACK-Aussetzer)" in e["ruckler_einzeln"][0] and "ui (Bedienung stand)" in e["ruckler_einzeln"][1],
+      e.get("ruckler_einzeln"))
+rt = dt._ruckler_text({"t": 1765108661.0, "art": "ton", "ms": 180, "cpu": 92.4, "temp": 41.2, "drossel": "", "info": "x"})
+pruef("Ruckler-Zeile: Länge, Kern, Wärme", "ton (Ton im Browser stockte) 180 ms · vollster Kern 92 % · 41 °C · x" in rt, rt)
+b = dt.bericht([dict(e, name="Barden Beats", wechsel=8.0)], w.t - 60, w.t + 60, "fertig")
+pruef("Bericht zeigt die Ruckler einzeln unter dem Abschnitt", b.count("            Ruckler ") == 2, b[-600:])
+pruef("kaputter Eintrag bricht den Bericht nicht", isinstance(dt._ruckler_text({"t": "x"}), str))
 
 # ---- Prüfer: hängt ein Programm (läuft, aber nicht bedienbar), wird es hart beendet – sonst lädt danach nichts mehr ----
 w2 = Welt()
