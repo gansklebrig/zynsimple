@@ -548,6 +548,8 @@ class EinstellungenBaustein:
                 return self.open_buehnencheck()
             elif art == "s_auftritt":
                 from . import auftritt
+                if getattr(auftritt, "ABGESCHALTET", False):
+                    return self._flash("Auftritts-Modus ist vorerst abgeschaltet")
                 an = auftritt.setzen(not auftritt.an())
                 self._flash("🎤 Auftritts-Modus an – viel Spaß heute Abend" if an else
                             "Auftritts-Modus aus – Updates und Hintergrund-Arbeit laufen wieder")

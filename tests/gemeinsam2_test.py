@@ -30,6 +30,7 @@ with open(os.path.join(T, "config.txt"), "w") as f:
 sys.path.insert(0, os.path.join(WURZEL, "gemeinsam"))
 import zyngemeinsam  # noqa: E402
 from zyngemeinsam import auftritt, buehne, kanaele, midi, midiweg, tasten, update, zustand  # noqa: E402
+auftritt.ABGESCHALTET = False     # prüft das Verhalten, wenn er wieder an geht (vorerst abgeschaltet)
 
 fehler = 0
 

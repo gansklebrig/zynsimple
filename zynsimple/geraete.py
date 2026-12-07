@@ -210,18 +210,18 @@ class Geraete:
                 if out is not None and name == hp and len(data) >= 2 and 0x80 <= data[0] < 0xF0 \
                         and (not k_ein or (data[0] & 0x0F) == k_ein - 1):
                     if self._direkt_an:             # JACK verbindet DIN-Eingang und -Ausgang direkt: nur zählen
-                        self.thru_n += 1
-                        continue
-                    try:
-                        if k_aus:                       # Kanal umschreiben (z. B. Handpan 1 → Streichfett 5)
-                            d = bytearray(data)
-                            d[0] = (d[0] & 0xF0) | (k_aus - 1)
-                            out.write_midi_event(t, bytes(d))
-                        else:
-                            out.write_midi_event(t, bytes(data))
-                        self.thru_n += 1
-                    except Exception:
-                        pass
+                        self.thru_n += 1            # (kein „continue“: der Ton muss unten trotzdem zu Begleitung,
+                    else:                           #  Gesten und Morph – bis 11.45 kam dort nie etwas an)
+                        try:
+                            if k_aus:                       # Kanal umschreiben (z. B. Handpan 1 → Streichfett 5)
+                                d = bytearray(data)
+                                d[0] = (d[0] & 0xF0) | (k_aus - 1)
+                                out.write_midi_event(t, bytes(d))
+                            else:
+                                out.write_midi_event(t, bytes(data))
+                            self.thru_n += 1
+                        except Exception:
+                            pass
                 if len(data) < 3 or ddj:
                     continue
                 if 0x80 <= data[0] < 0xA0:

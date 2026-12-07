@@ -22,6 +22,8 @@ os.environ.update(ZG_DATEN=T, ZG_MIDI_JSON=os.path.join(T, "midi.json"), ZS_JSON
 sys.path.insert(0, os.path.join(WURZEL, "gemeinsam"))
 import zyngemeinsam  # noqa: E402
 from zyngemeinsam import buehne, einstellungen, kanaele, midi, tasten, update  # noqa: E402
+import zyngemeinsam.auftritt as _au_vorerst  # noqa: E402
+_au_vorerst.ABGESCHALTET = False     # prüft das Verhalten, wenn er wieder an geht (vorerst abgeschaltet)
 
 fehler = 0
 

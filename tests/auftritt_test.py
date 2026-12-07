@@ -41,6 +41,7 @@ def laden(pfad, name):
 
 
 au = laden("zynsimple/auftritt.py", "auftritt")
+au.ABGESCHALTET = False     # prüft das Verhalten, wenn er wieder an geht (vorerst abgeschaltet, siehe auftritt_aus_test.py)
 DATEI = os.environ["ZS_AUFTRITT"]
 pruef("anfangs aus", not au.an() and au.zeichen() == "")
 pruef("einschalten legt die Datei an", au.setzen(True, warten=True) and os.path.exists(DATEI))
@@ -85,6 +86,7 @@ pruef("Updater: im Auftritts-Modus kein Update", "Auftritts-Modus" in str(upd.in
 
 # ---- Durchsetzen (Wache → dj/auftritt_dienst.py)
 import auftritt_dienst as ad   # noqa: E402
+ad.au().ABGESCHALTET = False
 sys.modules["zs_auftritt"] = au
 kind = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
 try:

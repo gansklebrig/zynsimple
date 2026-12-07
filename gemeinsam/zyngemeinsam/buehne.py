@@ -568,6 +568,9 @@ class BuehnenCheck:
         if self.auftritt_am_ende and not au.an() and not im_test:
             au.setzen(True, von=f"buehnen-check:{self.app}", warten=True)
         g, grund = updates_gesperrt()
+        if getattr(au, "ABGESCHALTET", False):          # vorerst abgeschaltet: kein gelber Punkt, kein Rat dazu
+            self._setzen("auftritt", "gruen", "Auftritts-Modus vorerst abgeschaltet", "")
+            return
         self._setzen("auftritt", "gruen" if g else "gelb",
                      ("Auftritts-Modus an" + (f" seit {au.info()['seit'][11:16]}" if au.an() else "")) if g
                      else ("Dauertest läuft – Auftritts-Modus bleibt aus" if im_test else "Updates sind frei"),

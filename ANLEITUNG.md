@@ -86,6 +86,17 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.46 – Handpan-Töne kommen wieder überall an · Auftritts-Modus vorerst aus
+
+- **Fehler behoben: Anlernen, Begleitung, Gesten und Morph bekamen keinen Handpan-Ton.** Ist MIDI-Thru direkt in JACK
+  verbunden (alle Kanäle, Standard), wurde der Ton nur gezählt und übersprungen – der Streichfett hörte ihn, der
+  Klangteppich klang (sein Klangkern hört die Buchse selbst), aber im Mischpult kam nichts an: „Handpan anlernen“
+  erkannte keinen Ton, die Begleitung blieb taub. Jetzt bekommt jeder Ton auch das Mischpult.
+- **Auftritts-Modus vorerst abgeschaltet** (ging ständig aus Versehen an) – in allen Programmen: Einschalten tut nichts,
+  ein schon eingeschalteter wird beim nächsten Nachsehen ausgeschaltet, das 🎤 Auftritt im DJ-Menü ist ausgeblendet,
+  der Bühnen-Check schaltet ihn am Ende nicht mehr ein. Updates und Hintergrund-Arbeit laufen wie ohne ihn.
+  - Wieder einschalten (später): in zynsimple/auftritt.py und gemeinsam/zyngemeinsam/auftritt.py ABGESCHALTET = False.
+
 ## Neu in Version 11.45 – Begleitung hört immer zu · kein Stillstand beim Lade-Bild · 🎯 Passt als Nächstes
 
 - **♫ Begleitung erkennt die Handpan auch, wenn sie aus ist.** Bisher hörte sie erst nach PLAY (an) zu – vorher stand

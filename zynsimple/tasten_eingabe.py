@@ -263,6 +263,8 @@ class TastenEingabeBaustein:
             from . import auftritt, dauertest
             if dauertest.gesperrt("Auftritts-Modus per Hotkey"):
                 return
+            if getattr(auftritt, "ABGESCHALTET", False):
+                return self._flash("Auftritts-Modus ist vorerst abgeschaltet")
             return self._flash("🎤 Auftritts-Modus an" if auftritt.setzen(not auftritt.an()) else "Auftritts-Modus aus")
         if aid in ("kanal_links", "kanal_rechts"):
             if self.strips:

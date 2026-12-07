@@ -42,9 +42,25 @@ _schreib = {"soll": None, "faden": None, "sperre": threading.Lock(), "spielt": 0
 soll_quelle = None          # eine App mit eigenem Schreiber (Mischpult) meldet hier ihren gerade gewünschten Stand
 
 
+# Vorerst abgeschaltet (7.12.2026: „geht andauernd aus Versehen an und ist super nervig“): Einschalten tut nichts,
+# eine vorhandene Datei wird beim Nachsehen entfernt (alle Programme fragen nur, ob sie da ist). Wieder an: False.
+ABGESCHALTET = True
+
+
+def _aufraeumen():
+    try:
+        os.remove(DATEI)
+    except OSError:
+        pass
+
+
 def an():
     """Ist der Auftritts-Modus an? (gerade umgeschaltet → der neue Wert, auch bevor die Datei geschrieben ist)"""
     soll = _schreib["soll"]
+    if ABGESCHALTET:
+        if os.path.exists(DATEI):
+            _aufraeumen()
+        return False
     if soll is None and soll_quelle is not None:
         try:
             soll = soll_quelle()
@@ -72,6 +88,8 @@ def _schreiben(wert, von):
 def setzen(wert, von="app", warten=False):
     """Ein-/Ausschalten. Kehrt sofort zurück (Schreiben im eigenen Faden); warten=True für Dienste und Tests."""
     wert = bool(wert)
+    if ABGESCHALTET:
+        wert = False
 
     def lauf():
         with _schreib["sperre"]:

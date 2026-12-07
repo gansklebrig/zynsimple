@@ -118,6 +118,14 @@ def auftritt_modul():
     return auftritt_dienst.au()
 
 
+def auftritt_abgeschaltet():
+    """vorerst abgeschaltet (zynsimple/auftritt.py ABGESCHALTET): dann keine Kachel zum Einschalten"""
+    try:
+        return bool(getattr(auftritt_modul(), "ABGESCHALTET", False))
+    except Exception:
+        return False
+
+
 def auftritt_an():
     try:
         return auftritt_modul().an()
@@ -725,6 +733,7 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
                        ("programme", "⇄  Apps", "Mischpult · Barden Beats · …", GOLD, False)]),
             ("SYSTEM", [("auftritt", "🎤  Auftritts-Modus ist AN", "keine Updates, nichts im Hintergrund · tippen = aus", GOLD, True)
                         if auftritt_an() else
+                        None if auftritt_abgeschaltet() else
                         ("auftritt", "🎤  Auftritt", "für den Abend: keine Updates, nichts im Hintergrund", None, False),
                         None if auftritt_an() else
                         ("updates", "⬇  Updates", "ZynSimple · Zynthian · Barden Beats", None, False),

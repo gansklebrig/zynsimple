@@ -88,5 +88,18 @@ g2.thru = Aus()
 g2._process(64)
 pruef("nur Kanal 1, umgeschrieben auf 5, keine Clock", g2.thru.raus == [bytes([0x94, 60, 100]), bytes([0xB4, 7, 99])], g2.thru.raus)
 
+# 7.12.2026: Thru direkt in JACK (alle Kanäle) – die Handpan-Töne wurden nur gezählt und übersprungen. Klangteppich
+# klang (sein Klangkern hört die Buchse selbst), aber Begleitung, Gesten und Morph bekamen nie einen Ton.
+g3 = Geraete(None, {})
+g3.jc = Jc()
+g3.ports = {"DIN-5 MIDI in": Ein([(0, bytes([0x90, 62, 100])), (1, bytes([0x80, 62, 0])), (2, bytes([0xF8]))])}
+g3._thru_pflegen()
+g3.thru = Aus()
+pruef("Standard-Thru läuft direkt in JACK", g3._direkt_an, g3.jc.verb)
+g3._process(64)
+pruef("direktes Thru: nichts doppelt geschrieben", g3.thru.raus == [], g3.thru.raus)
+pruef("direktes Thru: Handpan-Töne kommen trotzdem bei Begleitung und Klangteppich an",
+      [d for _, d in g3.q] == [bytes([0x90, 62, 100]), bytes([0x80, 62, 0])], list(g3.q))
+
 print("Thru-Test (Mischpult): alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

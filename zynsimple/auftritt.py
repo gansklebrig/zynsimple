@@ -32,8 +32,24 @@ _stand = {"zeit": 0.0, "werte": {}, "laeuft": False}
 _schreib = {"soll": None, "faden": None, "sperre": threading.Lock()}
 
 
+# Vorerst abgeschaltet (7.12.2026: „geht andauernd aus Versehen an und ist super nervig“): Einschalten tut nichts,
+# eine vorhandene Datei wird beim Nachsehen entfernt (alle Programme fragen nur, ob sie da ist). Wieder an: False.
+ABGESCHALTET = True
+
+
+def _aufraeumen():
+    try:
+        os.remove(DATEI)
+    except OSError:
+        pass
+
+
 def an():
     soll = _schreib["soll"]
+    if ABGESCHALTET:
+        if os.path.exists(DATEI):
+            _aufraeumen()
+        return False
     if soll is not None:                 # gerade umgeschaltet, der Faden schreibt noch
         return soll
     return os.path.exists(DATEI)
@@ -81,6 +97,8 @@ def setzen(wert, von="mischpult", warten=False):
     """Ein- oder ausschalten. Kehrt sofort zurück (Tk-Faden!); an() kennt den neuen Stand sofort.
     warten=True (Dienste, Tests): erst zurück, wenn die Datei geschrieben ist."""
     wert = bool(wert)
+    if ABGESCHALTET:
+        wert = False
 
     def lauf():
         with _schreib["sperre"]:

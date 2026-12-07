@@ -95,6 +95,7 @@ jobs:
           python3 tests/bildschirm_sperre_test.py
           python3 tests/schonend_test.py
           python3 tests/naechster_test.py
+          python3 tests/auftritt_aus_test.py
           python3 tests/begleitung_test.py
           python3 tests/fx_zaehmen_test.py
           python3 tests/stems_sortieren_test.py
