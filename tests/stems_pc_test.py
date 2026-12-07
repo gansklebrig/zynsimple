@@ -4,6 +4,7 @@
 Dazu: Pausen-Regeln, Reservierungen, Aufräumen, und dass der Zynthian nicht selbst rechnet, solange der PC da ist."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -94,7 +95,7 @@ pruef("link.ps1 räumt alte Einrichter-Kopien im Download-Ordner weg", 'Zynthian
 lauf = cmd.decode()
 pruef("lauf.cmd: alter Einrichter → fester Starter wird nachgerüstet; Autostart ohne Pause/Einrichtung",
       "call starten.cmd einrichten" in lauf and "if defined ZS_HINTERGRUND exit /b 1" in lauf and "--hintergrund" in lauf)
-pruef("PC-Version wird gemeldet", sp.version() == "8")
+pruef("PC-Version wird gemeldet", sp.version() == "9")
 pruef("noch kein PC-Programm bekannt", sp.stand()["bekannt"] == {})
 sp.naechster("Studio-PC", True, "2")
 b = sp.stand()["bekannt"]
@@ -231,6 +232,42 @@ pruef("moov am Dateianfang: wandert ans Ende, der Ton bleibt an seiner Stelle", 
       and roh.index(ton) == 16 + len(moov) and b'"name":"Vocals"' in roh[kisten_[-1][1]:])
 cmd = sd.ffmpeg_befehl(["ffmpeg"], "q.mp3", ["a", "b", "c", "d"], "z.mp4")
 pruef("fünf Tonspuren: Original zuerst, dann die vier Spuren", cmd.count("-i") == 5 and cmd[cmd.index("-map") + 1] == "0:a:0" and cmd[-1] == "z.mp4")
+
+# ---- am PC: fünf Spuren zugleich kodieren (bauen_parallel) – derselbe Ton wie bauen(), bitgenau ----
+if shutil.which("ffmpeg"):
+    import subprocess as _sp  # noqa: E402
+    pb = os.path.join(T, "parallel")
+    os.makedirs(pb)
+    q_ = os.path.join(pb, "quelle.mp3")
+    _sp.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=330:d=6", "-ac", "2", "-metadata", "title=Probe",
+             "-metadata", "artist=Gans", q_], check=True)
+    sp_ = []
+    for i, f_hz in enumerate((110, 220, 440, 880)):
+        w_ = os.path.join(pb, f"s{i}.wav")
+        _sp.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=f={f_hz}:d=6", "-ac", "2", "-ar", "44100", w_], check=True)
+        sp_.append(w_)
+    seriell, parallel = os.path.join(pb, "a.mp4"), os.path.join(pb, "b.mp4")
+    sd.bauen(["ffmpeg"], q_, sp_, seriell)
+    orig = sd.spur_kodieren(["ffmpeg"], q_, os.path.join(pb, "original.m4a"))
+    sd.bauen_parallel(["ffmpeg"], q_, sp_, parallel, original_aac=orig)
+
+    def pakete(p, i):
+        r_ = _sp.run(["ffmpeg", "-v", "error", "-i", p, "-map", f"0:a:{i}", "-c", "copy", "-f", "framemd5", "-"],
+                     capture_output=True, text=True)
+        return [z for z in r_.stdout.splitlines() if not z.startswith("#")]
+
+    def kopf(p):
+        r_ = _sp.run(["ffprobe", "-v", "error", "-show_entries", "stream=index,codec_name:stream_disposition=default:format_tags=title,artist",
+                      "-of", "json", p], capture_output=True, text=True)
+        return json.loads(r_.stdout)
+    gleich = all(pakete(seriell, i) == pakete(parallel, i) and pakete(seriell, i) for i in range(5))
+    pruef("parallel gebaute Stem-Datei: alle fünf Spuren bitgenau wie seriell", gleich)
+    pruef("parallel gebaut: Titel, Künstler, Standardspur und Verzeichnis wie seriell",
+          kopf(seriell) == kopf(parallel) and b'"name":"Vocals"' in open(parallel, "rb").read())
+    pruef("parallel gebaut: keine Zwischendateien bleiben liegen (außer dem vorab gewandelten Original)",
+          sorted(x for x in os.listdir(pb) if x.endswith(".m4a")) == ["original.m4a"])
+    sd.bauen_parallel(["ffmpeg"], q_, sp_, os.path.join(pb, "c.mp4"))
+    pruef("parallel ohne vorab gewandeltes Original: wandelt es selbst", pakete(seriell, 0) == pakete(os.path.join(pb, "c.mp4"), 0))
 
 # ---- rechnet der Zynthian gerade selbst, wenn sich der PC meldet: sofort abbrechen und dem PC überlassen ----
 import signal as _sig  # noqa: E402

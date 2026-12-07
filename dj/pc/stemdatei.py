@@ -130,6 +130,61 @@ def bauen(ffmpeg, quelle, spuren, ziel, **kw):
     return ziel
 
 
+AAC_OPT = ["-c:a", "aac", "-b:a", "256k", "-ar", "44100", "-ac", "2"]
+
+
+def spur_kodieren(ffmpeg, eingang, ziel, **kw):
+    """Eine einzelne Tonspur genau so wie in ffmpeg_befehl nach AAC wandeln (für bauen_parallel). → ziel"""
+    r = subprocess.run(list(ffmpeg) + ["-v", "error", "-y", "-i", eingang, "-map", "0:a:0", "-vn"] + AAC_OPT + ["-f", "mp4", ziel],
+                       capture_output=True, text=True, errors="replace", **kw)
+    if r.returncode != 0 or not os.path.exists(ziel):
+        raise RuntimeError("ffmpeg: " + ((r.stderr or "").strip().splitlines() or ["?"])[-1][:160])
+    return ziel
+
+
+def bauen_parallel(ffmpeg, quelle, spuren, ziel, original_aac=None, **kw):
+    """Wie bauen(), nur schneller (am PC): jede Spur wird in einem eigenen ffmpeg zugleich nach AAC gewandelt und
+    danach ohne neues Kodieren zusammengesetzt. Der AAC-Kodierer ist je Spur derselbe wie in bauen() – der Ton in der
+    Datei ist bitgenau gleich (Test: tests/stems_pc_test.py). original_aac: die Original-Spur ist schon fertig gewandelt
+    (zynstems.py macht das, während die Grafikkarte trennt). Auf dem Zynthian bleibt es bei bauen() – ein Prozess,
+    wenig Last."""
+    import concurrent.futures
+    for s in spuren:
+        if not os.path.exists(s):
+            raise RuntimeError(f"Spur fehlt: {os.path.basename(s)}")
+    ordner = os.path.dirname(os.path.abspath(ziel))
+    aufgaben = [] if original_aac and os.path.exists(original_aac) else [(quelle, os.path.join(ordner, "spur0.m4a"))]
+    aufgaben += [(s, os.path.join(ordner, f"spur{i + 1}.m4a")) for i, s in enumerate(spuren)]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(len(aufgaben), os.cpu_count() or 2))) as pool:
+        for f in [pool.submit(spur_kodieren, ffmpeg, e, z, **kw) for e, z in aufgaben]:
+            f.result()
+    teile = [original_aac if original_aac and os.path.exists(original_aac) else os.path.join(ordner, "spur0.m4a")]
+    teile += [os.path.join(ordner, f"spur{i + 1}.m4a") for i in range(len(spuren))]
+    cmd = list(ffmpeg) + ["-v", "error", "-y"]
+    for t in teile:
+        cmd += ["-i", t]
+    cmd += ["-i", quelle]
+    for i in range(len(teile)):
+        cmd += ["-map", f"{i}:a:0"]
+    cmd += ["-c", "copy", "-map_metadata", str(len(teile))]
+    for i in range(len(teile)):
+        cmd += [f"-disposition:a:{i}", "default" if i == 0 else "0"]
+    titel = titel_von(ffmpeg, quelle, **kw)
+    cmd += (["-metadata", f"title={titel}"] if titel else []) + ["-f", "mp4", ziel]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", **kw)
+        if r.returncode != 0:
+            raise RuntimeError("ffmpeg: " + ((r.stderr or "").strip().splitlines() or ["?"])[-1][:160])
+    finally:
+        for t in teile[1:] + ([] if original_aac else teile[:1]):
+            try:
+                os.remove(t)
+            except OSError:
+                pass
+    manifest_einfuegen(ziel)
+    return ziel
+
+
 def boxen(data, start, ende):
     """Top-Level-Boxen eines MP4-Bereichs: [(typ, anfang, groesse)]"""
     out, i = [], start

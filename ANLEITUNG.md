@@ -86,6 +86,24 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.38 – Stems am PC: weniger Warten zwischen den Titeln
+
+Das Trennen auf der Grafikkarte dauerte nur etwa 8 s – das Drumherum aber länger, und die Grafikkarte wartete darauf:
+ein einziger Faden baute die Stem-Datei und schickte sie danach zurück, und beim Bauen wurden die fünf Spuren
+nacheinander auf *einem* Prozessorkern nach AAC gewandelt (gemessen an einem 5-min-Titel: 42 s auf 2 Kernen).
+
+- **Alle fünf Spuren werden zugleich gewandelt** (je Spur ein ffmpeg) und danach ohne neues Kodieren zusammengesetzt.
+  Der Ton in der Stem-Datei ist **bitgenau derselbe** wie vorher (der Test vergleicht jede Spur Paket für Paket).
+- **Das Original wird schon gewandelt, während die Grafikkarte trennt** – es hängt ja nicht vom Trennen ab.
+- **Bauen und Schicken laufen getrennt nebeneinander:** während eine Stem-Datei zum Zynthian geht, wird die nächste
+  schon gebaut und die übernächste getrennt.
+- Hochladen in 1-MB-Blöcken statt 8 KB.
+- **Jede Zeile im PC-Fenster sagt jetzt, wo die Zeit bleibt:** „getrennt 8 s · gebaut 3 s · 40 MB geschickt in 4 s
+  (10 MB/s) · geholt in 1 s“. Ist „geschickt“ dann immer noch langsam (unter etwa 5 MB/s), liegt es am Netz zwischen PC
+  und Zynthian (z. B. PC im WLAN) – nicht mehr am Programm.
+- Am PC kommt die neue Fassung (Zynthian-Stems 9) von selbst: das Programm merkt die neue Version und holt sie sich.
+- Der Zynthian selbst baut weiterhin auf dem sparsamen Weg (ein Prozess) – dort ändert sich nichts.
+
 ## Neu in Version 11.37 – Hänger-Berichte mit Strom und Grafiktreiber · Lesbarkeit bei jedem Update geprüft
 
 - **Hänger-Berichte:** steht die Oberfläche, steht jetzt zusätzlich im Bericht, ob der Pi *in diesem Moment* zu wenig

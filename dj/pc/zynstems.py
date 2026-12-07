@@ -8,7 +8,12 @@ nur diese eine Datei zurück. Läuft, bis das Fenster geschlossen wird; ist nich
 Damit die Grafikkarte nie wartet, laufen drei Dinge nebeneinander:
   Holer   – lädt bis zu drei Titel im Voraus vom Zynthian
   Trennen – die Grafikkarte zerlegt einen Titel nach dem anderen
-  Sender  – baut die Stem-Datei (am Prozessor) und schickt sie zurück, während schon der nächste Titel getrennt wird
+  Bauer   – baut die Stem-Datei am Prozessor (alle fünf Spuren zugleich; das Original wird schon gewandelt, während
+            die Grafikkarte trennt)
+  Sender  – schickt fertige Stem-Dateien zurück, während schon die nächste gebaut und getrennt wird
+Seit Fassung 9 nennt jede Zeile, wie lange Laden, Bauen und Schicken dauerten (vorher baute und schickte ein einziger
+Faden nacheinander, und das Bauen kodierte die fünf Spuren nacheinander auf einem Kern – das dauerte länger als das
+Trennen, die Grafikkarte wartete).
 
 Außerdem (Fenster):
   • Stems sichern – jede fertige Stem-Datei bleibt auch am PC liegen; „Alle Stems vom Zynthian sichern“ holt die
@@ -27,6 +32,7 @@ Der feste Starter (starten.cmd im Ordner %LOCALAPPDATA%/ZynStems, Verknüpfung a
 einmal eingerichtet; danach muss nichts mehr heruntergeladen werden. Es läuft immer nur ein Fenster: ein zweiter Start
 holt das offene nach vorn (Absprache über 127.0.0.1 – von außen nicht erreichbar).
 Aufruf:  python zynstems.py <adresse:port> [--konsole] [--hintergrund]"""
+import concurrent.futures
 import json
 import os
 import platform
@@ -43,7 +49,7 @@ import urllib.request
 
 import stemdatei          # liegt daneben (kommt mit diesem Skript vom Zynthian): Bau der Stem-Datei, sichere Ordnernamen
 
-VERSION = "8"
+VERSION = "9"
 VORAUS = 3              # so viele Titel liegen höchstens fertig geladen bereit
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 EINSTELLUNG = os.path.join(ORDNER, "einstellung.json")
@@ -167,6 +173,22 @@ def merken(d):
     os.replace(EINSTELLUNG + ".neu", EINSTELLUNG)
 
 
+class _GrossBlock(urllib.request.HTTPHandler):
+    """Hochladen in 1-MB-Blöcken statt 8 KB (http.client-Vorgabe) – weniger Leerlauf im WLAN."""
+
+    def http_open(self, req):
+        import http.client
+
+        class Verb(http.client.HTTPConnection):
+            def __init__(self, *a, **k):
+                k["blocksize"] = 1 << 20
+                super().__init__(*a, **k)
+        return self.do_open(Verb, req)
+
+
+_oeffner = urllib.request.build_opener(_GrossBlock)
+
+
 class Zynthian:
     def __init__(self, adresse, pin=""):
         self.basis = "http://" + adresse.replace("http://", "").strip("/")
@@ -179,7 +201,7 @@ class Zynthian:
 
     def _auf(self, req, zeit=60):
         try:
-            return urllib.request.urlopen(req, timeout=zeit)
+            return _oeffner.open(req, timeout=zeit)
         except urllib.error.HTTPError as e:
             if e.code == 401:
                 raise PinNoetig("Die Zentrale will eine PIN")
@@ -296,7 +318,22 @@ def _trennen(quelle, ziel_ordner, geraet):
     return erg
 
 
-def stem_bauen(quelle, spuren, ziel):
+def original_kodieren(quelle, ordner):
+    """Die Original-Spur schon nach AAC wandeln, solange der Titel noch auf die Grafikkarte wartet. → Pfad oder None"""
+    if PROBE:
+        return None
+    import imageio_ffmpeg
+    import stemdatei
+    if not hasattr(stemdatei, "spur_kodieren"):
+        return None
+    kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
+    try:
+        return stemdatei.spur_kodieren([imageio_ffmpeg.get_ffmpeg_exe()], quelle, os.path.join(ordner, "original.m4a"), **kw)
+    except Exception:
+        return None                                  # dann wandelt bauen_parallel es eben selbst
+
+
+def stem_bauen(quelle, spuren, ziel, original_aac=None):
     """Aus Original und vier Spuren die Stem-Datei bauen – mit demselben Code wie der Zynthian (stemdatei.py)."""
     if PROBE:
         with open(ziel, "wb") as f:
@@ -305,6 +342,8 @@ def stem_bauen(quelle, spuren, ziel):
     import imageio_ffmpeg
     import stemdatei
     kw = {"creationflags": 0x08000000} if os.name == "nt" else {}       # kein aufblitzendes Fenster
+    if hasattr(stemdatei, "bauen_parallel"):
+        return stemdatei.bauen_parallel([imageio_ffmpeg.get_ffmpeg_exe()], quelle, spuren, ziel, original_aac=original_aac, **kw)
     return stemdatei.bauen([imageio_ffmpeg.get_ffmpeg_exe()], quelle, spuren, ziel, **kw)
 
 
@@ -314,7 +353,9 @@ class Werk:
     def __init__(self, z, wer, geraet):
         self.z, self.wer, self.geraet = z, wer, geraet
         self.bereit = queue.Queue(maxsize=VORAUS)         # geladen, wartet auf die Grafikkarte
-        self.raus = queue.Queue(maxsize=VORAUS)           # getrennt, wartet auf Bauen und Senden
+        self.raus = queue.Queue(maxsize=VORAUS)           # getrennt, wartet aufs Bauen
+        self.senden = queue.Queue(maxsize=2)              # gebaut, wartet aufs Schicken
+        self._vorab = concurrent.futures.ThreadPoolExecutor(max_workers=1)   # Original wandeln, während getrennt wird
         self.ende = threading.Event()
         self.gescheitert = set()
         self.meldung = ""                                 # Pause / nichts zu tun / Zynthian weg
@@ -376,7 +417,10 @@ class Werk:
                 shutil.rmtree(ordner, ignore_errors=True)
                 os.makedirs(ordner)
                 quelle = os.path.join(ordner, "quelle" + os.path.splitext(a["name"])[1])
+                t0 = time.time()
                 self.z.holen("/api/stems/pc/quelle?auftrag=" + a["auftrag"], quelle, a.get("groesse", 0))
+                a["_laden_s"] = time.time() - t0
+                a["_vorab"] = self._vorab.submit(original_kodieren, quelle, ordner)
             except Exception as f:
                 shutil.rmtree(ordner, ignore_errors=True)
                 self.abgeben(a, f)
@@ -384,30 +428,59 @@ class Werk:
             self.zaehle(1)
             self.bereit.put((a, quelle, ordner))
 
-    def sender(self):
-        """Stem-Datei bauen und abliefern – läuft neben dem Trennen her."""
+    def bauer(self):
+        """Stem-Datei bauen – läuft neben dem Trennen und dem Schicken her."""
         while True:
             stueck = self.raus.get()
             if stueck is None:
+                self.senden.put(None)
                 return
             a, quelle, ordner, spuren, t_trenn = stueck
             try:
-                stem = stem_bauen(quelle, spuren, os.path.join(ordner, "stem.mp4"))
+                t0 = time.time()
+                vorab = a.pop("_vorab", None)
+                original = vorab.result() if vorab else None
+                stem = stem_bauen(quelle, spuren, os.path.join(ordner, "stem.mp4"), original)
+                for s in spuren:                         # die WAV-Spuren werden nicht mehr gebraucht
+                    try:
+                        os.remove(s)
+                    except OSError:
+                        pass
+                self.senden.put((a, ordner, stem, t_trenn, time.time() - t0))
+            except Exception as f:
+                self.abgeben(a, f)
+                shutil.rmtree(ordner, ignore_errors=True)
+                self.zaehle(-1)
+            finally:
+                self.raus.task_done()
+
+    def sender(self):
+        """Fertige Stem-Datei am PC sichern und beim Zynthian abliefern."""
+        while True:
+            stueck = self.senden.get()
+            if stueck is None:
+                return
+            a, ordner, stem, t_trenn, t_bau = stueck
+            try:
                 mb = os.path.getsize(stem) / 1e6
                 if self.nach_lieferung:
                     try:
                         self.nach_lieferung(a, stem)
                     except Exception as f:
                         sag(f"  (am PC sichern ging nicht: {f})")
+                t0 = time.time()
                 self.z.schicken("/api/stems/pc/stem?auftrag=" + a["auftrag"], stem)
+                t_send = max(0.01, time.time() - t0)
                 self.fertig += 1
-                sag(f"✓ {a['name']} – getrennt in {t_trenn:.0f} s, {mb:.0f} MB beim Zynthian abgeliefert")
+                laden = a.get("_laden_s")
+                sag(f"✓ {a['name']} – getrennt {t_trenn:.0f} s · gebaut {t_bau:.0f} s · "
+                    f"{mb:.0f} MB geschickt in {t_send:.0f} s ({mb / t_send:.1f} MB/s)"
+                    + (f" · geholt in {laden:.0f} s" if laden is not None else ""))
             except Exception as f:
                 self.abgeben(a, f)
             finally:
                 shutil.rmtree(ordner, ignore_errors=True)
                 self.zaehle(-1)
-                self.raus.task_done()
 
     def trennen_schleife(self):
         """Die Hauptarbeit: einen bereitliegenden Titel nach dem anderen auf der Grafikkarte zerlegen."""
@@ -442,6 +515,8 @@ class Werk:
         shutil.rmtree(ARBEIT, ignore_errors=True)         # Reste eines abgebrochenen Laufs
         os.makedirs(ARBEIT, exist_ok=True)
         threading.Thread(target=self.holer, daemon=True).start()
+        b_ = threading.Thread(target=self.bauer, daemon=True)
+        b_.start()
         s_ = threading.Thread(target=self.sender, daemon=True)
         s_.start()
         try:
@@ -449,7 +524,9 @@ class Werk:
         finally:
             self.ende.set()
             self.raus.put(None)
+            b_.join(timeout=120)
             s_.join(timeout=120)
+            self._vorab.shutdown(wait=False)
             shutil.rmtree(ARBEIT, ignore_errors=True)
             os.makedirs(ARBEIT, exist_ok=True)
 
