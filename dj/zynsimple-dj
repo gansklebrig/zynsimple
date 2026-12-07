@@ -32,6 +32,10 @@ IMRES_MODUS=/usr/local/bin/imres-modus
 imres_da() { [ -x "$IMRES_MODUS" ]; }
 START_LOG="${ZS_DJ_START_LOG:-/tmp/zynsimple-dj-start.log}"
 start_log() { echo "$(date '+%F %T') $*" >> "$START_LOG" 2>/dev/null; logger -t zynsimple-dj "$*" 2>/dev/null; return 0; }
+# Zeitmarken für den Dauertest-Bericht („DJ-Start: x s (davon …)“, dj/dauertest.py dj_start_zeiten): eine Zeile je
+# Schritt mit der Uhrzeit in Sekunden (Komma aus deutscher Sprache zum Punkt). Nur Datei, kein logger (zu viele Zeilen).
+jetzt_s() { local t="${EPOCHREALTIME:-$(date +%s.%N)}"; echo "${t/,/.}"; }
+marke() { echo "$(date '+%F %T') MARKE $1 $(jetzt_s)${2:+ $2}" >> "$START_LOG" 2>/dev/null; return 0; }
 # Programme, die dem DJ-Pult Platz machen müssen (wie Conflicts= im Dienst)
 ANDERE="zynthian.service imres-buehne.service bard-hero.service tekk-maschine.service"
 # Platz machen, aber nie ewig warten: hängt ein Programm beim Beenden (Dauertest 6.12.: 7× nach dem Mischpult), wartete
@@ -60,6 +64,44 @@ wechsel_merken() { echo "$(( $(date +%s) + ${2:-60} )) ${1:-wechsel}" > "${ZS_WE
 # hielte jeden späteren Absturz des DJ-Pults für bestellt
 ziel_setzen() { dj_aktiv && echo "$1" > "$ZIEL"; return 0; }
 mixxx_da() { command -v mixxx >/dev/null 2>&1; }
+
+# Vorarbeit beim DJ-Start, parallel zum Beenden des vorigen Programms (seit 11.36):
+#  1) Bibliothek prüfen (selbstheilung.py --vor-mixxx, dieselbe Prüfung wie in dj-einrichten.py). Sie merkt sich das
+#     Ergebnis (Größe + Änderungszeit); die Prüfung in der DJ-Sitzung ist danach sofort fertig. Nur, wenn Mixxx nicht
+#     läuft (prüft selbstheilung.py selbst). Vor dem Dienst-Start wird auf sie gewartet: nie zwei Prüfungen zugleich.
+#  2) Mixxx-Programm und Bibliothek in den Zwischenspeicher lesen (ionice „idle“: nur, wenn die Karte frei ist) –
+#     nach dem Einschalten startet Mixxx so schneller. Darauf wird nicht gewartet.
+VORAB_PID=""
+vorab_starten() {
+  local SH="$SRC/selbstheilung.py"
+  if [ -f "$SH" ]; then
+    ( T0=$(jetzt_s)
+      HOME="$DATEN" ZS_SH_DJ="$DATEN" ZS_SH_MIXXX="$DATEN/.mixxx" \
+        timeout 30 nice -n 5 /usr/bin/python3 "$SH" --vor-mixxx </dev/null >/dev/null 2>&1
+      echo "$(date '+%F %T') ZEIT vorab-bibliothek $(awk -v a="$T0" -v b="$(jetzt_s)" 'BEGIN{printf "%.2f", b-a}')" \
+        >> "$START_LOG" 2>/dev/null ) 9>&- &
+    VORAB_PID=$!
+  fi
+  ( M=$(command -v mixxx 2>/dev/null)
+    [ -x /opt/mixxx-2.6/bin/mixxx ] && [ ! -f "$DATEN/.mixxx26-aus" ] && M=/opt/mixxx-2.6/bin/mixxx
+    LEISE=(nice -n 19); command -v ionice >/dev/null 2>&1 && LEISE=(ionice -c3 nice -n 19)
+    {
+      [ -n "$M" ] && echo "$M"
+      [ -d /opt/mixxx-2.6/lib ] && find /opt/mixxx-2.6/lib -maxdepth 2 -type f -name "*.so*" 2>/dev/null
+      echo "$DATEN/.mixxx/mixxxdb.sqlite"
+    } | while IFS= read -r F; do [ -f "$F" ] && "${LEISE[@]}" cat "$F" > /dev/null 2>&1; done ) 9>&- &
+  return 0
+}
+# Auf die Bibliotheks-Prüfung warten (höchstens so lange, wie sie selbst darf: 30 s) – im Protokoll, wenn es dauerte
+vorab_abwarten() {
+  [ -n "$VORAB_PID" ] || return 0
+  local T0; T0=$(jetzt_s)
+  wait "$VORAB_PID" 2>/dev/null
+  VORAB_PID=""
+  local D; D=$(awk -v a="$T0" -v b="$(jetzt_s)" 'BEGIN{printf "%.2f", b-a}')
+  echo "$(date '+%F %T') ZEIT vorab-warten $D" >> "$START_LOG" 2>/dev/null
+  return 0
+}
 dj_aktiv() { systemctl is-active -q zynsimple-dj.service; }
 
 # Mixxx sauber beenden (speichert Einstellungen), sonst nach kurzer Zeit hart.
@@ -155,6 +197,7 @@ case "$1" in
     if ! mixxx_da; then
       "$0" installieren || { echo "Mixxx fehlt und ließ sich nicht installieren (Internet?)."; exit 1; }
     fi
+    marke anfang
     rm -f "$ZIEL"
     wechsel_merken dj
     # WLAN-Ordner noch eingetragen? (die Zynthian-Weboberfläche schreibt smb.conf manchmal neu)
@@ -165,12 +208,16 @@ case "$1" in
     # Zeitgrenze), dann starten. „replace-irreversibly“: ein späterer Auftrag (z. B. ein Dienst, der JACK nachzieht)
     # kann den Start nicht mehr still abbrechen. Klappt es nicht, bis zu dreimal – jeder Versuch steht in $START_LOG.
     start_log "DJ-Pult starten"
+    # Während das vorige Programm beendet wird (oft 3–15 s), schon vorarbeiten – parallel, nie länger als bisher:
+    vorab_starten
     for VERSUCH in 1 2 3; do
       platz_machen
+      marke platz "$VERSUCH"
+      vorab_abwarten
       wechsel_merken dj
       if timeout 60 systemctl start --job-mode=replace-irreversibly zynsimple-dj.service 2>>"$START_LOG"; then
         Z=$(systemctl is-active zynsimple-dj.service 2>/dev/null)
-        case "$Z" in active|activating|reloading) start_log "DJ-Pult gestartet (Versuch $VERSUCH)"; exit 0 ;; esac
+        case "$Z" in active|activating|reloading) marke dienst; start_log "DJ-Pult gestartet (Versuch $VERSUCH)"; exit 0 ;; esac
         start_log "Versuch $VERSUCH: Start gemeldet, aber Dienst ist „$Z“"
       else
         start_log "Versuch $VERSUCH: Start gescheitert ($(systemctl is-active zynsimple-dj.service 2>/dev/null))"

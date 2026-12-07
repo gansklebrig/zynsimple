@@ -368,9 +368,37 @@ def fenster_einpassen(xdo=None):
     return True
 
 
+def mixxx_fenster_sichtbar(xdo=None):
+    """Zeigt X schon ein Mixxx-Hauptfenster?"""
+    xdo = xdo or _xdo
+    return bool(xdo("search", "--onlyvisible", "--name", "^Mixxx")[1].split())
+
+
+def fenster_marke(pfad=None, jetzt=None):
+    """Zeitmarke „Mixxx-Fenster ist da“ ins Start-Protokoll – Ende des DJ-Starts im Dauertest-Bericht."""
+    pfad = pfad or os.environ.get("ZS_DJ_START_LOG", "/tmp/zynsimple-dj-start.log")
+    t = time.time() if jetzt is None else jetzt
+    try:
+        with open(pfad, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) + f" MARKE mixxx-fenster {t:.3f}\n")
+    except OSError:
+        pass
+
+
 def fenster_waechter():
     if subprocess.call(["which", "xdotool"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
         return
+    # Bis das erste Mixxx-Fenster da ist, alle 0,5 s nachsehen (höchstens 2 min; ein xdotool-Aufruf kostet wenige ms),
+    # danach wie bisher alle 2 s
+    ende = time.monotonic() + 120
+    while time.monotonic() < ende:
+        time.sleep(0.5)
+        try:
+            if mixxx_fenster_sichtbar():
+                fenster_marke()
+                break
+        except Exception:
+            pass
     while True:
         time.sleep(2.0)
         try:

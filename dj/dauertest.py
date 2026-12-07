@@ -505,6 +505,101 @@ def zeilen_im_fenster(pfad, von, bis, n=12):
     return erg[-n:]
 
 
+# DJ-Start in Abschnitten (Zeitmarken aus zynsimple-dj, dj-sitzung.sh, dj-einrichten.py und dj-helfer.py, seit 11.36)
+DJ_POSTEN = [("anfang", "platz", "vorige App beenden"), ("platz", "dienst", "Dienst/JACK"), ("dienst", "sitzung", "X-Start"),
+             ("sitzung", "einrichten-anfang", "Bild/Helfer"), ("einrichten-anfang", "einrichten-ende", "Einrichten"),
+             ("einrichten-ende", "mixxx", "bis Mixxx-Aufruf"), ("mixxx", "mixxx-fenster", "Mixxx bis Fenster")]
+DJ_TEIL_NAMEN = {"bibliothek-pruefen": "Bibliothek prüfen", "ton": "Ton", "controller": "Controller", "ddj-suchen": "DDJ suchen",
+                 "musik-stand": "Musik-Ordner", "analyse-pc": "Analyse vom PC", "bibliothek": "Bibliothek",
+                 "kiste-handpan": "Kiste Handpan", "kiste-stems": "Kiste Stems", "kiste-favoriten": "Kiste Favoriten",
+                 "kisten-playlists": "Playlist-Kisten", "bibliothek-pflegen": "Bibliothek pflegen", "spalten": "Spalten",
+                 "mixxx-version": "Mixxx-Version", "zentrale": "Zentrale", "config-js": "Einstellungen", "wiederauf": "Wiederaufnahme"}
+
+
+def _s(x):
+    return f"{x:.1f}".replace(".", ",")
+
+
+def dj_start_zeiten(von, bis, pfad=None):
+    """Zeitmarken des DJ-Starts, der zwischen von und bis begann → {"gesamt", "posten": [(Name, s)], "teile": [(Name, s)],
+    "gdb", "versuche", "fenster"} oder None (keine Marken, z. B. ältere Fassung)."""
+    marken, teile, zeiten, gdb, versuche = {}, [], {}, False, 0
+    try:
+        with open(pfad or DJ_START_LOG, encoding="utf-8", errors="replace") as f:
+            zeilen = f.readlines()
+    except OSError:
+        return None
+    for z in zeilen:
+        w = z.split()
+        if len(w) < 4:
+            continue
+        art = w[2]
+        if art == "MARKE" and len(w) >= 5:
+            try:
+                t = float(w[4])
+            except ValueError:
+                continue
+            if w[3] == "anfang":
+                if von <= t <= bis:
+                    marken, teile, zeiten, gdb, versuche = {"anfang": t}, [], {}, False, 0
+                elif marken and t > bis:
+                    break
+                continue
+            if not marken:
+                continue
+            if w[3] == "platz":
+                versuche += 1
+            if w[3] == "mixxx" and len(w) >= 6 and w[5] == "gdb":
+                gdb = True
+            if w[3] in ("platz",) or w[3] not in marken:      # „platz“: der letzte Versuch zählt
+                marken[w[3]] = t
+        elif marken and art == "TEILE" and not teile:
+            for x in w[4:]:
+                n, _, d = x.partition("=")
+                try:
+                    teile.append((DJ_TEIL_NAMEN.get(n, n), float(d)))
+                except ValueError:
+                    pass
+        elif marken and art == "ZEIT" and len(w) >= 5:
+            try:
+                zeiten[w[3]] = float(w[4])
+            except ValueError:
+                pass
+    if not marken:
+        return None
+    posten = []
+    for a, b, name in DJ_POSTEN:
+        if a in marken and b in marken and marken[b] >= marken[a]:
+            posten.append((name, marken[b] - marken[a]))
+    ende = marken.get("mixxx-fenster") or marken.get("mixxx") or max(marken.values())
+    return {"gesamt": ende - marken["anfang"], "posten": posten, "teile": teile, "gdb": gdb, "versuche": versuche,
+            "fenster": "mixxx-fenster" in marken, "vorab_warten": zeiten.get("vorab-warten"),
+            "vorab_bibliothek": zeiten.get("vorab-bibliothek")}
+
+
+def dj_start_text(z):
+    """„DJ-Start: 12,3 s (davon vorige App beenden 6,1 s · … · Einrichten 2,1 s [Bibliothek prüfen 0,9 · Ton 0,2])“"""
+    if not z:
+        return ""
+    teile = []
+    for name, d in z["posten"]:
+        t = f"{name} {_s(d)} s"
+        if name == "Einrichten" and z["teile"]:
+            t += " [" + " · ".join(f"{n} {_s(x)}" for n, x in z["teile"][:4]) + "]"
+        if name == "vorige App beenden" and z.get("vorab_warten") and z["vorab_warten"] >= 0.1:
+            t += f" + {_s(z['vorab_warten'])} s auf die Bibliotheks-Prüfung gewartet"
+        if name == "Mixxx bis Fenster" and z["gdb"]:
+            t += " (unter gdb – nur im Dauertest)"
+        teile.append(t)
+    zusatz = []
+    if not z["fenster"]:
+        zusatz.append("Mixxx-Fenster nicht gemeldet – gezählt bis zum Mixxx-Aufruf")
+    if z["versuche"] > 1:
+        zusatz.append(f"{z['versuche']} Versuche")
+    return (f"DJ-Start: {_s(z['gesamt'])} s" + (f" (davon {' · '.join(teile)})" if teile else "")
+            + (" · " + " · ".join(zusatz) if zusatz else ""))
+
+
 def haenger_im_fenster(von, bis, pfad=None):
     """Hänger der Mischpult-Oberfläche aus haenger.log zwischen von und bis: je Eintrag Zeit, wie lange (s), wo, und ob
     der Wächter die Oberfläche deshalb neu gestartet hat. Bis 11.30 zählte der Bericht sie nicht mit: „0 Hänger“, obwohl
@@ -1562,6 +1657,11 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
     e["temp"] = round(max(temps), 1) if temps else 0
     e["frei"] = min(freie) if freie else 0
     e["aussetzer"], e["kernel"] = wache_auswerten(e["beginn"], e["ende"] + TAKT)
+    if ziel == "dj":                          # wo die Zeit beim Start hinging (Zeitmarken, seit 11.36)
+        try:
+            e["dj_start"] = dj_start_zeiten(e["beginn"] - 5, e["ende"])
+        except Exception:
+            e["dj_start"] = None
     # Mixxx startet nach einem Absturz von selbst neu (dj-sitzung.sh) – der Dienst bleibt also „aktiv“. Damit der
     # Absturz trotzdem zählt, schreibt die Sitzung jeden in MIXXX_ABSTUERZE (bis 6.91 blieb das unbemerkt: „Fehler 0“).
     if ziel == "dj":
@@ -1686,6 +1786,14 @@ def bericht(liste, beginn, ende, grund, nur=None):
                  f"wärmste {max(x.get('temp', 0) for x in teil):4.1f} °C  wenigster Speicher "
                  f"{min((x.get('frei') or 0) for x in teil)} MB  Fehler {sum(1 for x in teil if x.get('fehler'))}" if w else
                  f"  {name:14s} {len(teil):3d}×  nie gestartet")
+    dj = [x["dj_start"] for x in liste if x.get("dj_start")]
+    if dj:
+        schnitt = {}
+        for d in dj:
+            for name, sek in d["posten"]:
+                schnitt.setdefault(name, []).append(sek)
+        z.append(f"  DJ-Start ⌀ {_s(sum(d['gesamt'] for d in dj) / len(dj))} s (max {_s(max(d['gesamt'] for d in dj))}, "
+                 f"{len(dj)} gemessen) – ⌀ davon: " + " · ".join(f"{n} {_s(sum(v) / len(v))} s" for n, v in schnitt.items()))
     z += ["", "Verlauf:"]
     for x in liste:
         z.append(f"  {time.strftime('%H:%M:%S', time.localtime(x['beginn']))}  {x['name']:14s} Wechsel {x.get('wechsel', 0):5.1f} s  "
@@ -1697,6 +1805,8 @@ def bericht(liste, beginn, ende, grund, nur=None):
                      + " je Art: ") + ", ".join(f"{k} {v}" for k, v in sorted(x["ruckler_arten"].items())) + ")"
                     if x.get("ruckler_arten") else "")
                  + (f"  ← {x['meldung']}" if x.get("meldung") else ""))
+        if x.get("dj_start"):
+            z.append(f"            {dj_start_text(x['dj_start'])}")
         for r in x.get("ruckler_einzeln") or []:
             z.append(f"            Ruckler {r}")
         for k in x.get("kernel") or []:

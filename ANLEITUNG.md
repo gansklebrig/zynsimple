@@ -86,6 +86,27 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.36 – DJ-Pult startet schneller · der Dauertest zeigt, wo die Zeit hingeht
+
+- **Weniger Warten beim Start des DJ-Pults.** Was sicher ging, ist schneller:
+  - Die Bibliothek wird jetzt schon geprüft, *während* das Mischpult (oder eine andere App) noch beendet wird – vorher
+    kam die Prüfung erst danach. Der Dienst startet erst, wenn sie fertig ist; es laufen nie zwei Prüfungen zugleich.
+  - Das feste „1 s warten“ vor dem Einrichten ist weg: der virtuelle MIDI-Anschluss steht fast immer schon; fehlt er,
+    wird kurz nachgesehen (alle 0,1 s, höchstens 2 s).
+  - Die Ton-Probe mit DJ-Controller (geht die Kopfhörer-Buchse auf?) spielt 0,1 s statt 1 s Stille.
+  - Die Stick-Übersicht fürs DJ-Menü (läuft alle Ordner der Sticks durch) entsteht im Hintergrund, Mixxx wartet nicht.
+  - Mixxx-Programm und Bibliothek werden während des Wechsels mit niedrigster Priorität vorgelesen – der erste Start
+    nach dem Einschalten geht so schneller.
+  - Erwartet: etwa 2–4 s weniger je Start (ohne die Zeit, die das vorige Programm zum Beenden braucht).
+- **Unverändert:** drei Versuche, Sperre (nie zwei Mixxx), Rückfall ins Mischpult, „Wer startete/beendete“-Protokoll,
+  deine Mixxx-Einstellungen, Bibliothek und Playlists. Neu eingelesen wird die Musik wie bisher nur, wenn sich in den
+  Musik-Ordnern etwas geändert hat. Das Mischpult bekommt beim Beenden weiter seine Zeit zum Sichern.
+- **Dauertest-Bericht: „DJ-Start: x s (davon …)“.** Unter jedem Abschnitt des DJ-Pults steht jetzt, wie lange der Start bis
+  zum sichtbaren Mixxx-Fenster dauerte und wofür: vorige App beenden · Dienst/JACK · X-Start · Bild/Helfer · Einrichten
+  (mit den längsten Schritten) · bis Mixxx-Aufruf · Mixxx bis Fenster. Oben unter „Je Programm“ steht der Schnitt.
+  Hinweis: Im Dauertest läuft Mixxx zur Fehlersuche unter gdb – das kostet dort ein paar Sekunden, im normalen Betrieb nicht.
+  Die Zeitmarken stehen im Start-Protokoll `/tmp/zynsimple-dj-start.log` (Zeilen `MARKE`, `ZEIT`, `TEILE`).
+
 ## Neu in Version 11.35 – Spur-Eingang antippen hält das Mischpult nicht mehr an · Wache misst die Rechenzeit von jetzt
 
 - **Kein 2-s-Stocken mehr beim Umschalten eines Spur-Eingangs.** Im Dauertest vom 7.12. stand das Mischpult zweimal

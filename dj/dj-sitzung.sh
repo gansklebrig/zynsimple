@@ -9,6 +9,23 @@ DATEN="${HOME:-/zynthian/zynthian-my-data/dj}"
 [ -f /zynthian/zynthian-my-data/imres/einstellungen.sh ] && source /zynthian/zynthian-my-data/imres/einstellungen.sh
 [ -f "$DATEN/einstellungen.sh" ] && source "$DATEN/einstellungen.sh"
 
+# Zeitmarken für den Dauertest-Bericht („DJ-Start: x s (davon …)“) – gleiche Datei und Form wie in zynsimple-dj
+export ZS_DJ_START_LOG="${ZS_DJ_START_LOG:-/tmp/zynsimple-dj-start.log}"
+ZIEL_DATEI="${ZS_DJ_ZIEL:-/run/zynsimple-dj.ziel}"
+jetzt_s() { local t="${EPOCHREALTIME:-$(date +%s.%N)}"; echo "${t/,/.}"; }
+marke() { echo "$(date '+%F %T') MARKE $1 $(jetzt_s)${2:+ $2}" >> "$ZS_DJ_START_LOG" 2>/dev/null; return 0; }
+marke sitzung
+# Kurz auf etwas warten, aber nie länger als nötig: alle 0,1 s nachsehen, höchstens $1 Sekunden (statt fester sleeps)
+warte_bis() {
+  local grenze=$(( $1 * 10 )) i; shift
+  for (( i = 0; i < grenze; i++ )); do "$@" && return 0; sleep 0.1; done
+  "$@"
+}
+virmidi_da() { grep -q VirMIDI "${ZS_ASOUND_KARTEN:-/proc/asound/cards}" 2>/dev/null; }
+# Kurzinfo über die USB-Sticks fürs DJ-Menü (läuft alle Ordner der Sticks durch – kann auf einer Festplatte Sekunden
+# dauern): im Hintergrund, mit niedriger Priorität; Mixxx wartet nicht darauf
+sticks_hintergrund() { nice -n 10 /usr/bin/python3 "$HIER/dj-einrichten.py" --nur-sticks >/dev/null 2>&1 & }
+
 # Bild bleibt an: kein Bildschirmschoner, kein DPMS, Hintergrundlicht an (die Wache prüft das jede Minute nach)
 xset s off -dpms s noblank 2>/dev/null
 for b in /sys/class/backlight/*/bl_power; do [ -w "$b" ] && echo 0 > "$b" 2>/dev/null; done
@@ -21,7 +38,8 @@ if [ -z "$DREHEN" ]; then
   case "${ZYNTHIAN_KIT_VERSION:-}" in V5*) DREHEN=inverted ;; *) DREHEN=normal ;; esac
 fi
 TOUCH="${DJ_TOUCH_DREHEN:-${IMRES_TOUCH_DREHEN:-$DREHEN}}"
-for i in $(seq 1 10); do xrandr >/dev/null 2>&1 && break; sleep 0.5; done
+xrandr_da() { xrandr >/dev/null 2>&1; }
+warte_bis 5 xrandr_da
 AUSGANG=$(xrandr 2>/dev/null | awk '/ connected/{print $1; exit}')
 if [ -n "$AUSGANG" ]; then xrandr --output "$AUSGANG" --rotate "$DREHEN" 2>/dev/null
 else xrandr -o "$DREHEN" 2>/dev/null; fi
@@ -52,13 +70,18 @@ HELFER=$!
 /usr/bin/python3 "$HIER/dj-web.py" &
 WEB=$!
 trap 'kill $HELFER $WEB 2>/dev/null' EXIT
-sleep 1   # virtueller MIDI-Anschluss steht, bevor Mixxx ihn sucht
+# Der virtuelle MIDI-Anschluss muss stehen, bevor die Einrichtung die Controller einträgt und Mixxx ihn sucht. Bis 11.35
+# stand hier fest „sleep 1“ – er ist aber fast immer schon da (zynsimple-dj lädt ihn vor dem Start): nur warten, wenn nicht.
+warte_bis 2 virmidi_da || echo "DJ-Pult: virtueller MIDI-Anschluss fehlt – Zynthian-Tasten steuern Mixxx evtl. nicht"
 
 # Mixxx einrichten (Ton, Controller, Bibliothek „MUSIK gekauft“, Kiste „Passt zur Handpan“, Aufnahmen, Ansicht)
 phase einrichten
 ZS_MIXXX=mixxx; [ -x /opt/mixxx-2.6/bin/mixxx ] && [ ! -f "$DATEN/.mixxx26-aus" ] && ZS_MIXXX=/opt/mixxx-2.6/bin/mixxx
 export ZS_MIXXX
+marke einrichten-anfang
 /usr/bin/python3 "$HIER/dj-einrichten.py"
+marke einrichten-ende
+sticks_hintergrund
 phase mixxx
 
 # Mixxx 2.6 (mit Stems), wenn eingebaut – sonst die normale Version
@@ -166,6 +189,7 @@ while [ $VERSUCH -lt 8 ]; do
     echo 0 > /run/zynsimple-dj-ddj-start
   fi
   echo "DJ-Pult: starte Mixxx (Versuch $VERSUCH)"
+  [ "$VERSUCH" -eq 1 ] && { fs_gdb_gewuenscht "$DATEN" && marke mixxx gdb || marke mixxx; }
   # LV2-Effekte des Zynthian aus: manche bringen Mixxx beim Durchschalten der Effekte zum Absturz
   # (Mixxx bekommt nur seine eigenen, erprobten Effekte – Filter, Echo, Hall …)
   TITEL_LETZT=("${TITEL[@]}")
@@ -203,7 +227,7 @@ while [ $VERSUCH -lt 8 ]; do
   # ganz gewöhnlicher Absturz sein (beim Hochfahren, beim ersten Tastendruck). Darum: das erste Mal wie einen Absturz
   # behandeln (unten: mit derselben Ansicht neu starten). Erst wenn es GLEICH NOCHMAL passiert, für diese Sitzung die
   # Standard-Ansicht LateNight nehmen – nie dauerhaft (Merkdatei in /run, nach dem nächsten Einschalten weg).
-  if [ $(( $(date +%s) - START )) -lt 20 ] && [ ! -f /run/zynsimple-dj.ziel ] && [ ! -f /run/zynsimple-dj-neu ]; then
+  if [ $(( $(date +%s) - START )) -lt 20 ] && [ ! -f "$ZIEL_DATEI" ] && [ ! -f /run/zynsimple-dj-neu ]; then
     SCHNELL=$((SCHNELL + 1))
   else
     SCHNELL=0
@@ -217,7 +241,7 @@ while [ $VERSUCH -lt 8 ]; do
   fi
   # „USB-Stick neu einlesen“ aus dem Menü: Mixxx wurde dafür beendet → einrichten und neu starten
   if [ -f /run/zynsimple-dj-neu ]; then
-    rm -f /run/zynsimple-dj-neu /run/zynsimple-dj.ziel
+    rm -f /run/zynsimple-dj-neu "$ZIEL_DATEI"
     echo "DJ-Pult: lese USB-Sticks neu ein"
     phase start
     [ -n "$TKPY" ] && "$TKPY" "$HIER/dj-splash.py" &
@@ -234,11 +258,12 @@ while [ $VERSUCH -lt 8 ]; do
     else
       ZS_NEU_EINLESEN=1 /usr/bin/python3 "$HIER/dj-einrichten.py"
     fi
+    sticks_hintergrund
     phase mixxx
     continue
   fi
   # Niemand hat beendet (kein Menü-Befehl) → Absturz: Log sichern und Mixxx neu starten, statt zum Zynthian zu fallen
-  if [ ! -f /run/zynsimple-dj.ziel ]; then
+  if [ ! -f "$ZIEL_DATEI" ]; then
     ABSTURZ=$((ABSTURZ + 1))
     echo "DJ-Pult: Mixxx ist abgestürzt ($ABSTURZ.) – starte neu"
     absturz_sichern "$RC"

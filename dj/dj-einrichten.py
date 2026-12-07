@@ -22,6 +22,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dj_einstellungen  # noqa: E402
@@ -39,6 +40,36 @@ OHNE_KH = re.compile(r"TR-?8|TR-?6|DDJ|VirMIDI|Virtual|MIDI", re.I)
 
 def log(*a):
     print("DJ-Einrichtung:", *a, flush=True)
+
+
+# Wie lange jeder Schritt braucht – steht als eine Zeile „TEILE einrichten …“ im Start-Protokoll des DJ-Pults und so im
+# Dauertest-Bericht („DJ-Start: x s (davon … Einrichten 2,1 s [Bibliothek prüfen 0,9 · Ton 0,2 …])“).
+START_LOG = os.environ.get("ZS_DJ_START_LOG", "/tmp/zynsimple-dj-start.log")
+_TEILE = []
+
+
+class schritt_zeit:
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        self.t0 = time.monotonic()
+        return self
+
+    def __exit__(self, *_):
+        _TEILE.append((self.name, time.monotonic() - self.t0))
+        return False                       # Fehler gehen wie bisher weiter nach oben
+
+
+def teile_schreiben(pfad=None):
+    """Eine Zeile ins Start-Protokoll: alle Schritte ab 0,05 s, die längsten zuerst."""
+    lang = sorted((t for t in _TEILE if t[1] >= 0.05), key=lambda t: -t[1])
+    try:
+        with open(pfad or START_LOG, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S") + " TEILE einrichten "
+                    + " ".join(f"{n}={d:.2f}" for n, d in lang) + "\n")
+    except OSError:
+        pass
 
 
 def einstellungen():
@@ -235,10 +266,12 @@ def ton_einrichten(s):
 
 
 def ton_probe(kanaele):
-    """Kurz Stille über „default“ abspielen – geht das Gerät überhaupt auf?"""
+    """Kurz Stille über „default“ abspielen – geht das Gerät überhaupt auf? Eine Zehntelsekunde reicht dafür (bis 11.35:
+    „-d 1“ = eine volle Sekunde bei jedem Start mit DDJ, die Mixxx warten musste)."""
+    stille = bytes(48000 // 10 * kanaele * 2)          # 0,1 s, 16 bit
     try:
-        r = subprocess.run(["aplay", "-q", "-D", "default", "-c", str(kanaele), "-r", "48000", "-f", "S16_LE",
-                            "-d", "1", "/dev/zero"], env=dict(os.environ, HOME=DATEN), capture_output=True, timeout=8)
+        r = subprocess.run(["aplay", "-q", "-t", "raw", "-D", "default", "-c", str(kanaele), "-r", "48000", "-f", "S16_LE",
+                            "-"], input=stille, env=dict(os.environ, HOME=DATEN), capture_output=True, timeout=8)
         return r.returncode == 0
     except FileNotFoundError:
         return True                 # kein aplay → nicht prüfbar, einfach versuchen
@@ -1011,27 +1044,39 @@ def bibliothek_waechter():
 
 
 def main():
+    try:
+        _main()
+    finally:
+        teile_schreiben()
+
+
+def _main():
     os.makedirs(MIXXX, exist_ok=True)
     os.makedirs(MUSIK, exist_ok=True)
-    bibliothek_waechter()                  # zuerst: nie still eine leere oder kaputte Bibliothek an Mixxx geben
+    with schritt_zeit("bibliothek-pruefen"):
+        bibliothek_waechter()              # zuerst: nie still eine leere oder kaputte Bibliothek an Mixxx geben
     s = einstellungen()
-    ver = mixxx_version()
+    with schritt_zeit("mixxx-version"):
+        ver = mixxx_version()
     try:
-        s["_ddj"] = bool(angeschlossene_ddj())   # ohne DDJ: Zynthian-Regler übernehmen Überblenden & Co.
+        with schritt_zeit("ddj-suchen"):
+            s["_ddj"] = bool(angeschlossene_ddj())   # ohne DDJ: Zynthian-Regler übernehmen Überblenden & Co.
     except Exception as e:
         log("DDJ-Erkennung:", e)
     try:
-        ok, kh = ton_einrichten(s)
-        s["_kopfhoerer"] = bool(kh)
-        if ok:
-            soundconfig(s, kh, ver)
+        with schritt_zeit("ton"):
+            ok, kh = ton_einrichten(s)
+            s["_kopfhoerer"] = bool(kh)
+            if ok:
+                soundconfig(s, kh, ver)
     except Exception as e:
         log("Ton-Einrichtung:", e)
     pfad = os.path.join(MIXXX, "mixxx.cfg")
     data, order = cfg_lesen(pfad)
     # Controller zuerst – der DDJ muss steuern, auch wenn weiter unten etwas schiefgeht
     try:
-        controller(data, ver)
+        with schritt_zeit("controller"):
+            controller(data, ver)
     except Exception as e:
         log("Controller:", e)
     try:
@@ -1041,7 +1086,10 @@ def main():
         ordner = [MUSIK]
     data.setdefault("[Playlist]", {})["Directory"] = ordner[-1]
     lib = data.setdefault("[Library]", {})
-    lib["RescanOnStartup"] = "1" if (neu_einlesen_noetig(ordner) or os.environ.get("ZS_NEU_EINLESEN")) else "0"
+    # Neu einlesen nur, wenn sich an der Musik etwas geändert hat (Fingerabdruck der Ordner) – Mixxx liest sonst beim
+    # Start nicht die ganze Sammlung neu ein. „USB-Stick neu einlesen“ im Menü erzwingt es (ZS_NEU_EINLESEN).
+    with schritt_zeit("musik-stand"):
+        lib["RescanOnStartup"] = "1" if (neu_einlesen_noetig(ordner) or os.environ.get("ZS_NEU_EINLESEN")) else "0"
     # Seitenleiste aufräumen: nur, was man hier braucht (keine iTunes/Rekordbox/Serato/Traktor …)
     for k in ("ShowITunesLibrary", "ShowRekordboxLibrary", "ShowSeratoLibrary", "ShowTraktorLibrary",
               "ShowRhythmboxLibrary", "ShowBansheeLibrary"):
@@ -1098,11 +1146,16 @@ def main():
             log("Auto-DJ: Playlist liegt bereit")
     except Exception as e:
         log("Auto-DJ:", e)
-    for schritt in (lambda: config_js(s), wiederauf_leeren, lambda: bibliothek(ordner), zentrale_aenderungen, analyse_pc_einspielen,
-                    lambda: passende_kiste(s),
-                    stem_kiste, favoriten_kiste, stick_status, spalten_einrichten, bibliothek_pflegen, playlist_kisten):
+    # stick_status läuft seit 11.36 nicht mehr hier, sondern danach im Hintergrund (dj-sitzung.sh: --nur-sticks)
+    for name, schritt in (("config-js", lambda: config_js(s)), ("wiederauf", wiederauf_leeren),
+                          ("bibliothek", lambda: bibliothek(ordner)), ("zentrale", zentrale_aenderungen),
+                          ("analyse-pc", analyse_pc_einspielen), ("kiste-handpan", lambda: passende_kiste(s)),
+                          ("kiste-stems", stem_kiste), ("kiste-favoriten", favoriten_kiste),
+                          ("spalten", spalten_einrichten), ("bibliothek-pflegen", bibliothek_pflegen),
+                          ("kisten-playlists", playlist_kisten)):
         try:
-            schritt()
+            with schritt_zeit(name):
+                schritt()
         except Exception as e:
             log("Fehler (übersprungen):", e)
     log("fertig")
@@ -1316,6 +1369,9 @@ def spalten_einrichten():
 
 if __name__ == "__main__":
     try:
-        main()
+        if "--nur-sticks" in sys.argv:
+            stick_status()                 # Kurzinfo fürs DJ-Menü, im Hintergrund nach dem Einrichten
+        else:
+            main()
     except Exception as e:
         log("Fehler:", e)
