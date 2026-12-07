@@ -86,6 +86,12 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.40 – kein 🎤 mehr zwischen REC und ⇄ Apps
+
+Das kleine 🎤 neben „⇄ Apps“ (Auftritts-Modus an) stand je nach Schrift halb über dem REC-Knopf. Den Auftritts-Modus zeigt
+ohnehin der 🔒-Knopf (lila, „AUFTRITT“) – das 🎤 ist weg. Der Hinweis „Update … → ⋯“ an derselben Stelle nimmt nur noch
+den freien Platz zwischen REC und ⇄ Apps (notfalls zweizeilig).
+
 ## Neu in Version 11.39 – Knöpfe passen ihre Beschriftung ein
 
 Alle Knöpfe im Mischpult (Leiste unten, Szenen, TAP, REC, 🔒 Auftritt …) messen jetzt ihre Beschriftung: passt sie nicht,

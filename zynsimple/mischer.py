@@ -426,12 +426,12 @@ class MischerBaustein:
         try:
             from . import auftritt as _au
             from . import updater
-            if _au.an():                       # 🎤 Auftritts-Modus fürs ganze Gerät (keine Updates, nichts im Hintergrund)
-                cv.create_text(W - 3 * (pad + mw) - (ew - mw) - 8, y + h / 2, anchor="e", font=self.f_mid,
-                               fill=P["gold"], text="🎤")
-            elif updater.status.get("available"):
-                cv.create_text(W - 3 * (pad + mw) - (ew - mw) - 8, y + h / 2, anchor="e", font=self.f_tiny,
-                               fill=P["gold"], text=f"Update {updater.status.get('latest')} → ⋯")
+            # zwischen REC und ⇄ Apps: nur so viel, wie in die Lücke passt (der Auftritts-Modus zeigt sich am 🔒-Knopf)
+            luecke = (W - 3 * (pad + mw) - (ew - mw) - 8) - (rx + rw_ + 6)
+            if not _au.an() and updater.status.get("available") and luecke > 30:
+                cv.create_text(W - 3 * (pad + mw) - (ew - mw) - 8, y + h / 2, anchor="e", font=self.f_tiny, fill=P["gold"],
+                               text=self._passend(f"Update {updater.status.get('latest')} → ⋯", luecke, self.f_tiny, 2),
+                               justify="right")
         except Exception:
             pass
 
