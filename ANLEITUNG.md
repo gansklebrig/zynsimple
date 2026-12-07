@@ -86,6 +86,22 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.44 – Effekt zuschalten/entfernen und Spur löschen „rechnen“ nicht mehr endlos
+
+Fehlerbild: Beim Zuschalten oder Entfernen eines Effekts oder beim Löschen einer Spur blieb das Arbeits-Bild des
+Zynthian stehen und kam immer wieder (BACK schloss es nur kurz); danach fasste das Mischpult keine Spur mehr an.
+
+Ursache (im Code des Zynthian, Vangelis): add_processor, remove_processor, add_chain und remove_chain setzen einen
+„beschäftigt“-Merker und nehmen ihn am Ende wieder weg – aber nicht, wenn unterwegs ein Fehler auftritt. Dann bleibt
+der Merker für immer stehen. Der Lade-Bild-Wächter aus 11.0x griff da nicht, weil der Zynthian ja „beschäftigt“ meldete.
+
+- **Verwaiste Merker werden erkannt und entfernt:** Steht nur so ein Umbau-Merker, und steckt seit 4 s kein Faden mehr
+  in diesem Umbau (geprüft an den Stapeln aller Fäden), wird er weggenommen – das Bild schließt, das Mischpult arbeitet
+  weiter. Echte, lange Umbauten und das Laden eines Snapshots werden nie angefasst.
+- **Hängt ein Umbau wirklich** (ein Faden steckt über 30 s darin), schreibt ZynSimple einmal die Stapel aller Fäden in
+  `ladebild.log` – das kommt mit der Diagnose mit, damit man sieht, worauf er wartet.
+- Jeder Fall steht in `ladebild.log`.
+
 ## Neu in Version 11.43 – Bluetooth & WiiM: kein endgültiges Aufgeben mehr · gilt für alle Programme
 
 - **Nach 6 Fehlstarts gab der Dienst bisher für immer auf** – erst Trennen und neu Verbinden half. Wer im DJ-Pult
