@@ -77,6 +77,11 @@ takt     {"modus": extern | app | aus, "geraet": "tr8s"} – NUR über midiweg.w
   und die geänderten Thru-/Takt-Schlüssel in `zynsimple.json` (Mischpult und DJ-Pult lesen sie dort).
 - **Thru für eine App**: `t = midiweg.thru("din", "din")` → `{"an", "kanal_rein", "kanal_raus"}` – „Note aus“ nimmt
   immer den Weg seines „Note an“ (`midi.thru_umschreiben(…, offen)` bzw. der `DinLeser`).
+- **Takt durchreichen (2.11)**: `midiweg.takt_durch()` – True, solange die Zeile „Takt durchreichen“ an ist und nicht
+  die App selbst den Takt gibt. Der `DinLeser` reicht dann Clock/Start/Stop/Weiter vom Eingang sofort an den Ausgang
+  (`_schreiben`, zählt nicht als gesendete Note, `takt_n`); der Verteiler bekommt eine eigene Regel `nur_takt`. Eine App,
+  die die Buchse anders liest, fragt `takt_durch()` und gibt die vier Echtzeit-Bytes selbst weiter. **Regel für jede
+  App: IN = Noten + Takt · THRU = Noten (mit Kanälen) + Takt · OUT = eigene Noten + eigener Takt (nur im Modus „app“).**
 - **Selbsterkennung**: Gerät auf „erkennen“ → der erste Ton (an seinem Anschluss, auf einem noch freien Kanal) legt den
   Kanal fest; von selbst nur, wenn eindeutig. `erkennen("handpan")` = gezielt (Bühnen-Check „schlag die Handpan an“).
 - **Lämpchen**: die App gibt alles Gesehene an `aktivitaet(anschluss, bytes)` (nur Speicher, darf aus dem MIDI-Faden)

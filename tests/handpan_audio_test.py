@@ -377,5 +377,21 @@ for _ in range(200):
 e = next(p for p in c.punkte() if p["id"] == "eingang")
 pruef("Bühnen-Check: Soundkarte offen, Spur stumm → rot mit Satz der App", e["stufe"] == "rot" and "stumm" in e["satz"], e)
 
+# ---------------- Empfindlichkeit je Eingang (schwaches Mikrofon) ----------------
+ST50 = SCONTENTS.replace("Front Left: Capture 0 [0%] [-12.00dB]", "Front Left: Capture 52 [50%] [14.00dB]") \
+                .replace("Front Right: Capture 0 [0%] [-12.00dB]", "Front Right: Capture 52 [50%] [14.00dB]")
+st50 = sk.eingang_stand(ST50)
+pruef("Empfindlichkeit: 50 % = Line / Instrument", sk.empfindlichkeit(1, st50)["stufe"] == "line", sk.empfindlichkeit(1, st50))
+open(AMIXER_LOG, "w").close()
+g = sk.empfindlichkeit_setzen("mikro_schwach", 2, st50)
+pruef("Mikrofon schwach an Eingang 2: nur der rechte Kanal auf 100 %, links bleibt (Handpan übersteuert nicht)",
+      "sset ADC capture 50%,100%" in log_lesen() and "alsactl store" in log_lesen() and g, log_lesen())
+open(AMIXER_LOG, "w").close()
+pruef("eine Stufe hinauf (Auto-Gain): Line → Mikrofon an Eingang 1", sk.empfindlicher(1, st50) == "mikro"
+      and "sset ADC capture 75%,50%" in log_lesen(), log_lesen())
+ST100 = ST50.replace("Capture 52 [50%] [14.00dB]", "Capture 104 [100%] [40.00dB]")
+pruef("ganz oben: nichts mehr zu holen", sk.empfindlicher(1, sk.eingang_stand(ST100)) is None)
+pruef("Karte ohne Eingangspegel: None, kein Fehler", sk.empfindlichkeit(1, []) is None and sk.empfindlichkeit_setzen("mikro", 1, []) == [])
+
 print(f"\n{'ALLES OK' if not fehler else f'{fehler} FEHLER'}")
 sys.exit(1 if fehler else 0)

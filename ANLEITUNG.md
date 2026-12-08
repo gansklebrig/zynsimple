@@ -86,6 +86,35 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.54 – MIDI wie bei einem Hardware-Gerät: Takt geht durch · schwaches Mikrofon wird hörbar
+
+**MIDI IN, OUT und THRU – eine Regel für alle Programme** (Mischpult, DJ-Pult, Tekk-Maschine, Bard Hero, Barden Beats;
+steckt in der gemeinsamen Bibliothek 2.11, jedes künftige Programm bekommt sie mit):
+
+| Buchse | Was sie tut |
+|---|---|
+| **IN** | liest Noten **und** Takt zugleich: Noten gehen an das Programm (je Gerät mit Kanal), Clock/Start/Stop an den Takt – beides von derselben Buchse, eine stört die andere nicht |
+| **THRU** (IN → OUT) | Noten gehen sofort weiter (Schalter und Kanäle wie bisher im MIDI-Weg). **Neu: auch der Takt geht durch** – Clock, Start, Stop, Weiter – wie an der Thru-Buchse eines Synths |
+| **OUT** | sendet, was das Programm spielt, und den Takt des Zynthian, wenn im MIDI-Weg „Zynthian gibt den Takt“ steht |
+
+- Neue Zeile im MIDI-Weg: **„Takt durchreichen (IN → OUT)“**, Grundwert an. Gibt der Zynthian selbst den Takt, geht ein
+  fremder Takt nie zusätzlich hinaus (zwei Takte auf einer Leitung gäbe Durcheinander) – die Zeile zeigt das an.
+- Bisher gingen am Thru nur Noten weiter, die Clock blieb im Zynthian hängen (außer im Mischpult ohne Kanal-Filter).
+  Ein Gerät hinter dem Zynthian (Streichfett, weiterer Synth mit Arpeggiator/Delay) bekommt jetzt denselben Takt.
+- Im Mischpult geht der Takt zusammen mit dem DIN-Thru hinaus; im DJ-Pult auch dann, wenn das Noten-Thru aus ist.
+
+**Schwaches Mikrofon.** Ein leises Mikrofon ging bisher nur über viel Gain im Mischer – das verstärkt das Rauschen mit.
+Jetzt lässt sich die **Soundkarte je Eingang empfindlicher** stellen (Verstärkung vor dem Wandler):
+
+- **Ein- & Ausgänge → Audio 1 / Audio 2 antippen → 🎚 Empfindlichkeit:** Line / Instrument (Grundwert, richtig für
+  die Handpan) · Mikrofon · Mikrofon schwach. Gilt nur für diesen Eingang – die Handpan am anderen Eingang
+  übersteuert dadurch nicht. Bleibt nach dem Neustart.
+- **Auto-Gain** (Spur → Werkzeuge) merkt ein schwaches Signal selbst: es stellt erst die Soundkarte eine oder zwei Stufen
+  empfindlicher, hört nochmal und regelt dann den Rest im Mischer. Ist gar nichts angeschlossen, wird nichts
+  aufgedreht („Nichts gehört“).
+
+Außerdem: ein seltener Ladefehler beim WLAN-Modul (zwei Fäden gleichzeitig) ist abgesichert.
+
 ## Neu in Version 11.53 – Klangteppich im Takt der TR-8S · Delays im Tempo · größerer Klangteppich-Knopf
 
 **Der Klangteppich folgt dem Takt.** Kommt MIDI-Clock (z. B. von der TR-8S), zählt der Rhythmus nicht mehr deine

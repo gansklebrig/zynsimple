@@ -900,12 +900,22 @@ def main():
     # MIDI-Thru an der DIN-Buchse (Handpan/Keytar → Streichfett): die Zynthian-Oberfläche (ttymidi) läuft hier nicht.
     # EIN Leser an der Buchse: läuft das Thru, bekommt der Takt-Folger (ClockEin) die Clock-Bytes von ihm.
     thru_laeuft = False
-    takt_ein = ClockEin(v, din_ueber_thru=s.get("din_thru", True)) if s["takt"] == "folgen" else None
-    if s.get("din_thru", True) and os.path.exists(os.environ.get("DJ_DIN", "/dev/ttyAMA0")):
+    # Takt durchreichen (MIDI-Weg, 11.54): Clock/Start/Stop vom DIN-Eingang gehen am Ausgang weiter – nur, wenn das
+    # DJ-Pult nicht selbst den Takt schickt (sonst lägen zwei Takte auf der Leitung).
+    takt_durch = False
+    try:
+        import zg
+        _mw = zg.modul("midiweg", 2)
+        takt_durch = bool(_mw and _mw.takt_durch()) and s["takt"] != "senden"
+    except Exception as e:
+        log("Takt durchreichen:", e)
+    takt_ein = ClockEin(v, din_ueber_thru=bool(s.get("din_thru", True) or takt_durch)) if s["takt"] == "folgen" else None
+    if (s.get("din_thru", True) or takt_durch) and os.path.exists(os.environ.get("DJ_DIN", "/dev/ttyAMA0")):
         try:
             import din_thru
             din_thru.DinThru(os.environ.get("DJ_DIN", "/dev/ttyAMA0"), melden=log,
                              kanal_ein=s.get("thru_kanal_ein", 0), kanal_aus=s.get("thru_kanal_aus", 0),
+                             takt_durch=takt_durch, noten=bool(s.get("din_thru", True)),
                              bei_takt=takt_ein.takt_byte if takt_ein else None).start()   # wartet, bis ttymidi weg ist
             thru_laeuft = True
         except Exception as e:

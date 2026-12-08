@@ -118,7 +118,7 @@ def eingang_stand(text=None):
         if r["c_prozent"]:
             p = min(r["c_prozent"])
             erg.append({"name": name, "art": "pegel", "prozent": p, "wert": p, "zu": p <= 0, "an": None,
-                        "optionen": None})
+                        "optionen": None, "prozente": list(r["c_prozent"])})
         if r["c_an"] and ("cswitch" in r["caps"] or not r["c_prozent"]):
             an = all(r["c_an"])
             erg.append({"name": name, "art": "schalter", "an": an, "wert": an, "zu": not any(r["c_an"]),
@@ -192,6 +192,82 @@ def setzen(name, art, wert, speichern_=True):
         if c == 0 and speichern_:
             speichern()
     return c == 0
+
+
+# ---- Empfindlichkeit je Eingang (seit 2.11): Line/Instrument · Mikrofon · Mikrofon schwach --------------------------
+# Ein schwaches Mikrofon (dynamisch, ohne Vorverstärker) braucht mehr Verstärkung VOR dem Wandler – das rauscht weniger,
+# als hinterher im Mischer hochzudrehen. Stufen als Anteil des Eingangspegels der Karte (PCM186x: −12 … +40 dB →
+# 50 % ≈ +14 dB · 75 % ≈ +27 dB · 100 % = +40 dB). Nur auf Tipp oder aus dem Auto-Gain, nie von selbst.
+EMPFINDLICHKEIT = [("line", "Line / Instrument", 50), ("mikro", "Mikrofon", 75), ("mikro_schwach", "Mikrofon schwach", 100)]
+RX_LINKS, RX_RECHTS = re.compile(r"\bleft\b|\blinks\b", re.I), re.compile(r"\bright\b|\brechts\b", re.I)
+
+
+def _pegel_fuer(stand, eingang):
+    """Die Pegel-Regler, die diesen Eingang (1 = links, 2 = rechts, None = beide) betreffen:
+    → [(eintrag, kanal_index oder None für „alle Kanäle des Reglers“)]"""
+    erg = []
+    for e in stand or []:
+        if e.get("art") != "pegel":
+            continue
+        li, re_ = bool(RX_LINKS.search(e["name"])), bool(RX_RECHTS.search(e["name"]))
+        if eingang is None or (li and eingang == 1) or (re_ and eingang == 2):
+            erg.append((e, None))
+        elif not li and not re_:
+            n = len(e.get("prozente") or [])
+            erg.append((e, eingang - 1 if n >= 2 else None))
+    return erg
+
+
+def empfindlichkeit(eingang=None, stand=None):
+    """→ {"stufe": line|mikro|mikro_schwach, "text", "prozent"} oder None (Karte ohne Eingangspegel)."""
+    stand = eingang_stand() if stand is None else stand
+    werte = []
+    for e, k in _pegel_fuer(stand, eingang):
+        ps = e.get("prozente") or [e["prozent"]]
+        werte.append(ps[k] if k is not None and k < len(ps) else min(ps))
+    if not werte:
+        return None
+    p = min(werte)
+    stufe = min(EMPFINDLICHKEIT, key=lambda s: abs(s[2] - p))
+    return {"stufe": stufe[0], "text": stufe[1], "prozent": p}
+
+
+def empfindlichkeit_setzen(stufe, eingang=None, stand=None):
+    """Eingangspegel der Karte für einen Eingang auf eine Stufe stellen. → Liste der Änderungen („Name → 75 %“)."""
+    ziel = next((s[2] for s in EMPFINDLICHKEIT if s[0] == stufe), None)
+    if ziel is None:
+        return []
+    stand = eingang_stand() if stand is None else stand
+    nr, _ = karte()
+    geaendert = []
+    with _sperre:
+        for e, k in _pegel_fuer(stand, eingang):
+            ps = list(e.get("prozente") or [e["prozent"]])
+            if k is None or len(ps) < 2:
+                wert = f"{ziel}%"
+            else:                               # Stereo-Regler: nur diesen Kanal, der andere bleibt
+                ps[k] = ziel
+                wert = ",".join(f"{x}%" for x in ps)
+            c, _ = _lauf([AMIXER, "-c", nr, "sset", e["name"], "capture", wert], 5)
+            if c == 0:
+                geaendert.append(f"{e['name']} → {ziel} %")
+        if geaendert:
+            speichern()
+    return geaendert
+
+
+def empfindlicher(eingang=None, stand=None):
+    """Eine Stufe hinauf (für das Auto-Gain bei sehr leisem Eingang). → neue Stufe oder None (schon ganz oben / keine Regler)."""
+    stand = eingang_stand() if stand is None else stand
+    e = empfindlichkeit(eingang, stand)
+    if e is None:
+        return None
+    namen = [s[0] for s in EMPFINDLICHKEIT]
+    i = namen.index(e["stufe"])
+    if e["prozent"] >= EMPFINDLICHKEIT[i][2] and i + 1 >= len(namen):
+        return None
+    neu = namen[i + 1] if e["prozent"] >= EMPFINDLICHKEIT[i][2] - 2 else namen[i]
+    return neu if empfindlichkeit_setzen(neu, eingang, stand) else None
 
 
 def oeffnen(stand=None):

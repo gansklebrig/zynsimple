@@ -180,7 +180,49 @@ class AnschlussBaustein:
         if e["art"] == "midi":
             erg.append(("rolle", "klang", ("✓ " if "klang" in e["rollen"] else "") + "≈ lenkt den Klangteppich"))
             erg.append(("rolle", "anzeige", ("✓ " if "anzeige" in e["rollen"] else "") + "🎹 Ton-Anzeige (welcher Ton spielt)"))
+        else:                               # Audio: Empfindlichkeit der Soundkarte für diesen Eingang (schwaches Mikrofon)
+            sk = self._zg2("soundkarte")
+            if sk is not None and hasattr(sk, "EMPFINDLICHKEIT"):
+                ist = (getattr(self, "_an_empf", None) or {}).get(self._an_eingang_nr(e))
+                for k, t, _p in sk.EMPFINDLICHKEIT:
+                    erg.append(("empf", k, ("✓ " if k == ist else "") + "🎚 Empfindlichkeit: " + t))
         return erg
+
+    @staticmethod
+    def _an_eingang_nr(e):
+        try:
+            return int(str(e["schluessel"]).split(":")[1])
+        except (IndexError, ValueError):
+            return None
+
+    def _an_empf_lesen(self, e):
+        """Stufe dieses Eingangs im Hintergrund lesen (amixer) – das Blatt zeigt danach das Häkchen."""
+        sk, nr = self._zg2("soundkarte"), self._an_eingang_nr(e)
+        if sk is None or nr is None or not hasattr(sk, "empfindlichkeit"):
+            return
+        from . import hintergrund
+
+        def fertig(ok, wert):
+            if ok and wert:
+                self.__dict__.setdefault("_an_empf", {})[nr] = wert["stufe"]
+                if self.mode == "anschluesse" and self.an_st.get("blatt") is not None:
+                    self.draw_anschluesse()
+        hintergrund.ausfuehren(lambda: sk.empfindlichkeit(nr), fertig, name="zs-empfindlichkeit")
+
+    def _an_empf_setzen(self, e, stufe):
+        sk, nr = self._zg2("soundkarte"), self._an_eingang_nr(e)
+        if sk is None or nr is None:
+            return
+        from . import hintergrund
+        text = next((t for k, t, _p in sk.EMPFINDLICHKEIT if k == stufe), stufe)
+
+        def fertig(ok, wert):
+            if ok and wert:
+                self.__dict__.setdefault("_an_empf", {})[nr] = stufe
+                self._flash(f"{e['anschluss']}: Empfindlichkeit „{text}“ – bleibt nach dem Neustart")
+            else:
+                self._flash("Die Soundkarte hat hier keinen Eingangspegel zum Stellen")
+        hintergrund.ausfuehren(lambda: sk.empfindlichkeit_setzen(stufe, nr), fertig, name="zs-empfindlichkeit")
 
     def _an_blatt(self, W, H):
         cv = self.canvas
@@ -202,7 +244,7 @@ class AnschlussBaustein:
                        text=self._clip_text(f"Was ist an {e['anschluss']}?", bw - 32, self.f_small))
         for k, (art, wert, text) in enumerate(eintr):
             ya = by + 40 + k * zh
-            if art == "rolle" and k and eintr[k - 1][0] == "typ":
+            if art in ("rolle", "empf") and k and eintr[k - 1][0] == "typ":
                 cv.create_line(bx + 14, ya - 2, bx + bw - 14, ya - 2, fill=P["line"])
             an = text.startswith("✓")
             self.rrect(bx + 10, ya, bx + bw - 10, ya + zh - 3, 7, fill="#2e2414" if an else P["card"], outline="")
@@ -230,6 +272,12 @@ class AnschlussBaustein:
         elif art == "an_ein":
             st["blatt"] = extra
             self.fokus_i = 0
+            try:
+                e_ = st["liste"]["ein"][extra]
+                if e_["art"] == "audio":
+                    self._an_empf_lesen(e_)
+            except Exception:
+                pass
         elif art == "an_wahl":
             self._an_waehlen(*extra)
             st["blatt"] = None
@@ -246,6 +294,8 @@ class AnschlussBaustein:
         st = self.an_st
         e = st["liste"]["ein"][st["blatt"]]
         try:
+            if art == "empf":
+                return self._an_empf_setzen(e, wert)
             if art == "typ":
                 neu = A.typ_setzen(self.settings, e["schluessel"], wert)
                 # Tonpercussion gewählt und noch lenkt nichts den Klangteppich → dieses Gerät übernimmt

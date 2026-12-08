@@ -86,8 +86,15 @@ g2.ports = {"DIN-5 MIDI in": Ein([(0, bytes([0x90, 60, 100])), (1, bytes([0x91, 
 g2._thru_pflegen()
 pruef("Kanäle aus den Einstellungen", g2._thru_kanaele == (1, 5), g2._thru_kanaele)
 g2.thru = Aus()
+g2._takt_durch = False
 g2._process(64)
-pruef("nur Kanal 1, umgeschrieben auf 5, keine Clock", g2.thru.raus == [bytes([0x94, 60, 100]), bytes([0xB4, 7, 99])], g2.thru.raus)
+pruef("nur Kanal 1, umgeschrieben auf 5, keine Clock (Takt durchreichen aus)",
+      g2.thru.raus == [bytes([0x94, 60, 100]), bytes([0xB4, 7, 99])], g2.thru.raus)
+g2.thru = Aus()
+g2._takt_durch = True
+g2._process(64)
+pruef("Takt durchreichen an: die Clock geht mit hinaus, Noten wie zuvor",
+      g2.thru.raus == [bytes([0x94, 60, 100]), bytes([0xB4, 7, 99]), bytes([0xF8])], g2.thru.raus)
 
 # 7.12.2026: Thru direkt in JACK (alle Kanäle) – die Handpan-Töne wurden nur gezählt und übersprungen. Klangteppich
 # klang (sein Klangkern hört die Buchse selbst), aber Begleitung, Gesten und Morph bekamen nie einen Ton.

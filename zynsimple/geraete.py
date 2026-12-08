@@ -92,6 +92,7 @@ class Geraete:
         self.ein_zahl = {}            # Gerät → so viele Nachrichten kamen an (ohne Clock) – Diagnose im MIDI-Weg
         self._direkt = set()          # eigene direkte JACK-Verbindungen DIN-Eingang → DIN-Ausgang (ttymidi:MIDI_in → _out)
         self._direkt_an = False       # True: JACK leitet selbst weiter, _process gibt dann nichts doppelt weiter
+        self._takt_durch = False      # MIDI-Weg „Takt durchreichen“: Clock/Start/Stop des Eingangs an den Thru-Ausgang
         self.letzte_note = None       # (gerät, kanal 1–16, note, zeit) – für Protokoll und Bericht
         # Was schickt jedes Gerät? (für „Ein- & Ausgänge“: Typ erkennen – anschluesse.erkennen)
         # gerät → {"kanaele": {kanal: anzahl}, "lo", "hi", "n", "anschlaege": set(Stufen), "zeit", "takt"}
@@ -206,8 +207,17 @@ class Geraete:
         for name, p in list(self.ports.items()):
             ddj = name in self.ddj_namen
             for t, data in p.incoming_midi_events():
-                if len(data) == 1 and data[0] == 0xF8:
-                    self._clock[name] = self._clock.get(name, 0) + 1    # nur zählen – Tempo rechnet der Auswerte-Faden
+                if len(data) == 1 and data[0] >= 0xF8:
+                    if data[0] == 0xF8:
+                        self._clock[name] = self._clock.get(name, 0) + 1    # nur zählen – Tempo rechnet der Auswerte-Faden
+                    # Takt durchreichen wie eine Thru-Buchse (bei „direkt in JACK“ geht er schon mit hinüber)
+                    if out is not None and name == hp and self._takt_durch and not self._direkt_an \
+                            and data[0] in (0xF8, 0xFA, 0xFB, 0xFC):
+                        try:
+                            out.write_midi_event(t, bytes(data))
+                        except Exception:
+                            pass
+                    continue
                 else:
                     self.ein_zahl[name] = self.ein_zahl.get(name, 0) + 1
                 if out is not None and name == hp and len(data) >= 2 and 0x80 <= data[0] < 0xF0 \
@@ -621,6 +631,12 @@ class Geraete:
         self._direkt_an = False
 
     def _thru_pflegen(self):
+        try:                                # „Takt durchreichen“ aus dem MIDI-Weg (eine Einstellung für alle Programme)
+            from . import zg
+            mw = zg.modul("midiweg", 2)
+            self._takt_durch = bool(mw and getattr(mw, "takt_durch", None) and mw.takt_durch())
+        except Exception:
+            self._takt_durch = False
         try:
             self._thru_kanaele = (max(0, min(16, int(self.settings.get("thru_kanal_ein", 0) or 0))),
                                   max(0, min(16, int(self.settings.get("thru_kanal_aus", 0) or 0))))

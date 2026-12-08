@@ -249,6 +249,14 @@ def _dj_modul(name):
     import sys
     mod = sys.modules.get(name)
     if mod is not None and name not in _DJ_LAEDT:
+        if getattr(getattr(mod, "__spec__", None), "_initializing", False):
+            # Ein anderer Faden lädt es gerade mit einem gewöhnlichen „import“ (z. B. wlan → wlan_ap): Pythons eigene
+            # Modul-Sperre abwarten statt das halbe Modul herauszugeben (Zufallstest 8.12.: wlan_ap ohne DATEI).
+            import importlib
+            try:
+                return importlib.import_module(name)
+            except ImportError:
+                pass
         return mod
     with _DJ_SPERRE:
         return _dj_modul_laden(name)

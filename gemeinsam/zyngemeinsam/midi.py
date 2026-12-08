@@ -311,11 +311,13 @@ class DinLeser(threading.Thread):
         self._sperre = threading.Lock()
         self._weg_nr = None
         self._thru = (True, 0, 0)
+        self._takt_durch = bool(thru[3]) if thru is not None and len(thru) > 3 else False   # aus dem MIDI-Weg (thru_werte)
+        self.takt_n = 0                     # durchgereichte Takt-Bytes
 
     # ---- Thru-Werte ----
     def thru_werte(self):
         if self.thru_fest is not None:
-            return tuple(self.thru_fest)
+            return tuple(self.thru_fest)[:3]
         try:
             from . import midiweg
             n = midiweg.stand_nr()
@@ -323,6 +325,7 @@ class DinLeser(threading.Thread):
                 self._weg_nr = n
                 t = midiweg.thru("din", "din")
                 self._thru = (t["an"], t["kanal_rein"], t["kanal_raus"])
+                self._takt_durch = bool(midiweg.takt_durch())
         except Exception:
             pass
         return self._thru
@@ -360,6 +363,19 @@ class DinLeser(threading.Thread):
 
     def senden(self, b):
         """Eine ganze Nachricht an den DIN-Ausgang (aus jedem Faden). → True, wenn geschrieben."""
+        if not self._schreiben(b):
+            return False
+        self.raus_n += 1
+        try:
+            from . import midiweg
+            midiweg.gesendet("din", b)
+        except Exception:
+            pass
+        return True
+
+    def _schreiben(self, b):
+        """Bytes unter der Sperre an die Buchse – ohne Zähler und Lämpchen (auch für den durchgereichten Takt, 24 Bytes
+        je Viertel; Apps überschreiben senden() zum Mitzählen, darum hier getrennt)."""
         fd = self.fd
         if fd is None or not b:
             return False
@@ -378,12 +394,6 @@ class DinLeser(threading.Thread):
             except OSError as e:
                 self.schliessen(f"Schreibfehler ({e}) – wird neu geöffnet")
                 return False
-        self.raus_n += 1
-        try:
-            from . import midiweg
-            midiweg.gesendet("din", b)
-        except Exception:
-            pass
         return True
 
     # ---- Lesen ----
@@ -401,6 +411,8 @@ class DinLeser(threading.Thread):
             if s >= 0xF8:
                 if midiweg is not None:
                     midiweg.aktivitaet("din", m, t)
+                if self._takt_durch and s in TAKT_BYTES and self._schreiben(m):
+                    self.takt_n += 1            # Takt durchreichen: wie eine Thru-Buchse (midiweg.takt_durch)
                 if self.bei_takt:
                     try:
                         self.bei_takt(s, t)
@@ -814,7 +826,9 @@ class Verteiler:
             if r["von"] != quelle and not (r["von"].endswith("*") and quelle.startswith(r["von"][:-1])):
                 continue
             if s >= 0xF8:
-                w = m if r.get("takt") else None
+                w = m if r.get("takt") and s in TAKT_BYTES else None
+            elif r.get("nur_takt"):
+                w = None
             else:
                 w = thru_umschreiben(m, r["kanal_rein"], r["kanal_raus"], self.offen[i])
             if w is not None and self.senden(r["nach"], w):

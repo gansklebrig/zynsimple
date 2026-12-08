@@ -94,6 +94,10 @@ def thru_regeln(d=None):
         if isinstance(r, dict) and r.get("von") and r.get("nach") and r.get("an", True):
             regeln.append({"von": str(r["von"]), "nach": str(r["nach"]), "kanal_rein": _kanal(r.get("kanal_rein")),
                            "kanal_raus": _kanal(r.get("kanal_raus")), "takt": bool(r.get("takt", False))})
+    td = d.get("takt_durch")            # Takt durchreichen (2.11): Clock/Start/Stop vom Takt-Gerät an den DIN-Ausgang,
+    if isinstance(td, dict) and td.get("von") and td.get("nach"):                       # ohne eine einzige Note
+        regeln.append({"von": str(td["von"]), "nach": str(td["nach"]), "kanal_rein": 0, "kanal_raus": 0, "takt": True,
+                       "nur_takt": True})
     return regeln
 
 

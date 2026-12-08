@@ -2,7 +2,8 @@
 """
 MIDI-Thru an der DIN-Buchse, solange die Zynthian-Oberfläche (und damit ttymidi) nicht läuft – im DJ-Pult.
 Was am DIN-Eingang ankommt (Handpan, Keytar), geht sofort an den DIN-Ausgang (z. B. Streichfett):
-nur Kanal-Nachrichten (Note an/aus, Aftertouch, CC, Programmwechsel, Pitchbend) – keine Clock, kein SysEx.
+Kanal-Nachrichten (Note an/aus, Aftertouch, CC, Programmwechsel, Pitchbend) und – wenn im MIDI-Weg „Takt durchreichen“
+an ist – Clock/Start/Stop; kein SysEx.
 
 Die Buchse ist beim Zynthian V5 die serielle Schnittstelle /dev/ttyAMA0 (Overlay midi-uart: 38400 = 31250 Baud).
 """
@@ -100,11 +101,13 @@ def ttymidi_laeuft():
 class DinThru(threading.Thread):
     """Liest den DIN-Eingang und schreibt die Kanal-Nachrichten gleich wieder an den DIN-Ausgang."""
 
-    def __init__(self, pfad="/dev/ttyAMA0", melden=None, kanal_ein=0, kanal_aus=0, bei_takt=None):
+    def __init__(self, pfad="/dev/ttyAMA0", melden=None, kanal_ein=0, kanal_aus=0, bei_takt=None, takt_durch=False, noten=True):
         super().__init__(daemon=True, name="din-thru")
         # bei_takt(byte, zeit): Clock/Start/Stop vom DIN-Eingang – damit niemand sonst die Buchse für den Takt öffnet
         # (früher las ClockEin im DJ-Pult die Buchse zusätzlich: zwei Leser teilen sich die Bytes zufällig)
         self.bei_takt = bei_takt
+        self.takt_durch = bool(takt_durch)      # Clock/Start/Stop am Ausgang weitergeben (MIDI-Weg: „Takt durchreichen“)
+        self.noten = bool(noten)                # False: Noten-Thru ist aus, nur der Takt geht durch
         self.kanal_ein = max(0, min(16, int(kanal_ein or 0)))      # nur dieser Kanal (0 = alle)
         self.kanal_aus = max(0, min(16, int(kanal_aus or 0)))      # umschreiben auf (0 = wie gekommen)
         self.pfad = pfad
@@ -145,15 +148,21 @@ class DinThru(threading.Thread):
                 self.melden(f"DIN-Thru: Lesen geht nicht mehr ({e})")
                 time.sleep(2)
                 continue
-            if self.bei_takt is not None:
+            if self.bei_takt is not None or self.takt_durch:
                 t = time.monotonic()
                 for b in roh:
                     if b in (0xF8, 0xFA, 0xFB, 0xFC):
-                        try:
-                            self.bei_takt(b, t)
-                        except Exception:
-                            pass
-            for n in z.futter(roh):
+                        if self.takt_durch:         # Echtzeit-Bytes dürfen überall stehen – sofort hinaus
+                            try:
+                                os.write(self.fd, bytes([b]))
+                            except OSError:
+                                pass
+                        if self.bei_takt is not None:
+                            try:
+                                self.bei_takt(b, t)
+                            except Exception:
+                                pass
+            for n in (z.futter(roh) if self.noten else ()):
                 n = umkanalen(n, self.kanal_ein, self.kanal_aus)
                 if n is None:
                     continue

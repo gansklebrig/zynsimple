@@ -693,7 +693,8 @@ sys.path.insert(0, os.path.join(WURZEL, "dj"))
 import din_thru  # noqa: E402
 quelltext = open(os.path.join(WURZEL, "dj", "dj-helfer.py"), encoding="utf-8").read()
 pruef("dj-helfer: ClockEin öffnet die DIN-Buchse nicht, wenn das Thru läuft",
-      "ClockEin(v, din_ueber_thru=s.get(\"din_thru\", True))" in quelltext and "bei_takt=takt_ein.takt_byte" in quelltext)
+      "ClockEin(v, din_ueber_thru=bool(s.get(\"din_thru\", True) or takt_durch))" in quelltext
+      and "bei_takt=takt_ein.takt_byte" in quelltext)
 m_fd, s_fd = os.openpty()
 tty.setraw(m_fd)
 takt = []
@@ -709,6 +710,68 @@ ziel = os.path.realpath(os.ttyname(s_fd))
 offen = [fd for fd in os.listdir("/proc/self/fd") if os.path.realpath("/proc/self/fd/" + fd) == ziel]
 pruef("DJ-Thru: genau ein Leser an der Buchse (dazu nur der Test selbst)", len(offen) == 2, offen)
 th.stop()
+
+# ---------------------------------------------------------------------------------------------------------
+# 12) Takt durchreichen (2.11): Clock/Start/Stop vom MIDI IN gehen am MIDI OUT weiter – wie eine Thru-Buchse
+# ---------------------------------------------------------------------------------------------------------
+midiweg.takt_setzen("extern")
+pruef("Takt durchreichen: Grundwert an (Takt von außen)", midiweg.takt_durch() is True)
+zl_t = {z["schluessel"]: z for z in midiweg.zeilen()}
+pruef("Menüzeile „Takt durchreichen“ steht da", zl_t.get("takt_durch", {}).get("wert") == "an", zl_t.get("takt_durch"))
+pruef("alte Sicht: eigener Schlüssel takt_durch (kein Noten-Weg)", midiweg.alt_ansicht().get("takt_durch", {}).get("nach") == "din"
+      and not any(r.get("takt") for r in midiweg.alt_ansicht()["thru_regeln"]), midiweg.alt_ansicht())
+rg = [r for r in kanaele.thru_regeln() if r.get("nur_takt")]
+pruef("Verteiler-Regel: nur Takt, keine Noten", len(rg) == 1 and rg[0]["takt"] and rg[0]["nach"] == "din", rg)
+midiweg.takt_setzen("app")
+pruef("Zynthian gibt den Takt → fremder Takt geht NICHT durch (nie zwei Takte)", midiweg.takt_durch() is False
+      and not [r for r in kanaele.thru_regeln() if r.get("nur_takt")])
+midiweg.takt_setzen("extern")
+pruef("abschalten per Menü", midiweg.weiter("takt_durch") is not None and midiweg.takt_durch() is False)
+midiweg.weiter("takt_durch")
+m_fd, s_fd = os.openpty()
+tty.setraw(m_fd)
+takt2, noten2 = [], []
+ls = midi.DinLeser(os.ttyname(s_fd), bei_nachricht=lambda m_, t_: noten2.append(bytes(m_)), bei_takt=lambda b_, t_: takt2.append(b_),
+                   warten_auf_frei=False)
+ls.start()
+for _ in range(60):
+    if ls.fd is not None:
+        break
+    time.sleep(0.05)
+os.write(m_fd, bytes([0xFA, 0xF8, 0x90, 60, 0xF8, 100, 0xF8, 0x80, 60, 0, 0xFC]))
+aus_ = b""
+ende_ = time.time() + 3
+while time.time() < ende_ and len(aus_) < 11:
+    r_, _, _ = select.select([m_fd], [], [], 0.2)
+    if r_:
+        aus_ += os.read(m_fd, 64)
+pruef("DinLeser: Start, Clock, Stop gehen hinaus – und die Noten unversehrt (Clock mitten in der Note stört nicht)",
+      [b for b in aus_ if b >= 0xF8] == [0xFA, 0xF8, 0xF8, 0xF8, 0xFC]
+      and [b & 0xF0 if b & 0x80 else b for b in aus_ if b < 0xF8] == [0x90, 60, 100, 0x80, 60, 0], aus_.hex(" "))
+pruef("… die App bekommt Takt und Noten trotzdem beide", takt2 == [0xFA, 0xF8, 0xF8, 0xF8, 0xFC] and len(noten2) == 2, (takt2, noten2))
+pruef("… Takt zählt nicht als gesendete Note", ls.takt_n == 5 and ls.raus_n == 2, (ls.takt_n, ls.raus_n))
+midiweg.weiter("takt_durch")
+os.write(m_fd, bytes([0xF8, 0xF8]))
+time.sleep(0.4)
+r_, _, _ = select.select([m_fd], [], [], 0.2)
+pruef("aus: kein Takt mehr am Ausgang", not r_ and takt2.count(0xF8) == 5, takt2)
+midiweg.weiter("takt_durch")
+ls.stop()
+os.close(m_fd)
+os.close(s_fd)
+# DJ-Pult-Thru
+m_fd, s_fd = os.openpty()
+tty.setraw(m_fd)
+th2 = din_thru.DinThru(os.ttyname(s_fd), takt_durch=True, noten=False)
+th2.start()
+time.sleep(0.4)
+os.write(m_fd, bytes([0xF8, 0x90, 60, 100, 0xFA]))
+time.sleep(0.4)
+r_, _, _ = select.select([m_fd], [], [], 0.5)
+aus_ = os.read(m_fd, 64) if r_ else b""
+pruef("DJ-Pult: Noten-Thru aus, Takt durchreichen an → nur Clock/Start am Ausgang", aus_ == bytes([0xF8, 0xFA]), aus_.hex(" "))
+th2.stop()
+os.close(m_fd)
 
 shutil.rmtree(T, ignore_errors=True)
 print("zyngemeinsam-2-Test: " + ("alles in Ordnung" if not fehler else f"{fehler} FEHLER"))

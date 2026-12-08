@@ -87,6 +87,24 @@ class AutoGain:
         if self.lauf:
             self.lauf["phase"] = "abgebrochen"
 
+    SCHWACH_VON, SCHWACH_BIS = -58.0, -28.0     # Spitzen in diesem Bereich: schwaches Mikrofon, nicht „nichts dran“
+
+    def _empfindlicher(self, chain):
+        """Soundkarten-Eingänge dieser Spur eine Stufe empfindlicher (Line → Mikrofon → Mikrofon schwach).
+        → Text der neuen Stufe oder None (geht nicht weiter / Karte ohne Eingangspegel / ohne Bibliothek)."""
+        try:
+            from . import zg
+            sk = zg.modul("soundkarte", 2)
+            if sk is None or not hasattr(sk, "empfindlicher"):
+                return None
+            neu = None
+            for n in [i for i in (getattr(chain, "audio_in", None) or []) if isinstance(i, int) and 1 <= i <= 2]:
+                neu = sk.empfindlicher(n) or neu
+            return next((t for k, t, _p in sk.EMPFINDLICHKEIT if k == neu), None) if neu else None
+        except Exception as e:
+            log.debug(f"Auto-Gain Soundkarte: {e}")
+            return None
+
     def info(self):
         l_ = self.lauf
         if not l_:
@@ -104,6 +122,24 @@ class AutoGain:
                 time.sleep(0.04)
             if l_["phase"] != "hoeren":
                 return
+            # Sehr leiser Eingang (schwaches Mikrofon)? Erst die Soundkarte empfindlicher stellen – das verstärkt VOR dem
+            # Wandler und rauscht weniger als +30 dB im Mischer. Höchstens zwei Stufen, danach je 3 s neu hören.
+            for _ in range(2):
+                if not (self.SCHWACH_VON <= l_["peak"] < self.SCHWACH_BIS) or l_["phase"] != "hoeren":
+                    break
+                stufe = self._empfindlicher(chain)
+                if not stufe:
+                    break
+                l_["hw"] = stufe
+                l_["text"] = f"Eingang leise – Soundkarte auf „{stufe}“ gestellt, höre nochmal …"
+                time.sleep(0.6)
+                l_["peak"], l_["ende"] = -99.0, time.monotonic() + 3.0
+                while time.monotonic() < l_["ende"] and l_["phase"] == "hoeren":
+                    m = self.b._dpm(chain)
+                    l_["peak"] = max(l_["peak"], m[0], m[1])
+                    time.sleep(0.04)
+            if l_["phase"] != "hoeren":
+                return
             if l_["peak"] < -55:
                 l_["phase"], l_["text"] = "fehler", "Nichts gehört – ist der richtige Eingang gewählt?"
                 return
@@ -117,6 +153,8 @@ class AutoGain:
                 l_["text"] = "Pegel passt schon – nichts geändert"
             else:
                 l_["text"] = f"Gain {'+' if neu > 0 else ''}{int(round(neu))} dB ({'+' if diff > 0 else ''}{diff} dB)"
+            if l_.get("hw"):
+                l_["text"] = f"Soundkarte: {l_['hw']} · " + l_["text"]
             if self.b.extras:
                 self.b.extras.mark_dirty()
             l_["phase"] = "fertig"

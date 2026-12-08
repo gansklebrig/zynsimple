@@ -262,7 +262,8 @@ def _sauber(d):
         erg["wege"].append(n)
     t = d.get("takt") if isinstance(d.get("takt"), dict) else {}
     erg["takt"] = {"modus": t.get("modus") if t.get("modus") in TAKT_MODI else "extern",
-                   "geraet": t.get("geraet") if t.get("geraet") in ids_q else ("tr8s" if "tr8s" in ids_q else "")}
+                   "geraet": t.get("geraet") if t.get("geraet") in ids_q else ("tr8s" if "tr8s" in ids_q else ""),
+                   "durch": bool(t.get("durch", True))}
     a = d.get("ansicht") if isinstance(d.get("ansicht"), dict) else {}
     erg["ansicht"] = {"alle": bool(a.get("alle", False))}
     if isinstance(d.get("uebernommen"), dict):
@@ -416,10 +417,14 @@ def alt_ansicht(d=None):
             continue
         regeln.append({"von": qa.get(w["von"]), "nach": za[w["nach"]]["anschluss"], "kanal_rein": w.get("kanal_rein", 0),
                        "kanal_raus": za[w["nach"]]["kanal"], "takt": False})
+    durch = None                        # der Takt des Takt-Geräts geht am DIN-Ausgang weiter (eigener Schlüssel, damit
+    if takt_durch(d):                   # ältere Leser ihn nicht für einen Noten-Weg halten)
+        tq = _quelle(d, d["takt"]["geraet"]) if d["takt"]["modus"] == "extern" else None
+        durch = {"von": tq["anschluss"] if tq and tq.get("anschluss") else "din", "nach": "din"}
     tg = _quelle(d, d["takt"]["geraet"])
     return {"midi_verteiler": d["midi_verteiler"], "din_thru": t["an"], "thru_kanal_ein": t["kanal_rein"],
             "thru_kanal_aus": t["kanal_raus"], "eingang": dict(d.get("eingang", {})), "thru_regeln": regeln,
-            "takt_quelle": tg["anschluss"] if tg and d["takt"]["modus"] == "extern" else "auto"}
+            "takt_quelle": tg["anschluss"] if tg and d["takt"]["modus"] == "extern" else "auto", "takt_durch": durch}
 
 
 def alt_setzen(**werte):
@@ -472,6 +477,15 @@ def thru(quelle_anschluss="din", ziel_anschluss="din", d=None):
     if not an and ws:
         rein = ws[0].get("kanal_rein", 0)
     return {"an": bool(an), "kanal_rein": rein, "kanal_raus": zs[0]["kanal"] if zs else 0}
+
+
+def takt_durch(d=None):
+    """Geht der Takt (Clock, Start, Stop, Weiter), der am MIDI IN ankommt, auch am MIDI OUT wieder hinaus – wie die
+    Thru-Buchse eines Hardware-Geräts (seit 2.11)? Ja, solange „Takt durchreichen“ an ist und NICHT der Zynthian selbst
+    den Takt gibt: dann trägt der Ausgang seine eigene Clock, und zwei Takte auf einer Leitung gäbe Durcheinander.
+    Unabhängig vom Noten-Thru (das hat eigene Schalter und Kanal-Filter)."""
+    d = d or lesen()
+    return bool(d["takt"].get("durch", True)) and d["takt"]["modus"] != "app"
 
 
 def eingang_kanal(geraet_id, d=None):
@@ -1044,6 +1058,9 @@ def zeilen(mit_verteiler=False, d=None):
     if t["modus"] == "extern":
         z.append({"schluessel": "takt_geraet", "text": "Takt-Gerät", "wert": t["name"], "art": "dreh",
                   "hinweis": "welches Gerät die Clock schickt"})
+    z.append({"schluessel": "takt_durch", "text": "Takt durchreichen (IN → OUT)", "art": "ok",
+              "wert": ("an" if d["takt"].get("durch", True) else "aus") if t["modus"] != "app" else "– der Zynthian schickt seinen Takt",
+              "hinweis": "Clock, Start und Stop vom MIDI IN gehen am MIDI OUT weiter, wie bei einer Thru-Buchse"})
     for i, w in enumerate(d["wege"]):
         if w["art"] != "thru":
             continue
@@ -1103,6 +1120,8 @@ def weiter(schluessel, richtung=1):
             d["takt"]["geraet"] = ids[_rund(i, richtung, len(ids))]
         elif schluessel == "midi_verteiler":
             d["midi_verteiler"] = not d["midi_verteiler"]
+        elif schluessel == "takt_durch":
+            d["takt"]["durch"] = not d["takt"].get("durch", True)
         elif schluessel == "alle_zeigen":
             d["ansicht"]["alle"] = not d["ansicht"]["alle"]
         elif teile[0] == "takt" and len(teile) == 2 and teile[1] in TAKT_MODI:
