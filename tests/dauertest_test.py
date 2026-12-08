@@ -671,6 +671,26 @@ json.dump(dict(d, t=w.t - 500), open(dt.TON, "w", encoding="utf-8"))     # Zusta
 e = dt.abschnitt(dt.PROGRAMME[0], 20, schlaf=w.schlaf, uhr=w.uhr)
 pruef("Klang-Zustand aus einem früheren Abschnitt zählt nicht", "Streichfett" not in e["aktion"], e["aktion"])
 
+# ---- Oberfläche lief während des Abschnitts neu an (8.12.2026 15:05: nur an der Wache zu sehen)
+_pid_alt = dt.oberflaeche_pid
+_pids = iter([100, 100, 200, 200, 200, 200])
+dt.oberflaeche_pid = lambda dienst="zynthian": next(_pids, 200)
+e = dt.abschnitt(dt.PROGRAMME[0], 40, schlaf=w.schlaf, uhr=w.uhr)
+dt.oberflaeche_pid = _pid_alt
+pruef("Bericht: Oberfläche lief zwischendurch neu an (neuer Prozess) – mit Kontext",
+      "Oberfläche lief 1× zwischendurch neu an" in e["aktion"] and e["kontext"], e["aktion"])
+import subprocess as _sp  # noqa: E402
+_cg = tempfile.mkdtemp()
+os.makedirs(os.path.join(_cg, "zynthian.service"))
+_p = _sp.Popen([sys.executable, "-c", "import time; time.sleep(20)", "zynthian_main.py"])
+open(os.path.join(_cg, "zynthian.service", "cgroup.procs"), "w").write(f"{os.getpid()}\n{_p.pid}\n")
+_cg_alt, dt.CGROUP = dt.CGROUP, _cg
+pruef("PID der Oberfläche aus der cgroup des Dienstes (ohne Befehl)", dt.oberflaeche_pid() == _p.pid)
+dt.CGROUP = os.path.join(_cg, "gibt-es-nicht")
+pruef("ohne cgroup: None statt Fehler", dt.oberflaeche_pid() is None)
+dt.CGROUP = _cg_alt
+_p.kill()
+
 # ---- Mischpult ohne Synth: der Test legt sich einen Prüf-Synth an (im Hintergrund, höchstens 1×/min)
 laeufe = []
 

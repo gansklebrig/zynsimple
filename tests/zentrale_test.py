@@ -522,7 +522,7 @@ with open(os.path.join(W, "tekkmaschine", "berichte", "gesendet", "haenger.txt")
 with open(os.path.join(W, "tekkmaschine", "berichte", "offen", "ton.txt"), "w") as f:
     f.write("TEKK-TON-WEG\n")
 with open(os.path.join(W, "tekkmaschine", "ton.log"), "w") as f:
-    f.write("TON-PROTOKOLL " + "x" * 900000 + " ENDE-TON\n")              # riesig: nur das Ende zählt, und es wird geteilt
+    f.write("TON-PROTOKOLL " + "x" * 900000 + " ENDE-TON\n")              # groß: kommt ganz an, in Stücken
 with open(os.path.join(W, "zynsimple", "wache.log"), "w") as f:
     f.write("WACHE-ZEILE\n")
 z.DIAG_KONF = os.path.join(W, "zynsimple", "diagnose.json")
@@ -549,7 +549,9 @@ inhalt = next((v.decode() for k, v in empfangen.items() if k.endswith("/inhalt.t
 soll(not st["laeuft"] and not st["fehler"] and st["ergebnis"].startswith("Fertig! 5 Dateien"), f"Alles senden: fertig gemeldet ({st['ergebnis'][:60]})")
 soll(all(k.startswith("/repos/x/diagnose/contents/") and "/alles-" in k for k in empfangen), "Alles senden: ein eigener Ordner im Repository")
 soll(all(t in alles for t in (b"ALTER-ABSTURZ", b"TEKK-HAENGER", b"TEKK-TON-WEG", b"WACHE-ZEILE", b"ENDE-TON")), "Alles senden: alte, offene und schon gesendete Meldungen sind dabei")
-soll(b"TON-PROTOKOLL" not in alles and all(len(v) <= 900 * 1024 for v in empfangen.values()), "Alles senden: riesige Protokolle gekürzt, kein Teil zu groß")
+soll(b"TON-PROTOKOLL" in alles and b"ENDE-TON" in alles and alles.count(b"x") >= 900000 and all(len(v) <= 900 * 1024 for v in empfangen.values())
+     and "Tekk-Maschine/ton.log · Stück 1/" in inhalt,
+     "Alles senden: große Protokolle ganz (in Stücken, seit 11.50 nicht mehr nur das Ende), kein Teil zu groß")
 soll("Diagnose/absturz-alt.txt" in inhalt and "Tekk-Maschine/berichte/gesendet/haenger.txt" in inhalt, "Alles senden: inhalt.txt nennt jede Datei")
 soll(not os.path.exists(os.path.join(z.DIAG, "absturz-alt.txt")) and not os.path.exists(os.path.join(W, "tekkmaschine", "berichte", "offen", "ton.txt"))
      and not os.path.exists(os.path.join(W, "tekkmaschine", "berichte", "gesendet", "haenger.txt")), "Alles senden: die gesendeten Berichte sind vom Gerät gelöscht")

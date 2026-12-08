@@ -681,6 +681,23 @@ def haenger_im_fenster(von, bis, pfad=None):
     return erg
 
 
+def oberflaeche_pid(dienst="zynthian"):
+    """PID der Mischpult-Oberfläche (zynthian_main.py im Dienst) oder None – nur Dateien lesen, kein Befehl."""
+    try:
+        with open(os.path.join(CGROUP, dienst + ".service", "cgroup.procs")) as f:
+            pids = [int(x) for x in f.read().split()]
+    except (OSError, ValueError):
+        return None
+    for pid in pids:
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                if b"zynthian_main.py" in f.read():
+                    return pid
+        except OSError:
+            continue
+    return None
+
+
 def prozesse(dienst, warten=0.5):
     """Was tun die Prozesse eines Dienstes gerade? Zustand (R läuft, S schläft, D wartet aufs Gerät), Rechenzeit über
     eine halbe Sekunde, Speicher und worauf der Kern sie warten lässt (wchan). Kostet nur ein paar Dateizugriffe."""
@@ -1577,6 +1594,7 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
     noten = Noten() if ziel == "zynthian" else None
     tasten = TASTEN_AN and ziel != "zynthian" and kennt_dauertest(ziel)
     lasten, temps, freie = [], [], []
+    pids_gesehen = []
     ton = False
     getan = 0
     pruefen = "nicht bedienbar" not in e["meldung"]     # war es gar nicht erst bedienbar, steht das schon im Bericht
@@ -1618,6 +1636,15 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
                         pass
                     e["tasten"] = e.get("tasten", 0) + 1
             schlaf(2)
+        if ziel == "zynthian":
+            # Lief die Oberfläche zwischendurch neu an? (8.12.2026 15:05: neuer Prozess 25 s nach dem Start, kein Hänger,
+            # kein Eintrag im Bericht – nur an der Wache zu sehen; danach fehlte im Mischpult der DIN-Eingang)
+            pid = oberflaeche_pid(dienst)
+            if pid:
+                if pids_gesehen and pid != pids_gesehen[-1]:
+                    e.setdefault("neustarts", []).append(uhr())
+                if not pids_gesehen or pid != pids_gesehen[-1]:
+                    pids_gesehen.append(pid)
         m = messen()
         lasten.append(m.get("last", 0))
         temps.append(m.get("temp", 0))
@@ -1671,6 +1698,12 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
         e["aktion"] = (f"{noten.zahl} Töne gespielt{ton_ziel(tz)}{' über ' + weg if weg else ''} · " + ton_urteil(tz, ton)
                        if noten.zahl else f"{getattr(noten, 'grund', '') or 'kein MIDI-Anschluss für Töne'} – ohne Töne")
     e["ende"] = uhr()
+    if ziel == "zynthian" and e.get("neustarts"):
+        n_ = len(e["neustarts"])
+        e["aktion"] += f" · Oberfläche lief {n_}× zwischendurch neu an (neuer Prozess, ohne Hänger-Meldung)"
+        for t_ in e["neustarts"][:2]:
+            e["kontext"].append(_kontext_sicher(ziel, dienst, "Oberfläche lief neu an (neuer Prozess)", t_, max(e["beginn"], t_ - 60),
+                                                mit_prozessen=False))
     if ziel == "zynthian":
         hg = haenger_im_fenster(e["beginn"] - 5, e["ende"] + 5)
         e["haenger"] = hg

@@ -86,6 +86,14 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.51 – Dauertest bemerkt, wenn das Mischpult zwischendurch neu anläuft
+
+- Am 8.12. um 15:05 lief die Mischpult-Oberfläche 25 s nach dem Start noch einmal neu an – ohne Hänger-Meldung, im Bericht
+  stand nichts (nur die Wache zeigte einen neuen Prozess; danach fehlte im Mischpult der DIN-Eingang). Der Dauertest sieht
+  jetzt alle 10 s nach, ob es noch derselbe Prozess ist, und schreibt „Oberfläche lief zwischendurch neu an“ mit Wache und
+  Protokoll der Oberfläche aus dieser Zeit unter „Fehler im Einzelnen“.
+- Die Prüfung der Zentrale für „Alle Meldungen senden“ erwartet jetzt die ganze Datei (11.50 wurde deshalb nicht verteilt).
+
 ## Neu in Version 11.50 – Eigenes WLAN geht wieder an · Dauertest prüft den Ton ehrlich · keine Meldungen gehen verloren
 
 Aus den Dauertests vom 7./8.12.2026:
