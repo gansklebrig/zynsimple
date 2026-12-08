@@ -72,10 +72,19 @@ class Funk:
             if self.ap_profil:
                 p[ap.PROFIL] = "802-11-wireless"
             return 0, "".join(f"{n}:{t}\n" for n, t in p.items())
+        # wie das echte nmcli: Kanal 0 mit gesetztem Band ist ungültig (Gerät 7.12.2026: „'0' is not a valid channel“);
+        # leerer Wert = Grundwert (automatisch)
+        if a[:2] in (("con", "add"), ("con", "modify")) and "802-11-wireless.channel" in a:
+            k = a[a.index("802-11-wireless.channel") + 1]
+            if k != "" and (not k.isdigit() or int(k) == 0):
+                return 2, f"Error: failed to modify 802-11-wireless.channel: '{k}' is not a valid channel."
         if a[:2] == ("con", "add"):
             d = dict(zip(a[2::2], a[3::2]))
             self.ap_profil = d
             return 0, f"Connection '{ap.PROFIL}' (1234) successfully added."
+        if a[:3] == ("con", "delete", ap.PROFIL):
+            self.ap_profil = None
+            return 0, ""
         if a[:3] == ("con", "modify", ap.PROFIL):
             self.ap_profil.update(dict(zip(a[3::2], a[4::2])))
             return 0, ""
@@ -251,6 +260,27 @@ ap.gleichzeitig_setzen(True)
 w2.schritt(0)
 pruef("5-GHz-Hotspot → eigenes WLAN auf Kanal 36, Band a", f2.ap_profil.get("802-11-wireless.channel") == "36"
       and f2.ap_profil.get("802-11-wireless.band") == "a")
+# Kanal automatisch (0): nmcli nimmt „0“ nicht – Kanal leer lassen (Gerät 7.12.2026: eigenes WLAN ging nie an)
+f3, w3 = neu()
+ap.modus_setzen("an")
+ap.gleichzeitig_setzen(False)
+f3.geraete["wlan0"] = {"art": "getrennt", "profil": ""}
+pruef(f"automatischer Kanal: Profil ohne „0“ angelegt, WLAN an {f3.ap_profil}", w3.schritt(0) == "an"
+      and f3.ap_profil.get("802-11-wireless.channel", "") == "" and f3.geraete["wlan0"]["art"] == "ap")
+_alt_mod = f3.nm
+
+
+def _mod_kaputt(*a, zeit=20):
+    if tuple(str(x) for x in a[:2]) == ("con", "modify"):
+        return 2, "Error: failed to modify 802-11-wireless.channel: '0' is not a valid channel."
+    return _alt_mod(*a, zeit=zeit)
+
+
+ap._nm = _mod_kaputt
+ok3, t3 = ap.profil_sicherstellen({"ssid": "Zynthian", "passwort": "geheim123"}, "wlan0", 0, "bg")
+pruef(f"altes Profil lässt sich nicht ändern → gelöscht und neu angelegt ({t3})",
+      ok3 and any(x[:2] == ("con", "delete") for x in f3.aufrufe) and f3.ap_profil is not None)
+ap._nm = _alt_mod
 # Chip kann keine zweite Schnittstelle → sauberer Rückfall
 f, w = neu(iw_add_geht=False)
 ap.modus_setzen("an")

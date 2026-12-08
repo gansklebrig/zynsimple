@@ -47,7 +47,11 @@ AUFTRITT = os.environ.get("ZS_AUFTRITT", os.path.join(WURZEL, "auftritt-modus"))
 API = os.environ.get("ZS_DIAG_API", "https://api.github.com")
 MAX_BYTES = 900 * 1024
 TEIL_BYTES = 700 * 1024                # „--alles“: so groß wird eine gebündelte Datei höchstens
-JE_DATEI_BYTES = 400 * 1024            # von einer einzelnen riesigen Datei zählt nur das Ende
+JE_DATEI_BYTES = 400 * 1024            # so groß wird ein Stück einer großen Datei (sie wird auf mehrere Stücke verteilt)
+# Bis 11.49 kam von einer großen Datei nur das Ende mit – und danach wurde sie auf dem Gerät geleert: so gingen am 8.12.2026
+# 3½ Stunden Wache-Protokoll (11:29–15:02) verloren. Jetzt wird alles in Stücken geschickt; nur über JE_DATEI_MAX zählt
+# das Ende, und eine solche Datei bleibt auf dem Gerät liegen.
+JE_DATEI_MAX = int(os.environ.get("ZS_DIAG_JE_DATEI_MAX", str(8 * 1024 * 1024)))
 # wo die Programme ihre Protokolle und Berichte ablegen (Ordner unter WURZEL → Name im Bericht)
 QUELLEN = [("zynsimple", "ZynSimple"), ("tekkmaschine", "Tekk-Maschine"), ("bardhero", "Bard Hero"), ("bard-hero", "Bard Hero"),
            ("imres", "Barden Beats"), ("dj", "DJ-Pult")]
@@ -198,6 +202,20 @@ def aufraeumen(gesendet):
     return weg, leer, frei
 
 
+def stuecke_teilen(roh, groesse):
+    """Bytes → Liste von Stücken ≤ groesse, möglichst an Zeilenenden geteilt (nichts geht verloren)."""
+    out, i = [], 0
+    while i < len(roh):
+        ende = min(len(roh), i + groesse)
+        if ende < len(roh):
+            nl = roh.rfind(b"\n", i, ende)
+            if nl > i:
+                ende = nl + 1
+        out.append(roh[i:ende])
+        i = ende
+    return out or [b""]
+
+
 def _alles(k):
     """Sämtliche gespeicherten Meldungen gebündelt hochladen. Gibt Fortschritt als „SCHRITT n/m Text“ aus."""
     dateien = sammeln()
@@ -207,27 +225,34 @@ def _alles(k):
     geraet = socket.gethostname() or "zynthian"
     ziel = f"{geraet}/alles-{time.strftime('%Y-%m-%d_%H%M%S')}"
     teile, jetzt, inhalt, gelesen = [], [], [], []
+    anzahl = 0
     groesse = 0
     for name, pfad, zeit, gr in dateien:
         try:
             roh = lesen(pfad)
         except OSError:
             continue
-        gelesen.append((pfad, zeit, gr))
-        if len(roh) > JE_DATEI_BYTES:
-            roh = b"[gekuerzt - nur das Ende]\n" + roh[-JE_DATEI_BYTES:]
-        kopf = f"\n\n===== {name} · {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(zeit))} · {gr} Bytes =====\n".encode()
-        if jetzt and groesse + len(kopf) + len(roh) > TEIL_BYTES:
-            teile.append(b"".join(jetzt))
-            jetzt, groesse = [], 0
-        jetzt += [kopf, roh]
-        groesse += len(kopf) + len(roh)
-        inhalt.append(f"Teil {len(teile) + 1:02d} · {time.strftime('%Y-%m-%d %H:%M', time.localtime(zeit))} · {gr:>9} Bytes · {name}")
+        anzahl += 1
+        if len(roh) > JE_DATEI_MAX:
+            roh = b"[gekuerzt - nur das Ende, die Datei bleibt auf dem Geraet]\n" + roh[-JE_DATEI_MAX:]
+        else:
+            gelesen.append((pfad, zeit, gr))           # nur, was ganz gesendet wird, darf danach aufgeräumt werden
+        stuecke = stuecke_teilen(roh, JE_DATEI_BYTES)
+        for i, st in enumerate(stuecke):
+            nr = f" · Stück {i + 1}/{len(stuecke)}" if len(stuecke) > 1 else ""
+            kopf = (f"\n\n===== {name} · {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(zeit))} · {gr} Bytes{nr} =====\n"
+                    ).encode()
+            if jetzt and groesse + len(kopf) + len(st) > TEIL_BYTES:
+                teile.append(b"".join(jetzt))
+                jetzt, groesse = [], 0
+            jetzt += [kopf, st]
+            groesse += len(kopf) + len(st)
+            inhalt.append(f"Teil {len(teile) + 1:02d} · {time.strftime('%Y-%m-%d %H:%M', time.localtime(zeit))} · {gr:>9} Bytes · {name}{nr}")
     if jetzt:
         teile.append(b"".join(jetzt))
     n = len(teile) + 1
     kopfzeile = (f"Alle gespeicherten Meldungen von {geraet} · gesendet {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
-                 f"{len(inhalt)} Dateien in {len(teile)} Teilen (teil-01.txt …). Älteste zuerst.\n\n")
+                 f"{anzahl} Dateien in {len(teile)} Teilen (teil-01.txt …). Älteste zuerst.\n\n")
     auftraege = [("inhalt.txt", (kopfzeile + "\n".join(inhalt) + "\n").encode())] + [(f"teil-{i + 1:02d}.txt", t) for i, t in enumerate(teile)]
     for i, (name, daten) in enumerate(auftraege):
         for versuch in (1, 2, 3):
@@ -248,7 +273,7 @@ def _alles(k):
             time.sleep(3 * versuch)
         print(f"SCHRITT {i + 1}/{n} {name} gesendet", flush=True)
     weg, leer, frei = aufraeumen(gelesen)                # erst jetzt, wo wirklich jeder Teil auf GitHub liegt
-    print(f"Fertig! {len(inhalt)} Dateien in {len(teile)} Teilen gesendet – liegen in {k['repo']} unter {ziel}/ · "
+    print(f"Fertig! {anzahl} Dateien in {len(teile)} Teilen gesendet – liegen in {k['repo']} unter {ziel}/ · "
           f"auf dem Gerät aufgeräumt: {weg} gelöscht, {leer} Protokolle geleert ({frei // 1024} kB frei)")
     return 0
 

@@ -325,7 +325,32 @@ class Geraete:
         note = f"Kanal {ln[1]} Note {ln[2]} von {ln[0]} um {time.strftime('%H:%M:%S', time.localtime(ln[3]))}" if ln else "keine"
         return (f"MIDI-Thru: {'an' if an else 'aus'} · Kanal rein {k_ein or 'alle'} → raus {k_aus or 'wie gekommen'} · "
                 f"Mithörer läuft: {'ja' if self.lauf else 'nein'} · hört: {', '.join(self.ports) or 'nichts'} · "
-                f"verbunden von {von} nach {', '.join(nach) or 'nichts'} · weitergegeben {self.thru_n} · letzte Note {note}")
+                f"verbunden von {von} nach {', '.join(nach) or 'nichts'}{self._thru_direkt()} · weitergegeben {self.thru_n} · "
+                f"letzte Note {note}{self._thru_verteiler()}")
+
+    # „verbunden … nach nichts“ allein ließ offen, ob gar nichts durchging oder ob JACK direkt verbindet bzw. der gemeinsame
+    # MIDI-Verteiler das Thru macht (midi-thru.log 8.12.2026). Die Zähler stehen hinter „weitergegeben“, damit sie nicht
+    # bei jeder Note eine neue Zeile im Protokoll auslösen.
+    def _thru_direkt(self):
+        try:
+            if self._direkt:
+                return " · direkt in JACK " + ", ".join(f"{q} → {z}" for q, z in sorted(self._direkt))
+        except Exception:
+            pass
+        return ""
+
+    def _thru_verteiler(self):
+        try:
+            from . import zg
+            m = zg.modul("midi")
+            st = m.stand_lesen() if m is not None else None
+            if st:
+                return (f" · MIDI-Verteiler: DIN {'offen' if st.get('din_offen') else 'zu'}"
+                        f"{' (' + str(st.get('din')) + ')' if st.get('din') else ''} · Thru dort {st.get('thru_n', 0)}"
+                        f" · an DIN raus {st.get('din_aus_n', 0)}")
+        except Exception:
+            pass
+        return ""
 
     def diagnose_zeilen(self):
         """Drei kurze Zeilen fürs Bild (MIDI-Weg), ohne Internet ablesbar: Eingang · Thru · Ausgang. Nur Speicher.

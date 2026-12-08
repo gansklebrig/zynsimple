@@ -650,9 +650,64 @@ dt.aktiv = lambda dd: dd in w.an
 dt.wechseln = w.wechseln
 dt.Noten = lambda: type("N", (), {"zahl": 3, "weg": "ALSA-Sequencer", "grund": "", "naechster": lambda s: None,
                                   "aus": lambda s: None})()
+d["t"] = w.t + 30                                # das Mischpult schreibt den Zustand während des Abschnitts
+json.dump(d, open(dt.TON, "w", encoding="utf-8"))
 e = dt.abschnitt(dt.PROGRAMME[0], 20, schlaf=w.schlaf, uhr=w.uhr)
 pruef("Bericht im Mischpult: Ziel der Töne und Grund", "an „Streichfett“ (Kanal 4)" in e["aktion"]
       and ("Ton kam an: ja" in e["aktion"] or "war bereit" in e["aktion"]), e["aktion"])
+
+# ---- Ton-Prüfung ehrlich (Dauertest 7./8.12.2026: in der Hälfte der Abschnitte „übersprungen“, sonst „ja“ ohne Synth)
+pruef("Urteil: Spitzenpegel der Prüf-Spur über −42 dB → ja",
+      dt.ton_urteil({"spur": "Pad-Synth", "kanal": 0, "grund": "", "pegel_max": -14.2}, False).startswith("Ton kam an: ja (Spitze -14 dB)"))
+pruef("Urteil: Spur bereit, aber kein Pegel → nein, auch wenn sonst etwas klang (Rauschen, Klangteppich)",
+      dt.ton_urteil({"spur": "Pad-Synth", "kanal": 0, "grund": "", "pegel_max": -70.0}, True).startswith("Ton kam an: nein"))
+u = dt.ton_urteil({"spur": "", "grund": "keine Spur mit Klangerzeuger (Synth) – die Töne haben kein Ziel · Prüf-Synth „padthv1“ wird angelegt",
+                   "spuren": ["Summe (main)", "Handpan (audio)"]}, True)
+pruef("Urteil: ohne Synth nie „ja“ – übersprungen mit Grund und Spurenliste",
+      u.startswith("Ton-Prüfung übersprungen") and "Prüf-Synth" in u and "Handpan (audio)" in u and "ja" not in u.split("(")[0], u)
+pruef("Urteil: ältere Mischpult-Fassung ohne pegel_max → wie bisher",
+      dt.ton_urteil({"spur": "X", "kanal": 0, "grund": ""}, True) == "Ton kam an: ja")
+json.dump(dict(d, t=w.t - 500), open(dt.TON, "w", encoding="utf-8"))     # Zustand vom vorigen Abschnitt
+e = dt.abschnitt(dt.PROGRAMME[0], 20, schlaf=w.schlaf, uhr=w.uhr)
+pruef("Klang-Zustand aus einem früheren Abschnitt zählt nicht", "Streichfett" not in e["aktion"], e["aktion"])
+
+# ---- Mischpult ohne Synth: der Test legt sich einen Prüf-Synth an (im Hintergrund, höchstens 1×/min)
+laeufe = []
+
+
+class BrueckeOhneSynth(BrueckeAttrappe):
+    cm = types.SimpleNamespace(engine_info={"JV/Obxd": {}, "JV/padthv1": {}})
+
+
+br3 = BrueckeOhneSynth([dict(strips[0]), dict(strips[1])])
+scr3 = types.SimpleNamespace(bridge=br3, selected=0, mode="mix", track_busy=None,
+                             _run_track=lambda fn, txt, then=None: laeufe.append((fn, txt, then)))
+zdt._pruef.update(t=-1e9, fehler="")
+d3 = zdt.klang_herstellen(scr3, zg)
+pruef("ohne Synth: Prüf-Synth (padthv1) wird über den Spur-Weg im Hintergrund angelegt",
+      len(laeufe) == 1 and "Prüf-Synth „padthv1“ wird angelegt" in d3["grund"] and d3["spuren"], (d3, laeufe))
+br3.action = lambda cid, op, wert=None: laeufe.append(("aktion", cid, op, wert)) or {"chain": 5}
+laeufe[0][0]()
+pruef("Prüf-Synth: track_add mit template=synth, eng und Titel",
+      laeufe[-1][2] == "track_add" and laeufe[-1][3] == {"template": "synth", "eng": "JV/padthv1", "title": zdt.PRUEF_TITEL}, laeufe[-1])
+zdt.klang_herstellen(scr3, zg)
+pruef("Prüf-Synth: kein zweiter Versuch innerhalb einer Minute", sum(1 for x in laeufe if len(x) == 3) == 1)
+laeufe[0][2]({"e": "Synth konnte nicht geladen werden"})
+pruef("Prüf-Synth: Fehler steht im Grund", "Synth konnte nicht geladen werden" in zdt.klang_herstellen(scr3, zg)["grund"])
+scr3.track_busy = "baut"
+zdt._pruef.update(t=-1e9, fehler="")
+pruef("Prüf-Synth: nie, solange das Mischpult gerade umbaut", "baut gerade um" in zdt.klang_herstellen(scr3, zg)["grund"]
+      and sum(1 for x in laeufe if len(x) == 3) == 1)
+# Spitzenpegel der Prüf-Spur aus den Pegeln, die das Mischpult ohnehin hat
+strips4 = [dict(strips[0]), {"id": 7, "kind": "synth", "name": "Pad", "level": 0.7, "mute": False, "solo": False, "meter": [-80, -80]}]
+scr4 = types.SimpleNamespace(bridge=BrueckeAttrappe(strips4), selected=1, mode="mix", strips=strips4)
+d4 = zdt.klang_herstellen(scr4, zg)
+strips4[1]["meter"] = [-18.0, -20.0]
+zdt.pegel_merken(scr4)
+strips4[1]["meter"] = [-60.0, -60.0]
+zdt.pegel_merken(scr4)
+pruef("Spitzenpegel der Prüf-Spur wird zwischen den Runden gemerkt",
+      d4["pegel_max"] == -80.0 and zdt.klang_herstellen(scr4, zg)["pegel_max"] == -18.0, zdt._pegel)
 
 # Fassungen oben im Bericht und Ruckler-Arten von Barden Beats (ab 1.6)
 with tempfile.TemporaryDirectory() as tv:

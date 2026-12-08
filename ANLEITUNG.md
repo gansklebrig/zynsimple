@@ -86,6 +86,32 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.50 – Eigenes WLAN geht wieder an · Dauertest prüft den Ton ehrlich · keine Meldungen gehen verloren
+
+Aus den Dauertests vom 7./8.12.2026:
+
+- **📡 Eigenes WLAN ging gar nicht an.** Beim Start meldete NetworkManager „'0' is not a valid channel“: Für „Kanal
+  automatisch“ wurde die Zahl 0 eingetragen, die nmcli zusammen mit dem Band ablehnt. Jetzt bleibt der Kanal leer
+  (= automatisch); ein altes Profil, das sich nicht mehr ändern lässt, wird neu angelegt.
+- **Dauertest: Ton-Prüfung im Mischpult.** In etwa der Hälfte der Abschnitte stand „Ton-Prüfung übersprungen (keine Spur
+  mit Klangerzeuger)“. Das war kein Fehler im Mischpult: Deine Aufstellung hat nur Eingänge (Handpan, Didgeridoo …) und
+  keinen Synth – geprüft wurde nur, wenn die Zufallstasten gerade selbst einen Synth angelegt hatten. Und „Ton kam an: ja“
+  hieß bisher nur „irgendetwas im Mischpult klang“ (auch Rauschen eines offenen Eingangs).
+  - Fehlt ein Synth, legt der Test sich einen leichten **„Dauertest-Synth“** an (wie „＋ Neue Spur → Synth“, im
+    Hintergrund, höchstens einmal je Minute). Er verschwindet mit dem Zurückspielen deines Stands nach dem Test.
+  - „Ton kam an: ja“ gilt nur noch, wenn **genau diese Spur** Pegel hatte – mit Spitzenwert im Bericht. Ohne Synth steht
+    „übersprungen“ mit Grund und den vorhandenen Spuren, nie mehr „ja“.
+  - Während das Lade-Bild des Zynthian steht, drückt der Test nichts.
+- **„Alle Meldungen senden“ verliert nichts mehr.** Von großen Protokollen kam bisher nur das Ende mit – und danach wurde
+  die Datei auf dem Gerät geleert. So fehlten am 8.12. dreieinhalb Stunden Wache-Protokoll (11:29–15:02). Jetzt wird jede
+  Datei ganz geschickt, auf mehrere Stücke verteilt („Stück 1/2“ im Inhalt). Nur über 8 MB zählt das Ende, und eine solche
+  Datei bleibt auf dem Gerät liegen.
+- **Bericht erweitert:**
+  - DJ-Start: bei „vorige App beenden“ steht, ob das Mischpult **selbst** ging, erst nach TERM oder abgeschossen werden
+    musste (im Dauertest stand dort sehr oft genau 7,7 s).
+  - `midi-thru.log` nennt auch direkte JACK-Verbindungen und den Stand des MIDI-Verteilers (DIN offen, wie viele Töne er
+    weitergab) – „verbunden … nach nichts“ allein ließ offen, ob die Handpan überhaupt durchkam.
+
 ## Neu in Version 11.49 – Rauschender Eingang schaltet sich selbst ab · Handpan auch an MIDI OUT
 
 - **Leerer Eingang automatisch aus.** Spielt die Handpan (ihre MIDI-Töne), misst das Mischpult ein paar Sekunden an den

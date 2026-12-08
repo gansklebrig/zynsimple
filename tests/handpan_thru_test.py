@@ -292,5 +292,14 @@ g2._thru_pflegen()
 pruef("Verwaistes eigenes Ziel → DIN-Thru verbunden", ("ttymidi:MIDI_in", "ttymidi:MIDI_out") in g2.jc.verb
       and ("zynsimple_midi:thru_out", "ttymidi:MIDI_out") in g2.jc.verb, g2.jc.verb)
 
+# 8) Protokollzeile sagt auch, wer sonst weitergibt (8.12.2026: „verbunden von – nach nichts“ ließ das offen)
+g2._direkt = {("ttymidi:MIDI_in", "ttymidi:MIDI_out")}
+schreib(os.environ["ZG_MIDI_STAND"], {"zeit": time.time(), "din_offen": True, "din": "31250 Baud", "thru_n": 17, "din_aus_n": 5})
+z8 = g2.thru_zustand()
+pruef("Protokollzeile: direkte JACK-Verbindung und Stand des MIDI-Verteilers",
+      "direkt in JACK ttymidi:MIDI_in → ttymidi:MIDI_out" in z8 and "MIDI-Verteiler: DIN offen (31250 Baud) · Thru dort 17" in z8, z8)
+pruef("Zähler des Verteilers stehen hinter „weitergegeben“ (lösen keine neue Protokollzeile aus)",
+      "Thru dort" in z8.split(" · weitergegeben")[1] and "Thru dort" not in z8.split(" · weitergegeben")[0], z8)
+
 print("Handpan-Thru-Test: alles in Ordnung" if not fehler else f"Handpan-Thru-Test: {fehler} FEHLER")
 sys.exit(1 if fehler else 0)

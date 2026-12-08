@@ -134,6 +134,10 @@ def schritt(scr, zyngui, zufall=random):
     _zustand["schritte"] += 1
     was = "?"
     try:
+        # Lade-Bild des Zynthian (Spur/Synth wird gerade angelegt): abwarten, nicht mitten im Umbau zurückspringen
+        if getattr(zyngui, "current_screen", None) == "loading":
+            was = "Lade-Bild – abwarten"
+            return
         # Ist eine fremde (Zynthian-)Seite vorne oder eine Ansicht, in der nicht gedrückt werden soll? → zurück ins Mischpult
         if getattr(zyngui, "current_screen", None) not in (None, "zynsimple") and hasattr(zyngui, "show_screen_reset"):
             was = "zurück ins Mischpult"
@@ -217,6 +221,60 @@ def _db(m):
         return None
 
 
+# Die eigene Aufstellung im Mischpult hat oft gar keinen Synth (Handpan, Didgeridoo, Gesang sind Eingänge). Bis 11.49 lief die
+# Ton-Prüfung dann ins Leere – in etwa der Hälfte der Abschnitte „übersprungen“ (Dauertest 7./8.12.2026), und nur, wenn der Zufall
+# gerade selbst einen Synth angelegt hatte, wurde geprüft. Jetzt legt der Test sich einen leichten Prüf-Synth an (über denselben
+# Weg wie „＋ Neue Spur → Synth“, im Hintergrund). Er verschwindet mit dem Zurückspielen des Stands nach dem Test.
+PRUEF_SYNTHS = ["JV/padthv1", "JV/String machine", "JV/Vaporizer2", "JV/Obxd", "ZY"]
+PRUEF_TITEL = "Dauertest-Synth"
+PRUEF_ABSTAND_S = 60.0       # höchstens so oft einen neuen Versuch
+_pruef = {"t": -1e9, "fehler": ""}
+# Spitzenpegel der Prüf-Spur seit dem Start dieser Oberfläche (jeder Mischpult-Abschnitt startet sie neu) – gemessen an den
+# Pegeln, die das Mischpult ohnehin anzeigt (scr.strips), also ohne zusätzliche Abfrage
+_pegel = {"id": None, "max": None}
+
+
+def _pruef_synth_anlegen(scr, b):
+    """→ Text für den Grund. Startet das Anlegen im Hintergrund (nie im Tk-Faden warten)."""
+    jetzt = time.monotonic()
+    if getattr(scr, "track_busy", None):
+        return "Prüf-Synth: das Mischpult baut gerade um – nächster Versuch gleich"
+    if jetzt - _pruef["t"] < PRUEF_ABSTAND_S:
+        return ("Prüf-Synth ließ sich nicht anlegen: " + _pruef["fehler"]) if _pruef["fehler"] else "Prüf-Synth wird angelegt"
+    info = getattr(getattr(b, "cm", None), "engine_info", None) or {}
+    eng = next((e for e in PRUEF_SYNTHS if e in info), None)
+    if eng is None:
+        return "kein Prüf-Synth auf diesem Zynthian gefunden"
+    _pruef.update(t=jetzt, fehler="")
+
+    def fertig(res):
+        if isinstance(res, dict) and "e" in res:
+            _pruef["fehler"] = str(res["e"])[:80]
+    try:
+        if hasattr(scr, "_run_track"):
+            scr._run_track(lambda: b.action(None, "track_add", {"template": "synth", "eng": eng, "title": PRUEF_TITEL}),
+                           "Dauertest: Prüf-Synth angelegt", fertig)
+        else:
+            return "Prüf-Synth: diese Ansicht kann keine Spur anlegen"
+    except Exception as e:
+        _pruef["fehler"] = str(e)[:80]
+        return "Prüf-Synth ließ sich nicht anlegen: " + _pruef["fehler"]
+    return f"Prüf-Synth „{eng.replace('JV/', '')}“ wird angelegt"
+
+
+def pegel_merken(scr):
+    """Spitzenpegel der Prüf-Spur mitschreiben (nur lesen, was das Mischpult schon hat – kostet nichts)."""
+    sid = _pegel.get("id")
+    if sid is None:
+        return
+    for s_ in list(getattr(scr, "strips", None) or []):
+        if s_.get("id") == sid:
+            db = _db(s_.get("meter") or [])
+            if db is not None and (_pegel["max"] is None or db > _pegel["max"]):
+                _pegel["max"] = db
+            return
+
+
 def klang_herstellen(scr, zyngui):
     """Definierter Zustand für die Töne des Dauertests (im Tk-Faden, nur schnelle Aufrufe): eine Spur mit Klangerzeuger
     wählen (bevorzugt die gewählte), Solo überall aus, Stumm aus und Fader mindestens 0,5 – für diese Spur und die
@@ -227,8 +285,10 @@ def klang_herstellen(scr, zyngui):
     strips = list((b.snapshot() or {}).get("strips") or [])
     synths = [x for x in strips if x.get("kind") == "synth"]
     if not synths:
-        return {"t": time.time(), "spur": "", "kanal": None, "getan": [], "pegel": None,
-                "grund": "keine Spur mit Klangerzeuger (Synth) – die Töne haben kein Ziel"}
+        _pegel.update(id=None)
+        return {"t": time.time(), "spur": "", "kanal": None, "getan": [], "pegel": None, "pegel_max": None,
+                "spuren": [f"{x.get('name')} ({x.get('kind')})" for x in strips][:8],
+                "grund": "keine Spur mit Klangerzeuger (Synth) – die Töne haben kein Ziel · " + _pruef_synth_anlegen(scr, b)}
     sel = strips[scr.selected] if 0 <= getattr(scr, "selected", -1) < len(strips) else None
     s = sel if sel in synths else synths[0]
     getan = []
@@ -256,8 +316,13 @@ def klang_herstellen(scr, zyngui):
     if sel is not s:
         scr.selected = strips.index(s)
         getan.append(f"Spur gewählt ({s.get('name')})")
+    if _pegel.get("id") != s["id"]:
+        _pegel.update(id=s["id"], max=None)
+    jetzt_db = _db(s.get("meter") or [-99, -99])
+    if jetzt_db is not None and (_pegel["max"] is None or jetzt_db > _pegel["max"]):
+        _pegel["max"] = jetzt_db
     return {"t": time.time(), "spur": str(s.get("name") or ""), "kanal": kanal, "getan": getan, "grund": "",
-            "pegel": _db(s.get("meter") or [-99, -99])}
+            "pegel": jetzt_db, "pegel_max": _pegel["max"]}
 
 
 def _ton_schreiben(d):
@@ -291,6 +356,10 @@ def einhaengen(zyngui, top, screen_name):
                         except Exception:
                             _merken("Klang-Zustand herstellen")
                     schritt(scr, zyngui)
+                    try:
+                        pegel_merken(scr)
+                    except Exception:
+                        pass
                     warte = random.choice([120, 250, 400, 900])
         except Exception:
             _merken("Runde")

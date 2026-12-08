@@ -148,6 +148,29 @@ def ton_zustand(max_alter=60):
     return {}
 
 
+def ton_ziel(tz):
+    return f" an „{tz['spur']}“ (Kanal {tz['kanal'] + 1})" if tz.get("spur") and isinstance(tz.get("kanal"), int) else ""
+
+
+def ton_urteil(tz, spielt_frisch):
+    """Kam der Ton der Testnoten an? Seit 11.50 zählt nur der Pegel der Spur, die die Noten bekam (pegel_max vom Mischpult).
+    Vorher reichte „irgendetwas im Mischpult klang“ (/run/zynsimple-spielt) – das war auch ohne Synth „ja“ (Rauschen eines
+    offenen Eingangs, Klangteppich), und ohne Synth hieß es in der Hälfte der Abschnitte nur „übersprungen“ (7./8.12.2026)."""
+    grund = str(tz.get("grund") or "")
+    if grund.startswith("keine Spur mit Klangerzeuger"):
+        rest = grund.split(" · ", 1)[1] if " · " in grund else ""
+        return ("Ton-Prüfung übersprungen: im Mischpult ist gerade keine Spur mit Klangerzeuger (Synth) geladen"
+                + (f" ({rest})" if rest else "")
+                + (f" · Spuren: {', '.join(tz['spuren'])}" if tz.get("spuren") else ""))
+    pm = tz.get("pegel_max")
+    if tz.get("spur") and isinstance(pm, (int, float)):
+        return (f"Ton kam an: ja (Spitze {pm:.0f} dB)" if pm > -42 else f"Ton kam an: {ton_erklaerung(tz)} (Spitze {pm:.0f} dB)")
+    if tz.get("spur") and "pegel_max" in tz:
+        return f"Ton kam an: {ton_erklaerung(tz)} (kein Pegel gemessen)"
+    # ältere Mischpult-Fassung ohne pegel_max: wie bisher
+    return f"Ton kam an: {'ja' if spielt_frisch else ton_erklaerung(tz)}"
+
+
 def ton_erklaerung(d):
     """Warum kam kein Ton an? (für den Bericht)"""
     if not d:
@@ -187,6 +210,8 @@ def _lauf(cmd, zeit=8):
 
 
 DJ_START_LOG = "/tmp/zynsimple-dj-start.log"
+# wie die Mischpult-Oberfläche beim Wechsel endete (dj/zynthian-stopp.sh): „… STOPP selbst|term|kill <s> <zeit>“
+STOPP_LOG = os.environ.get("ZS_STOPP_LOG", "/run/zynsimple-stopp.log")
 
 
 def _zustand(dienst):
@@ -574,7 +599,27 @@ def dj_start_zeiten(von, bis, pfad=None):
     ende = marken.get("mixxx-fenster") or marken.get("mixxx") or max(marken.values())
     return {"gesamt": ende - marken["anfang"], "posten": posten, "teile": teile, "gdb": gdb, "versuche": versuche,
             "fenster": "mixxx-fenster" in marken, "vorab_warten": zeiten.get("vorab-warten"),
-            "vorab_bibliothek": zeiten.get("vorab-bibliothek")}
+            "vorab_bibliothek": zeiten.get("vorab-bibliothek"),
+            "stopp": mischpult_stopp(marken["anfang"], marken.get("platz", marken["anfang"] + 60) + 1)}
+
+
+def mischpult_stopp(von, bis, pfad=None):
+    """→ („selbst“|„term“|„kill“, Sekunden) des Mischpult-Endes zwischen von und bis, sonst None."""
+    erg = None
+    try:
+        with open(pfad or STOPP_LOG, encoding="utf-8", errors="replace") as f:
+            for z in f:
+                w = z.split()
+                if len(w) >= 6 and w[2] == "STOPP":
+                    try:
+                        t, d = float(w[5]), float(w[4])
+                    except ValueError:
+                        continue
+                    if von <= t <= bis:
+                        erg = (w[3], d)
+    except OSError:
+        return None
+    return erg
 
 
 def dj_start_text(z):
@@ -586,6 +631,11 @@ def dj_start_text(z):
         t = f"{name} {_s(d)} s"
         if name == "Einrichten" and z["teile"]:
             t += " [" + " · ".join(f"{n} {_s(x)}" for n, x in z["teile"][:4]) + "]"
+        if name == "vorige App beenden" and z.get("stopp"):
+            art, d = z["stopp"]
+            t += " [" + {"selbst": f"Mischpult ging selbst nach {_s(d)} s",
+                         "term": f"Mischpult ging erst nach TERM ({_s(d)} s)",
+                         "kill": f"Mischpult hing, abgeschossen nach {_s(d)} s"}.get(art, f"{art} {_s(d)} s") + "]"
         if name == "vorige App beenden" and z.get("vorab_warten") and z["vorab_warten"] >= 0.1:
             t += f" + {_s(z['vorab_warten'])} s auf die Bibliotheks-Prüfung gewartet"
         if name == "Mixxx bis Fenster" and z["gdb"]:
@@ -1616,11 +1666,9 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
         noten.aus()
         weg = getattr(noten, "weg", "")
         tz = ton_zustand(max_alter=10 ** 9)
-        ziel_ = f" an „{tz['spur']}“ (Kanal {tz['kanal'] + 1})" if tz.get("spur") and isinstance(tz.get("kanal"), int) else ""
-        ohne_synth = not ton and str(tz.get("grund") or "").startswith("keine Spur mit Klangerzeuger")
-        e["aktion"] = (f"{noten.zahl} Töne gespielt{ziel_}{' über ' + weg if weg else ''} · "
-                       + ("Ton-Prüfung übersprungen: im Mischpult ist gerade keine Spur mit Klangerzeuger (Synth) geladen"
-                          if ohne_synth else f"Ton kam an: {'ja' if ton else ton_erklaerung(tz)}")
+        if tz and float(tz.get("t") or 0) < e["beginn"]:
+            tz = {}                       # noch vom vorigen Abschnitt – in diesem meldete das Mischpult nichts
+        e["aktion"] = (f"{noten.zahl} Töne gespielt{ton_ziel(tz)}{' über ' + weg if weg else ''} · " + ton_urteil(tz, ton)
                        if noten.zahl else f"{getattr(noten, 'grund', '') or 'kein MIDI-Anschluss für Töne'} – ohne Töne")
     e["ende"] = uhr()
     if ziel == "zynthian":

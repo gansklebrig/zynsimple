@@ -102,6 +102,29 @@ pruef("Upload enthält nur echte Hänger", hoch and "_shutdown" not in hoch[0][1
       hoch[0][1][:300] if hoch else r.stdout + r.stderr)
 m = json.load(open(os.path.join(env["ZS_DIAG_ORDNER"], ".hochgeladen.json"), encoding="utf-8"))
 pruef("Merker steht in .hochgeladen.json", m.get("@haenger.zuletzt") == "2026-12-04 03:03:17" and m.get("@haenger.zeit"), m)
+# ---- „Alles senden“: große Dateien kommen GANZ an (in Stücken) – vorher nur das Ende, und danach wurde die Datei auf dem
+# Gerät geleert (8.12.2026: Wache-Protokoll 11:29–15:02 verloren). Über ZS_DIAG_JE_DATEI_MAX: nur das Ende, Datei bleibt.
+puts.clear()
+wache = env["ZS_DIAG_WACHE"]
+zeilen = [f"2026-12-08 {11 + i // 3600:02d}:{i // 60 % 60:02d}:{i % 60:02d} strom=0x50000 temp=36.2'C zeile {i:06d} " + "x" * 60 + "\n"
+          for i in range(8000)]
+open(wache, "w", encoding="utf-8").write("".join(zeilen))
+riesig = os.path.join(TMP, "zynsimple", "riesig.log")
+os.makedirs(os.path.dirname(riesig), exist_ok=True)
+open(riesig, "w", encoding="utf-8").write("anfang\n" + "y" * 1_300_000 + "\nende\n")
+env2 = dict(env, ZS_DIAG_JE_DATEI_MAX=str(1_100_000))
+r = subprocess.run([sys.executable, os.path.join(REPO, "dj", "diagnose-hochladen.py"), "--alles"], env=env2, capture_output=True,
+                   text=True, timeout=120)
+teile = sorted((p, t) for p, t in puts if "/alles-" in p and "/teil-" in p)
+alles = "".join(t for _, t in teile)
+inh = next((t for p, t in puts if p.endswith("/inhalt.txt")), "")
+pruef("Alles senden: jede Zeile des großen Wache-Protokolls kommt an (nichts „nur das Ende“)",
+      all(f"zeile {i:06d} " in alles for i in (0, 1, 3999, 7999)) and alles.count(" zeile ") == 8000, r.stdout[-300:] + r.stderr[-300:])
+pruef("Alles senden: großes Protokoll in Stücken, im Inhalt mit „Stück n/m“ verzeichnet",
+      "Wache/wache.log · Stück 1/" in inh and all(len(t.encode()) <= 900 * 1024 for _, t in teile), inh[:400])
+pruef("Alles senden: ganz gesendetes Protokoll wird danach geleert", os.path.getsize(wache) == 0)
+pruef("Alles senden: Datei über der Grenze → nur das Ende gesendet und auf dem Gerät NICHT angefasst",
+      "ende" in alles and "anfang" not in alles and os.path.getsize(riesig) > 1_300_000)
 srv.shutdown()
 
 print("\nHänger-Upload-Test:", "alles in Ordnung" if not fehler else f"{fehler} Fehler")

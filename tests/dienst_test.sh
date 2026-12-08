@@ -30,7 +30,7 @@ stoppen() {  # $1 = Art → gibt die Dauer aus
   python3 "$T/zynthian_main.py" "$1" & local P=$!
   sleep 0.4
   local t0; t0=$(jetzt)
-  PATH="$T/bin:$PATH" ZS_STOPP_WARTEN=1 bash dj/zynthian-stopp.sh >/dev/null
+  PATH="$T/bin:$PATH" ZS_STOPP_WARTEN=1 ZS_STOPP_LOG="$T/stopp.log" bash dj/zynthian-stopp.sh >/dev/null
   local d; d=$(dauer "$t0")
   kill -0 $P 2>/dev/null && { echo "lebt-noch"; kill -9 $P; return; }
   wait $P 2>/dev/null; echo "$d $?"
@@ -42,7 +42,9 @@ read -r D RC <<< "$(stoppen nur-term)"
 [ "$RC" = 143 ] && [ "$(echo "$D < 2.5" | bc)" = 1 ]; soll $? "Oberfläche reagiert nicht auf die Bitte: wird nach der Wartezeit beendet" "$D s, rc=$RC"
 read -r D RC <<< "$(stoppen haengt)"
 [ "$RC" = 137 ] && [ "$(echo "$D < 6.0" | bc)" = 1 ]; soll $? "Oberfläche hängt ganz: wird abgeschossen – statt 40 s höchstens wenige Sekunden" "$D s, rc=$RC"
-t0=$(jetzt); bash dj/zynthian-stopp.sh; [ "$(echo "$(dauer "$t0") < 0.5" | bc)" = 1 ]; soll $? "läuft keine Oberfläche, kehrt der Stopp sofort zurück"
+t0=$(jetzt); ZS_STOPP_LOG="$T/stopp.log" bash dj/zynthian-stopp.sh; [ "$(echo "$(dauer "$t0") < 0.5" | bc)" = 1 ]; soll $? "läuft keine Oberfläche, kehrt der Stopp sofort zurück"
+ARTEN=$(awk '{print $4}' "$T/stopp.log" | tr '\n' ' ')
+[ "$ARTEN" = "selbst term kill " ]; soll $? "Stopp-Protokoll: Art je Beenden (selbst · term · kill) mit Dauer" "$ARTEN · $(cat "$T/stopp.log")"
 
 # --- Start: auf JACK warten ---
 cat > "$T/bin/jack_lsp" <<JL

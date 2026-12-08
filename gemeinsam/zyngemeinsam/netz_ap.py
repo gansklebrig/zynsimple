@@ -320,13 +320,19 @@ def profil_sicherstellen(e, geraet, kanal=0, band="bg"):
     p = _profile()
     if p is None:
         return False, "Die WLAN-Verwaltung (nmcli) antwortet nicht"
+    # Kanal 0 („automatisch“) nimmt nmcli nicht an, sobald ein Band gesetzt ist: „'0' is not a valid channel“ – so ging
+    # das eigene WLAN am 7.12.2026 gar nicht an. Automatisch = Wert leeren (nmcli setzt den Grundwert).
     funk = ["connection.interface-name", geraet, "802-11-wireless.band", band or "bg",
-            "802-11-wireless.channel", str(kanal or 0)]
+            "802-11-wireless.channel", str(int(kanal)) if kanal else ""]
     if PROFIL in p:
         rc, aus = _nm("con", "modify", PROFIL, *funk, "802-11-wireless.ssid", e["ssid"], "wifi-sec.psk", e["passwort"], zeit=10)
-        return rc == 0, ("" if rc == 0 else "Profil ließ sich nicht ändern: " + aus.strip()[-160:].replace(e["passwort"], "•••"))
+        if rc == 0:
+            return True, ""
+        # Ein altes Profil, das sich nicht mehr ändern lässt (z. B. mit Kanal 0 aus einer älteren Fassung): neu anlegen
+        _nm("con", "delete", PROFIL, zeit=10)
+    neu_funk = funk[2:] if kanal else funk[2:4]          # automatisch: Kanal beim Anlegen gar nicht erst nennen
     rc, aus = _nm("con", "add", "type", "wifi", "ifname", geraet, "con-name", PROFIL,
-                  "autoconnect", "no", "ssid", e["ssid"], "802-11-wireless.mode", "ap", *funk[2:],
+                  "autoconnect", "no", "ssid", e["ssid"], "802-11-wireless.mode", "ap", *neu_funk,
                   "ipv4.method", "shared", "ipv4.addresses", ADRESSE + "/24", "ipv6.method", "disabled",
                   "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.proto", "rsn", "wifi-sec.pairwise", "ccmp",
                   "wifi-sec.group", "ccmp", "wifi-sec.psk", e["passwort"], zeit=15)

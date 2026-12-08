@@ -184,7 +184,13 @@ if hel is not None:
 else:
     with open(log, "a") as f:
         f.write(zeile(13, f"MARKE mixxx-fenster {t + 13.4:.3f}"))
+stopp = tempfile.mktemp()
+with open(stopp, "w") as f:                                          # Mischpult ging erst nach TERM (dj/zynthian-stopp.sh)
+    f.write(f"2026-12-08 11:00:00 STOPP selbst 2.10 {t - 90:.3f}\n")   # gehört zum alten Start
+    f.write(f"2026-12-08 11:00:00 STOPP term 8.40 {t + 5.9:.3f}\n")
+dt.STOPP_LOG = stopp
 z = dt.dj_start_zeiten(t - 5, t + 60, log)
+pruef(z is not None and z.get("stopp") == ("term", 8.4), f"Art des Mischpult-Endes gefunden ({z and z.get('stopp')})")
 pruef(z is not None and abs(z["gesamt"] - 13.4) < 0.01, f"Gesamtzeit bis zum Mixxx-Fenster ({z and round(z['gesamt'], 2)} s)")
 namen = [p[0] for p in (z or {}).get("posten", [])]
 pruef(namen == ["vorige App beenden", "Dienst/JACK", "X-Start", "Bild/Helfer", "Einrichten", "bis Mixxx-Aufruf", "Mixxx bis Fenster"],
@@ -192,6 +198,7 @@ pruef(namen == ["vorige App beenden", "Dienst/JACK", "X-Start", "Bild/Helfer", "
 text = dt.dj_start_text(z)
 print("     " + text)
 pruef(text.startswith("DJ-Start: 13,4 s (davon vorige App beenden 6,1 s"), "Bericht-Zeile „DJ-Start: x s (davon …)“")
+pruef("vorige App beenden 6,1 s [Mischpult ging erst nach TERM (8,4 s)]" in text, "wie das Mischpult endete, steht dabei")
 pruef("Einrichten 2,1 s [Analyse vom PC 0,9 · Ton 0,1 · Bibliothek prüfen 0,1]" in text, "Einrichten mit den längsten Schritten")
 pruef("unter gdb" in text, "Mixxx unter gdb (Dauertest) wird genannt")
 pruef("Spalten" not in text, "winzige Schritte (< 0,05 s) bleiben weg")
@@ -202,6 +209,7 @@ b = dt.bericht([e], t, t + 300, "fertig")
 pruef("            DJ-Start: 13,4 s (davon" in b if isinstance(b, str) else any("DJ-Start: 13,4 s (davon" in x for x in b),
       "im Dauertest-Bericht unter dem Verlauf")
 os.remove(log)
+os.remove(stopp)
 sys.exit(1 if fehler else 0)
 EOS
 
