@@ -533,6 +533,7 @@ class Extras:
                 g = fx_zaehmen(new)
                 if g:
                     log.info(f"ZynSimple: {eng} zahm eingesetzt ({'; '.join(g)})")
+            self._neu_im_takt(new)
             try:
                 chain.rebuild_graph()
             except Exception:
@@ -677,6 +678,11 @@ class Extras:
     # ------------------------------------------------------------------
 
     def tempo(self):
+        """Tempo für „Delay im Takt“: kommt gerade MIDI-Clock (TR-8S …), deren gemessenes Tempo – das stimmt auch, wenn
+        der Zynthian selbst nicht auf externe Clock gestellt ist (08.12.) –, sonst das Tempo des Zynthian."""
+        t = self.clock_tempo()
+        if t:
+            return t
         try:
             t = float(self.b.sm.zynseq.get_tempo())
             if 20 <= t <= 400:
@@ -684,6 +690,30 @@ class Extras:
         except Exception:
             pass
         return None
+
+    def clock_tempo(self):
+        g = getattr(self.b, "geraete", None)
+        jetzt, beste = time.time(), (0.0, None)
+        for st in list((getattr(g, "stat", None) or {}).values()):
+            t, bpm = st.get("takt") or 0.0, st.get("bpm") or 0.0
+            if jetzt - t < 3.0 and 20 <= bpm <= 400 and t > beste[0]:
+                beste = (t, round(bpm, 1))
+        return beste[1]
+
+    def _neu_im_takt(self, proc):
+        """Ein neu eingesetztes Delay läuft gleich im Takt (Einstellung „delay_im_takt“, Grund 1/8 punktiert)."""
+        div = self.settings.get("delay_im_takt", "1/8.")
+        if not div or div not in DIVISIONS:
+            return
+        try:
+            if self.fx_kind(proc) != "delay" or self._sync_target(proc) is None:
+                return
+            with self.lock:
+                self.state["sync"][str(proc.id)] = div
+                self._save()
+            self._apply_sync(proc)
+        except Exception as e:
+            log.debug(f"Delay im Takt: {e}")
 
     def _sync_target(self, proc):
         """(zctrl, art) mit art = 'bpm' | 'ms' | 's' – oder None."""

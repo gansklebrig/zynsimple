@@ -116,7 +116,17 @@ EINSTELLUNGEN = {
     "atem": _e("Atempause", 0.0, 0.0, 4.0, 0.1, zeige="s0", wirkt="kern"),
     "tupfer": _e("Tupfer", 0.0, 0.0, 2.0, 0.05, zeige="tupfer", wirkt="kern"),
     "nur_neue": _e("Nur neue Töne", 0, 0, 1, 1, art="ganz", zeige="anaus", wirkt="kern"),
+    # Takt (08.12.: „dem Takt der TR-8S folgen, Delays/Echo im Verhältnis, Töne im Takt des Beats – die Handpan groovt
+    # frei dazwischen“). Wirkt nur, solange MIDI-Clock kommt; sonst zählt der Rhythmus wie gehabt die Anschläge.
+    "takt_an": _e("Im Takt", 1, 0, 1, 1, art="ganz", zeige="anaus", wirkt="kern"),
+    "raster": _e("Raster", 1, 0, 4, 1, art="ganz", zeige="raster", wirkt="kern"),
+    "weiter": _e("Weiterpulsen", 0, 0, 8, 1, art="ganz", zeige="takte", wirkt="kern"),
+    "echo_takt": _e("Echo im Takt", 2, 0, 6, 1, art="ganz", zeige="echotakt", wirkt="kern"),
 }
+# Rasterschritte des Rhythmus im Takt (MIDI-Clock-Ticks, 24 je Viertel)
+RASTER = [("1/16", 6), ("1/8", 12), ("1/4", 24), ("1/8 Triole", 8), ("1/2", 48)]
+# Echo-Zeit im Tempo (frei = wie der Klang es mitbringt)
+ECHO_TAKT = [("frei", 0), ("1/4", 24), ("1/8 punktiert", 18), ("1/8", 12), ("1/16", 6), ("1/4 Triole", 16), ("1/2", 48)]
 # Fertige Rhythmen. Zeichen je Schritt: ● voll · · leise · ? vielleicht · – Pause (der Kern bekommt 2/1/3/0).
 # Gezählt werden die Anschläge, die die Handpan spielt (nach „Jeder x-te“, „Nur ab Anschlag“ und den Tönen).
 # Nach 2,5 s ohne Anschlag beginnt das Muster wieder vorn – jede Phrase startet auf Schritt 1.
@@ -167,11 +177,12 @@ REGLER_GRUND = {
     "eingang": ["lautstaerke", "jeder", "anschlag", "hall"],
     "ausgang": ["lautstaerke", "hall", "echo", "raum"],
     "toene": ["jeder", "anschlag", "lautstaerke", "hall"],
-    "rhythmus": ["muster_nr", "lebendig", "atem", "tupfer"],
+    "rhythmus": ["muster_nr", "raster", "lebendig", "tupfer"],
 }
 WAEHL_REGLER = {"auswahl": ["eintrag", "richtung"], "steuerung": ["zeile"]}
 # Reihenfolge beim Durchschalten (grobe vorn)
-REGLER_REIHE = ["lautstaerke", "hall", "echo", "jeder", "anschlag", "muster_nr", "lebendig", "atem", "tupfer", "nur_neue", "hell", "oktave", "atmo", "ueberblenden", "wildheit", "traegheit", "drift",
+REGLER_REIHE = ["lautstaerke", "hall", "echo", "jeder", "anschlag", "muster_nr", "lebendig", "atem", "tupfer", "nur_neue",
+                "takt_an", "raster", "weiter", "echo_takt", "hell", "oktave", "atmo", "ueberblenden", "wildheit", "traegheit", "drift",
                 "raum", "breite", "echozeit", "haltezeit"]
 
 
@@ -210,6 +221,10 @@ GRUNDSTAND = {
     "atem": 0.0,                         # nach einem Teppich-Ton so viele Sekunden keinen weiteren
     "tupfer": 0.0,                       # > 0: Teppich-Töne nur kurz (s) statt gehalten – kleine Akzente
     "nur_neue": 0,                       # 1: derselbe Ton nochmal spielt den Teppich nicht an
+    "takt_an": 1,                        # Rhythmus im Takt der Drum-Machine (nur, solange MIDI-Clock kommt)
+    "raster": 1,                         # Index in RASTER (1/8)
+    "weiter": 0,                         # Takte weiterpulsen ohne neue Töne (0 = aus)
+    "echo_takt": 2,                      # Index in ECHO_TAKT (1/8 punktiert)
     "verlauf": [],
     "eigene": [],
     "morph": {"ecken": [{"ref": [1, 3]}, {"ref": [2, 3]}, {"ref": [0, 7]}, {"ref": [6, 4]}],
@@ -1063,6 +1078,12 @@ class Klangteppich:
             return "gehalten" if v <= 0 else f"{v:.2f} s".replace(".", ",")
         if e["zeige"] == "anaus":
             return "an" if v else "aus"
+        if e["zeige"] == "raster":
+            return RASTER[int(v) % len(RASTER)][0]
+        if e["zeige"] == "echotakt":
+            return ECHO_TAKT[int(v) % len(ECHO_TAKT)][0]
+        if e["zeige"] == "takte":
+            return "aus" if v <= 0 else f"{v} Takt" + ("e" if v > 1 else "")
         return str(v)
 
     def regler_wert(self, was):
@@ -1420,6 +1441,18 @@ class Klangteppich:
         self._senden("E " + " ".join(str(x) for x in m))
         self._senden(muster_befehl(self.st.get("muster"), self._wert("lebendig")))
         self._senden("P %.2f %d %.2f" % (self._wert("atem"), 1 if self._wert("nur_neue") else 0, self._wert("tupfer")))
+        self._senden("C %d %d %d %d" % (1 if self._wert("takt_an") else 0, RASTER[int(self._wert("raster")) % len(RASTER)][1],
+                                        int(self._wert("weiter")), ECHO_TAKT[int(self._wert("echo_takt")) % len(ECHO_TAKT)][1]))
+
+    def takt_quelle(self):
+        """Von wem kommt gerade MIDI-Clock? → (Gerätename, BPM) oder (None, 0)."""
+        g = getattr(self.b, "geraete", None)
+        jetzt, beste = time.time(), (None, 0.0, 0.0)
+        for name, st in list((getattr(g, "stat", None) or {}).items()):
+            t = st.get("takt") or 0.0
+            if jetzt - t < 3.0 and t > beste[2]:
+                beste = (name, st.get("bpm") or 0.0, t)
+        return beste[0], beste[1]
 
     def muster_schritt_tippen(self, i):
         """Einen Schritt des Rhythmus antippen: ● → · → ? → – → ● (das Muster wird damit zum eigenen)."""
@@ -1719,6 +1752,20 @@ class Klangteppich:
                 if n not in ist:
                     jc.connect(n, ziel)
                     log.info(f"Klangteppich: höre „{n}“")
+            # Takt: genau ein Gerät, das gerade MIDI-Clock schickt (z. B. die TR-8S), an takt_in – nie zwei (doppelte Ticks)
+            tq, _ = self.takt_quelle()
+            takt = [p.name for p in list(za.devices_in) if p is not None and tq and _name(p) == tq][:1]
+            ziel = f"{KERN_NAME}:takt_in"
+            if jc.get_ports("^" + KERN_NAME + ":takt_in$"):
+                ist = [p.name for p in jc.get_all_connections(ziel)]
+                if takt or not tq:                      # Gerät gerade nicht zu finden: Verbindung lassen
+                    for n in ist:
+                        if n not in takt:
+                            jc.disconnect(n, ziel)
+                for n in takt:
+                    if n not in ist:
+                        jc.connect(n, ziel)
+                        log.info(f"Klangteppich: Takt von „{n}“")
         except Exception as e:
             log.debug(f"Klangteppich MIDI: {e}")
 

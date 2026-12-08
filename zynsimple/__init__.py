@@ -64,6 +64,7 @@ DEFAULTS = {
     "takt": "senden",
     "start_modus": "letztes",
     "mix_ansicht": "start",          # Mischpult: „start“ = Startseite mit Funktionen (11.11) · „spuren“ = alle Kanalzüge
+    "delay_im_takt": "1/8.",         # neue Delays gleich im Takt (11.53)
     "klang_aufbau": "a",             # Klangteppich: a · b · c (drei Varianten zum Vergleichen, 11.11)
     "ton_anzeige": "keytar",
     "boot_gans": True,

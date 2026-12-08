@@ -20,6 +20,9 @@
  *   F hall groesse daempfung echo echozeit echorueck breite
  *   V lautstaerke   R grundton maske   K kanal (-1 = alle)   N note vel   O note
  *   H (Lebenszeichen)   X (Panik)   Z 0|1 (Halten)   S 0|1 (stumm)   Q (beenden)
+ *   D x (jeder x-te)   G vel (ab Anschlag)   E m0..m7 (ausgenommene Töne)   Y n s0..sn-1 lebendig (Rhythmus)
+ *   P atempause nur_neue tupfer   C takt_an raster weiter_takte echo_ticks (Takt)   T byte (Clock-Byte, Probe)
+ * MIDI: midi_in = Handpan (Töne), takt_in = Clock/Start/Stop der Drum-Machine.
  * Antwort alle 0,5 s an den Antwort-Socket:  STAT last stimmen spitzeL spitzeR noten grenze
  */
 #define _GNU_SOURCE
@@ -249,6 +252,7 @@ static int stimme_frei(void) {
 
 static float tupfer = 0.f;      /* Befehl P: > 0 = Teppich-Töne nur kurz (Sekunden), siehe unten */
 static float ton_faktor = 1.f;  /* Rhythmus: leise Schritte klingen leiser – unabhängig von der Anschlag-Empfindlichkeit */
+static int ton_frei = 0;        /* Takt: der Ton kommt später als der Anschlag – nicht auf dessen Loslassen warten */
 
 static int stimme_start(int platz, int schicht, float note, float vel, int notenr, long warte, int bordun) {
     Schicht *s = &plaetze[platz].s[schicht];
@@ -266,6 +270,7 @@ static int stimme_start(int platz, int schicht, float note, float vel, int noten
     v->halt_bis = (float)(jetzt + (warte / SR)) + fmaxf(0.05f, v->p[P_HALT]);
     if (bordun) v->halt_bis = 1e9f;
     else v->amp *= ton_faktor;
+    if (!bordun && ton_frei) v->gehalten = 0;
     if (!bordun && tupfer > 0.f) {                       /* Tupfer: kurz anklingen, nicht halten */
         v->gehalten = 0;
         v->halt_bis = (float)(jetzt + (warte / SR)) + tupfer;
@@ -337,6 +342,9 @@ static float atem = 0.f;
 static int nur_neue = 0, letzte_note = -1;
 static double atem_bis = 0;
 
+static int takt_kommt(void);
+static float echo_im_takt(float frei);
+
 static void note_an(int n, int vel) {
     for (int c = 0; c < PLAETZE; c++) {
         Platz *pl = &plaetze[c];
@@ -372,7 +380,7 @@ static void note_an(int n, int vel) {
                 break;
             }
             case V_ECHO: {
-                float z = fmaxf(0.1f, p[P_ARTWERT]);
+                float z = echo_im_takt(fmaxf(0.1f, p[P_ARTWERT]));
                 stimme_start(c, s, nn, vel, -1, 0, 0);
                 stimme_start(c, s, nn, vel * 0.6f, -1, (long)(z * SR), 0);
                 stimme_start(c, s, nn + 12.f, vel * 0.35f, -1, (long)(2.f * z * SR), 0);
@@ -409,12 +417,8 @@ static void note_an(int n, int vel) {
 
 /* Ein Ton der Handpan (MIDI-Eingang, in der Probe Befehl H): Ausdünnen – zu leise Anschläge zählen nicht, von den
    übrigen klingt nur jeder x-te (1 = alle). note_aus kommt immer; eine nie gestartete Stimme ist davon nicht betroffen. */
-/* → Faktor für die Anschlagstärke (0 = dieser Schritt schweigt) und rückt das Muster weiter */
-static float muster_schritt(void) {
-    if (jetzt - letzter_anschlag > MUSTER_NEU_S) muster_pos = 0;
-    letzter_anschlag = jetzt;
-    int art = muster[muster_pos % (muster_n > 0 ? muster_n : 1)];
-    muster_pos = (muster_pos + 1) % (muster_n > 0 ? muster_n : 1);
+/* Schritt-Art → Faktor für die Lautstärke (0 = schweigt), mit „Lebendig“ */
+static float art_faktor(int art) {
     float z = zufall_f(&global_rnd), l = klemme(lebendig, 0.f, 1.f);
     switch (art) {
     case 0: return z < 0.35f * l ? 0.45f : 0.f;
@@ -424,11 +428,97 @@ static float muster_schritt(void) {
     }
 }
 
+/* ----- Takt (MIDI-Clock: 24 Ticks je Viertel, Eingang takt_in; in der Probe Befehl T) -----------------------------
+   Folgt der Teppich dem Takt (Befehl C), zählt das Muster nicht mehr die Anschläge, sondern Rasterschritte im Takt
+   (1/16, 1/8 …, ab „Start“ der Drum-Machine). Ein Handpan-Ton wartet auf den nächsten Schritt, der klingt (höchstens
+   einen Takt) – die Handpan selbst bleibt frei, der Teppich landet auf dem Schlag. „Weiterpulsen“: ohne neue Töne
+   spielt er die letzten noch so viele Takte im Muster weiter. Das Echo kann sich nach dem Tempo richten. */
+static int takt_an = 0, raster = 12, weiter_takte = 0, echo_teil = 0;
+static long takt_tick = -1;
+static double takt_letzt = -1e9, tick_dauer = 0.5 / 24.0;
+static int takt_laeuft = 1;
+#define WARTE_MAX 4
+static struct { int n, vel; double t; } warte[WARTE_MAX];
+static int warte_n = 0;
+static int puls_note[3], puls_vel[3], puls_n = 0;
+
+static int takt_kommt(void) { return jetzt - takt_letzt < 0.5; }
+static int takt_da(void) { return takt_an && takt_laeuft && takt_kommt() && takt_tick >= 0; }
+
+static void takt_spielen(int n, int vel, float f) {
+    ton_frei = 1; ton_faktor = f;
+    note_an(n, vel);
+    ton_frei = 0; ton_faktor = 1.f;
+}
+
+static void takt_ereignis(int b) {
+    if (b == 0xFA) { takt_tick = -1; takt_laeuft = 1; warte_n = 0; return; }   /* Start: der nächste Tick ist die Eins */
+    if (b == 0xFB) { takt_laeuft = 1; return; }
+    if (b == 0xFC) { takt_laeuft = 0; warte_n = 0; return; }
+    if (b != 0xF8) return;
+    double d = jetzt - takt_letzt;
+    if (d > 0.004 && d < 0.2) tick_dauer += (d - tick_dauer) * 0.08;
+    takt_letzt = jetzt;
+    takt_tick++;
+    if (!takt_an || !takt_laeuft) return;
+    int rs = raster > 0 ? raster : 12;
+    if (takt_tick % rs) return;
+    long schritt = takt_tick / rs;
+    int k = 0;                                                     /* zu alte Wartende (über einen Takt) verwerfen */
+    for (int i = 0; i < warte_n; i++) if (jetzt - warte[i].t < tick_dauer * 96.0 + 0.01) warte[k++] = warte[i];
+    warte_n = k;
+    float f = art_faktor(muster[schritt % (muster_n > 0 ? muster_n : 1)]);
+    if (f <= 0.f || jetzt < atem_bis) return;
+    int gespielt = 0;
+    if (warte_n) {
+        puls_n = 0;
+        for (int i = 0; i < warte_n; i++) {
+            takt_spielen(warte[i].n, warte[i].vel, f);
+            if (puls_n < 3) { puls_note[puls_n] = warte[i].n; puls_vel[puls_n] = warte[i].vel; puls_n++; }
+        }
+        warte_n = 0; gespielt = 1;
+    } else if (weiter_takte > 0 && puls_n && jetzt - letzter_anschlag < weiter_takte * 96.0 * tick_dauer) {
+        for (int i = 0; i < puls_n; i++) takt_spielen(puls_note[i], (int)(puls_vel[i] * 0.8f), f * 0.8f);
+        gespielt = 1;
+    }
+    if (gespielt && atem > 0.f) atem_bis = jetzt + atem;
+}
+
+static float echo_im_takt(float frei) {
+    return echo_teil > 0 && takt_kommt() ? klemme((float)(tick_dauer * echo_teil), 0.05f, 2.f) : frei;
+}
+
+/* Echo-Zeit: frei (Befehl F) oder im Tempo (Ticks: 24 = 1/4, 18 = 1/8 punktiert, 12 = 1/8 …), weich nachgeführt */
+static float echo_takt_zeit(float frei) {
+    static float glatt = 0.f;
+    float soll = echo_im_takt(frei);
+    if (glatt <= 0.f || fabsf(glatt - soll) > 0.5f) glatt = soll;
+    glatt += (soll - glatt) * 0.05f;
+    return glatt;
+}
+
+/* → Faktor für die Anschlagstärke (0 = dieser Schritt schweigt) und rückt das Muster weiter */
+static float muster_schritt(void) {
+    if (jetzt - letzter_anschlag > MUSTER_NEU_S) muster_pos = 0;
+    letzter_anschlag = jetzt;
+    int art = muster[muster_pos % (muster_n > 0 ? muster_n : 1)];
+    muster_pos = (muster_pos + 1) % (muster_n > 0 ? muster_n : 1);
+    return art_faktor(art);
+}
+
 static void handpan_ton(int n, int vel) {
     if (vel < mindest_vel) return;
     if (n >= 0 && n < 128 && (aus_maske[n >> 4] >> (n & 15) & 1u)) return;      /* ausgenommener Ton: zählt gar nicht */
     if (nur_neue && n == letzte_note) return;                                   /* derselbe Ton nochmal: Teppich ruht */
     letzte_note = n;
+    if (takt_da()) {                                                            /* im Takt: auf den nächsten Schritt warten */
+        if ((noten_zaehler++ % (unsigned)(jeder > 0 ? jeder : 1)) != 0) return;
+        letzter_anschlag = jetzt;
+        for (int i = 0; i < warte_n; i++) if (warte[i].n == n) { warte[i].vel = vel > warte[i].vel ? vel : warte[i].vel; return; }
+        if (warte_n == WARTE_MAX) { memmove(warte, warte + 1, sizeof(warte[0]) * (WARTE_MAX - 1)); warte_n--; }
+        warte[warte_n].n = n; warte[warte_n].vel = vel; warte[warte_n].t = jetzt; warte_n++;
+        return;
+    }
     if (jetzt < atem_bis) return;                                               /* Atempause nach dem letzten Teppich-Ton */
     if ((noten_zaehler++ % (unsigned)(jeder > 0 ? jeder : 1)) != 0) return;
     float f = muster_n > 1 || muster[0] != 2 || lebendig > 0.f ? muster_schritt() : 1.f;
@@ -758,7 +848,7 @@ static void atmo_rechnen(Atmo *at, float g, int n, float *dl, float *dr, float *
 
 /* Hall und Echo auf die Sende-Busse, Ergebnis in die trockenen Busse */
 static void effekte(int n, float *dl, float *dr, float *hl, float *hr, float *el, float *er) {
-    int el_len = (int)klemme(echo_zeit * SR, 64.f, echo_len - 2);
+    int el_len = (int)klemme(echo_takt_zeit(echo_zeit) * SR, 64.f, echo_len - 2);
     for (int j = 0; j < n; j++) {
         /* Echo (Ping-Pong) – sein Ausgang geht auch in den Hall */
         int rp = echo_pos - el_len; if (rp < 0) rp += echo_len;
@@ -863,6 +953,13 @@ static void befehl(const char *z) {
             lebendig = nw >= 2 + n ? klemme(w[1 + n], 0.f, 1.f) : 0.f;
         }
         break;
+    case 'C':                                                                       /* Takt: an, Raster, weiter, Echo */
+        if (nw >= 1) { takt_an = w[0] > 0.5f; if (!takt_an) warte_n = 0; }
+        if (nw >= 2) raster = (int)klemme(w[1], 1.f, 96.f);
+        if (nw >= 3) weiter_takte = (int)klemme(w[2], 0.f, 16.f);
+        if (nw >= 4) echo_teil = (int)klemme(w[3], 0.f, 96.f);
+        break;
+    case 'T': if (nw >= 1) takt_ereignis((int)w[0]); break;                        /* Clock-Byte (Probe/Tests) */
     case 'P':                                                                       /* Atempause, nur neue, Tupfer */
         if (nw >= 1) atem = klemme(w[0], 0.f, 4.f);
         if (nw >= 2) { nur_neue = w[1] > 0.5f; if (!nur_neue) letzte_note = -1; }
@@ -1026,7 +1123,7 @@ static int probe(const char *befehle, const char *wav, float sek) {
 /* ----------------------------------------------------------------------------------------------------------------- */
 #ifndef OHNE_JACK
 static jack_client_t *jc;
-static jack_port_t *p_midi, *p_l, *p_r;
+static jack_port_t *p_midi, *p_takt, *p_l, *p_r;
 static atomic_long lebenszeichen;     /* Sekunden (monoton) des letzten „H“ */
 static atomic_int laeuft = 1;
 static float last_anzeige;
@@ -1039,12 +1136,21 @@ static int ton(jack_nframes_t n, void *arg) {
     (void)arg;
     float *l = jack_port_get_buffer(p_l, n), *r = jack_port_get_buffer(p_r, n);
     void *mb = jack_port_get_buffer(p_midi, n);
+    void *tb = p_takt ? jack_port_get_buffer(p_takt, n) : NULL;
     ring_abarbeiten(24);
-    jack_nframes_t ne = jack_midi_get_event_count(mb);
-    for (jack_nframes_t i = 0; i < ne; i++) {
+    jack_nframes_t ne = jack_midi_get_event_count(mb), nt = tb ? jack_midi_get_event_count(tb) : 0, it = 0;
+    for (jack_nframes_t i = 0; i <= ne; i++) {
         jack_midi_event_t ev;
-        if (jack_midi_event_get(&ev, mb, i)) continue;
-        if (ev.size < 2) continue;
+        int da = i < ne && !jack_midi_event_get(&ev, mb, i);
+        /* Takt-Eingang (nur Clock/Start/Stop) zeitlich davor einsortieren */
+        while (it < nt) {
+            jack_midi_event_t te;
+            if (jack_midi_event_get(&te, tb, it)) { it++; continue; }
+            if (da && te.time > ev.time) break;
+            if (te.size >= 1 && te.buffer[0] >= 0xF8) takt_ereignis(te.buffer[0]);
+            it++;
+        }
+        if (!da || ev.size < 2) continue;
         int st = ev.buffer[0] & 0xF0, ch = ev.buffer[0] & 0x0F;
         if (kanal >= 0 && ch != kanal) continue;
         if (st == 0x90 && ev.size >= 3 && ev.buffer[2] > 0) handpan_ton(ev.buffer[1], ev.buffer[2]);
@@ -1105,6 +1211,7 @@ int main(int argc, char **argv) {
     SR = (float)jack_get_sample_rate(jc);
     grundstellung();
     p_midi = jack_port_register(jc, "midi_in", JACK_DEFAULT_MIDI_TYPE, JackPortIsInput, 0);
+    p_takt = jack_port_register(jc, "takt_in", JACK_DEFAULT_MIDI_TYPE, JackPortIsInput, 0);
     p_l = jack_port_register(jc, "out_1", JACK_DEFAULT_AUDIO_TYPE, JackPortIsOutput, 0);
     p_r = jack_port_register(jc, "out_2", JACK_DEFAULT_AUDIO_TYPE, JackPortIsOutput, 0);
     jack_set_process_callback(jc, ton, NULL);

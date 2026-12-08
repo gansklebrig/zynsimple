@@ -63,7 +63,7 @@ class EinstellungenBaustein:
 
     # Aufbau der Einstellungen: Reiter → Zeilen. ("set", Schlüssel, Symbol) oder ("act", Aktion, Symbol)
     SET_PAGES = [
-        ("buehne", "Spielen", [("act", "s_auftritt", "🎤"), ("act", "s_buehnencheck", "✓"), ("set", "tonart", "♯"), ("act", "s_takt", "⏱"), ("set", "start_modus", "⏻"),
+        ("buehne", "Spielen", [("act", "s_auftritt", "🎤"), ("act", "s_buehnencheck", "✓"), ("set", "tonart", "♯"), ("act", "s_takt", "⏱"), ("set", "delay_im_takt", "🔁"), ("set", "start_modus", "⏻"),
                                ("set", "auftritt_auto_rec", "●"), ("act", "s_gig_merken", "✓"), ("act", "s_gig_laden", "↺"), ("act", "s_tasten", "⌨"), ("act", "s_hotkeys", "⌨")]),
         ("auftritt", "Auftritt", [("act", "s_auftritt", "🎤"), ("act", "s_buehnencheck", "✓"), ("set", "auftritt_schutz", "🔒"), ("act", "s_a_strom", "⚡"), ("act", "s_a_waerme", "♨"), ("act", "s_a_platz", "💾"),
                                   ("act", "s_a_ton", "♪"), ("act", "s_a_geraete", "🎹"), ("act", "s_a_wachhund", "↻")]),

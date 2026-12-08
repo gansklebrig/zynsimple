@@ -1877,7 +1877,7 @@ try:
         raise AssertionError("Rhythmus-Seite neu gezeichnet: Feinheiten fehlen")
     if os.environ.get("ZS_FUZZ_BILDER"):
         open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "klang-rhythmus.svg"), "w").write(o.canvas.svg())
-    for _k in ("muster_nr", "lebendig", "atem", "tupfer", "nur_neue"):
+    for _k in ("muster_nr", "lebendig", "atem", "tupfer", "nur_neue", "takt_an", "raster", "weiter", "echo_takt"):
         o.kl.regler_grundwert(_k)
     o.open_klang("auswahl")
     o.kl.waehlen(0, 0)

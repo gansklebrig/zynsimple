@@ -63,6 +63,10 @@ SPEC = [
      "womit der Zynthian startet · Notausgang: in jeder App BACK 10 s halten = zurück ins Mischpult"),
     ("mix_ansicht", "Mischpult: Ansicht", "choice", [("start", "Startseite mit Funktionen"), ("spuren", "alle Spuren")],
      "Startseite: kleiner Mischer + Klangteppich, Szenen, Aufnehmen, Live-Effekte · MIXER schaltet um"),
+    ("delay_im_takt", "Neue Delays im Takt", "choice",
+     [("1/8.", "1/8 punktiert"), ("1/4", "1/4"), ("1/8", "1/8"), ("1/4.", "1/4 punktiert"), ("1/16", "1/16"), ("", "aus – frei")],
+     "ein neu eingesetztes Delay/Echo richtet seine Zeit nach dem Tempo (MIDI-Clock der TR-8S, sonst Zynthian-Tempo) · "
+     "je Effekt umstellbar unter Effekte"),
     ("klang_aufbau", "Klangteppich: Aufbau", "choice",
      [("a", "A · Klar & ruhig"), ("b", "B · Signalweg"), ("c", "C · Übersicht zuerst")],
      "drei Varianten zum Ausprobieren · A: Kacheln mit Richtungen · B: Eingang → Klang → Bewegung → Ausgang · "

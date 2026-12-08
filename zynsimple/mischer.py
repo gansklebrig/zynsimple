@@ -191,7 +191,7 @@ class MischerBaustein:
         strip_h = H - bar_h
         n = len(self.strips)
 
-        add_w = max(40, int(W * 0.05))
+        add_w = max(64, int(W * 0.085))            # rechts: ＋ Spur (klein) und ≈ Klangteppich (groß, gut zu treffen)
         mix_w -= add_w
         min_w = int(self.settings.get("strip_min_width", 124))
         self.per_page = max(1, min(n if n else 1, mix_w // min_w))
@@ -211,20 +211,24 @@ class MischerBaustein:
         # ＋ Neue Spur
         ax0, ax1 = mix_w + 1, mix_w + add_w - 3
         if not leer:
-            ty = int(oben + (strip_h - oben) * 0.5)   # oben ＋ Spur · unten ≈ Klangteppich (immer sichtbar)
+            # oben ＋ Spur (klein) · darunter ≈ Klangteppich – groß, farbig, mit Zustand (08.12.: „größer und auffälliger“)
+            ty = int(oben + (strip_h - oben) * 0.30)
+            mx = (ax0 + ax1) / 2
             self.rrect(ax0, oben + 4, ax1, ty - 3, 12, fill=P["bg"], outline=P["gold_dim"], dash=(4, 4))
-            cv.create_text((ax0 + ax1) / 2, oben + (ty - oben) * 0.38, text="＋", font=self.f_huge, fill=P["gold"])
-            cv.create_text((ax0 + ax1) / 2, oben + (ty - oben) * 0.72, text="S\nP\nU\nR", font=self.f_tiny, fill=P["gold"],
-                           justify="center")
+            cv.create_text(mx, oben + 4 + (ty - oben - 7) * 0.40, text="＋", font=self.f_big, fill=P["gold"])
+            cv.create_text(mx, oben + 4 + (ty - oben - 7) * 0.78, text="Spur", font=self.f_tiny, fill=P["gold"])
             self.hits.append((ax0, oben + 4, ax1, ty - 3, "newtrack", None, None))
             self._anchor(ax0, oben + 4, ax1, ty - 3, "＋ neue Spur: Handpan, Mikro, Synth, Looper …", "left")
             kl_an = self._klang_sig()
-            self.rrect(ax0, ty + 3, ax1, strip_h - 2, 12, fill="#1f2a1c" if kl_an else "#2a2014",
-                       outline=P["emerald"] if kl_an else P["gold"], width=2)
-            cv.create_text((ax0 + ax1) / 2, ty + 3 + (strip_h - ty) * 0.2, text="≈", font=self.f_big,
-                           fill=P["emerald"] if kl_an else P["gold"])
-            cv.create_text((ax0 + ax1) / 2, ty + 3 + (strip_h - ty) * 0.58, text="K\nL\nA\nN\nG", font=self.f_tiny,
-                           fill=P["emerald"] if kl_an else P["gold"], justify="center")
+            farbe = P["emerald"] if kl_an else P["gold"]
+            kb0, kb1 = ty + 3, strip_h - 2
+            kh = kb1 - kb0
+            self.rrect(ax0 - 1, kb0, ax1 + 1, kb1, 14, fill="#173323" if kl_an else "#3a2a10", outline=farbe, width=3)
+            self.rrect(ax0 + 4, kb0 + 4, ax1 - 4, kb0 + kh * 0.42, 10, fill=farbe, outline="")
+            cv.create_text(mx, kb0 + 4 + (kh * 0.42 - 4) / 2, text="≈", font=self.f_huge, fill=P["black"])
+            cv.create_text(mx, kb0 + kh * 0.56, text="Klang-", font=self.f_small, fill=P["champ"])
+            cv.create_text(mx, kb0 + kh * 0.56 + 18, text="teppich", font=self.f_small, fill=P["champ"])
+            cv.create_text(mx, kb0 + kh * 0.86, text="● spielt" if kl_an else "antippen", font=self.f_tiny, fill=farbe)
             self.hits.append((ax0, ty + 3, ax1, strip_h - 2, "klang", None, None))
             self._anchor(ax0, ty + 3, ax1, strip_h - 2, "≈ Klangteppich: Hintergrundklänge zur Handpan (auch ZS3)", "left")
         # Rückgängig nach dem Löschen

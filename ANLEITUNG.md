@@ -86,6 +86,34 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.53 – Klangteppich im Takt der TR-8S · Delays im Tempo · größerer Klangteppich-Knopf
+
+**Der Klangteppich folgt dem Takt.** Kommt MIDI-Clock (z. B. von der TR-8S), zählt der Rhythmus nicht mehr deine
+Anschläge, sondern Schritte im Takt – ab „Start“ der Drum-Machine, Schritt 1 = die Eins. Ein Handpan-Ton wartet auf den
+nächsten Schritt, der im Muster klingt, und landet so **auf dem Schlag** – die Handpan selbst bleibt frei und kann
+dazwischen grooven. Kommt keine Clock, ist alles wie bisher (der Teppich antwortet sofort).
+
+Auf der Seite **Rhythmus** zeigt die zweite Zeile, ob Takt kommt („♩ 122 BPM von „TR-8S“ …“). Neue Einstellungen
+(links, mit − / +, auch auf die Regler legbar):
+
+| Einstellung | Grundwert | Bereich | Wirkung |
+|---|---|---|---|
+| Im Takt | an | an/aus | Rhythmus nach MIDI-Clock (aus = Anschläge zählen) |
+| Raster | 1/8 | 1/16 · 1/8 · 1/4 · 1/8 Triole · 1/2 | wie lang ein Schritt des Musters ist (Regler 2) |
+| Weiterpulsen | aus | aus – 8 Takte | ohne neue Töne spielt der Teppich die letzten im Muster weiter |
+| Echo im Takt | 1/8 punktiert | frei · 1/4 · 1/8 punktiert · 1/8 · 1/16 · 1/4 Triole · 1/2 | Echo des Teppichs (und seine Echo-Stimmen) im Tempo |
+
+Beispiel: „Puls (1 von 4)“ mit Raster 1/16 = der Teppich antwortet nur auf den Vierteln; „Clave“ mit 1/16 und
+Weiterpulsen 2 Takte = ein Clave-Muster aus deinen letzten Tönen, auch wenn du kurz nicht spielst.
+
+**Delays im Tempo.** „Delay im Takt“ nimmt jetzt das Tempo der MIDI-Clock (TR-8S), auch wenn der Zynthian selbst
+nicht auf externe Clock gestellt ist. Jedes **neu eingesetzte** Delay/Echo läuft sofort im Takt – Einstellung
+„Neue Delays im Takt“ (Einstellungen → Spielen, Grundwert 1/8 punktiert, „aus – frei“ schaltet das ab). Je Effekt
+bleibt es wie gewohnt umstellbar.
+
+**Klangteppich-Knopf im Mischer** (Ansicht „alle Spuren“) ist jetzt deutlich größer: die rechte Spalte ist breiter,
+„＋ Spur“ oben klein, darunter der Klangteppich groß mit ≈-Feld, Namen und Zustand – grün, wenn er spielt.
+
 ## Neu in Version 11.52 – Klangteppich mit Rhythmus: nicht jeder Ton, sondern ein Muster
 
 Der Klangteppich kann jetzt einem **Rhythmus** folgen statt jeden Handpan-Ton mitzuspielen. Neue Seite **Rhythmus**:

@@ -562,23 +562,33 @@ class KlangSeiteBaustein:
         cv = self.canvas
         kl = self.kl
         m = muster_text(kl.st.get("muster"))
-        cv.create_text(x0 + 4, y0 + 10, anchor="w", font=self.f_small, fill=P["champ"],
-                       text="Rhythmus: welcher Anschlag spielt den Teppich an?")
-        cv.create_text(x0 + 4, y0 + 27, anchor="w", font=self.f_tiny, fill=P["tx2"],
-                       text=self._clip_text("Die Handpan klingt immer – das Muster zählt ihre Anschläge. Nach 2,5 s Pause "
-                                            "beginnt es wieder vorn.", x1 - x0 - 8, self.f_tiny))
+        from .klangteppich import RASTER
+        cv.create_text(x0 + 4, y0 + 9, anchor="w", font=self.f_small, fill=P["champ"],
+                       text="Rhythmus: wann spielt der Teppich mit?")
+        # Takt-Zeile: kommt MIDI-Clock (TR-8S …)? Dann zählt das Muster Schritte im Takt, sonst die Anschläge
+        quelle, bpm = kl.takt_quelle()
+        im_takt = bool(kl._wert("takt_an")) and quelle
+        if im_takt:
+            txt = (f"♩ {bpm:.0f} BPM von „{quelle}“ · " if bpm else f"♩ Takt von „{quelle}“ · ") + \
+                f"Schritte in {RASTER[int(kl._wert('raster')) % len(RASTER)][0]} – der Teppich landet auf dem Schlag"
+        elif quelle:
+            txt = f"♩ Takt von „{quelle}“ ist da – „Im Takt“ ist aus: das Muster zählt deine Anschläge"
+        else:
+            txt = "Kein Takt (MIDI-Clock) – das Muster zählt deine Anschläge, nach 2,5 s Pause wieder von vorn"
+        cv.create_text(x0 + 4, y0 + 26, anchor="w", font=self.f_tiny, fill=P["gold"] if im_takt else P["tx2"],
+                       text=self._clip_text(txt, x1 - x0 - 8, self.f_tiny))
         # Wahl: ◀ Name ▶
-        ya = y0 + 40
-        self._kl_knopf(x0, ya, x0 + 44, ya + 36, "◀", "m_wahl", -1, fill=P["card2"], font=self.f_mid, r=8)
-        self._kl_knopf(x1 - 44, ya, x1, ya + 36, "▶", "m_wahl", 1, fill=P["card2"], font=self.f_mid, r=8)
-        cv.create_text((x0 + x1) / 2, ya + 18, text=self._clip_text(muster_name(m), x1 - x0 - 110, self.f_mid),
+        ya = y0 + 36
+        self._kl_knopf(x0, ya, x0 + 44, ya + 34, "◀", "m_wahl", -1, fill=P["card2"], font=self.f_mid, r=8)
+        self._kl_knopf(x1 - 44, ya, x1, ya + 34, "▶", "m_wahl", 1, fill=P["card2"], font=self.f_mid, r=8)
+        cv.create_text((x0 + x1) / 2, ya + 17, text=self._clip_text(muster_name(m), x1 - x0 - 110, self.f_mid),
                        font=self.f_mid, fill=P["gold"])
         # Schritte
-        yb = ya + 44
+        yb = ya + 40
         n = len(m)
         gap = 4
         cw = min(64.0, (x1 - x0 - (max(n, 8) - 1) * gap) / max(n, 8))
-        ch = 50
+        ch = 44
         farbe = {"●": (P["gold"], "#3a2a10", P["gold2"]), "·": (P["gold_dim"], "#221a10", P["gold"]),
                  "?": ("#d9822b", "#2a1a0c", "#ffb26b"), "–": (P["line"], P["card"], P["tx2"])}
         for k, c in enumerate(m):
@@ -589,25 +599,27 @@ class KlangSeiteBaustein:
                            font=self.f_mid if c != "·" else self.f_small, fill=schrift)
             cv.create_text(cx + cw / 2, yb + ch - 8, text=str(k + 1), font=self.f_tiny, fill=P["tx2"])
             self.kl_hits.append((cx, yb, cx + cw, yb + ch, "m_tipp", k))
-        yc = yb + ch + 6
-        cv.create_text(x0 + 4, yc + 14, anchor="w", font=self.f_tiny, fill=P["tx2"],
+        yc = yb + ch + 4
+        cv.create_text(x0 + 4, yc + 13, anchor="w", font=self.f_tiny, fill=P["tx2"],
                        text=f"{n} Schritt{'e' if n != 1 else ''} · antippen: ● voll → • leise → ? vielleicht → – Pause")
-        self._kl_knopf(x1 - 96, yc, x1 - 52, yc + 28, "−", "m_laenge", -1, fill=P["card2"], font=self.f_mid, r=6)
-        self._kl_knopf(x1 - 46, yc, x1 - 2, yc + 28, "+", "m_laenge", 1, fill=P["card2"], font=self.f_mid, r=6)
-        # Feinheiten: zwei Spalten
-        yd = yc + 36
+        self._kl_knopf(x1 - 96, yc, x1 - 52, yc + 26, "−", "m_laenge", -1, fill=P["card2"], font=self.f_mid, r=6)
+        self._kl_knopf(x1 - 46, yc, x1 - 2, yc + 26, "+", "m_laenge", 1, fill=P["card2"], font=self.f_mid, r=6)
+        # Feinheiten: zwei Spalten, links der Takt, rechts das Ausdünnen
+        yd = yc + 31
         sw = (x1 - x0 - 10) / 2
-        for i, was in enumerate(("lebendig", "atem", "tupfer", "nur_neue")):
-            sx, sy = x0 + (i % 2) * (sw + 10), yd + (i // 2) * 40
-            if sy + 34 > y1:
+        zh = 33
+        for i, was in enumerate(("takt_an", "lebendig", "raster", "atem", "weiter", "tupfer", "echo_takt", "nur_neue")):
+            sx, sy = x0 + (i % 2) * (sw + 10), yd + (i // 2) * (zh + 4)
+            if sy + zh > y1 + 2:
                 break
-            self.rrect(sx, sy, sx + sw, sy + 34, 8, fill=P["card"], outline=P["line"])
-            cv.create_text(sx + 8, sy + 10, anchor="w", text=regler_name(was), font=self.f_tiny, fill=P["tx2"])
-            cv.create_text(sx + 8, sy + 24, anchor="w", text=self._clip_text(kl.regler_text(was), sw - 90, self.f_small),
+            takt_teil = was in ("takt_an", "raster", "weiter", "echo_takt")
+            self.rrect(sx, sy, sx + sw, sy + zh, 8, fill=P["card"], outline=P["gold_dim"] if takt_teil and im_takt else P["line"])
+            cv.create_text(sx + 8, sy + 9, anchor="w", text=regler_name(was), font=self.f_tiny, fill=P["tx2"])
+            cv.create_text(sx + 8, sy + 23, anchor="w", text=self._clip_text(kl.regler_text(was), sw - 90, self.f_small),
                            font=self.f_small, fill=P["gold"] if kl._wert(was) else P["champ"])
-            self._kl_knopf(sx + sw - 74, sy + 3, sx + sw - 40, sy + 31, "−", "schritt", (was, -1), fill=P["card2"],
+            self._kl_knopf(sx + sw - 74, sy + 3, sx + sw - 40, sy + zh - 3, "−", "schritt", (was, -1), fill=P["card2"],
                            font=self.f_small, r=6)
-            self._kl_knopf(sx + sw - 36, sy + 3, sx + sw - 2, sy + 31, "+", "schritt", (was, 1), fill=P["card2"],
+            self._kl_knopf(sx + sw - 36, sy + 3, sx + sw - 2, sy + zh - 3, "+", "schritt", (was, 1), fill=P["card2"],
                            font=self.f_small, r=6)
 
     # -- Bearbeiten: einen Klang live nachstellen -----------------------------------------------------------------------

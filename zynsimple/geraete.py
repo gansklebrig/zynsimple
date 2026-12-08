@@ -469,6 +469,9 @@ class Geraete:
                     if jetzt - t0 >= 1.0:
                         bpm = z / 24.0 / ((jetzt - t0) / 60.0)
                         t0, z = jetzt, 0
+                        if 20 <= bpm <= 400:            # für den Klangteppich (Anzeige „im Takt von …“)
+                            alt = self._stat(name).get("bpm") or 0.0
+                            self._stat(name)["bpm"] = bpm if not alt or abs(alt - bpm) > 8 else alt * 0.7 + bpm * 0.3
                     fenster[name] = (t0, z)
                     if self._mw:
                         try:

@@ -236,7 +236,7 @@ pruefe(len(kl.st["muster"]) == 16, "höchstens 16 Schritte")
 kl.regler("atem", 1)
 kl.regler("tupfer", 1)
 kl.regler("nur_neue", 1)
-pruefe(gesendet[-1] == "P 0.10 1 0.05" and kl.regler_text("nur_neue") == "an" and kl.regler_text("tupfer") == "0,05 s",
+pruefe("P 0.10 1 0.05" in gesendet and gesendet[-1].startswith("C 1 12 0 18") and kl.regler_text("nur_neue") == "an" and kl.regler_text("tupfer") == "0,05 s",
        f"Atempause, nur neue Töne, Tupfer gehen an den Kern (P) {gesendet[-1]}")
 pruefe(KT.muster_text("x●?") == "●?" and KT.muster_text("") == "●", "kaputtes Muster wird bereinigt")
 kl.regler_grundwert("muster_nr")
@@ -352,6 +352,42 @@ if shutil.which("gcc"):
         pruefe(e_neu < 0.3 * e_gleich, f"Nur neue Töne: zwölfmal derselbe Ton spielt den Teppich nur einmal an ({e_neu / e_gleich:.2f})")
         e_tupfer = _energie(1, 0, extra=["P 0 0 0.1"])
         pruefe(0.02 * e1 < e_tupfer < 0.7 * e1, f"Tupfer 0,1 s: kurze Akzente statt gehaltener Flächen ({e_tupfer / e1:.2f})")
+        # Takt (C/T): MIDI-Clock 120 BPM ab 0,1 s (Start), 24 Ticks je Viertel
+        def _takt(von=0.1, bis=6.0, bpm=120.0):
+            d_ = 60.0 / bpm / 24
+            return [f"{von:.4f} T 250"] + [f"{von + 0.001 + k * d_:.4f} T 248" for k in range(int((bis - von) / d_))]
+
+        def _einsatz(extra, noten, sek_=3.0):
+            v_ = dict(proben[1])
+            v_["atmo"] = None
+            bef = ["0 V 0.5", "0 W 1 0 0 0 0.02"] + ["0 " + b_ for b_ in K.befehle(v_, 0, 1.0, {})] + list(extra) + noten
+            bef.sort(key=lambda z_: float(z_.split()[0]))
+            bp_ = os.path.join(T, "t.txt")
+            with open(bp_, "w") as f:
+                f.write("\n".join(bef) + "\n")
+            wav_ = os.path.join(T, "t.wav")
+            subprocess.run([probe, "--probe", bp_, wav_, str(sek_)], capture_output=True)
+            a_ = _np.abs(_np.fromfile(wav_, dtype="<i2", offset=44).astype(_np.float32).reshape(-1, 2)[:, 0])
+            return a_
+        def _beginn(a_):
+            w_ = int(0.003 * 48000)
+            h_ = _np.convolve(a_, _np.ones(w_) / w_, mode="same")
+            i_ = _np.argmax(h_ > 0.05 * max(1.0, h_.max()))
+            return i_ / 48000.0 if h_.max() > 50 else None
+        frei = _beginn(_einsatz(["0 C 0 12 0 0"] + _takt(), ["1.03 H 60 100"]))
+        im = _beginn(_einsatz(["0 C 1 12 0 0"] + _takt(), ["1.03 H 60 100"]))
+        print(f"  (Einsatz frei {frei} · im Takt {im})")
+        pruefe(frei is not None and im is not None and 0.05 < im - frei < 0.09,
+               f"Im Takt (1/8): ein Ton bei 1,03 s landet auf dem nächsten Achtel 1,10 s ({frei} → {im})")
+        ohne = _beginn(_einsatz(["0 C 1 12 0 0"], ["1.03 H 60 100"]))
+        pruefe(ohne is not None and frei is not None and abs(ohne - frei) < 0.01,
+               "Ohne MIDI-Clock spielt „Im Takt“ wie gehabt sofort")
+        e_puls = float(_np.sum(_einsatz(["0 C 1 24 2 0", "0 P 0 0 0.1", "0 " + _m("●–")] + _takt(), ["0.5 H 60 100"], 5.0)[int(2.5 * 48000):] ** 2))
+        e_still = float(_np.sum(_einsatz(["0 C 1 24 0 0", "0 P 0 0 0.1", "0 " + _m("●–")] + _takt(), ["0.5 H 60 100"], 5.0)[int(2.5 * 48000):] ** 2))
+        pruefe(e_puls > 3 * e_still + 1, f"Weiterpulsen 2 Takte: ohne neue Töne spielt der Teppich im Muster weiter "
+               f"({e_puls:.3g} gegen {e_still:.3g})")
+        e_stop = float(_np.sum(_einsatz(["0 C 1 24 2 0"] + _takt(bis=1.0), ["1.5 H 60 100"], 3.0) ** 2))
+        pruefe(e_stop > 0, "Takt hört auf: Töne kommen wieder sofort (kein Hänger)")
     # Echte Aufnahmen: drei Instrumente vorbereiten (von der Bühne auf dem Gerät – hier von GitHub), Tonhöhe prüfen
     if r.returncode == 0 and shutil.which("ffmpeg"):
         from zynsimple import klang_proben as KP
