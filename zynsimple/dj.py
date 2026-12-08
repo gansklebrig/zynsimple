@@ -3,6 +3,7 @@
 
 import logging
 import os
+import threading
 import shutil
 import subprocess
 
@@ -237,14 +238,32 @@ def tasten_modul():
     return mod
 
 
+_DJ_ORDNER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dj")
+_DJ_SPERRE = threading.RLock()      # 8.12.2026: ein zweiter Faden bekam sonst ein halb geladenes Modul (wlan_ap.DATEI)
+
+
 def _dj_modul(name):
     """Ein Modul aus dem Ordner dj/ unter seinem eigenen Namen laden (damit seine eigenen Importe wie
-    „import wlan_speicher“ klappen) – ohne den Ordner in sys.path zu legen."""
+    „import wlan_speicher“ klappen) – ohne den Ordner in sys.path zu legen. Fadensicher: geladen wird unter einer
+    Sperre, ein fertiges Modul kommt ohne Sperre."""
+    import sys
+    mod = sys.modules.get(name)
+    if mod is not None and name not in _DJ_LAEDT:
+        return mod
+    with _DJ_SPERRE:
+        return _dj_modul_laden(name)
+
+
+_DJ_LAEDT = set()
+
+
+def _dj_modul_laden(name):
     import importlib.util
     import sys
     mod = sys.modules.get(name)
     if mod is None:
-        pfad = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dj", name + ".py")
+        _DJ_LAEDT.add(name)
+        pfad = os.path.join(_DJ_ORDNER, name + ".py")
         spec = importlib.util.spec_from_file_location(name, pfad)
         mod = importlib.util.module_from_spec(spec)
         sys.modules[name] = mod
@@ -253,6 +272,8 @@ def _dj_modul(name):
         except BaseException:
             sys.modules.pop(name, None)
             raise
+        finally:
+            _DJ_LAEDT.discard(name)
         mod = sys.modules.get(name, mod)      # Weiterleitungen (wlan, lan → zyngemeinsam.netz) tauschen sich selbst aus
     return mod
 

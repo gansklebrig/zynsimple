@@ -8,7 +8,7 @@ Feste Felder von links nach rechts:
   takt     Takt-Quelle als Wort und Farbe: „TR-8S · Takt kommt“ (grün) · rot „TR-8S? · kein Takt!“ · „App führt“
            (rot nur, wenn etwas läuft oder in den letzten 10 min Takt kam – sonst grau „TR-8S · kein Takt“)
            (aus dem MIDI-Weg; liest die App die Clock selbst: melden("clock", time.time()) bei jedem Takt-Schlag genügt)
-  midi     Lämpchen Handpan → Streichfett            (aus der Aktivität im MIDI-Weg)
+  midi     Lämpchen Handpan → MIDI OUT               (aus der Aktivität im MIDI-Weg)
   tonart   „D Moll“ – nur, wenn die App sie meldet   (melden("tonart", "D Moll"))
   ton      Pegel 0…1 als Balken; fällt der Ton aus: ganzes Feld rot „KEIN TON“, Wichtigkeit 3
            (melden("pegel", 0.4) / melden("ton", False))

@@ -86,6 +86,21 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.49 – Rauschender Eingang schaltet sich selbst ab · Handpan auch an MIDI OUT
+
+- **Leerer Eingang automatisch aus.** Spielt die Handpan (ihre MIDI-Töne), misst das Mischpult ein paar Sekunden an den
+  Buchsen. Hat ein Eingang ihrer Spur klaren Ton und ein anderer nur Rauschen, hört die Spur nur noch auf den Eingang
+  mit Ton – mit Hinweis oben im Bild. Bisher ging das nur mit „Eingang öffnen“ von Hand (so verschwand am 7.12. das
+  Rauschen „von selbst“).
+  - Nie ohne Beweis: erst nach mehreren gespielten Tönen; nichts, wenn beide Eingänge Ton haben (Stereo), wenn gar nichts
+    ankommt, oder wenn der Ton an einem Eingang liegt, auf den die Spur nicht hört. Einmal je Start.
+- **Handpan auch an MIDI OUT.** Die THRU-Buchse ist fest mit IN verdrahtet und gibt immer alles weiter (dort hängt der
+  Streichfett). An die OUT-Buchse geht der Weg im MIDI-Weg – er heißt jetzt ehrlich „MIDI OUT“ (vorher
+  „Streichfett · DIN-Ausgang“) und ist nach dem Update einmal wieder an. Aus- und anschalten: im MIDI-Weg die Linie
+  Handpan → MIDI OUT antippen.
+- Behoben: Das WLAN-Blatt konnte selten mit einem Fehler aufgehen, wenn im Hintergrund gerade dasselbe Modul geladen
+  wurde (zwei Fäden gleichzeitig).
+
 ## Neu in Version 11.48 – „Unterspannung“ nur noch, wenn sie im Betrieb auftritt
 
 Die Wache meldete seit Tagen bei fast jedem Start „seit dem Einschalten Unterspannung“ (`throttled=0x50000`), und

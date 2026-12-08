@@ -76,7 +76,10 @@ pruef("Übernahme: Thru Handpan → Streichfett ist an (fremde App-Schalter scha
 pruef("… alle Kanäle rein, wie gekommen raus", midiweg.thru("din", "din") == {"an": True, "kanal_rein": 0, "kanal_raus": 0})
 pruef("… Mischpult (kanaele.laden) bekommt din_thru an", kanaele.laden()["din_thru"] is True)
 pruef("… Handpan Kanal 1 aus der angelernten Handpan", next(q for q in d["quellen"] if q["id"] == "handpan")["kanal"] == 1)
-pruef("… neue Datei trägt thru_stand 2", lies(os.environ["ZG_MIDI_WEG"]).get("thru_stand") == 2)
+pruef("… neue Datei trägt thru_stand 3", lies(os.environ["ZG_MIDI_WEG"]).get("thru_stand") == 3)
+_z = next(z for z in d["ziele"] if z["id"] == "streichfett")
+pruef("… Ziel heißt ehrlich „MIDI OUT“ (Streichfett u. a. hängen meist an THRU, das ist fest verdrahtet)",
+      _z["name"] == "MIDI OUT" and "OUT-Buchse" in _z["sub"], _z)
 
 # 2) Datei vom Gerät (11.02/11.03): Thru steht auf aus, Kanäle vom Durchschalten verstellt → heilt sich EINMAL
 alles_weg()
@@ -90,10 +93,26 @@ schreib(os.environ["ZS_JSON"], {"din_thru": False, "thru_kanal_ein": 7, "thru_ka
 d = neu_lesen()
 pruef("Alte Datei mit Thru aus → wieder an", weg_thru(d)["an"] is True, weg_thru(d))
 pruef("… Kanäle bleiben, wie eingestellt", midiweg.thru("din", "din", d) == {"an": True, "kanal_rein": 7, "kanal_raus": 5})
-pruef("… geheilt gespeichert (thru_stand 2)", lies(os.environ["ZG_MIDI_WEG"])["thru_stand"] == 2
+pruef("… geheilt gespeichert (thru_stand 3)", lies(os.environ["ZG_MIDI_WEG"])["thru_stand"] == 3
       and weg_thru(lies(os.environ["ZG_MIDI_WEG"]))["an"] is True)
 pruef("… nach zynsimple.json gespiegelt (Mischpult liest dort)", lies(os.environ["ZS_JSON"])["din_thru"] is True)
 pruef("… und nach midi.json (Verteiler/install.sh)", lies(os.environ["ZG_MIDI_JSON"])["din_thru"] is True)
+
+# 2b) 8.12.2026: Datei mit Stand 2, Thru aus (Handpan kam nicht an MIDI OUT) → EINMAL wieder an; alter Name wird ehrlich
+alles_weg()
+alt = midiweg._sauber(midiweg._uebernehmen())
+alt["thru_stand"] = 2
+weg_thru(alt)["an"] = False
+_zz = next(z for z in alt["ziele"] if z["id"] == "streichfett")
+_zz["name"], _zz["sub"] = "Streichfett", "DIN-Ausgang"
+schreib(os.environ["ZG_MIDI_WEG"], alt)
+d = neu_lesen()
+pruef("Stand 2 mit Thru aus → wieder an (Handpan auch an MIDI OUT)", weg_thru(d)["an"] is True and d["thru_stand"] == 3, weg_thru(d))
+pruef("… alter Name „Streichfett · DIN-Ausgang“ wird „MIDI OUT“", next(z for z in d["ziele"] if z["id"] == "streichfett")["name"] == "MIDI OUT")
+_zz = next(z for z in d["ziele"] if z["id"] == "streichfett")
+_zz["name"] = "Mein Synth"
+schreib(os.environ["ZG_MIDI_WEG"], d)
+pruef("… ein selbst vergebener Name bleibt", next(z for z in neu_lesen()["ziele"] if z["id"] == "streichfett")["name"] == "Mein Synth")
 
 # 3) Danach entscheidet der Nutzer: Linie antippen = aus bleibt aus, nochmal = an
 i = next(k for k, w in enumerate(d["wege"]) if w["art"] == "thru")
@@ -103,11 +122,12 @@ midiweg.weiter(f"weg:{i}:an")
 pruef("… nochmal antippen → an", midiweg.thru("din", "din")["an"] is True)
 
 # 4) Dauertest: Zufallstasten in anderen Programmen ändern den MIDI-Weg nicht
+_vorher_dt = midiweg.thru("din", "din")
 open(os.environ["ZS_DT_MARKE"], "w").close()
 kanaele.speichern(din_thru=False)                 # so schreiben Tekk/Barden Beats ihren Menü-Schalter
 midiweg.weiter(f"weg:{i}:an")
 midiweg.weiter("ziel:streichfett:kanal")
-pruef("Dauertest: Thru und Kanäle bleiben unverändert", midiweg.thru("din", "din") == {"an": True, "kanal_rein": 7, "kanal_raus": 5},
+pruef("Dauertest: Thru und Kanäle bleiben unverändert", midiweg.thru("din", "din") == _vorher_dt and _vorher_dt["an"] is True,
       midiweg.thru("din", "din"))
 midiweg._akt["erkennen"]["keytar"] = time.time()
 midiweg._cache.update(mtime=None, daten=None)

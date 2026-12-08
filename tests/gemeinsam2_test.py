@@ -293,7 +293,7 @@ pruef("Leiste: alle Felder", set(f) == set(zustand.FELDER), sorted(f))
 pruef("Leiste: ▶ 128, D Moll, Ton grün", (f["start"]["text"], f["tempo"]["text"], f["tonart"]["text"], f["ton"]["farbe"]) ==
       ("▶", "128", "D Moll", "gruen"), f)
 pruef("Leiste: Takt TR-8S · Takt kommt (grün)", (f["takt"]["text"], f["takt"]["unter"], f["takt"]["farbe"]) == ("TR-8S", "Takt kommt", "gruen"))
-pruef("Leiste: Handpan → Streichfett", f["midi"]["text"] == "Handpan → Streichfett" and f["midi"]["wert"]["quelle"][1] == "gruen", f["midi"])
+pruef("Leiste: Handpan → MIDI OUT", f["midi"]["text"] == "Handpan → MIDI OUT" and f["midi"]["wert"]["quelle"][1] == "gruen", f["midi"])
 time.sleep(0.25)
 zustand.melden("ton", False)
 f = zustand.als_dict(zustand.zustand("Test"))

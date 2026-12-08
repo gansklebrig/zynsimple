@@ -75,6 +75,9 @@ class Geraete:
         self.ddj_namen = set()        # DJ-Controller: seine Tasten sind keine gespielten Töne
         self._neuer_kanal = {}        # Keytar spielt plötzlich auf anderem Kanal: kanal → [zeiten]
         self.hinweis = None           # Text für den Bildschirm (holt screen.tick ab)
+        from .eingang_auto import EingangAuto
+        # spielt die Handpan, prüft das kurz, ob ein Eingang ihrer Spur nur rauscht – und schaltet ihn ab (einmal je Start)
+        self.eingang_auto = EingangAuto(bridge, settings, melden=lambda t: setattr(self, "hinweis", t))
         self.hp_kanal = None          # zuletzt gespielter MIDI-Kanal der Handpan
         self._begleit = {}            # Begleitung: rolle → MIDI-Ausgang
         self._begleit_q = {}          # rolle → deque der zu schreibenden Ereignisse
@@ -486,6 +489,8 @@ class Geraete:
             if an and not self.lernen_cb:
                 self._kanal_folgen(geraet, kanal)
                 self._handpan_pruefen(geraet, kanal)
+                if geraet == self.settings.get("handpan_geraet"):
+                    self.eingang_auto.ton()
             if an and self.lernen_cb:
                 cb, self.lernen_cb = self.lernen_cb, None
                 try:

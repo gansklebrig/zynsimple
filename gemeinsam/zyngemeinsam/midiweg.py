@@ -23,6 +23,8 @@ Inhalt
   midi_verteiler  der gemeinsame MIDI-Verteiler (Standard aus) – nur Einstellung, schalten: midi.verteiler_schalten()
   thru_stand      2 = Thru-Wege geprüft (ZynSimple 11.04). Ältere Dateien (1) konnten ein Thru „aus“ tragen, das der Nutzer
                   nie gewählt hat (Übernahme fremder App-Schalter, Dauertest) – beim ersten Lesen gehen sie EINMAL wieder an.
+                  3 (ZynSimple 11.49): noch einmal – die Handpan soll auch an MIDI OUT (8.12.2026), und das Ziel heißt
+                  jetzt ehrlich „MIDI OUT“ (THRU-Buchse ist fest mit IN verdrahtet, dort hing der Streichfett).
 
 Thru ist immer an, außer der Nutzer schaltet es selbst aus (Linie im MIDI-Weg, Menüzeile). Die Übernahme schaltet es nie
 aus, und während des Dauertests ändert niemand den MIDI-Weg (nur erkannte Kanäle und Geräte werden gemerkt).
@@ -69,7 +71,7 @@ ALT_BH = os.environ.get("ZG_ALT_BH", "/zynthian/zynthian-my-data/bardhero/einste
 
 ARTEN = ("thru", "spielt_mit", "takt")
 HAT_AUSWAHLBLATT = True             # seit API 2.4: kanal_auswahl, kanal_setzen, zusatz_setzen, alle_zeigen, takt_stellungen
-THRU_STAND = 2                      # siehe Kopf: ab 2 ist jedes „Thru aus“ eine Entscheidung des Nutzers
+THRU_STAND = 3                      # siehe Kopf: ab 3 ist jedes „Thru aus“ eine Entscheidung des Nutzers
 TAKT_VON_BB = {"slave": "extern", "master": "app", "aus": "aus"}     # Barden Beats „takt“ → Takt-Modus (umgekehrt zu TAKT_VON_MW dort)
 TAKT_MODI = ("extern", "app", "aus")
 TAKT_TEXT = {"extern": "von außen", "app": "die App führt", "aus": "aus"}
@@ -95,7 +97,10 @@ STANDARD_QUELLEN = [
     {"id": "tr8s", "name": "TR-8S", "sub": "USB", "anschluss": "usb:tr-8s", "kanal": 0, "erkennen": False},
 ]
 STANDARD_ZIELE = [
-    {"id": "streichfett", "name": "Streichfett", "sub": "DIN-Ausgang", "anschluss": "din", "kanal": 0},
+    # Ziel ist die OUT-Buchse. Die THRU-Buchse daneben ist fest mit IN verdrahtet und gibt immer alles weiter (8.12.2026:
+    # der Streichfett hing an THRU – „Streichfett · DIN-Ausgang“ führte in die Irre). id bleibt „streichfett“ (Dateien).
+    {"id": "streichfett", "name": "MIDI OUT", "sub": "OUT-Buchse · THRU gibt immer alles vom IN weiter", "anschluss": "din",
+     "kanal": 0},
     {"id": "app", "name": "App vorne", "sub": "das Programm, das gerade spielt", "anschluss": "app", "kanal": 0},
     {"id": "zynthian", "name": "Zynthian", "sub": "Synths im Mischpult", "anschluss": "zynthian", "kanal": 0},
 ]
@@ -308,6 +313,9 @@ def _thru_heilen(roh):
     for w in geheilt:
         w["an"] = True
     neu["thru_stand"] = THRU_STAND
+    z = _ziel(neu, "streichfett")
+    if z is not None and z["name"] == "Streichfett" and z["sub"] in ("DIN-Ausgang", ""):   # alter Standardname → ehrlich
+        z["name"], z["sub"] = STANDARD_ZIELE[0]["name"], STANDARD_ZIELE[0]["sub"]
     if not any(w["art"] == "thru" for w in neu["wege"]) and _quelle(neu, "handpan") and _ziel(neu, "streichfett"):
         _weg(neu, "handpan", "streichfett", "thru")["an"] = True
         neu = _sauber(neu)

@@ -1,3 +1,4 @@
+import time
 #!/usr/bin/env python3
 """Mischpult: MIDI-Thru an der DIN-Buchse (zynsimple/geraete.py) – Standard an, DIN-Eingang → DIN-Ausgang;
 ein eigenes „Handpan-Töne weitergeben an“ geht vor; aus = nichts verbunden."""
@@ -100,6 +101,23 @@ g3._process(64)
 pruef("direktes Thru: nichts doppelt geschrieben", g3.thru.raus == [], g3.thru.raus)
 pruef("direktes Thru: Handpan-Töne kommen trotzdem bei Begleitung und Klangteppich an",
       [d for _, d in g3.q] == [bytes([0x90, 62, 100]), bytes([0x80, 62, 0])], list(g3.q))
+
+# 8.12.2026: jeder Handpan-Ton weckt die Eingang-Automatik (leerer Eingang rauscht → abschalten)
+g4 = Geraete(None, {"handpan_geraet": "DIN-5 MIDI in"})
+toene = []
+if hasattr(g4, "eingang_auto"):
+    g4.eingang_auto.ton = lambda: toene.append(1)
+import threading as _th  # noqa: E402
+g4.q.append(("DIN-5 MIDI in", (0x90, 62, 100)))
+g4.q.append(("KeyStep", (0x90, 64, 100)))
+g4.q.append(("DIN-5 MIDI in", (0x80, 62, 0)))
+g4.lauf = True
+_t = _th.Thread(target=g4._auswerten, daemon=True)
+_t.start()
+time.sleep(0.3)
+g4.lauf = False
+_t.join(1)
+pruef("Handpan-Ton weckt die Eingang-Automatik (nur Anschlag, nur Handpan)", toene == [1], toene)
 
 print("Thru-Test (Mischpult): alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

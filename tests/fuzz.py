@@ -1542,8 +1542,8 @@ try:
     o.mode, o.sig, o.locked = "mix", None, False
     o.draw()
     _svg = o.canvas.svg()
-    if o._leiste_h() < 40 or "Handpan" not in _svg or "Streichfett" not in _svg or "Ton" not in _svg:
-        raise AssertionError("Leiste fehlt im Mischpult (Handpan → Streichfett, Ton)")
+    if o._leiste_h() < 40 or "Handpan" not in _svg or "MIDI OUT" not in _svg or "Ton" not in _svg:
+        raise AssertionError("Leiste fehlt im Mischpult (Handpan → MIDI OUT, Ton)")
     _hl = [h for h in o.hits if h[4] == "leiste"]
     if not any(h[6] == "takt" for h in _hl) or not any(h[4] == "lock" and h[6] == "leiste" for h in o.hits):
         raise AssertionError("Leiste: Takt-Feld oder Schloss nicht antippbar")
@@ -1561,7 +1561,7 @@ try:
     if not _ft or _ft[4] != "mw_takt":
         raise AssertionError(f"Takt-Feld der Leiste: Fokus liegt nicht auf dem Takt-Schalter ({_ft})")
     _svg = o.canvas.svg()
-    for _w in ("MIDI-Weg", "Handpan", "Keytar", "TR-8S", "Streichfett", "Mischpult", "Thru", "Takt", "gibt den Takt"):
+    for _w in ("MIDI-Weg", "Handpan", "Keytar", "TR-8S", "MIDI OUT", "Mischpult", "Thru", "Takt", "gibt den Takt"):
         if _w not in _svg:
             raise AssertionError(f"MIDI-Weg-Seite: „{_w}“ fehlt")
     _bilder_neu["mischpult-midiweg"] = _svg
