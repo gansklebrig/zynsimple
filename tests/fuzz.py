@@ -429,7 +429,7 @@ def schritt():
         ziel = random.choice(["track", "newtrack", "settings", "tool_autogain", "tool_tuner", "tool_looper", "xy", "fxview",
                               "help", "more", "tasten", "hotkeys", "hklernen", "editor", "lernen", "geraetneu", "speicher", "speicher_musik",
                               "playlists", "wlan", "wlanpw", "bluetooth", "klang", "klang_morph", "klang_gesten",
-                              "klang_toene", "klang_bearbeiten", "begleitung"])
+                              "klang_toene", "klang_rhythmus", "klang_bearbeiten", "begleitung"])
         VERLAUF.append(("springe", ziel))
         if ziel == "track": o.open_track(1)
         elif ziel == "newtrack": o.open_newtrack()
@@ -453,6 +453,7 @@ def schritt():
         elif ziel == "klang_morph": o.open_klang("morph")
         elif ziel == "klang_gesten": o.open_klang("steuerung")
         elif ziel == "klang_toene": o.open_klang("toene")
+        elif ziel == "klang_rhythmus": o.open_klang("rhythmus")
         elif ziel == "klang_bearbeiten":
             o.open_klang("auswahl")
             if o.kl is not None:
@@ -1856,6 +1857,28 @@ try:
         raise AssertionError(f"BACK aus der Begleitung landet in {o.mode}")
     o.open_klang("toene")
     o.draw_klang()
+    # Rhythmus: Tasten, Tippen auf Schritte, Regler – danach wieder „Jeder Ton“
+    o.open_klang("rhythmus")
+    o.draw_klang()
+    if "Rhythmus" not in o.canvas.svg():
+        raise AssertionError("Seite Rhythmus geht nicht auf")
+    for _r in ("F2", "F2", "F3", "F4", "F1", "F3", "F4"):
+        o.klang_taste(_r, 0, "P")
+    for _h in [h for h in o.kl_hits if h[4] in ("m_tipp", "m_laenge", "m_wahl", "schritt")][:12]:
+        o._kl_aktion(_h[4], _h[5])
+        o._kl_neu()
+    for _i in range(4):
+        o.klang_dreh(_i, 1)
+    from zynsimple import glatt as _gl_r
+    _gl_r.vergessen(o, "klang")
+    o.canvas.delete("all")
+    o.draw_klang()
+    if "Atempause" not in o.canvas.svg():
+        raise AssertionError("Rhythmus-Seite neu gezeichnet: Feinheiten fehlen")
+    if os.environ.get("ZS_FUZZ_BILDER"):
+        open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "klang-rhythmus.svg"), "w").write(o.canvas.svg())
+    for _k in ("muster_nr", "lebendig", "atem", "tupfer", "nur_neue"):
+        o.kl.regler_grundwert(_k)
     o.open_klang("auswahl")
     o.kl.waehlen(0, 0)
     o._kl_aktion("bearbeiten", None)

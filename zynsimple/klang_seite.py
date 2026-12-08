@@ -163,6 +163,8 @@ class KlangSeiteBaustein:
             self._kl_ausgang(st, x0, y0, x1, y1)
         elif seite == "toene":
             self._kl_toene(st, x0, y0, x1, y1)
+        elif seite == "rhythmus":
+            self._kl_rhythmus(st, x0, y0, x1, y1)
         elif seite == "bearbeiten":
             self._kl_bearbeiten(st, x0, y0, x1, y1)
         else:
@@ -177,6 +179,7 @@ class KlangSeiteBaustein:
                 "eingang": "💡 Eingang antippen = er lenkt den Klangteppich",
                 "ausgang": "💡 Spielt in die Spur „Klangteppich“ im Mischpult",
                 "toene": "💡 Ton antippen = er spielt den Teppich nicht mehr an (nochmal = wieder an)",
+                "rhythmus": "💡 F1/F2 Rhythmus · Schritt antippen ändert ihn · F3 nur neue Töne · F4 Tupfer",
                 "bearbeiten": "💡 F1–F3 Schicht · F4 Geräusch/Raum · ▲▼ Zeile · ◀▶ Wert · klingt sofort · BACK = fertig",
                 }.get(seite, "") + "   ·   Regler drücken = Grundwert · halten + drehen = umbelegen"
 
@@ -552,6 +555,60 @@ class KlangSeiteBaustein:
             cv.create_text(x0 + 200, yy + 16, anchor="w", text=kl.regler_text(was), font=self.f_small, fill=P["gold"])
             self._kl_knopf(x1 - 96, yy + 2, x1 - 52, yy + 32, "−", "schritt", (was, -1), fill=P["card2"], font=self.f_mid, r=6)
             self._kl_knopf(x1 - 46, yy + 2, x1 - 2, yy + 32, "+", "schritt", (was, 1), fill=P["card2"], font=self.f_mid, r=6)
+
+    # -- Rhythmus: welcher Anschlag den Teppich anspielt (Muster, Lebendig, Atempause, Tupfer) ------------------------
+    def _kl_rhythmus(self, st, x0, y0, x1, y1):
+        from .klangteppich import muster_text, muster_name
+        cv = self.canvas
+        kl = self.kl
+        m = muster_text(kl.st.get("muster"))
+        cv.create_text(x0 + 4, y0 + 10, anchor="w", font=self.f_small, fill=P["champ"],
+                       text="Rhythmus: welcher Anschlag spielt den Teppich an?")
+        cv.create_text(x0 + 4, y0 + 27, anchor="w", font=self.f_tiny, fill=P["tx2"],
+                       text=self._clip_text("Die Handpan klingt immer – das Muster zählt ihre Anschläge. Nach 2,5 s Pause "
+                                            "beginnt es wieder vorn.", x1 - x0 - 8, self.f_tiny))
+        # Wahl: ◀ Name ▶
+        ya = y0 + 40
+        self._kl_knopf(x0, ya, x0 + 44, ya + 36, "◀", "m_wahl", -1, fill=P["card2"], font=self.f_mid, r=8)
+        self._kl_knopf(x1 - 44, ya, x1, ya + 36, "▶", "m_wahl", 1, fill=P["card2"], font=self.f_mid, r=8)
+        cv.create_text((x0 + x1) / 2, ya + 18, text=self._clip_text(muster_name(m), x1 - x0 - 110, self.f_mid),
+                       font=self.f_mid, fill=P["gold"])
+        # Schritte
+        yb = ya + 44
+        n = len(m)
+        gap = 4
+        cw = min(64.0, (x1 - x0 - (max(n, 8) - 1) * gap) / max(n, 8))
+        ch = 50
+        farbe = {"●": (P["gold"], "#3a2a10", P["gold2"]), "·": (P["gold_dim"], "#221a10", P["gold"]),
+                 "?": ("#d9822b", "#2a1a0c", "#ffb26b"), "–": (P["line"], P["card"], P["tx2"])}
+        for k, c in enumerate(m):
+            cx = x0 + k * (cw + gap)
+            rand, fuell, schrift = farbe[c]
+            self.rrect(cx, yb, cx + cw, yb + ch, 8, fill=fuell, outline=rand, width=2 if c in "●?" else 1)
+            cv.create_text(cx + cw / 2, yb + ch / 2 - 4, text={"●": "●", "·": "•", "?": "?", "–": "–"}[c],
+                           font=self.f_mid if c != "·" else self.f_small, fill=schrift)
+            cv.create_text(cx + cw / 2, yb + ch - 8, text=str(k + 1), font=self.f_tiny, fill=P["tx2"])
+            self.kl_hits.append((cx, yb, cx + cw, yb + ch, "m_tipp", k))
+        yc = yb + ch + 6
+        cv.create_text(x0 + 4, yc + 14, anchor="w", font=self.f_tiny, fill=P["tx2"],
+                       text=f"{n} Schritt{'e' if n != 1 else ''} · antippen: ● voll → • leise → ? vielleicht → – Pause")
+        self._kl_knopf(x1 - 96, yc, x1 - 52, yc + 28, "−", "m_laenge", -1, fill=P["card2"], font=self.f_mid, r=6)
+        self._kl_knopf(x1 - 46, yc, x1 - 2, yc + 28, "+", "m_laenge", 1, fill=P["card2"], font=self.f_mid, r=6)
+        # Feinheiten: zwei Spalten
+        yd = yc + 36
+        sw = (x1 - x0 - 10) / 2
+        for i, was in enumerate(("lebendig", "atem", "tupfer", "nur_neue")):
+            sx, sy = x0 + (i % 2) * (sw + 10), yd + (i // 2) * 40
+            if sy + 34 > y1:
+                break
+            self.rrect(sx, sy, sx + sw, sy + 34, 8, fill=P["card"], outline=P["line"])
+            cv.create_text(sx + 8, sy + 10, anchor="w", text=regler_name(was), font=self.f_tiny, fill=P["tx2"])
+            cv.create_text(sx + 8, sy + 24, anchor="w", text=self._clip_text(kl.regler_text(was), sw - 90, self.f_small),
+                           font=self.f_small, fill=P["gold"] if kl._wert(was) else P["champ"])
+            self._kl_knopf(sx + sw - 74, sy + 3, sx + sw - 40, sy + 31, "−", "schritt", (was, -1), fill=P["card2"],
+                           font=self.f_small, r=6)
+            self._kl_knopf(sx + sw - 36, sy + 3, sx + sw - 2, sy + 31, "+", "schritt", (was, 1), fill=P["card2"],
+                           font=self.f_small, r=6)
 
     # -- Bearbeiten: einen Klang live nachstellen -----------------------------------------------------------------------
     def _kl_bearbeiten(self, st, x0, y0, x1, y1):
@@ -969,6 +1026,16 @@ class KlangSeiteBaustein:
             was, d = extra
             kl.regler(was, d)
             self._flash(f"{regler_name(was)}: {kl.regler_text(was)}")
+        elif art == "m_wahl":
+            self._flash(f"Rhythmus: {kl.muster_waehlen(extra)}")
+        elif art == "m_tipp":
+            from .klangteppich import muster_text
+            m = kl.muster_schritt_tippen(extra)
+            c = muster_text(m)[extra] if extra < len(m) else ""
+            self._flash(f"Schritt {extra + 1}: " + {"●": "voll", "·": "leise", "?": "vielleicht", "–": "Pause"}.get(c, ""))
+        elif art == "m_laenge":
+            m = kl.muster_laenge(extra)
+            self._flash(f"Rhythmus: {len(m)} Schritt{'e' if len(m) != 1 else ''}")
         elif art == "zur_spur":
             self.mode = "mix"
             try:
@@ -1106,6 +1173,15 @@ class KlangSeiteBaustein:
                     self._kl_aktion(["wuerfeln", "w_zurueck", "w_richtung", "merken"][n], None)
                 elif seite == "uebersicht":
                     self._kl_aktion("seite", ["auswahl", "wuerfel", "morph", "steuerung"][n])
+                elif seite == "rhythmus":
+                    if n < 2:
+                        self._kl_aktion("m_wahl", -1 if n == 0 else 1)
+                    elif n == 2:
+                        kl.regler("nur_neue", -1 if kl._wert("nur_neue") else 1)
+                        self._flash(f"Nur neue Töne: {kl.regler_text('nur_neue')}")
+                    else:
+                        kl._setzen("tupfer", 0.0 if kl._wert("tupfer") else 0.25)
+                        self._flash(f"Tupfer: {kl.regler_text('tupfer')}")
                 elif seite in ("eingang", "ausgang", "toene"):
                     pass
                 elif seite == "bearbeiten":
@@ -1338,6 +1414,9 @@ class KlangSeiteBaustein:
                      rs[rr[0]]["led"] if rr and rr[0] < len(rs) else (120, 110, 90), 0.15 + 0.85 * g)
             elif seite == "uebersicht":
                 setz(name, ["≈ Klänge", "⚄ Würfeln", "✥ Morph", "✋ Gesten"][n], gold, 0.6)
+            elif seite == "rhythmus":
+                an_ = [True, True, bool(kl._wert("nur_neue")), bool(kl._wert("tupfer"))][n]
+                setz(name, ["◀ Rhythmus", "Rhythmus ▶", "nur neue Töne", "Tupfer kurz"][n], gold, 0.8 if an_ else 0.25)
             elif seite in ("eingang", "ausgang", "toene"):
                 setz(name, "", aus)
             elif seite == "bearbeiten":

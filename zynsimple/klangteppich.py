@@ -43,18 +43,18 @@ ANTWORT = os.environ.get("ZS_KLANG_ANTWORT", "/tmp/zs-klang-antwort.sock")
 SPUR_TITEL = "Klangteppich"
 KERN_NAME = "klangkern"
 
-SEITEN = ["auswahl", "wuerfel", "morph", "steuerung", "uebersicht", "eingang", "ausgang", "toene", "bearbeiten"]
-SEITEN_TEXT = {"bearbeiten": "Bearbeiten", "toene": "Töne", "auswahl": "Klänge", "wuerfel": "Würfeln", "morph": "Morph", "steuerung": "Gesten", "uebersicht": "Übersicht",
+SEITEN = ["auswahl", "wuerfel", "morph", "steuerung", "uebersicht", "eingang", "ausgang", "toene", "rhythmus", "bearbeiten"]
+SEITEN_TEXT = {"bearbeiten": "Bearbeiten", "toene": "Töne", "rhythmus": "Rhythmus", "auswahl": "Klänge", "wuerfel": "Würfeln", "morph": "Morph", "steuerung": "Gesten", "uebersicht": "Übersicht",
                "eingang": "Eingang", "ausgang": "Ausgang"}
 # Drei Aufbauten zum Vergleichen (Einstellung „klang_aufbau“, 11.11): je Reiter (Schlüssel, Beschriftung, Seiten).
 # Dieselbe Reiter-Taste nochmal = nächste Seite dieses Reiters; ZS3 = nächster Reiter.
 AUFBAU = {
     "a": [("klaenge", "≈ Klänge", ["auswahl"]), ("wuerfel", "⚄ Würfeln", ["wuerfel"]), ("morph", "✥ Morph", ["morph"]),
-          ("gesten", "✋ Gesten", ["steuerung", "toene"])],
-    "b": [("eingang", "① Eingang", ["eingang", "toene"]), ("klang", "② Klang", ["auswahl", "wuerfel"]),
+          ("gesten", "✋ Gesten", ["steuerung", "toene", "rhythmus"])],
+    "b": [("eingang", "① Eingang", ["eingang", "toene", "rhythmus"]), ("klang", "② Klang", ["auswahl", "wuerfel"]),
           ("bewegung", "③ Bewegung", ["morph", "steuerung"]), ("ausgang", "④ Ausgang", ["ausgang"])],
     "c": [("uebersicht", "◉ Übersicht", ["uebersicht"]), ("klaenge", "≈ Klänge", ["auswahl"]),
-          ("wuerfel", "⚄ Würfeln", ["wuerfel"]), ("morph", "✥ Morph", ["morph"]), ("gesten", "✋ Gesten", ["steuerung", "toene"])],
+          ("wuerfel", "⚄ Würfeln", ["wuerfel"]), ("morph", "✥ Morph", ["morph"]), ("gesten", "✋ Gesten", ["steuerung", "toene", "rhythmus"])],
 }
 
 
@@ -109,7 +109,54 @@ EINSTELLUNGEN = {
     # und/oder nur kräftige Anschläge. Wirkt im Klangkern selbst (keine Verzögerung).
     "jeder": _e("Jeder x-te Ton", 1, 1, 8, 1, art="ganz", zeige="x", wirkt="kern"),
     "anschlag": _e("Nur ab Anschlag", 0, 0, 120, 10, art="ganz", zeige="vel", wirkt="kern"),
+    # Rhythmus (08.12.: „der Teppich soll einem Pattern folgen – 2 mit, 1 nicht …, dem Hintergrund einen stärkeren
+    # Takt geben, ohne jede Note nachzuspielen“): Muster über die Anschläge, dazu Lebendigkeit, Atempause, Tupfer.
+    "muster_nr": _e("Rhythmus", 0, 0, 0, 1, art="ganz", zeige="muster", wirkt="muster"),
+    "lebendig": _e("Lebendig", 0.0, 0.0, 1.0, 0.05, wirkt="kern"),
+    "atem": _e("Atempause", 0.0, 0.0, 4.0, 0.1, zeige="s0", wirkt="kern"),
+    "tupfer": _e("Tupfer", 0.0, 0.0, 2.0, 0.05, zeige="tupfer", wirkt="kern"),
+    "nur_neue": _e("Nur neue Töne", 0, 0, 1, 1, art="ganz", zeige="anaus", wirkt="kern"),
 }
+# Fertige Rhythmen. Zeichen je Schritt: ● voll · · leise · ? vielleicht · – Pause (der Kern bekommt 2/1/3/0).
+# Gezählt werden die Anschläge, die die Handpan spielt (nach „Jeder x-te“, „Nur ab Anschlag“ und den Tönen).
+# Nach 2,5 s ohne Anschlag beginnt das Muster wieder vorn – jede Phrase startet auf Schritt 1.
+MUSTER = [
+    ("Jeder Ton", "●"),
+    ("2 mit · 1 nicht", "●●–"),
+    ("1 mit · 1 nicht", "●–"),
+    ("1 mit · 2 nicht", "●––"),
+    ("Betont auf 1", "●···"),
+    ("Welle", "●·–·"),
+    ("Puls (1 von 4)", "●–––"),
+    ("3 + 3 + 2", "●––●––●–"),
+    ("Frage · Antwort", "●●––··––"),
+    ("Clave", "●––●––●–––●–●–––"),
+    ("Tresillo leise", "●··●··●·"),
+    ("Selten (1 von 8)", "●–––––––"),
+    ("Halb-halb (Zufall)", "?"),
+]
+MUSTER_ZEICHEN = {"●": 2, "·": 1, "?": 3, "–": 0}
+EINSTELLUNGEN["muster_nr"]["max"] = len(MUSTER) - 1
+
+
+def muster_text(m):
+    """Nur erlaubte Zeichen, 1–16 Schritte (sonst „●“)."""
+    m = "".join(c for c in str(m or "") if c in MUSTER_ZEICHEN)[:16]
+    return m or "●"
+
+
+def muster_befehl(m, lebendig):
+    m = muster_text(m)
+    return "Y %d %s %.2f" % (len(m), " ".join(str(MUSTER_ZEICHEN[c]) for c in m), max(0.0, min(1.0, float(lebendig))))
+
+
+def muster_name(m):
+    m = muster_text(m)
+    for name, z in MUSTER:
+        if z == m:
+            return name
+    return "Eigener Rhythmus"
+
 # Grundbelegung je Seite; „eintrag/richtung/zeile“ sind Wähl-Regler (drücken = antippen)
 REGLER_GRUND = {
     "auswahl": ["eintrag", "richtung", "lautstaerke", "hall"],
@@ -120,10 +167,11 @@ REGLER_GRUND = {
     "eingang": ["lautstaerke", "jeder", "anschlag", "hall"],
     "ausgang": ["lautstaerke", "hall", "echo", "raum"],
     "toene": ["jeder", "anschlag", "lautstaerke", "hall"],
+    "rhythmus": ["muster_nr", "lebendig", "atem", "tupfer"],
 }
 WAEHL_REGLER = {"auswahl": ["eintrag", "richtung"], "steuerung": ["zeile"]}
 # Reihenfolge beim Durchschalten (grobe vorn)
-REGLER_REIHE = ["lautstaerke", "hall", "echo", "jeder", "anschlag", "hell", "oktave", "atmo", "ueberblenden", "wildheit", "traegheit", "drift",
+REGLER_REIHE = ["lautstaerke", "hall", "echo", "jeder", "anschlag", "muster_nr", "lebendig", "atem", "tupfer", "nur_neue", "hell", "oktave", "atmo", "ueberblenden", "wildheit", "traegheit", "drift",
                 "raum", "breite", "echozeit", "haltezeit"]
 
 
@@ -156,6 +204,12 @@ GRUNDSTAND = {
     "jeder": 1,                          # Ausdünnen: nur jeder x-te Handpan-Ton spielt den Teppich an
     "anschlag": 0,                       # … und nur ab dieser Anschlagstärke
     "aus_noten": [],                     # diese Handpan-Töne (MIDI-Nummern) spielen den Teppich nie an
+    "muster": "●",                       # Rhythmus über die Anschläge (siehe MUSTER), "●" = jeder Ton
+    "muster_nr": 0,
+    "lebendig": 0.0,                     # 0 = Muster genau · 1 = locker (Schritte fallen aus / kommen leise dazu)
+    "atem": 0.0,                         # nach einem Teppich-Ton so viele Sekunden keinen weiteren
+    "tupfer": 0.0,                       # > 0: Teppich-Töne nur kurz (s) statt gehalten – kleine Akzente
+    "nur_neue": 0,                       # 1: derselbe Ton nochmal spielt den Teppich nicht an
     "verlauf": [],
     "eigene": [],
     "morph": {"ecken": [{"ref": [1, 3]}, {"ref": [2, 3]}, {"ref": [0, 7]}, {"ref": [6, 4]}],
@@ -560,6 +614,7 @@ class Klangteppich:
                 elif k in st:
                     st[k] = v
         st["seite"] = st.get("seite") if st.get("seite") in SEITEN and st.get("seite") != "bearbeiten" else "auswahl"
+        st["muster"] = muster_text(st.get("muster"))
         if not isinstance(st.get("aus_noten"), list):
             st["aus_noten"] = []
         if st["morph"].get("modus") not in MORPH_MODI:
@@ -955,6 +1010,9 @@ class Klangteppich:
             self._gesten_stellen()
         elif wirkt == "kern":
             self._ausduennen_senden()
+        elif wirkt == "muster":
+            self.st["muster"] = MUSTER[int(self.st.get("muster_nr", 0)) % len(MUSTER)][1]
+            self._ausduennen_senden()
 
     def regler(self, was, d):
         """Feinstellungen in kleinen Schritten (Drehregler)."""
@@ -997,6 +1055,14 @@ class Klangteppich:
             return "jeder Ton" if v <= 1 else f"jeder {v}."
         if e["zeige"] == "vel":
             return "alle" if v <= 0 else f"ab {v}"
+        if e["zeige"] == "muster":
+            return muster_name(self.st.get("muster"))
+        if e["zeige"] == "s0":
+            return "aus" if v <= 0 else sek(v)
+        if e["zeige"] == "tupfer":
+            return "gehalten" if v <= 0 else f"{v:.2f} s".replace(".", ",")
+        if e["zeige"] == "anaus":
+            return "an" if v else "aus"
         return str(v)
 
     def regler_wert(self, was):
@@ -1352,6 +1418,35 @@ class Klangteppich:
             if isinstance(n, int) and 0 <= n < 128:
                 m[n // 16] |= 1 << (n % 16)
         self._senden("E " + " ".join(str(x) for x in m))
+        self._senden(muster_befehl(self.st.get("muster"), self._wert("lebendig")))
+        self._senden("P %.2f %d %.2f" % (self._wert("atem"), 1 if self._wert("nur_neue") else 0, self._wert("tupfer")))
+
+    def muster_schritt_tippen(self, i):
+        """Einen Schritt des Rhythmus antippen: ● → · → ? → – → ● (das Muster wird damit zum eigenen)."""
+        with self._lock:
+            m = list(muster_text(self.st.get("muster")))
+            if 0 <= i < len(m):
+                reihe = "●·?–"
+                m[i] = reihe[(reihe.index(m[i]) + 1) % len(reihe)]
+                self.st["muster"] = "".join(m)
+        self._ausduennen_senden()
+        self.merken()
+        return muster_text(self.st.get("muster"))
+
+    def muster_laenge(self, d):
+        """Rhythmus länger (neuer Schritt: Pause) oder kürzer, 1–16 Schritte."""
+        with self._lock:
+            m = muster_text(self.st.get("muster"))
+            m = (m + "–")[:16] if d > 0 else (m[:-1] or "●")
+            self.st["muster"] = m
+        self._ausduennen_senden()
+        self.merken()
+        return m
+
+    def muster_waehlen(self, d):
+        """Nächster/voriger fertiger Rhythmus → Name"""
+        self._setzen("muster_nr", (int(self.st.get("muster_nr", 0)) + d) % len(MUSTER))
+        return muster_name(self.st.get("muster"))
 
     def note_ausnehmen(self, note):
         """Ein Handpan-Ton spielt den Teppich nicht mehr an (nochmal = wieder an). → True, wenn jetzt ausgenommen."""

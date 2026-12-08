@@ -224,6 +224,27 @@ pruefe(kl.note_ausnehmen(57) and 57 in kl.st["aus_noten"] and any(b_.startswith(
        "Ton ausnehmen: gemerkt und als Maske an den Kern (E)")
 pruefe(not kl.note_ausnehmen(57) and 57 not in kl.st["aus_noten"], "nochmal antippen = wieder an")
 pruefe(set(kl.gelernte_noten()) >= {50, 57, 69}, "gelernte Töne für die Töne-Seite")
+# Rhythmus
+del gesendet[:]
+pruefe(kl.muster_waehlen(1) == "2 mit · 1 nicht" and "Y 3 2 2 0 0.00" in gesendet, "Rhythmus wählen schickt das Muster (Y)")
+pruefe(kl.muster_schritt_tippen(1) == "●·–" and kl.regler_text("muster_nr") == "Eigener Rhythmus",
+       "Schritt antippen: Pause → … wird zum eigenen Rhythmus")
+pruefe(kl.muster_laenge(1) == "●·––" and kl.muster_laenge(-1) == "●·–", "Rhythmus länger/kürzer")
+for _ in range(20):
+    kl.muster_laenge(1)
+pruefe(len(kl.st["muster"]) == 16, "höchstens 16 Schritte")
+kl.regler("atem", 1)
+kl.regler("tupfer", 1)
+kl.regler("nur_neue", 1)
+pruefe(gesendet[-1] == "P 0.10 1 0.05" and kl.regler_text("nur_neue") == "an" and kl.regler_text("tupfer") == "0,05 s",
+       f"Atempause, nur neue Töne, Tupfer gehen an den Kern (P) {gesendet[-1]}")
+pruefe(KT.muster_text("x●?") == "●?" and KT.muster_text("") == "●", "kaputtes Muster wird bereinigt")
+kl.regler_grundwert("muster_nr")
+pruefe(kl.st["muster"] == "●" and kl.regler_text("muster_nr") == "Jeder Ton", "Regler drücken = zurück auf „Jeder Ton“")
+for k_ in ("atem", "tupfer", "nur_neue"):
+    kl.regler_grundwert(k_)
+pruefe("rhythmus" in KT.SEITEN and all("rhythmus" in sum((x[2] for x in KT.reiter(a_)), []) for a_ in "abc"),
+       "Seite „Rhythmus“ in allen drei Aufbauten erreichbar")
 kl.morph_um(False)
 kl.waehlen(3, 1)
 n_ = kl.bearb_start("auswahl")
@@ -283,7 +304,7 @@ if shutil.which("gcc"):
         # Ausdünnen (D = jeder x-te Ton, G = nur ab Anschlag) wirkt auf Handpan-Töne (H), wie vom MIDI-Eingang
         import numpy as _np
 
-        def _energie(d, g, vel=100, aus=()):
+        def _energie(d, g, vel=100, aus=(), extra=(), noten=None):
             v_ = dict(proben[1])
             v_["atmo"] = None                          # nur die Schichten, die auf Töne reagieren
             m_ = [0] * 8
@@ -291,7 +312,8 @@ if shutil.which("gcc"):
                 m_[n_ // 16] |= 1 << (n_ % 16)
             bef = ["0 V 0.5", "0 W 1 0 0 0 0.02"] + ["0 " + b_ for b_ in K.befehle(v_, 0, 1.0, {})] + [f"0 D {d}", f"0 G {g}"]
             bef += ["0 E " + " ".join(str(x) for x in m_)]
-            bef += [f"{0.3 + i * 0.35:.2f} H {57 + (i % 5) * 2} {vel}" for i in range(12)]
+            bef += ["0 " + x for x in extra]
+            bef += noten or [f"{0.3 + i * 0.35:.2f} H {57 + (i % 5) * 2} {vel}" for i in range(12)]
             bp_ = os.path.join(T, "d.txt")
             with open(bp_, "w") as f:
                 f.write("\n".join(bef) + "\n")
@@ -306,6 +328,30 @@ if shutil.which("gcc"):
         ea, eh = _energie(1, 0, aus=(57, 59, 61, 63, 65)), _energie(1, 0, aus=(57, 59))
         pruefe(ea < 0.05 * e1 and 0.3 * e1 < eh < 0.85 * e1,
                f"Töne ausnehmen: alle aus = still ({ea / max(e1, 1):.3f}), zwei von fünf aus = weniger ({eh / max(e1, 1):.2f})")
+        # Rhythmus (Y), Atempause / nur neue Töne / Tupfer (P)
+        def _m(z, leb=0.0):
+            return KT.muster_befehl(z, leb)
+        e_2von3, e_1von2 = _energie(1, 0, extra=[_m("●●–")]), _energie(1, 0, extra=[_m("●–")])
+        e_leise = _energie(1, 0, extra=[_m("●···")])
+        print(f"  (Energie: ●●– {e_2von3 / e1:.2f} · ●– {e_1von2 / e1:.2f} · ●··· {e_leise / e1:.2f})")
+        pruefe(0.45 * e1 < e_2von3 < 0.9 * e1, f"Rhythmus „2 mit · 1 nicht“: etwa zwei Drittel ({e_2von3 / e1:.2f})")
+        pruefe(0.25 * e1 < e_1von2 < 0.7 * e1 and e_1von2 < e_2von3, f"Rhythmus „1 mit · 1 nicht“: etwa die Hälfte ({e_1von2 / e1:.2f})")
+        pruefe(0.1 * e1 < e_leise < 0.75 * e1, f"„Betont auf 1“: alle klingen, die übrigen leise ({e_leise / e1:.2f})")
+        e_pause = _energie(1, 0, extra=[_m("––––")])
+        e_leb = _energie(1, 0, extra=[_m("––––", 1.0)])
+        pruefe(e_pause < 0.02 * e1 and e_leb > 3 * e_pause + 1, f"Nur Pausen = still, mit „Lebendig“ kommen leise Töne dazu "
+               f"({e_pause / e1:.3f} → {e_leb / e1:.3f})")
+        # Nach 2,5 s ohne Anschlag beginnt das Muster vorn: ●– mit zwei Tönen weit auseinander → beide klingen
+        weit = ["0.3 H 60 100", "3.2 H 62 100"]
+        e_weit_m, e_weit = _energie(1, 0, extra=[_m("●–")], noten=weit), _energie(1, 0, noten=weit)
+        pruefe(e_weit_m > 0.8 * e_weit, f"Nach einer Spielpause beginnt der Rhythmus wieder bei Schritt 1 ({e_weit_m / e_weit:.2f})")
+        e_atem = _energie(1, 0, extra=["P 1.0 0 0"])
+        pruefe(0.15 * e1 < e_atem < 0.6 * e1, f"Atempause 1 s: bei Tönen alle 0,35 s nur jeder dritte ({e_atem / e1:.2f})")
+        gleich = [f"{0.3 + i * 0.35:.2f} H 60 100" for i in range(12)]
+        e_gleich, e_neu = _energie(1, 0, noten=gleich), _energie(1, 0, extra=["P 0 1 0"], noten=gleich)
+        pruefe(e_neu < 0.3 * e_gleich, f"Nur neue Töne: zwölfmal derselbe Ton spielt den Teppich nur einmal an ({e_neu / e_gleich:.2f})")
+        e_tupfer = _energie(1, 0, extra=["P 0 0 0.1"])
+        pruefe(0.02 * e1 < e_tupfer < 0.7 * e1, f"Tupfer 0,1 s: kurze Akzente statt gehaltener Flächen ({e_tupfer / e1:.2f})")
     # Echte Aufnahmen: drei Instrumente vorbereiten (von der Bühne auf dem Gerät – hier von GitHub), Tonhöhe prüfen
     if r.returncode == 0 and shutil.which("ffmpeg"):
         from zynsimple import klang_proben as KP

@@ -247,6 +247,9 @@ static int stimme_frei(void) {
     return beste;
 }
 
+static float tupfer = 0.f;      /* Befehl P: > 0 = Teppich-Töne nur kurz (Sekunden), siehe unten */
+static float ton_faktor = 1.f;  /* Rhythmus: leise Schritte klingen leiser – unabhängig von der Anschlag-Empfindlichkeit */
+
 static int stimme_start(int platz, int schicht, float note, float vel, int notenr, long warte, int bordun) {
     Schicht *s = &plaetze[platz].s[schicht];
     int i = stimme_frei();
@@ -262,6 +265,12 @@ static int stimme_start(int platz, int schicht, float note, float vel, int noten
     v->warte = warte;
     v->halt_bis = (float)(jetzt + (warte / SR)) + fmaxf(0.05f, v->p[P_HALT]);
     if (bordun) v->halt_bis = 1e9f;
+    else v->amp *= ton_faktor;
+    if (!bordun && tupfer > 0.f) {                       /* Tupfer: kurz anklingen, nicht halten */
+        v->gehalten = 0;
+        v->halt_bis = (float)(jetzt + (warte / SR)) + tupfer;
+        v->p[P_R] = fminf(v->p[P_R], 0.15f + 1.5f * tupfer);
+    }
     v->rnd = zufall(&global_rnd) | 1u;
     for (int k = 0; k < 5; k++) v->ph[k] = zufall_f(&v->rnd);
     v->vib = zufall_f(&v->rnd); v->lfo = zufall_f(&v->rnd);
@@ -314,6 +323,19 @@ static int leiter_schritt(int n, int von, int bis, int vorgabe) {
 static int jeder = 1, mindest_vel = 0;            /* Ausdünnen (Befehle D und G) */
 static unsigned aus_maske[8];                     /* ausgenommene Töne (Befehl E) */
 static unsigned noten_zaehler = 0;
+/* Rhythmus (Befehl Y): ein Muster über die Handpan-Anschläge. Je Schritt: 0 Pause · 1 leise · 2 voll · 3 vielleicht.
+   „Lebendig“ (0–1) lockert es: ein voller Schritt fällt manchmal aus, eine Pause klingt manchmal leise.
+   Nach einer Spielpause (MUSTER_NEU_S ohne Anschlag) beginnt das Muster wieder bei Schritt 1 – die Phrase startet betont. */
+#define MUSTER_MAX 16
+#define MUSTER_NEU_S 2.5
+static int muster[MUSTER_MAX] = {2}, muster_n = 1, muster_pos = 0;
+static float lebendig = 0.f;
+static double letzter_anschlag = -1e9;
+/* Befehl P: Atempause (s, nach einem Teppich-Ton keine weiteren), nur neue Töne (gleicher Ton nochmal zählt nicht),
+   Tupfer (s; > 0 = jeder Teppich-Ton kurz statt gehalten, wie ein Akzent) */
+static float atem = 0.f;
+static int nur_neue = 0, letzte_note = -1;
+static double atem_bis = 0;
 
 static void note_an(int n, int vel) {
     for (int c = 0; c < PLAETZE; c++) {
@@ -387,10 +409,34 @@ static void note_an(int n, int vel) {
 
 /* Ein Ton der Handpan (MIDI-Eingang, in der Probe Befehl H): Ausdünnen – zu leise Anschläge zählen nicht, von den
    übrigen klingt nur jeder x-te (1 = alle). note_aus kommt immer; eine nie gestartete Stimme ist davon nicht betroffen. */
+/* → Faktor für die Anschlagstärke (0 = dieser Schritt schweigt) und rückt das Muster weiter */
+static float muster_schritt(void) {
+    if (jetzt - letzter_anschlag > MUSTER_NEU_S) muster_pos = 0;
+    letzter_anschlag = jetzt;
+    int art = muster[muster_pos % (muster_n > 0 ? muster_n : 1)];
+    muster_pos = (muster_pos + 1) % (muster_n > 0 ? muster_n : 1);
+    float z = zufall_f(&global_rnd), l = klemme(lebendig, 0.f, 1.f);
+    switch (art) {
+    case 0: return z < 0.35f * l ? 0.45f : 0.f;
+    case 1: return z < 0.25f * l ? 0.f : 0.45f;
+    case 3: return z < 0.5f ? 0.8f : 0.f;
+    default: return z < 0.3f * l ? 0.f : 1.f;
+    }
+}
+
 static void handpan_ton(int n, int vel) {
     if (vel < mindest_vel) return;
     if (n >= 0 && n < 128 && (aus_maske[n >> 4] >> (n & 15) & 1u)) return;      /* ausgenommener Ton: zählt gar nicht */
-    if ((noten_zaehler++ % (unsigned)(jeder > 0 ? jeder : 1)) == 0) note_an(n, vel);
+    if (nur_neue && n == letzte_note) return;                                   /* derselbe Ton nochmal: Teppich ruht */
+    letzte_note = n;
+    if (jetzt < atem_bis) return;                                               /* Atempause nach dem letzten Teppich-Ton */
+    if ((noten_zaehler++ % (unsigned)(jeder > 0 ? jeder : 1)) != 0) return;
+    float f = muster_n > 1 || muster[0] != 2 || lebendig > 0.f ? muster_schritt() : 1.f;
+    if (f <= 0.f) return;
+    ton_faktor = f;
+    note_an(n, vel);
+    ton_faktor = 1.f;
+    if (atem > 0.f) atem_bis = jetzt + atem;
 }
 
 static void note_aus(int n) {
@@ -806,6 +852,22 @@ static void befehl(const char *z) {
     case 'K': if (nw >= 1) kanal = (int)w[0]; break;
     case 'D': if (nw >= 1) jeder = (int)klemme(w[0], 1.f, 16.f); break;          /* nur jeder x-te Handpan-Ton */
     case 'G': if (nw >= 1) mindest_vel = (int)klemme(w[0], 0.f, 127.f); break;   /* nur ab dieser Anschlagstärke */
+    case 'Y':                                                                       /* Rhythmus: Länge, Schritte …, lebendig */
+        if (nw >= 2) {
+            int n = (int)klemme(w[0], 1.f, MUSTER_MAX);
+            if (nw < 1 + n) return;
+            int gleich = n == muster_n;
+            for (int k = 0; k < n; k++) { int a = (int)klemme(w[1 + k], 0.f, 3.f); gleich &= muster[k] == a; muster[k] = a; }
+            if (!gleich) muster_pos = 0;                                            /* neues Muster: vorn anfangen */
+            muster_n = n;
+            lebendig = nw >= 2 + n ? klemme(w[1 + n], 0.f, 1.f) : 0.f;
+        }
+        break;
+    case 'P':                                                                       /* Atempause, nur neue, Tupfer */
+        if (nw >= 1) atem = klemme(w[0], 0.f, 4.f);
+        if (nw >= 2) { nur_neue = w[1] > 0.5f; if (!nur_neue) letzte_note = -1; }
+        if (nw >= 3) tupfer = klemme(w[2], 0.f, 3.f);
+        break;
     case 'E':                                                                       /* diese Töne nie: 8 × 16 Bit */
         for (int k = 0; k < 8; k++) aus_maske[k] = k < nw ? (unsigned)klemme(w[k], 0.f, 65535.f) : 0u;
         break;

@@ -86,6 +86,27 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.52 – Klangteppich mit Rhythmus: nicht jeder Ton, sondern ein Muster
+
+Der Klangteppich kann jetzt einem **Rhythmus** folgen statt jeden Handpan-Ton mitzuspielen. Neue Seite **Rhythmus**:
+im Klangteppich auf „✋ Gesten“ (Aufbau A/C) bzw. „① Eingang“ (Aufbau B) so oft tippen, bis „Rhythmus“ kommt.
+
+- **Fertige Rhythmen** (◀ ▶ oder F1/F2, Regler 1): Jeder Ton · 2 mit · 1 nicht · 1 mit · 1 nicht · 1 mit · 2 nicht ·
+  Betont auf 1 · Welle · Puls (1 von 4) · 3 + 3 + 2 · Frage · Antwort · Clave · Tresillo leise · Selten (1 von 8) ·
+  Halb-halb (Zufall).
+- **Eigener Rhythmus:** jeden Schritt antippen – ● voll → • leise → ? vielleicht (50 %) → – Pause. Mit − / + wird das
+  Muster kürzer oder länger (1–16 Schritte). Gezählt werden die Anschläge der Handpan; die Handpan selbst klingt immer.
+- **Nach 2,5 s Spielpause beginnt der Rhythmus wieder bei Schritt 1** – jede neue Phrase startet auf der Eins.
+- **Lebendig** (Regler 2, 0–100 %): lockert das Muster – ein voller Schritt fällt manchmal aus, eine Pause klingt
+  manchmal leise. 0 % = genau nach Muster.
+- **Atempause** (Regler 3, aus – 4 s): nach einem Teppich-Ton kommt so lange kein weiterer. Spielst du schnell, wird der
+  Teppich von selbst ruhiger, bei langsamem Spiel antwortet er auf jeden Ton.
+- **Tupfer** (Regler 4, F4 = an/aus): der Teppich spielt nur kurze Akzente statt gehaltener Flächen (z. B. 0,25 s).
+- **Nur neue Töne** (F3): spielst du denselben Ton mehrmals, antwortet der Teppich nur auf den ersten.
+- Alles lässt sich mit „Jeder x-te Ton“, „Nur ab Anschlag“ und den ausgenommenen Tönen kombinieren und wirkt direkt
+  im Klangkern (ohne Verzögerung). Die Regler lassen sich wie überall auf jede Seite legen (halten + drehen),
+  drücken = zurück auf den Grundwert („Jeder Ton“, aus).
+
 ## Neu in Version 11.51 – Dauertest bemerkt, wenn das Mischpult zwischendurch neu anläuft
 
 - Am 8.12. um 15:05 lief die Mischpult-Oberfläche 25 s nach dem Start noch einmal neu an – ohne Hänger-Meldung, im Bericht
