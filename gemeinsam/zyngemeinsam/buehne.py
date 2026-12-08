@@ -239,7 +239,10 @@ def _unterspannung():
     if v & 0x1:
         return "rot", "Unterspannung JETZT"
     if v & 0x10000:
-        return "gelb", "seit dem Einschalten Unterspannung"
+        import os
+        if os.path.exists(os.environ.get("ZS_STROM_BETRIEB", "/run/zynsimple-unterspannung-betrieb")):
+            return "gelb", "Unterspannung im Betrieb gewesen"
+        return "gruen", "Strom gut (nur kurz beim Einschalten)"
     return "gruen", "Strom gut"
 
 

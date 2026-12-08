@@ -86,6 +86,19 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.48 – „Unterspannung“ nur noch, wenn sie im Betrieb auftritt
+
+Die Wache meldete seit Tagen bei fast jedem Start „seit dem Einschalten Unterspannung“ (`throttled=0x50000`), und
+Gesundheits-, Auftritts- und Bühnen-Check warnten gelb, mit Tipps für das USB-C-Netzteil eines gewöhnlichen Pi 5.
+Die Protokolle zeigen: Der Wert steht immer schon in der **ersten Sekunde nach dem Start** und ändert sich danach nie,
+„Unterspannung gerade jetzt“ (Bit 0) kam in keinem Bericht vor. Das ist der Einschaltmoment der Stromversorgung auf der
+V5-Platine – harmlos. Das Netzteil (24 V / 1,5 A am Hohlstecker) ist das vom Zynthian-Team empfohlene.
+
+- Die Wache merkt sich den Wert gleich nach dem Start. **Gewarnt wird nur noch, wenn danach im Betrieb Unterspannung
+  dazukommt** (oder gerade jetzt besteht) – dann steht „STROM im Betrieb“ im Protokoll.
+- Gesundheit, Auftritts-Check und Bühnen-Check zeigen „nur kurz beim Einschalten“ grün.
+- Die Tipps sprechen vom Netzteil am Hohlstecker (V5: 12–48 V, empfohlen 24 V / 1,5 A), Stecker und Kabel.
+
 ## Neu in Version 11.47 – Update bricht nicht mehr wegen der Lade-Animation ab
 
 Fehlerbild 07.12. (Update 11.43 → 11.45): Die Installation blieb bei Schritt 3/6 stehen, das Gerät reagierte 13 min

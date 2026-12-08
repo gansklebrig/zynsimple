@@ -157,12 +157,16 @@ pruef("Drosselung jetzt: Wärme rot", e["waerme"]["stufe"] == "rot", e["waerme"]
 werkzeug("vcgencmd", 'case "$1" in get_throttled) echo "throttled=0x50000";; measure_temp) echo "temp=50.0\'C";; esac')
 schreib(g.WACHE, "=== Start 2026-12-04 08:00:00 ===\n2026-12-04 08:00:10 strom=0x50000 temp=50.0\n")
 e = frisch()
-pruef("Unterspannung nur beim Hochfahren: gelb + USB-Tipp", e["strom"]["stufe"] == "gelb" and "Hochfahren" in e["strom"]["tun"]
-      and "USB" in e["strom"]["tun"], e["strom"])
+pruef("Unterspannung nur beim Einschalten: grün (beim V5 üblich)", e["strom"]["stufe"] == "gruen" and "Einschalten" in e["strom"]["wert"], e["strom"])
+g.STROM_BETRIEB = os.path.join(T, "unterspannung-betrieb")
+schreib(g.STROM_BETRIEB, "2026-12-04 09:00:00\n")
+e = frisch()
+pruef("Wache sah Unterspannung im Betrieb: gelb, Hohlstecker-Tipp", e["strom"]["stufe"] == "gelb" and "Hohlstecker" in e["strom"]["tun"], e["strom"])
+os.remove(g.STROM_BETRIEB)
 schreib(g.WACHE, "=== Start 2026-12-04 08:00:00 ===\n2026-12-04 08:00:10 strom=0x50000\n2026-12-04 09:00:10 strom=0x50005\n"
                  "2026-12-04 09:00:20 strom=0x50000\n")
 e = frisch()
-pruef("Unterspannung auch im Betrieb: gelb, kein Hochfahr-Tipp", e["strom"]["stufe"] == "gelb" and "Hochfahren" not in e["strom"]["tun"], e["strom"])
+pruef("Unterspannung auch im Betrieb (Wache-Protokoll): gelb", e["strom"]["stufe"] == "gelb" and "im Betrieb" in e["strom"]["wert"], e["strom"])
 
 # --- 3) voller Speicher
 alles_gut()

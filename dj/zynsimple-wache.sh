@@ -52,6 +52,11 @@ TOP=""
 LAN_SYS=/sys/class/net/eth0; [ -d "$LAN_SYS" ] || LAN_SYS=/sys/class/net/end0
 LAN_K=""; LAN_IP=""; LAN_SEIT=0; LAN_EINRICHTEN=""
 THR_VORHER=""
+THR_START=""
+# Unterspannung IM BETRIEB (nicht nur beim Einschalten) → diese Datei; alle Prüfungen (Gesundheit, Auftritts-Check,
+# Bühnen-Check) warnen nur dann. Beim Zynthian V5 steht Bit 16 fast immer schon in der ersten Sekunde nach dem
+# Einschalten (Einschaltmoment der Stromversorgung auf der Platine) – das ist harmlos und kein Netzteil-Problem.
+STROM_BETRIEB="${ZS_STROM_BETRIEB:-/run/zynsimple-unterspannung-betrieb}"
 # vcgencmd get_throttled in Worte: Bit 0/2 = jetzt, Bit 16/18 = seit dem Einschalten schon einmal
 # ps-Zeilen „pcpu rss unit comm args…“ → „comm(skript)@dienst cpu% MB | …“ (Skript: erstes Argument auf .py/.sh/.js)
 top_text() {
@@ -222,6 +227,15 @@ while true; do
   karte=$(df -Pm /zynthian/zynthian-my-data 2>/dev/null | awk 'NR==2{print $4}')
   if [ -n "$thr" ] && [ "$thr" != "$THR_VORHER" ]; then
     echo "$(date '+%F %T') STROM $thr:$(strom_text "$thr")" >> "$LOG"; THR_VORHER="$thr"
+  fi
+  if [ -n "$thr" ]; then
+    [ -z "$THR_START" ] && THR_START="$thr"
+    if [ $(( thr & 0x1 )) -ne 0 ] || { [ $(( thr & 0x10000 )) -ne 0 ] && [ $(( THR_START & 0x10000 )) -eq 0 ]; }; then
+      if [ ! -e "$STROM_BETRIEB" ]; then
+        date '+%F %T' > "$STROM_BETRIEB" 2>/dev/null
+        echo "$(date '+%F %T') STROM im Betrieb: Unterspannung trat nach dem Start auf ($thr)" >> "$LOG"
+      fi
+    fi
   fi
   swap=$(awk '/SwapTotal/{t=$2} /SwapFree/{f=$2} END{printf "%d", (t-f)/1024}' /proc/meminfo)
   # Auftritts-Modus: umgeschaltet? Dann Hintergrund leiser stellen bzw. wieder anstoßen (dj/auftritt_dienst.py)

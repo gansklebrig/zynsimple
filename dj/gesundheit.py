@@ -188,8 +188,14 @@ def _gedrosselt():
     return int(m.group(1), 16)
 
 
+STROM_BETRIEB = os.environ.get("ZS_STROM_BETRIEB", "/run/zynsimple-unterspannung-betrieb")
+
+
 def _nur_beim_hochfahren():
-    """Hat die Wache seit dem letzten Start Unterspannung *im Betrieb* gesehen (Bit 0)? → False. Sonst True."""
+    """Hat die Wache seit dem letzten Start Unterspannung *im Betrieb* gesehen (Bit 0 oder Bit 16 erst nach dem
+    Start)? → False. Sonst True."""
+    if os.path.exists(STROM_BETRIEB):
+        return False
     text = _lesen(WACHE, 3_000_000) or ""
     start = text.rfind("=== Start ")
     for m in re.finditer(r"strom=(0x[0-9a-fA-F]+)", text[start if start >= 0 else 0:]):
@@ -203,13 +209,13 @@ def pruef_strom():
     roh = f"get_throttled = {hex(wert)}"
     if wert & 0x1:
         return _erg("rot", "Unterspannung gerade jetzt · " + roh,
-                    "Netzteil zu schwach oder Kabel zu dünn/lang: offizielles Pi-5-Netzteil (27 W) und kurzes Kabel nehmen.")
+                    "Netzteil am Hohlstecker prüfen (Zynthian V5: 12–48 V, empfohlen 24 V / 1,5 A), Stecker und Kabel – "
+                    "kein Schalter oder Verlängerung dazwischen; viele USB-Geräte über einen aktiven USB-Hub.")
     if wert & 0x10000:
         if _nur_beim_hochfahren():
-            return _erg("gelb", "Unterspannung seit dem Start, offenbar nur beim Hochfahren · " + roh,
-                        "Nur beim Hochfahren → USB-Geräte erst nach dem Start einstecken oder einen aktiven USB-Hub (mit eigenem Netzteil) nehmen.")
-        return _erg("gelb", "Unterspannung seit dem Start, auch im Betrieb · " + roh,
-                    "Netzteil/Kabel prüfen; viele USB-Geräte über einen aktiven USB-Hub anschließen.")
+            return _erg("gruen", "nur kurz beim Einschalten (beim Zynthian V5 üblich, harmlos) · " + roh)
+        return _erg("gelb", "Unterspannung im Betrieb (nach dem Start) · " + roh,
+                    "Netzteil am Hohlstecker, Stecker und Kabel prüfen; viele USB-Geräte über einen aktiven USB-Hub.")
     return _erg("gruen", "keine Unterspannung seit dem Start")
 
 

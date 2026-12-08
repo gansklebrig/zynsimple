@@ -197,9 +197,11 @@ def _strom():
         return ACHTUNG, "nicht messbar"
     v = int(m.group(1), 16)
     if v & 0x1:
-        return SCHLECHT, "Unterspannung – JETZT. Anderes Netzteil oder kürzeres Kabel (5 V, 5 A)"
+        return SCHLECHT, "Unterspannung – JETZT. Netzteil am Hohlstecker, Stecker und Kabel prüfen"
     if v & 0x10000:
-        return ACHTUNG, "seit dem Einschalten gab es Unterspannung – Netzteil und Kabel prüfen"
+        if os.path.exists(os.environ.get("ZS_STROM_BETRIEB", "/run/zynsimple-unterspannung-betrieb")):
+            return ACHTUNG, "Unterspannung im Betrieb gewesen – Netzteil, Stecker und Kabel prüfen"
+        return GUT, "stabil (nur kurz beim Einschalten – beim Zynthian V5 harmlos)"
     return GUT, "stabil, keine Unterspannung seit dem Einschalten"
 
 

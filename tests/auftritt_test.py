@@ -113,6 +113,27 @@ wache = open(os.path.join(HIER, "dj", "zynsimple-wache.sh"), encoding="utf-8").r
 pruef("Wache ruft auftritt_dienst.py wechsel beim Umschalten", "auftritt_dienst.py\" wechsel" in wache)
 pruef("Wache: im Auftritts-Modus kein Diagnose-Upload", '[ ! -e "$AUFTRITT" ]' in wache)
 
+# ---- Wache: Unterspannung nur beim Einschalten ≠ im Betrieb (Block aus der Wache, mit Folgen von Messwerten)
+_a = wache.index('  if [ -n "$thr" ]; then\n    [ -z "$THR_START" ]')
+_e = wache.index("\n  fi\n", wache.index('STROM im Betrieb', _a)) + 5
+_block = wache[_a:_e]
+
+
+def _strom_folge(werte):
+    d = tempfile.mkdtemp()
+    sb = os.path.join(d, "betrieb")
+    skript = ('LOG=%s; STROM_BETRIEB=%s; THR_START=""; for thr in %s; do\n%s\ndone'
+              % (os.path.join(d, "log"), sb, " ".join(werte), _block))
+    subprocess.run(["bash", "-c", skript], check=True)
+    return os.path.exists(sb)
+
+
+pruef("Wache: 0x50000 schon beim Start, bleibt so → kein Betriebs-Merker (V5-Einschaltmoment)",
+      not _strom_folge(["0x50000", "0x50000", "0x50000"]))
+pruef("Wache: 0x0 beim Start, später 0x50000 → Unterspannung im Betrieb", _strom_folge(["0x0", "0x0", "0x50000"]))
+pruef("Wache: Bit 0 (jetzt) → immer im Betrieb", _strom_folge(["0x50000", "0x50005", "0x50000"]))
+pruef("Wache: alles gut → kein Merker", not _strom_folge(["0x0", "0x0"]))
+
 # ---- Diagnose-Upload aufgeschoben
 konf = os.path.join(tmp, "diagnose.json")
 json.dump({"repo": "x/y", "token": "github_pat_" + "a" * 30}, open(konf, "w"))
@@ -210,7 +231,12 @@ pruef("Kurzfassung ist ein Satz", isinstance(au.kurz(), str) and au.kurz()[0] in
 au._aus = lambda cmd, zeit=4: "throttled=0x50005"
 pruef("Unterspannung jetzt → schlecht", au._strom()[0] == au.SCHLECHT)
 au._aus = lambda cmd, zeit=4: "throttled=0x50000"
-pruef("Unterspannung früher → Achtung", au._strom()[0] == au.ACHTUNG)
+_sb = os.path.join(tempfile.mkdtemp(), "unterspannung-betrieb")
+os.environ["ZS_STROM_BETRIEB"] = _sb
+pruef("Unterspannung nur beim Einschalten → gut (beim V5 üblich)", au._strom()[0] == au.GUT and "Einschalten" in au._strom()[1])
+open(_sb, "w").close()
+pruef("Unterspannung im Betrieb → Achtung", au._strom()[0] == au.ACHTUNG)
+os.remove(_sb)
 au._aus = lambda cmd, zeit=4: "throttled=0x0"
 pruef("kein Problem → gut", au._strom()[0] == au.GUT)
 
