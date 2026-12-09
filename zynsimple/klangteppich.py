@@ -509,16 +509,17 @@ def morph_gewichte(x, y):
 # ---------------------------------------------------------------------------------------------------------------------
 # Klangkern: bauen, starten, Befehle schicken
 # ---------------------------------------------------------------------------------------------------------------------
-def _fingerabdruck():
+def _fingerabdruck(quelle=None):
     try:
-        with open(QUELLE, "rb") as f:
+        with open(quelle or QUELLE, "rb") as f:
             return hashlib.sha1(f.read()).hexdigest()[:10]
     except OSError:
         return "fehlt"
 
 
-def kern_pfad():
-    return os.path.join(KERN_ORDNER, f"klangkern-{_fingerabdruck()}")
+def kern_pfad(quelle=None, name=KERN_NAME):
+    """Übersetztes Programm zu dieser Quelle (Klangkern; der Gesangskern nutzt denselben Weg, siehe gesang.py)."""
+    return os.path.join(KERN_ORDNER, f"{name}-{_fingerabdruck(quelle)}")
 
 
 def kern_da():
@@ -526,11 +527,11 @@ def kern_da():
     return os.path.isfile(p) and os.access(p, os.X_OK)
 
 
-def kern_bauen(melden=None, apt_erlaubt=True):  # hintergrund – nur im Faden „zs-klang“ (und in Tests)
+def kern_bauen(melden=None, apt_erlaubt=True, quelle=None, name=KERN_NAME):  # hintergrund – nur im Faden „zs-klang“ (und in Tests)
     """Klangkern übersetzen (wenige Sekunden). Fehlen gcc oder die JACK-Kopfdateien, werden sie geholt (nicht im
     Auftritts-Modus). → (ok, text). Alte Fassungen werden weggeräumt."""
     melden = melden or (lambda t: None)
-    ziel = kern_pfad()
+    ziel = kern_pfad(quelle, name)
     if os.path.isfile(ziel):
         return True, "fertig"
     os.makedirs(KERN_ORDNER, exist_ok=True)
@@ -553,7 +554,7 @@ def kern_bauen(melden=None, apt_erlaubt=True):  # hintergrund – nur im Faden �
     melden("Übersetze den Klangkern …")
     teil = ziel + ".teil"
     try:
-        r = subprocess.run(["nice", "-n", "10", "gcc", "-O2", "-o", teil, QUELLE, "-ljack", "-lm", "-lpthread"],
+        r = subprocess.run(["nice", "-n", "10", "gcc", "-O2", "-o", teil, quelle or QUELLE, "-ljack", "-lm", "-lpthread"],
                            capture_output=True, text=True, timeout=180)
     except Exception as e:
         return False, f"Übersetzen ging nicht ({e})"
@@ -562,7 +563,7 @@ def kern_bauen(melden=None, apt_erlaubt=True):  # hintergrund – nur im Faden �
         return False, "Übersetzen ging nicht: " + ((r.stderr or "").strip().splitlines() or ["?"])[-1][:120]
     os.replace(teil, ziel)
     for alt in os.listdir(KERN_ORDNER):
-        if alt.startswith("klangkern-") and os.path.join(KERN_ORDNER, alt) != ziel:
+        if alt.startswith(name + "-") and os.path.join(KERN_ORDNER, alt) != ziel:
             try:
                 os.remove(os.path.join(KERN_ORDNER, alt))
             except OSError:

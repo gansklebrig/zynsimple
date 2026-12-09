@@ -66,6 +66,8 @@ jobs:
           python3 tests/kombis_test.py
           python3 tests/klangteppich_test.py
           python3 tests/klangkern_jack_test.py
+          python3 tests/gesang_test.py
+          python3 tests/gesang_jack_test.py
           python3 tests/start_test.py
           bash tests/dienst_test.sh
           bash tests/dj_start_test.sh

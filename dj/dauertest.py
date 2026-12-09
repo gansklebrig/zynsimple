@@ -79,6 +79,8 @@ SICHERN = ["/zynthian/zynthian-my-data/snapshots/last_state.zss",
            "/zynthian/zynthian-my-data/zynsimple/zynsimple.json",
            # Klangteppich (ab 10.8): Auswahl, Morph-Ecken, Gesten, gemerkte Vibes
            "/zynthian/zynthian-my-data/zynsimple/klangteppich.json",
+           # Gesang (ab 11.57): Effekte, Vorlagen, Tonart, Mikro-Pegel
+           "/zynthian/zynthian-my-data/zynsimple/gesang.json",
            # Auftritts-Modus (die Datei selbst): war er vorher aus, ist er danach wieder aus – und umgekehrt
            os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus"), "/zynthian/zynthian-my-data/dj/.mixxx/mixxx.cfg",
            "/zynthian/zynthian-my-data/dj/regler.json", "/zynthian/zynthian-my-data/dj/uebergang.json",

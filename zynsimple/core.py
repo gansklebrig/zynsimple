@@ -289,6 +289,8 @@ class Bridge:
                 return "Summe"
             if self._name(chain) == "Klangteppich":
                 return "≈ Klangteppich"
+            if self._name(chain) == "Stimme" and getattr(self, "gesang", None) is not None:
+                return "🎤 Gesang"
             ins = [i for i in (getattr(chain, "audio_in", None) or []) if isinstance(i, int)]
             if ins and kind in ("audio", "other"):
                 return "🎤 Audio " + "+".join(str(i) for i in ins[:3])
@@ -349,6 +351,9 @@ class Bridge:
             bg = getattr(self, "begleitung", None)
             if bg is not None:
                 bg.alles_aus()                      # geplante Töne weg, klingende aus (die Begleitung hört weiter zu)
+            gs = getattr(self, "gesang", None)
+            if gs is not None:
+                gs.panik()                          # Echo und Hall der Stimme weg (das Mikro bleibt offen)
             return pf.panic()
         if op == "scene_save":
             return pf.scene_save(int(value))

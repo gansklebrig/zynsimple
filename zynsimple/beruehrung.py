@@ -25,6 +25,7 @@ AUFTRITT_HALTEN_S = 3.0            # Auftritts-Modus-Knopf: so lange halten zum 
 ERST_ERKLAERUNG = {
     "klang": "≈ Klangteppich: Hintergrund-Klänge, die dein Spiel tragen – die Handpan lenkt sie. Taste ZS3.",
     "begleitung": "♫ Begleitung: hört dir zu und spielt passend dazu (Teppich, Bass, Antworten in Pausen).",
+    "gesang": "🎤 Gesang: Mikro mit Autotune, Harmonie und Effekten – die Tonart kommt von der Handpan.",
     "scene": "▦ Szenen: tippen = gespeicherten Stand laden · lang drücken = jetzigen Stand hier speichern.",
     "rec": "● Aufnehmen: ADMIN-Taste halten und den Finger 5 s hier lassen = Aufnahme an/aus.",
     "p_freeze": "❄ Freeze: hält den Klang der Spur fest, solange du drückst – loslassen = weiter wie vorher.",
@@ -160,6 +161,8 @@ class BeruehrungBaustein:
             return self.klang_press(ev)
         if self.mode == "begleitung":
             return self.begleitung_press(ev)
+        if self.mode == "gesang":
+            return self.gesang_press(ev)
         if self.mode == "midiweg":
             return self.midiweg_press(ev)
         if self.mode == "buehnencheck":
@@ -279,6 +282,9 @@ class BeruehrungBaustein:
             elif art == "begleitung":
                 self.open_begleitung()
                 return
+            elif art == "gesang":
+                self.open_gesang()
+                return
             elif art == "start_spur":                      # Startseite: Name antippen = alle Spuren, diese gewählt
                 self.mix_ansicht_setzen("spuren")
                 return
@@ -385,6 +391,8 @@ class BeruehrungBaustein:
     def on_release(self, ev):
         if self.mode == "klang":
             return self.klang_release(ev)
+        if self.mode == "gesang":
+            return self.gesang_release(ev)
         if self.mode == "midiweg":
             return self.midiweg_release(ev)          # kurz = weiter · gehalten = Auswahlblatt (schon offen)
         if self.mode == "xy":
@@ -494,6 +502,8 @@ class BeruehrungBaustein:
             return self.xy_motion(ev)
         if self.mode == "klang":
             return self.klang_motion(ev)
+        if self.mode == "gesang":
+            return self.gesang_motion(ev)
         if self.drag:
             self._drag_to(ev.x, ev.y)
 

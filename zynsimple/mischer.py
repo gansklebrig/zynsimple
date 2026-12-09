@@ -30,7 +30,7 @@ class MischerBaustein:
                      for s in self.strips]) + \
             f"|{self.selected}|{W}x{H}|{d.get('scenes')}|{d.get('last_scene')}|{d.get('morph')}|" \
             f"{d.get('morph_beats')}|{self.locked}|{d.get('undo')}|{d.get('szene_undo')}|{self._auftritt_sig()}|" \
-            f"{self._klang_sig()}|{self._begl_sig()}|{self.settings.get('mix_ansicht', 'start')}|" \
+            f"{self._klang_sig()}|{self._begl_sig()}|{self._gesang_sig()}|{self.settings.get('mix_ansicht', 'start')}|" \
             f"{self._hoert_auf() if self.startseite_an() else ''}|{self.data.get('tempo') if self.startseite_an() else ''}"
 
     def _begl_sig(self):
@@ -46,7 +46,7 @@ class MischerBaustein:
         glob = (self.rec_on, tuple(s["id"] for s in self.strips), pp, W, H,
                 repr(d.get("scenes")), d.get("last_scene"), repr(d.get("morph")), d.get("morph_beats"),
                 self.locked, repr(d.get("undo")), repr(d.get("szene_undo")), self._auftritt_sig(), self._klang_sig(),
-                self._begl_sig(), self.mode, self.selected,
+                self._begl_sig(), self._gesang_sig(), self.mode, self.selected,
                 self._live_sig())
         teile = [repr((s["name"], s["mute"], s["solo"], s["preset"] and s["preset"]["name"], s.get("gain"),
                        s.get("freeze"), s.get("throw"), s.get("kind"),
@@ -212,7 +212,7 @@ class MischerBaustein:
         ax0, ax1 = mix_w + 1, mix_w + add_w - 3
         if not leer:
             # oben ＋ Spur (klein) · darunter ≈ Klangteppich – groß, farbig, mit Zustand (08.12.: „größer und auffälliger“)
-            ty = int(oben + (strip_h - oben) * 0.30)
+            ty = int(oben + (strip_h - oben) * 0.22)
             mx = (ax0 + ax1) / 2
             self.rrect(ax0, oben + 4, ax1, ty - 3, 12, fill=P["bg"], outline=P["gold_dim"], dash=(4, 4))
             cv.create_text(mx, oben + 4 + (ty - oben - 7) * 0.40, text="＋", font=self.f_big, fill=P["gold"])
@@ -221,7 +221,7 @@ class MischerBaustein:
             self._anchor(ax0, oben + 4, ax1, ty - 3, "＋ neue Spur: Handpan, Mikro, Synth, Looper …", "left")
             kl_an = self._klang_sig()
             farbe = P["emerald"] if kl_an else P["gold"]
-            kb0, kb1 = ty + 3, strip_h - 2
+            kb0, kb1 = ty + 3, int(oben + (strip_h - oben) * 0.66)
             kh = kb1 - kb0
             self.rrect(ax0 - 1, kb0, ax1 + 1, kb1, 14, fill="#173323" if kl_an else "#3a2a10", outline=farbe, width=3)
             self.rrect(ax0 + 4, kb0 + 4, ax1 - 4, kb0 + kh * 0.42, 10, fill=farbe, outline="")
@@ -229,8 +229,18 @@ class MischerBaustein:
             cv.create_text(mx, kb0 + kh * 0.56, text="Klang-", font=self.f_small, fill=P["champ"])
             cv.create_text(mx, kb0 + kh * 0.56 + 18, text="teppich", font=self.f_small, fill=P["champ"])
             cv.create_text(mx, kb0 + kh * 0.86, text="● spielt" if kl_an else "antippen", font=self.f_tiny, fill=farbe)
-            self.hits.append((ax0, ty + 3, ax1, strip_h - 2, "klang", None, None))
-            self._anchor(ax0, ty + 3, ax1, strip_h - 2, "≈ Klangteppich: Hintergrundklänge zur Handpan (auch ZS3)", "left")
+            self.hits.append((ax0, ty + 3, ax1, kb1, "klang", None, None))
+            self._anchor(ax0, ty + 3, ax1, kb1, "≈ Klangteppich: Hintergrundklänge zur Handpan (auch ZS3)", "left")
+            # 🎤 Gesang – gleich darunter, mit Zustand
+            gs_an = bool((self._gesang_sig() or (False,))[0])
+            farbe = P["emerald"] if gs_an else P["gold"]
+            gb0, gb1 = kb1 + 6, strip_h - 2
+            self.rrect(ax0 - 1, gb0, ax1 + 1, gb1, 14, fill="#173323" if gs_an else "#3a2a10", outline=farbe, width=3)
+            cv.create_text(mx, gb0 + (gb1 - gb0) * 0.28, text="🎤", font=self.f_big, fill=farbe)
+            cv.create_text(mx, gb0 + (gb1 - gb0) * 0.58, text="Gesang", font=self.f_small, fill=P["champ"])
+            cv.create_text(mx, gb0 + (gb1 - gb0) * 0.82, text="● an" if gs_an else "antippen", font=self.f_tiny, fill=farbe)
+            self.hits.append((ax0, gb0, ax1, gb1, "gesang", None, None))
+            self._anchor(ax0, gb0, ax1, gb1, "🎤 Gesang: Mikro mit Autotune, Harmonie und Effekten", "left")
         # Rückgängig nach dem Löschen
         u = self.data.get("undo")
         su = None if u else self.data.get("szene_undo")
@@ -519,7 +529,8 @@ class MischerBaustein:
         it["fill"] = cv.create_rectangle(fx0 + 2, fy1, cx1 - 2, fy1 - 1, fill=P["gold"], outline="")
         it["glow"] = cv.create_line(fx0 + 2, fy1, cx1 - 2, fy1, fill=P["gold2"], width=2)
         it["cap"] = cv.create_rectangle(fx0 + 5, fy1 - 4, cx1 - 5, fy1 + 4, fill=P["champ"], outline="")
-        it["val"] = cv.create_text((fx0 + cx1) / 2, fy0 + self.f_small[1] + 4, text="", font=self.f_small, fill=P["champ"])
+        it["val_xy"] = ((fx0 + cx1) / 2, fy0 + self.f_small[1] + 4)
+        it["val"] = cv.create_text(*it["val_xy"], text="", font=self.f_small, fill=P["champ"])
         if s["level"] is not None:
             self.hits.append((fx0, fy0, cx1, fy1, "fader", cid, (fy0, fy1)))
         if first_vis and s["kind"] != "main":
@@ -683,7 +694,12 @@ class MischerBaustein:
             self._dyn("coords", it["cap"], fx0 + 5, yy - 4, fx1 - 5, yy + 4)
             self._dyn("cfg", it["fill"], fill="#4a3f33" if s["mute"] else P["gold"])
             db = "−∞" if lvl <= 0.0001 else f"{20 * math.log10(lvl):.1f}"
-            self._dyn("cfg", it["val"], text=f"{db} dB")
+            # dB-Zahl: steht der Fader-Knopf genau darauf (fast ganz oben), rückt sie darunter; auf dem Balken dunkel
+            vx, vy = it.get("val_xy") or ((fx0 + fx1) / 2, fy0 + 14)
+            if abs(yy - vy) < 14:
+                vy = yy + 15
+            self._dyn("coords", it["val"], vx, vy)
+            self._dyn("cfg", it["val"], text=f"{db} dB", fill=P["black"] if yy < vy and not s["mute"] else P["champ"])
             m = s.get("meter") or [FLOOR] * 4
             if max(m[2], m[3]) >= -0.5:
                 self.clip_t[s["id"]] = now

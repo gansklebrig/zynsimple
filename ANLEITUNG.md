@@ -86,6 +86,53 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.59 – 🎤 Gesang: Mikrofon mit Autotune, Harmonie und Effekten
+
+Auf der Startseite unten links, in „Alle Spuren“ rechts unter dem Klangteppich und unter ⋯: **🎤 Gesang**. Vorbild ist der
+Zoom V3, nur lassen sich die Effekte stapeln. Der Gesang läuft **gleichzeitig** mit Klangteppich, Handpan, Begleitung und
+dem Synth am MIDI-Ausgang; er ist ein eigenes Programm – fiele er aus, spielt der Rest weiter und er startet neu.
+
+**Einmal einrichten:**
+1. Mikro anstecken (am Zynthian: 6,3-mm-Klinke, am besten Eingang 2 – die Handpan bleibt in 1).
+   **Der Zynthian liefert keine 48 V:** ein dynamisches Mikro geht direkt, ein Kondensator-Mikro braucht ein Vorgerät oder USB.
+2. 🎤 Gesang → **PLAY** (an) → **Tonart & Mikro** → Eingang prüfen → **Pegel einmessen** und 5 s so laut singen wie beim
+   Auftritt. Ist das Mikro sehr leise, wird der Eingang von selbst empfindlicher gestellt und noch einmal gemessen.
+3. Steht dort „⚠ Die Spur … hört das Mikro auch“: **trennen** antippen – sonst käme die Stimme doppelt, einmal ohne Effekte.
+
+Die fertige Stimme kommt in die neue Spur **„Stimme“** im Mischer (Fader, Stumm, Solo, weitere Effekte wie jede Spur).
+
+**Seite Effekte**
+- **Tiefer · Tief · Fest · Hoch · Höher:** Harmonie-Stimmen dazu, höchstens zwei, immer passend zur Tonart.
+- **▼ ganze Stimme ▲:** die eigene Stimme in Schritten der Tonleiter höher oder tiefer.
+- **16 Kacheln:** antippen = an/aus · **seitlich wischen = Stärke** · lang drücken = Erklärung. Talk Box, Vocoder, Pfeifen,
+  Roboter, Tiefe Stimme und Kinderstimme lösen einander ab, alles andere geht zusammen.
+- **8 Vorlagen:** antippen = laden · lang drücken = jetzigen Klang dort speichern (gleich nochmal lang = wieder wie ab Werk).
+- Oben: der gesungene Ton, wie schief er ist, und wohin er gezogen wird; darunter der Pegel.
+
+**Seite Tonart & Mikro**
+- **Handpan:** die Tonart folgt deinem Spiel (aus den letzten Tönen; wechselst du die Skala, wechselt sie mit).
+  **Nur Handpan-Töne:** die Stimme landet nur auf Tönen, die du spielst. **Band-Tonart** oder **fest:** Grundton und Leiter antippen.
+- **Vocoder: Akkord / Handpan** – singt Akkorde der Tonart oder genau die zuletzt gespielten Handpan-Töne.
+
+| Taste | Effekte | Tonart & Mikro |
+|---|---|---|
+| PLAY | Gesang an/aus | Gesang an/aus |
+| F1 · F2 · F3 · F4 | Autotune · Harmonie · Vocoder · nur Stimme (nochmal = wie vorher) | Quelle · Eingang · einmessen · trennen / Vocoder-Töne |
+| ALT + F1–F4 | Vorlage 1–4 | Vorlage 1–4 |
+| PAD · ZS3 | nächste Vorlage · andere Seite | ebenso |
+| Pfeile · SEL | Kachel wählen · an/aus | ◀ ▶ Grundton, ▲ ▼ Leiter · Handpan ⇄ fest |
+| Regler 1–4 | Autotune % · höher/tiefer · Stärke der gewählten Kachel · Hall | Mikro-Pegel · Rausch-Tor · Autotune-Tempo · Echo-Zeit |
+
+Regler drücken = Grundwert (Autotune: an/aus) · gedrückt halten + drehen = anderes darauflegen, auch Echo, Kompressor, Glanz,
+Raumgröße, beide Harmonie-Stimmen, Low-Cut. Das Echo läuft im Takt (TR-8S oder getippt). Als Hotkeys wählbar: Gesang öffnen,
+an/aus, Autotune, Harmonie, nur Stimme, nächste Vorlage, dazu Autotune % und höher/tiefer auf einem Regler.
+
+**Gut zu wissen:** Ohne Tonhöhen-Effekt kommt keine Verzögerung dazu, mit Autotune etwa 6–8 ms (im Test gemessen). STOP (Panik)
+löscht Echo und Hall, das Mikro bleibt offen – PLAY schaltet es aus. Pfeift es (Rückkopplung): Mikro weg von den Boxen, Hall
+und Kompressor kleiner.
+
+Außerdem: Stand ein Fader fast ganz oben, verdeckte sein Knopf die dB-Zahl – sie weicht jetzt aus.
+
 ## Neu in Version 11.58 – Prüfung „Lesbarkeit“ wieder grün (nur Tests)
 
 - 11.57 wurde nicht verteilt: die Lesbarkeits-Prüfung meldete im Bühnen-Check „Audio Handpan: misst …“ über „… nicht

@@ -86,6 +86,8 @@ class TastenEingabeBaustein:
             return self.klang_dreh(role, dval)
         if self.mode == "begleitung":
             return self.begleitung_dreh(role, dval)
+        if self.mode == "gesang":
+            return self.gesang_dreh(role, dval)
         if self.mode == "midiweg" and self.midiweg_regler(role, 1 if dval > 0 else -1):
             return True                               # Regler 1 = Thru-Kanal rein · 2 = Streichfett-Kanal raus
         if self.mode in self.FOKUS_MODES:
@@ -289,6 +291,13 @@ class TastenEingabeBaustein:
             return self.open_apps()
         if aid == "klangteppich":
             return self.open_klang()
+        if aid == "gesang":
+            return self.open_gesang()
+        if aid.startswith("gesang_"):
+            if self.gs is not None:
+                self._gs_aktion(*{"gesang_an": ("an_aus",), "gesang_tune": ("fx", self.gs._tune_fx()), "gesang_harmonie": ("fx", "harmonie"),
+                                  "gesang_trocken": ("trocken",), "gesang_vorlage": ("vorlage_weiter", 1)}[aid])
+            return
         if aid in ("klang_wuerfeln", "klang_an"):
             kl_ = self.kl
             if kl_ is not None:
@@ -340,6 +349,13 @@ class TastenEingabeBaustein:
             except Exception:
                 pass
             return self._flash(f"Tempo {bpm:.0f} BPM")
+        if aid in ("d_gesang_tune", "d_gesang_hoehe"):
+            gs = self.gs
+            if gs is not None:
+                was = "autotune" if aid == "d_gesang_tune" else "schritte"
+                gs.drehen(was, 1 if d > 0 else -1)
+                self._flash(f"🎤 {gs.regler_titel(was)}: {gs.regler_text(was)}")
+            return
         if aid == "d_summe":
             return b.nudge_level(b._chain(0), d)
         chain = self._sel_chain()
@@ -423,6 +439,8 @@ class TastenEingabeBaustein:
             return self.klang_taste(role, i, t)
         if self.mode == "begleitung" and (role in ("PLAY", "F1", "F2", "F3", "F4") or str(role).startswith("F")):
             return self.begleitung_taste(role, t)
+        if self.mode == "gesang" and (role in ("PLAY", "UP", "DOWN", "LEFT", "RIGHT") or str(role).startswith("F")):
+            return self.gesang_taste(role, t)         # (REC, TEMPO, STOP, BACK wirken wie auf jeder Seite)
         if self.mode == "buehnencheck" and self.buehnencheck_taste(role, t):
             return True                               # PLAY = nochmal · F1 klingt · F2 nicht
         if self.mode != "mix":
@@ -552,6 +570,9 @@ class TastenEingabeBaustein:
         if kname == "ZS3" and self.mode == "begleitung":
             self._touch()
             return self.begleitung_fremd(kname, "S" if t == "B" else t)
+        if kname in ("ZS3", "PAD") and self.mode == "gesang":
+            self._touch()
+            return self.gesang_fremd(kname, "S" if t == "B" else t)
         if kname == "PAD" and self.mode in ("mix", "more", "fxview", "midiweg", "buehnencheck"):
             # PAD = MIDI-Weg · nochmal PAD = Bühnen-Check · nochmal = MIDI-Weg (Fenster-Taste der Grund-Karte)
             if t in ("S", "B"):
@@ -640,6 +661,8 @@ class TastenEingabeBaustein:
             self.klang_regler_druck(i, t)
         elif self.mode == "begleitung":
             self.begleitung_regler_druck(i, t)
+        elif self.mode == "gesang":
+            self.gesang_regler_druck(i, t)
         elif self.mode == "midiweg" and self.midiweg_sel("S"):
             pass                                          # Auswahlblatt offen: Regler drücken = wählen
         elif self.mode in self.FOKUS_MODES:
@@ -667,6 +690,8 @@ class TastenEingabeBaustein:
             except Exception as e:
                 log.debug(f"Klangteppich: {e}")
                 self.mode = "mix"
+        elif self.letzte_seite() == "gesang":
+            self.open_gesang()
         else:
             self.mode = "mix"
         self.sig = None
@@ -721,6 +746,8 @@ class TastenEingabeBaustein:
             return True
         if self.mode == "klang":
             return self.klang_sel(t)
+        if self.mode == "gesang":
+            return self.gesang_sel(t)
         if self.mode == "midiweg" and self.midiweg_sel(t):
             return True                               # SEL halten = Kanal-Raster · im Raster: SEL = wählen
         if self.mode in self.FOKUS_MODES:
@@ -798,6 +825,8 @@ class TastenEingabeBaustein:
             self.klang_zurueck()
         elif self.mode == "begleitung":
             self.begleitung_zurueck()
+        elif self.mode == "gesang":
+            self.gesang_zurueck()
         elif self.mode == "wlanpw":
             self.wlanpw_taste("zurueck")
         elif self.mode == "wlan":

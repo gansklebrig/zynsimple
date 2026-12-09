@@ -88,6 +88,9 @@ KATALOG = {
         _a("effekte", "Ansicht: alle Effekte", "Ansicht"), _a("apps", "Übersicht ⇄ Apps", "Ansicht"),
         _a("menue", "Menü ⋯", "Ansicht"), _a("klangteppich", "Klangteppich (Hintergrundklänge)", "Ansicht"),
         _a("klang_wuerfeln", "Klangteppich: würfeln", "Ansicht"), _a("klang_an", "Klangteppich an/aus", "Ansicht"),
+        _a("gesang", "Gesang (Mikro)", "Gesang"), _a("gesang_an", "Gesang an/aus", "Gesang"),
+        _a("gesang_tune", "Autotune an/aus", "Gesang"), _a("gesang_harmonie", "Harmonie an/aus", "Gesang"),
+        _a("gesang_trocken", "Gesang: nur Stimme", "Gesang"), _a("gesang_vorlage", "Gesang: nächste Vorlage", "Gesang"),
         _a("prog_dj", "Programm: DJ-Pult", "Programme"), _a("prog_barden", "Programm: Barden Beats", "Programme"),
         _a("prog_bardhero", "Programm: Bard Hero", "Programme"), _a("prog_tekk", "Programm: Tekk-Maschine", "Programme"),
         _a("d_laut", "Lautstärke des Kanals", "Drehregler", "drehen"),
@@ -96,6 +99,8 @@ KATALOG = {
         _a("d_kanal", "Kanal wählen", "Drehregler", "drehen"),
         _a("d_preset", "Klang blättern", "Drehregler", "drehen"),
         _a("d_tempo", "Tempo (BPM)", "Drehregler", "drehen"),
+        _a("d_gesang_tune", "Autotune-Stärke (Gesang)", "Drehregler", "drehen"),
+        _a("d_gesang_hoehe", "Stimme höher/tiefer (Gesang)", "Drehregler", "drehen"),
     ],
     "dj": [
         _a("playA", "Deck A ▶ / ❚❚", "Decks"), _a("playB", "Deck B ▶ / ❚❚", "Decks"),

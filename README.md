@@ -5,6 +5,7 @@ Einfache Mischer-Ansicht für den **Zynthian** (V5, ZynthianOS Oram & Vangelis) 
 - Großer Mischer mit Pegelanzeige, Mute/Solo, Presets, Effekte an/aus
 - Effekt-Regler, Delay im Takt (TR-8S-Clock), Freeze, Fußschalter
 - Handpan-Vorlage per Knopfdruck, automatisches Speichern
+- 🎤 Gesang: Mikrofon live mit Autotune (0–100 %), Harmonie passend zur Tonart, Talk Box, Vocoder und 11 weiteren Effekten; die Tonart kommt von der Handpan oder wird fest gewählt; läuft gleichzeitig mit Klangteppich, Handpan und Synths
 - Klangteppich (ZS3 oder ≈ KLANG): Hintergrundklänge zur Handpan – 64 Instrumente (meist echte Aufnahmen), Vibes und Geräusche in 8 Richtungen, Würfel, Morph-Feld, das die Handpan lenkt, Steuerung nur mit Handpan-Gesten
 - Tasten-LEDs ohne Blau, Barden Beats direkt erreichbar
 - Hilfe auf Knopfdruck (?), leerer Start mit Vorschlägen, Auto-Gain, Stimmgerät, Looper, Set-Aufnahme, Sicherung

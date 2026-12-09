@@ -28,7 +28,7 @@ log = logging.getLogger("zynsimple")
 # vier Regler stellen Werte), MIDI-Weg und Bühnen-Check (eigene Fenster auf PAD mit eigener Karte), XY, Ruhebild.
 MENUE_MODI = ("more", "settings", "track", "newtrack", "stick", "speicher", "playlists", "wlan", "bluetooth", "anschluesse", "tasten",
               "hotkeys", "lernen", "browse", "help", "update", "autogain", "tuner", "looper")
-SEITEN_MODI = ("mix", "klang")          # normale Seiten, deren Hotkeys im Menü weiter gelten
+SEITEN_MODI = ("mix", "klang", "gesang")          # normale Seiten, deren Hotkeys im Menü weiter gelten
 TASTENKARTE_S = 0.22                     # so lange eine Fenster-Taste halten → Tastenkarte im Bild
 
 # Funktion (wie _pad_role sie nennt) → Name in der Tastenkarte
@@ -82,6 +82,8 @@ class MenueWeicheBaustein:
     def letzte_seite(self):
         s = getattr(self, "_letzte_seite", "mix")
         if s == "klang" and getattr(self, "kl", None) is None:
+            return "mix"
+        if s == "gesang" and getattr(self, "gs", None) is None:
             return "mix"
         return s
 
@@ -190,6 +192,8 @@ class MenueWeicheBaustein:
     # EINE Karte für Licht und Tastenkarte
     # ------------------------------------------------------------------
     def karte_letzte_seite(self):
+        if self.letzte_seite() == "gesang":
+            return self.gesang_karte()
         return self.klang_karte() if self.letzte_seite() == "klang" else self.karte_mischer()
 
     def karte_menue(self):

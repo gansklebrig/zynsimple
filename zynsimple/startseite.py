@@ -2,8 +2,8 @@
 """
 ZynSimple – Startseite des Mischpults („Startseite mit Funktionen“, Entwurf B vom 6.12.2026)
 
-Links ein kleiner Mischer (Name, woher der Ton kommt, Fader mit Pegel, M/S), rechts vier erklärte Kacheln für das,
-was man beim Spielen braucht: ≈ Klangteppich · ▦ Szenen (1–8 direkt in der Kachel) · ● Aufnehmen (5 s halten) ·
+Links ein kleiner Mischer (Name, woher der Ton kommt, Fader mit Pegel, M/S), rechts erklärte Kacheln für das,
+was man beim Spielen braucht: ≈ Klangteppich · ♫ Begleitung · 🎤 Gesang · ▦ Szenen (1–8 direkt in der Kachel) · ● Aufnehmen (5 s halten) ·
 ✥ Live-Effekte (Freeze, Echo-Wurf, XY-Feld auf der gewählten Spur). Unten: alle Spuren (MIXER), TAP, Panik, Auftritt.
 Bewusst klein und abseits: „⇄ Ein- & Ausgänge“ (nur gehalten – beim Spielen tippt man nicht versehentlich hinein) und
 „⋯“ (Mehr: Apps, Einstellungen, Hilfe …). Die Programme (DJ-Pult, Barden Beats, Tekk …) liegen unter ⋯ und auf CTRL.
@@ -159,7 +159,8 @@ class StartseiteBaustein:
         it["fill"] = cv.create_rectangle(fx0 + 2, fy1, fx1 - 2, fy1 - 1, fill=P["gold"], outline="")
         it["glow"] = cv.create_line(fx0 + 2, fy1, fx1 - 2, fy1, fill=P["gold2"], width=2)
         it["cap"] = cv.create_rectangle(fx0 + 5, fy1 - 4, fx1 - 5, fy1 + 4, fill=P["champ"], outline="")
-        it["val"] = cv.create_text((fx0 + fx1) / 2, fy0 + 10, text="", font=self.f_tiny, fill=P["champ"])
+        it["val_xy"] = ((fx0 + fx1) / 2, fy0 + 10)
+        it["val"] = cv.create_text(*it["val_xy"], text="", font=self.f_tiny, fill=P["champ"])
         if s["level"] is not None:
             self.hits.append((fx0, fy0, fx1, fy1, "fader", cid, (fy0, fy1)))
         self.items[cid] = it
@@ -242,10 +243,14 @@ class StartseiteBaustein:
                          fill=P["gold"] if on else (P["card2"] if has else P["bg"]),
                          fg=P["black"] if on else (P["champ"] if has else P["tx2"]),
                          outline=P["gold_dim"] if has and not on else P["line"], font=self.f_small)
-        # ● Aufnehmen – 5 s halten
+        # unten links zwei halbe Kacheln: 🎤 Gesang · ● Aufnehmen (5 s halten)
         y2 = y0 + kh + g
-        self._start_kachel(x0, y2, x0 + kw, y1, "●", "Aufnehmen", "alles, was rauskommt · ADMIN halten + Finger 5 s drauf = an/aus",
-                           taste="ADMIN+REC 5 s", stand="● läuft – ADMIN+REC 5 s = stopp" if self.rec_on else "bereit",
+        gs_an, gs_name = self._gesang_sig() or (False, "")
+        self._start_kachel(x0, y2, x0 + hw, y1, "🎤", "Gesang", "Mikro mit Autotune, Harmonie, Effekten",
+                           stand=("● " + gs_name) if gs_an else "aus", stand_farbe=P["emerald"] if gs_an else None,
+                           art="gesang", rand=P["emerald"] if gs_an else None)
+        self._start_kachel(x0 + hw + 6, y2, x0 + kw, y1, "●", "Aufnehmen", "alles, was rauskommt · ADMIN halten + Finger 5 s drauf",
+                           stand="● läuft" if self.rec_on else "bereit",
                            stand_farbe=P["rose"] if self.rec_on else None, art="rec", rand=P["rose"] if self.rec_on else None)
         # ✥ Live-Effekte auf der gewählten Spur
         s = self._sel_strip()

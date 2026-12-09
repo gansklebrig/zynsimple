@@ -32,7 +32,7 @@ os.environ.update(ZG_DATEN=_zg_tmp, ZG_MIDI_WEG=os.path.join(_zg_tmp, "midi-weg.
                   ZG_MIDI_AKTIV=os.path.join(_zg_tmp, "aktiv.json"), ZG_CHECK_LOG=os.path.join(_zg_tmp, "check.log"))
 # Klangteppich: Übungsordner, nie bauen oder starten (der Klangkern hat eigene Tests: tests/klangteppich_test.py)
 _kl_tmp = tempfile.mkdtemp()
-os.environ.update(ZS_KLANG_DATEI=os.path.join(_kl_tmp, "klangteppich.json"), ZS_BEGLEITUNG=os.path.join(_kl_tmp, "begleitung.json"), ZS_KLANG_KEIN_KERN="1",
+os.environ.update(ZS_KLANG_DATEI=os.path.join(_kl_tmp, "klangteppich.json"), ZS_BEGLEITUNG=os.path.join(_kl_tmp, "begleitung.json"), ZS_GESANG_DATEI=os.path.join(_kl_tmp, "gesang.json"), ZS_KLANG_KEIN_KERN="1",
                   ZS_KLANG_KERN_ORDNER=os.path.join(_kl_tmp, "kern"), ZS_KLANG_SOCK=os.path.join(_kl_tmp, "k.sock"),
                   ZS_KLANG_ANTWORT=os.path.join(_kl_tmp, "a.sock"))
 # Datenordner, den es nicht gibt: „⇄ Apps“ lädt dann nichts von GitHub und legt nichts unter /zynthian an
@@ -446,7 +446,7 @@ def schritt():
         ziel = random.choice(["track", "newtrack", "settings", "tool_autogain", "tool_tuner", "tool_looper", "xy", "fxview",
                               "help", "more", "tasten", "hotkeys", "hklernen", "editor", "lernen", "geraetneu", "speicher", "speicher_musik",
                               "playlists", "wlan", "wlanpw", "bluetooth", "klang", "klang_morph", "klang_gesten",
-                              "klang_toene", "klang_rhythmus", "klang_bearbeiten", "begleitung",
+                              "klang_toene", "klang_rhythmus", "klang_bearbeiten", "begleitung", "gesang", "gesang_ton",
                               "midiweg", "buehnencheck", "anschluesse", "apps", "update_laeuft", "update_fertig", "wechsel"])
         VERLAUF.append(("springe", ziel))
         if ziel == "track": o.open_track(1)
@@ -487,6 +487,8 @@ def schritt():
         elif ziel == "update_laeuft": o.show_update("DJ-Pult startet …", "Zurück: BACK 3 s halten")
         elif ziel == "update_fertig": o.show_update("Kein Update gefunden", "Antippen zum Schließen", error=random.random() < 0.5, done=True)
         elif ziel == "wechsel": o._wechsel_schirm("Barden Beats startet …", "dauert etwa 20–30 Sekunden")
+        elif ziel == "gesang": o.open_gesang("effekte")
+        elif ziel == "gesang_ton": o.open_gesang("ton")
         elif ziel == "wlan": o.open_wlan()
         elif ziel == "bluetooth": o.open_bluetooth()
         elif ziel == "wlanpw": o.open_wlan(suchen=False); o.open_wlanpw({"ssid": "Proberaum", "sicherheit": "WPA2"})
@@ -1923,6 +1925,78 @@ try:
 except Exception:
     FEHLER.setdefault("REC 5 s halten: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
     o.mode, o.sig = "mix", None
+
+# ---- Gesang: beide Seiten, jeder Knopf, Wischen, langer Druck, Tasten, Regler, Weg zurück; Knopf im Mischer und auf der Startseite
+try:
+    o.mode, o.sig = "mix", None
+    o.open_gesang("effekte")
+    _gs = o.gs
+    for _seite, _worte in (("effekte", ("Autotune", "Harmonie", "Vocoder", "Roboter", "Höher", "Klar", "ganze Stimme")),
+                           ("ton", ("Nur Handpan", "Phrygisch", "einmessen", "Eingang: Audio"))):
+        o.open_gesang(_seite)
+        _svg = o.canvas.svg()
+        for _w in _worte:
+            if _w not in _svg:
+                raise AssertionError(f"Gesang {_seite}: „{_w}“ fehlt")
+        if os.environ.get("ZS_FUZZ_BILDER"):                  # fürs Bild einmal ganz neu (die Attrappe verschiebt keine Flächen)
+            if _seite == "effekte":
+                _gs.vorlage_laden(2)
+                _gs.st["an"] = True
+            from zynsimple import glatt as _gl_g
+            _gs.kern_status = lambda: "laeuft"
+            _gs.stat = {"ein": -14.0, "stimmhaft": True, "note": 57.31, "ziel": 57.0}
+            _gs.mithoerer = [{"name": "Handpan", "id": 1, "inputs": [1, 2]}] if _seite == "ton" else []
+            _gl_g.vergessen(o, "gesang")
+            o.canvas.delete("all")
+            o.draw_gesang()
+            open(os.path.join(os.environ["ZS_FUZZ_BILDER"], f"gesang-{_seite}.svg"), "w").write(o.canvas.svg())
+            del _gs.kern_status
+        for _h in list(o.gs_hits):
+            if _h[4] in ("zurueck", "seite"):
+                continue
+            o.open_gesang(_seite)
+            _p = Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2)
+            o.on_press(_p)
+            o.on_release(_p)
+        for _r in ("PLAY", "F1", "F2", "F3", "F4", "UP", "RIGHT", "DOWN", "LEFT", "PLAY"):
+            o.gesang_taste(_r, "P")
+        o.gesang_sel("S")
+        for _i in range(4):
+            o.gesang_dreh(_i, 1)
+            o.gesang_dreh(_i, -1)
+            o.gesang_regler_druck(_i)
+        if not {"F1", "F2", "F3", "F4", "PLAY", "ZS3", "BACK", "SEL", "DREH1"} <= set(o.gesang_karte()):
+            raise AssertionError("Gesang: Tastenkarte unvollständig")
+    # Wischen auf einer Kachel stellt die Stärke und schaltet nicht um
+    o.open_gesang("effekte")
+    _h = next(h for h in o.gs_hits if h[4] == "fx" and h[5] == "chorus")
+    _vor, _y = _gs.st["fx"]["chorus"], (_h[1] + _h[3]) / 2
+    _gs.st["staerke"]["chorus"] = 0.5
+    o.on_press(Ev(_h[0] + 20, _y)); o.on_motion(Ev(_h[0] + 70, _y)); o.on_release(Ev(_h[0] + 70, _y))
+    if _gs.st["staerke"]["chorus"] <= 0.6 or _gs.st["fx"]["chorus"] != _vor:
+        raise AssertionError("Gesang: Wischen stellt die Stärke nicht (oder schaltet um)")
+    o.gesang_fremd("ZS3", "S")
+    if _gs.st["seite"] != "ton":
+        raise AssertionError("Gesang: ZS3 wechselt die Seite nicht")
+    _gs.an_aus(False)
+    o.back_action()
+    if o.mode != "mix":
+        raise AssertionError(f"BACK aus dem Gesang landet in {o.mode}")
+    _ans_alt = o.settings.get("mix_ansicht")
+    for _ans in ("start", "spuren"):
+        o.settings["mix_ansicht"] = _ans
+        o.sig = None
+        o.draw()
+        if not any(h[4] == "gesang" for h in o.hits):
+            raise AssertionError(f"Mischer-Ansicht „{_ans}“: kein Knopf 🎤 Gesang")
+        if os.environ.get("ZS_FUZZ_BILDER"):
+            open(os.path.join(os.environ["ZS_FUZZ_BILDER"], f"gesang-mischer-{_ans}.svg"), "w").write(o.canvas.svg())
+    o.settings["mix_ansicht"] = _ans_alt
+    o.canvas.delete("all")
+    print("Gesang (zwei Seiten, alle Knöpfe, Wischen, Tasten, Regler, Knöpfe im Mischer) ✓")
+except Exception:
+    FEHLER.setdefault("Gesang: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+o.mode, o.sig = "mix", None
 
 # ---- Begleitung: Seite zeichnen, jeder Knopf, Tasten, Regler; Klangteppich: Töne- und Bearbeiten-Seite ----
 try:

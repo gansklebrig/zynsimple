@@ -19,6 +19,7 @@ Methode gleichen Namens haben.
 | `beruehrung.py` | Touch: `on_press`, langer Druck, `on_release`, Ziehen, Tap-Tempo |
 | `tasten_eingabe.py` | Zynthian-Tasten und Drehregler: `zynpot_cb`, Kombis/Hotkeys (`kombi_aktion`, `kombi_drehen`), `switch`/`_switch_roh`, CTRL, BACK kurz/3 s, SEL, Pfeile, CUIA |
 | `rec_halten.py` | REC 5 s halten = Aufnahme an/aus (Taste REC, ● REC-Knopf, Hotkey „Aufnahme“): `rec_halten_start/los/andere`, Fortschrittsring, `rec_led` – Logik aus `zyngemeinsam.tasten.HalteTaste` |
+| `gesang_seite.py` | Seite „🎤 Gesang“ (Effekte · Tonart & Mikro), Tasten, Licht; die Logik (Tonart, Werte, Spur „Stimme“, Vorlagen) in `gesang.py`, der Ton in `klang/gesangkern.c` (eigenes JACK-Programm neben dem Klangkern) |
 | `menue_weiche.py` | „Der Beat bleibt in der Hand“: in Menüs (`MENUE_MODI`) wirken Hotkeys und Regler 2–4 wie auf der letzten Seite (Mischer/Klangteppich) – `_menue_taste`, `_menue_regler`, `karte_menue()`, Tastenkarte im Bild, Tasten-Echo |
 | `tastenlicht.py` | Tastenlicht: Rolle und LED-Nummer je Taste, `_hook_leds`, `paint_leds` (einzige Stelle, die die LEDs setzt), Ruhe-Licht |
 | `fokus.py` | Bedienung der Seiten mit Regler/Pfeilen: Fokus-Rahmen, Blättern, beschleunigtes Rollen |

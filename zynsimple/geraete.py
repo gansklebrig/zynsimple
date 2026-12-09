@@ -524,6 +524,12 @@ class Geraete:
                     bg.midi(geraet, kanal, st, note, vel)          # nur einreihen – ausgewertet im Faden der Begleitung
                 except Exception:
                     pass
+            gs = getattr(self.b, "gesang", None)
+            if gs is not None and not self.lernen_cb:
+                try:
+                    gs.midi(geraet, kanal, st, note, vel)          # nur einreihen – der Gesang liest daraus die Tonart
+                except Exception:
+                    pass
             if an and not self.lernen_cb:
                 self._kanal_folgen(geraet, kanal)
                 self._handpan_pruefen(geraet, kanal)

@@ -179,6 +179,12 @@ def setup(zyngui):
             klangteppich.holen(bridge, settings)
     except Exception as e:
         log.warning(f"ZynSimple: Klangteppich: {e}")
+    try:
+        from . import gesang                        # schon einmal benutzt: so weiter, wie er zuletzt war
+        if gesang.schon_benutzt():
+            gesang.holen(bridge, settings)
+    except Exception as e:
+        log.warning(f"ZynSimple: Gesang: {e}")
     _buehne(zyngui, bridge, settings)
     absturz_stapel_einrichten()
     _waechter(zyngui, settings)
@@ -832,6 +838,12 @@ def _hook_exit(zyngui, extras):
                 k.stoppen()                         # Klangkern sofort beenden (nicht erst nach 30 s ohne Lebenszeichen)
         except Exception as e:
             log.debug(f"ZynSimple: Klangteppich beim Beenden: {e}")
+        try:
+            gs = getattr(getattr(zyngui, "_zs_bridge", None), "gesang", None)
+            if gs is not None:
+                gs.stoppen()
+        except Exception as e:
+            log.debug(f"ZynSimple: Gesang beim Beenden: {e}")
         code = args[0] if args else kwargs.get("code", 0)
         _notbremse(code)
         return orig(*args, **kwargs)
