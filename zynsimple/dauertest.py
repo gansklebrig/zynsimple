@@ -234,11 +234,24 @@ _pruef = {"t": -1e9, "fehler": ""}
 _pegel = {"id": None, "max": None}
 
 
-def _pruef_synth_anlegen(scr, b):
+def _pruef_synth_anlegen(scr, b, strips=()):
     """→ Text für den Grund. Startet das Anlegen im Hintergrund (nie im Tk-Faden warten)."""
     jetzt = time.monotonic()
     if getattr(scr, "track_busy", None):
         return "Prüf-Synth: das Mischpult baut gerade um – nächster Versuch gleich"
+    # Dauertest 9.12.2026 18:22–18:35: nach einem Neustart der Oberfläche legte der Test einen zweiten Prüf-Synth an
+    # („Dauertest-Synth 2“, blieb stumm), weil der gesicherte erste noch gar nicht wieder geladen war. Darum: nie, solange
+    # der Zynthian startet oder einen Stand lädt, und nie, wenn es eine Spur mit dem Namen schon gibt (egal welcher Art).
+    try:
+        if callable(getattr(b, "zynthian_bereit", None)) and not b.zynthian_bereit():
+            return "Prüf-Synth: der Zynthian lädt noch – nächster Versuch gleich"
+    except Exception:
+        pass
+    try:
+        if any(str(x.get("name") or "").startswith(PRUEF_TITEL) for x in strips or []):
+            return "Prüf-Synth ist da, lädt aber noch"
+    except Exception:
+        pass
     if jetzt - _pruef["t"] < PRUEF_ABSTAND_S:
         return ("Prüf-Synth ließ sich nicht anlegen: " + _pruef["fehler"]) if _pruef["fehler"] else "Prüf-Synth wird angelegt"
     info = getattr(getattr(b, "cm", None), "engine_info", None) or {}
@@ -288,9 +301,13 @@ def klang_herstellen(scr, zyngui):
         _pegel.update(id=None)
         return {"t": time.time(), "spur": "", "kanal": None, "getan": [], "pegel": None, "pegel_max": None,
                 "spuren": [f"{x.get('name')} ({x.get('kind')})" for x in strips][:8],
-                "grund": "keine Spur mit Klangerzeuger (Synth) – die Töne haben kein Ziel · " + _pruef_synth_anlegen(scr, b)}
+                "grund": "keine Spur mit Klangerzeuger (Synth) – die Töne haben kein Ziel · " + _pruef_synth_anlegen(scr, b, strips)}
     sel = strips[scr.selected] if 0 <= getattr(scr, "selected", -1) < len(strips) else None
-    s = sel if sel in synths else synths[0]
+    # der eigene Prüf-Synth zuerst (genau der Name, dann „Dauertest-Synth 2“ …) – andere Synths können stumm geschaltet,
+    # leise oder ein Klang ohne Ton sein; erst wenn es ihn nicht gibt, die gewählte oder erste Spur mit Synth
+    eigene = sorted((x for x in synths if str(x.get("name") or "").startswith(PRUEF_TITEL)),
+                    key=lambda x: (str(x.get("name") or "") != PRUEF_TITEL, str(x.get("name") or "")))
+    s = eigene[0] if eigene else (sel if sel in synths else synths[0])
     getan = []
     for x in strips:
         if x.get("solo"):
