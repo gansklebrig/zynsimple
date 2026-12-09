@@ -180,6 +180,7 @@ def setup(zyngui):
     except Exception as e:
         log.warning(f"ZynSimple: Klangteppich: {e}")
     _buehne(zyngui, bridge, settings)
+    absturz_stapel_einrichten()
     _waechter(zyngui, settings)
     try:                                   # Ruhebild bleibt für immer: Zynthians Energiesparen und X-Schoner aus
         from . import bild_an
@@ -381,6 +382,36 @@ def _buehne(zyngui, bridge, settings):
     if modus in ("imres", "bardhero", "dj", "tekk"):
         _start_ankuendigen(zyngui, top, modus)
         return
+
+
+ABSTURZ_LOG = os.environ.get("ZS_ABSTURZ_LOG", os.path.join(os.environ.get("ZS_DATEN", "/zynthian/zynthian-my-data/zynsimple"),
+                                                              "absturz-stapel.log"))
+_ABSTURZ = {"datei": None}
+
+
+def absturz_stapel_einrichten(pfad=None):
+    """Bricht die Oberfläche hart ab (SIGABRT/SIGSEGV in einer C-Bibliothek), schreibt Python vorher die Stapel aller Fäden
+    nach absturz-stapel.log (faulthandler – kostet im Betrieb nichts). Dauertest 9.12.2026 18:22: „jack_port_flags called
+    an incorrect port 65534“ → Assertion in JackGraphManager → Oberfläche weg; welcher Faden die JACK-Abfrage machte,
+    stand nirgends. Eine Kopfzeile je Start (mit Zeit) ordnet den Stapel zu. → Pfad oder None"""
+    import faulthandler
+    import time
+    pfad = pfad or ABSTURZ_LOG
+    try:
+        if os.path.exists(pfad) and os.path.getsize(pfad) > 256 * 1024:
+            with open(pfad, "rb") as f:
+                rest = f.read()[-64 * 1024:]
+            with open(pfad, "wb") as f:
+                f.write(rest)
+        f = open(pfad, "a", encoding="utf-8")
+        f.write(f"=== Oberfläche gestartet {time.strftime('%Y-%m-%d %H:%M:%S')} · PID {os.getpid()} · ZynSimple {VERSION} ===\n")
+        f.flush()
+        faulthandler.enable(file=f, all_threads=True)
+        _ABSTURZ["datei"] = f
+        return pfad
+    except Exception as e:
+        log.debug(f"ZynSimple: Absturz-Stapel nicht eingerichtet: {e}")
+        return None
 
 
 def _waechter(zyngui, settings):
@@ -697,10 +728,63 @@ def _start_aktion(zyngui):
 _NOTBREMSE = {"an": False}
 
 
+# Wohin die Notbremse schreibt, wo das Beenden hing (Datenordner, geht mit „Alle Meldungen senden“ mit) und die Zeile für
+# den Dauertest („Mischpult hing beim Beenden – Notbremse …“ statt „ging selbst nach 7,3 s“)
+NOTBREMSE_LOG = os.environ.get("ZS_NOTBREMSE_LOG", os.path.join(os.environ.get("ZS_DATEN", "/zynthian/zynthian-my-data/zynsimple"),
+                                                                "beenden-haenger.log"))
+STOPP_LOG = os.environ.get("ZS_STOPP_LOG", "/run/zynsimple-stopp.log")
+# Beim Programmwechsel (EXIT_UI) wird die Notbremse gleich zu Beginn gespannt: das ganze Beenden – Stand sichern,
+# ZynSimple sichern, Zynthians eigenes Beenden – darf so lange dauern. Dauertest 8./9.12.2026: „Mischpult ging selbst nach
+# 7,3 s“ war fast immer diese Notbremse (0,3 s bis zum Aufruf + 7 s), die Fälle mit 8–10 s dieselbe nach dem Sichern, und
+# 5× in 5½ h „abgeschossen nach 13 s“, weil die Notbremse erst NACH dem Sichern gespannt wurde und der Stopp vorher aufgab.
+NOTBREMSE_UI_S = float(os.environ.get("ZS_NOTBREMSE_S", "6.5"))
+
+
+def _notbremse_protokoll(nach, pfad=None, stopp_log=None):
+    """Vor dem harten Ende festhalten, WO das Beenden hing: Stapel aller Fäden nach beenden-haenger.log (nur das Ende
+    bleibt, höchstens ~100 KB) und eine Zeile „… NOTBREMSE <s> <zeit> <wo>“ ins Stopp-Protokoll. → „wo“ (Hauptfaden)"""
+    import sys
+    import time
+    import traceback
+    wo = "?"
+    zeilen = [f"{time.strftime('%Y-%m-%d %H:%M:%S')} NOTBREMSE nach {nach:.1f} s – Beenden hing (PID {os.getpid()})"]
+    try:
+        haupt = threading.main_thread().ident
+        namen = {t.ident: t.name for t in threading.enumerate()}
+        for ident, rahmen in sorted(sys._current_frames().items(), key=lambda x: x[0] != haupt):
+            stapel = traceback.extract_stack(rahmen)[-25:]
+            if ident == haupt and stapel:
+                letzt = stapel[-1]
+                wo = f"{os.path.basename(letzt.filename)}:{letzt.lineno} {letzt.name}"
+            zeilen.append(f"  --- Faden {namen.get(ident, ident)}{' (Hauptfaden)' if ident == haupt else ''} ---")
+            zeilen += ["    " + z.rstrip().replace("\n", "\n    ") for z in traceback.format_list(stapel)]
+    except Exception as e:
+        zeilen.append(f"  Stapel nicht lesbar: {e}")
+    try:
+        pfad = pfad or NOTBREMSE_LOG
+        alt = b""
+        try:
+            with open(pfad, "rb") as f:
+                alt = f.read()[-100_000:]
+        except OSError:
+            pass
+        with open(pfad, "wb") as f:
+            f.write(alt + ("\n".join(zeilen) + "\n\n").encode("utf-8", "replace"))
+    except OSError:
+        pass
+    try:
+        with open(stopp_log or STOPP_LOG, "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} NOTBREMSE {nach:.2f} {time.time():.2f} {wo}\n")
+    except OSError:
+        pass
+    return wo
+
+
 def _notbremse(code, nach=7.0):
     """Hängt das Beenden der Oberfläche (verklemmte Fäden, Ton-Server weg), endet der Prozess nach 7 s trotzdem –
     mit dem richtigen Rückgabewert, damit Zynthians Startskript weiß, was gemeint war (101 = beenden,
-    102 = neu starten, 0 = ausschalten, 100 = Neustart). Ohne das wartete systemd bis zu 40 s und schoss dann ab."""
+    102 = neu starten, 0 = ausschalten, 100 = Neustart). Ohne das wartete systemd bis zu 40 s und schoss dann ab.
+    Vorher steht in beenden-haenger.log, wo es hing (siehe _notbremse_protokoll)."""
     if _NOTBREMSE["an"]:
         return
     _NOTBREMSE["an"] = True
@@ -710,7 +794,8 @@ def _notbremse(code, nach=7.0):
     def los():
         time.sleep(nach)
         try:
-            log.warning(f"ZynSimple: Beenden hing länger als {nach:.0f} s – Prozess endet jetzt (Stand ist gesichert)")
+            wo = _notbremse_protokoll(nach)
+            log.warning(f"ZynSimple: Beenden hing länger als {nach:.1f} s (in {wo}) – Prozess endet jetzt (Stand ist gesichert)")
         except Exception:
             pass
         os._exit(int(code) if isinstance(code, int) else 0)
@@ -754,7 +839,8 @@ def _hook_exit(zyngui, extras):
     def exit_ui(params=None):
         """EXIT_UI (damit beendet systemd die Oberfläche bei jedem Programmwechsel) ohne Zynthians „Exiting“-Bild:
         das nahm aus einem Nebenfaden die Bildschirm-Sperre und zeichnete – verklemmte sich das mit der Oberfläche,
-        hing das Beenden. Hier nur: Stand sichern (wie das Original) und gehen."""
+        hing das Beenden. Hier nur: Stand sichern (wie das Original) und gehen. Die Notbremse ist ab hier gespannt."""
+        _notbremse(101, nach=NOTBREMSE_UI_S)
         try:
             zyngui.screens["admin"].last_state_action()
         except Exception as e:

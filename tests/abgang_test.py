@@ -50,9 +50,38 @@ r = lauf("""
     z.exit(102)                      # zweites Beenden: nicht noch einmal sichern
     print(",".join(ablauf))
 """)
-soll(r.stdout.strip() == "stand,zs-sichern,midi-zu,bremse101,exit101,midi-zu,bremse102,exit102",
-     "EXIT_UI: Stand sichern → ZynSimple sichern → MIDI schließen → Notbremse → gehen (101), ohne „Exiting“-Bild",
+soll(r.stdout.strip() == "bremse101,stand,zs-sichern,midi-zu,bremse101,exit101,midi-zu,bremse102,exit102",
+     "EXIT_UI: Notbremse spannen → Stand sichern → ZynSimple sichern → MIDI schließen → gehen (101), ohne „Exiting“-Bild",
      r.stdout + r.stderr)
+
+# 1b: hängt schon das Sichern des Stands (last_state_action), endet der Prozess trotzdem rechtzeitig – vor dem TERM des
+# Stopp-Skripts (8 s). Dauertest 9.12.2026: 5× „abgeschossen nach 13 s“. Vorher steht in beenden-haenger.log, wo es hing,
+# und im Stopp-Protokoll eine Zeile NOTBREMSE für den Dauertest-Bericht.
+import tempfile, time as _t
+tmp = tempfile.mkdtemp()
+r = lauf(f"""
+    import types, threading, zynsimple
+    zynsimple.NOTBREMSE_UI_S = 0.8
+    zynsimple.NOTBREMSE_LOG = {os.path.join(tmp, "beenden-haenger.log")!r}
+    zynsimple.STOPP_LOG = {os.path.join(tmp, "stopp.log")!r}
+    class Adm:
+        def last_state_action(self):
+            l = threading.Lock(); l.acquire(); l.acquire()      # Zynthian sichert und hängt dabei
+    class Extras:
+        def save_now(self, grund=""): pass
+    z = types.SimpleNamespace(screens={{"admin": Adm()}}, _zs_bridge=None)
+    z.exit = lambda code=0: None
+    zynsimple._hook_exit(z, Extras())
+    z.cuia_exit_ui()
+""", timeout=15)
+hl = open(os.path.join(tmp, "beenden-haenger.log"), encoding="utf-8").read() if os.path.exists(os.path.join(tmp, "beenden-haenger.log")) else ""
+sl = open(os.path.join(tmp, "stopp.log"), encoding="utf-8").read() if os.path.exists(os.path.join(tmp, "stopp.log")) else ""
+soll(r.returncode == 101, "hängt das Sichern beim Programmwechsel: Prozess endet trotzdem nach der Notbremse (101)", str(r.returncode))
+soll("NOTBREMSE nach 0.8 s" in hl and "last_state_action" in hl and "Hauptfaden" in hl,
+     "beenden-haenger.log nennt den Stapel des Hauptfadens (wo es hing)", hl[:400])
+w = sl.split()
+soll(len(w) >= 6 and w[2] == "NOTBREMSE" and "last_state_action" in " ".join(w[5:]) and abs(float(w[4]) - _t.time()) < 30,
+     "Stopp-Protokoll: Zeile „NOTBREMSE <s> <zeit> <wo>“ für den Dauertest", sl)
 
 # 3: verklemmtes Beenden – der Prozess endet trotzdem, mit dem Rückgabewert, den Zynthians Startskript erwartet
 for code in (101, 102, 0):
@@ -63,6 +92,31 @@ for code in (101, 102, 0):
         l = threading.Lock(); l.acquire(); l.acquire()      # hängt für immer
     """, timeout=15)
     soll(r.returncode == code, f"hängt das Beenden, endet der Prozess von selbst mit Rückgabewert {code}", str(r.returncode))
+
+# Harter Abbruch (SIGABRT aus einer C-Bibliothek wie JACK, Dauertest 9.12.2026 18:22): die Stapel aller Fäden stehen in
+# absturz-stapel.log, und der Dauertest-Bericht holt sie sich
+ab = os.path.join(tmp, "absturz-stapel.log")
+r = lauf(f"""
+    import os, threading, time, zynsimple
+    zynsimple.absturz_stapel_einrichten({ab!r})
+    def jack_abfrage():
+        time.sleep(5)
+    threading.Thread(target=jack_abfrage, name="zs-klang-verbinden", daemon=True).start()
+    time.sleep(0.2)
+    os.abort()
+""", timeout=15)
+inhalt = open(ab, encoding="utf-8").read() if os.path.exists(ab) else ""
+soll(r.returncode != 0 and "Oberfläche gestartet" in inhalt and "Fatal Python error" in inhalt and "jack_abfrage" in inhalt,
+     "harter Abbruch: Stapel aller Fäden in absturz-stapel.log (mit Kopfzeile je Start)", inhalt[:300] + r.stderr[-200:])
+sys.path.insert(0, os.path.join(WURZEL, "dj"))
+import importlib.util as _iu
+_sp = _iu.spec_from_file_location("dauertest_dj", os.path.join(WURZEL, "dj", "dauertest.py"))
+_dt = _iu.module_from_spec(_sp)
+_sp.loader.exec_module(_dt)
+st = _dt.absturz_stapel(_t.time() - 60, _t.time() + 5, ab)
+soll(st and st[0].startswith("Fatal Python error") and any("jack_abfrage" in x for x in st),
+     "Dauertest-Bericht: der Absturz-Stapel im Zeitfenster wird gefunden", str(st)[:300])
+soll(_dt.absturz_stapel(_t.time() - 7200, _t.time() - 3600, ab) == [], "außerhalb des Zeitfensters: nichts")
 
 # Geräte.stop(): schließt den JACK-Anschluss und kehrt auch zurück, wenn JACK nicht antwortet
 r = lauf("""

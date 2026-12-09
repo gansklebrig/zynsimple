@@ -208,6 +208,16 @@ e = {"name": "DJ-Pult", "ziel": "dj", "beginn": t, "wechsel": 8.0, "dj_start": z
 b = dt.bericht([e], t, t + 300, "fertig")
 pruef("            DJ-Start: 13,4 s (davon" in b if isinstance(b, str) else any("DJ-Start: 13,4 s (davon" in x for x in b),
       "im Dauertest-Bericht unter dem Verlauf")
+# Notbremse: die Oberfläche schrieb vorher selbst „NOTBREMSE … <wo>“ – „ging selbst nach 7,3 s“ war in Wahrheit die Notbremse
+with open(stopp, "w") as f:
+    f.write(f"2026-12-09 19:17:55 NOTBREMSE 6.50 {t + 5.5:.3f} zynthian_gui.py:2810 stop\n")
+    f.write(f"2026-12-09 19:17:55 STOPP selbst 6.90 {t + 5.9:.3f}\n")
+nb = dt.mischpult_stopp(t - 5, t + 60, stopp)
+pruef(nb == ("notbremse", 6.9, "zynthian_gui.py:2810 stop"), f"Notbremse erkannt, mit Stelle ({nb})")
+z2 = dict(z, stopp=nb)
+t2 = dt.dj_start_text(z2)
+pruef("Mischpult-Beenden hing, Notbremse nach 6,9 s – hing in zynthian_gui.py:2810 stop" in t2, "Notbremse steht im Bericht: " + t2[:160])
+pruef(dt.mischpult_stopp(t + 100, t + 200, stopp) is None, "Notbremse außerhalb des Fensters zählt nicht")
 os.remove(log)
 os.remove(stopp)
 sys.exit(1 if fehler else 0)

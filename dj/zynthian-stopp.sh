@@ -8,14 +8,15 @@
 # Hier: bitten (dabei sichert der Zynthian den Stand), 8 s Zeit geben, dann beenden, notfalls abschießen.
 pids() { pgrep -f zynthian_main.py; }
 lebt() { [ -n "$(pids)" ]; }
-warte() {  # $1 = Sekunden; 0 = sie ist weg
-  local i
-  for i in $(seq 1 $(( $1 * 10 ))); do lebt || return 0; sleep 0.1; done
-  return 1
+warte() {  # $1 = Sekunden (nach der Uhr – pgrep je Runde kostete auf dem Pi ~40 ms, aus „8 s“ wurden 11–12 s); 0 = sie ist weg
+  local ende=$(( $(date +%s%N) + $1 * 1000000000 ))
+  while [ "$(date +%s%N)" -lt "$ende" ]; do lebt || return 0; sleep 0.1; done
+  ! lebt
 }
 #
 # Jedes Beenden steht mit Dauer und Art in $ZS_STOPP_LOG (im Arbeitsspeicher): der Dauertest zeigt es beim DJ-Start
 # („vorige App beenden 7,7 s“ kam im Dauertest 8.12.2026 sehr oft – ging sie selbst, oder half erst TERM/KILL?).
+# Endet sie durch ihre eigene Notbremse (zynsimple/__init__.py), steht davor eine Zeile „NOTBREMSE“ von ihr selbst.
 STOPP_LOG="${ZS_STOPP_LOG:-/run/zynsimple-stopp.log}"
 T0=$(date +%s.%N)
 notiz() {  # $1 = Art (selbst · term · kill)
