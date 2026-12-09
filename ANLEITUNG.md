@@ -86,6 +86,12 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.58 – Prüfung „Lesbarkeit“ wieder grün (nur Tests)
+
+- 11.57 wurde nicht verteilt: die Lesbarkeits-Prüfung meldete im Bühnen-Check „Audio Handpan: misst …“ über „… nicht
+  messbar“. Das war die Test-Attrappe (sie fand Texte nicht per Tag wieder und legte die Live-Zeile bei jedem Takt neu
+  an), nicht das Gerät – die Attrappe findet sie jetzt wie das echte Tk. Am Programm ändert sich nichts.
+
 ## Neu in Version 11.57 – Fehlersuche im Mischpult: Schutz vor dem 44-s-Hänger greift jetzt wirklich · „… startet …“ ist keine Sackgasse mehr
 
 Aus einer gründlichen Durchsicht des Mischpults (Code, Zufallstests mit mehr Saaten):

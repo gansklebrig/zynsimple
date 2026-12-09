@@ -109,7 +109,24 @@ class Canvas(C):  # noqa: F821
     def focus_set(s): pass
     def winfo_toplevel(s): return s
     def move(s, *a): pass
-    def find_withtag(s, t): return ()
+    # Texte mit Tag wiederfinden wie das echte Tk (bis 11.57 immer „nichts“: die Live-Zeile „Audio Handpan: …“ wurde im
+    # Test bei jedem Takt neu angelegt statt umgeschrieben – je nach Zeitpunkt lagen zwei verschiedene Texte übereinander
+    # und die Lesbarkeits-Prüfung war zufällig rot; am Gerät gab es das nicht)
+    def create_text(s, *a, **k):
+        i = C.create_text(s, *a, **{kk: v for kk, v in k.items() if kk != "tags"})
+        tags = k.get("tags")
+        if tags:
+            if not hasattr(s, "_tags"):
+                s._tags = {}
+            for t in ((tags,) if isinstance(tags, str) else tuple(tags)):
+                s._tags.setdefault(t, []).append(i)
+        return i
+
+    def find_withtag(s, t):
+        ids = [i for i in getattr(s, "_tags", {}).get(t, ()) if i in s.items]
+        if hasattr(s, "_tags") and t in s._tags:
+            s._tags[t] = ids
+        return tuple(ids)
     def gettags(s, i): return ()
     def cget(s, k): return ""
     def create_image(s, *a, **k): return s._add("")
