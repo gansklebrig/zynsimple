@@ -28,10 +28,10 @@ jobs:
         run: |
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends xvfb python3-tk fontconfig fonts-dejavu-core >/dev/null || true
           python3 tests/lesbar_test.py 2000
-      - name: Tasten-Test (3 × 3000 zufällige Eingaben)
+      - name: Tasten-Test (6 × 4000 zufällige Eingaben, dazu kaputte Dateien und Ausnahmen in Fäden)
         run: |
           set -o pipefail
-          for s in 1 2 3; do python3 tests/fuzz.py 3000 $s | tail -25 || exit 1; done
+          for s in 1 2 3 4 5 6; do python3 tests/fuzz.py 4000 $s | tail -25 || exit 1; done
       - name: Wechsel, Dienste, Altlasten, DJ-Belegung, Zentrale
         run: |
           set -e
@@ -124,6 +124,7 @@ jobs:
           python3 tests/sicher_schreiben_test.py
           python3 tests/selbstheilung_test.py
           python3 tests/haenger_mischpult_test.py
+          python3 tests/mischpult_hart_test.py
           python3 tests/haenger_upload_test.py
           python3 tests/sperre_test.py
           python3 tests/tk_last_test.py

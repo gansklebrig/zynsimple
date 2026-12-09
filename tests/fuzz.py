@@ -169,6 +169,17 @@ class Fang(logging.Handler):
 logging.getLogger().addHandler(Fang())
 logging.getLogger().setLevel(logging.WARNING)
 
+
+def _faden_fehler(a):
+    """Ausnahme in einem Hintergrund-Faden (bis 11.58 sah der Test sie nicht – sie stand nur auf der Fehlerausgabe)."""
+    tb = "".join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback))
+    if "zynsimple" not in tb and "zyngemeinsam" not in tb and "/dj/" not in tb:
+        return                                         # Fäden der Attrappen selbst
+    FEHLER.setdefault(f"Faden „{a.thread.name if a.thread else '?'}“: " + tb.strip().splitlines()[-1][:160], (tb, list(VERLAUF)[-12:]))
+
+
+threading.excepthook = _faden_fehler
+
 from zynsimple import DEFAULTS  # noqa: E402
 import zynsimple.screen as scr  # noqa: E402
 import zynsimple.dj as dj_  # noqa: E402
@@ -496,6 +507,47 @@ def schritt():
 
 
 
+KAPUTT = collections.Counter()
+SCHRITT_NR = [0]
+
+
+def datei_kaputt():
+    """Eine der Dateien, die das Mischpult liest, ist plötzlich halb, leer, Müll oder etwas anderes als erwartet
+    (Strom weg beim Schreiben, Karte voll, ein anderes Programm schrieb Unsinn): nie eine Ausnahme, nie eine Sackgasse."""
+    kandidaten = [os.environ["ZG_MIDI_WEG"], os.environ["ZG_MIDI_AKTIV"], os.environ["ZS_KOMBIS"], _tb.DATEI,
+                  os.environ["ZS_KLANG_DATEI"], os.environ["ZS_BEGLEITUNG"], os.environ["ZG_EIGENES_WLAN"],
+                  os.environ["ZG_EIGENES_WLAN_STAND"]]
+    if SCHRITT_NR[0] < SCHRITTE * 0.7:                 # die Übungs-Hotkeys erst gegen Ende (sonst löst der Zufall keine mehr aus)
+        kandidaten.remove(os.environ["ZS_KOMBIS"])
+    pfad = random.choice([k for k in kandidaten if k])
+    if random.random() < 0.3:
+        pfad += ".bak"
+    art = random.choice(["leer", "halb", "muell", "liste", "zahl", "null", "nullen", "weg", "falsche_typen"])
+    try:
+        alt = open(pfad, "rb").read()
+    except OSError:
+        alt = b'{"a": 1}'
+    try:
+        if art == "weg":
+            os.remove(pfad)
+        else:
+            inhalt = {"leer": b"", "halb": alt[:max(1, len(alt) // 2)], "muell": b"\xff\xfe{]kaputt", "liste": b"[1, 2, 3]",
+                      "zahl": b"7", "null": b"null", "nullen": b"\0" * max(8, len(alt)),
+                      "falsche_typen": b'{"mischer": 5, "quellen": "x", "ziele": null, "wege": {"a": 1}, "takt": [], '
+                                       b'"ansicht": 3, "an": "ja", "modus": 9, "ssid": 4, "passwort": [], "stil": {}, '
+                                       b'"klang": 1, "schichten": "x", "gesten": 2, "rhythmus": 7, "zeit": "x", "dj": [1], "barden": "x", '
+                                       b'"tekk": [{"tasten": ["F1", ["x"]], "aktion": "tap"}, {"tasten": 5}, 7]}'}[art]
+            if art == "falsche_typen" and random.random() < 0.5:
+                inhalt = b'{"mischer": [{"tasten": ["F1", {"a": 1}], "aktion": "tap"}, {"tasten": "F1", "aktion": 3}, null, ' \
+                         b'{"tasten": ["F2", "F3"], "aktion": "tap", "halten": [1]}], "dj": {"F1": ["x"], "F2": 5, "ZZ": "F1"}}'
+            with open(pfad, "wb") as f_:
+                f_.write(inhalt)
+    except OSError:
+        return
+    KAPUTT[art] += 1
+    VERLAUF.append(("datei_kaputt", os.path.basename(pfad), art))
+
+
 def zeit(sek):
     VERLAUF.append(("zeit", sek))
     UHR[0] += sek
@@ -552,7 +604,10 @@ for n in range(SCHRITTE):
                         _LESBAR.probleme[("Blase über Blase", "help", str(_a))] = ("Blase über Blase", "help", str(_a), str(_b))
         except Exception as _e:
             print("Lesbarkeit:", _e)
+    SCHRITT_NR[0] = n
     try:
+        if random.random() < 0.012:
+            datei_kaputt()
         schritt()
     except Exception:
         tb = traceback.format_exc()
@@ -773,6 +828,20 @@ try:
 except OSError:
     pass
 _tb._cache.update(mt=None, d={}, karten={}, t=0.0)
+# … und die Dateien, die der Zufallsteil absichtlich kaputt gemacht hat (datei_kaputt): frisch anfangen
+for _k in ("ZG_MIDI_WEG", "ZG_MIDI_AKTIV", "ZG_EIGENES_WLAN", "ZG_EIGENES_WLAN_STAND"):
+    for _endung in ("", ".bak"):
+        try:
+            os.remove(os.environ[_k] + _endung)
+        except OSError:
+            pass
+try:
+    from zyngemeinsam import midiweg as _mw_auf
+    _mw_auf._cache.update(mtime=None, daten=None)
+    _mw_auf.lesen()
+except Exception:
+    FEHLER.setdefault("MIDI-Weg nach kaputten Dateien nicht lesbar: " + traceback.format_exc().strip().splitlines()[-1],
+                      (traceback.format_exc(), []))
 try:
     if getattr(o, "_bc_check", None) is not None:
         o._bc_check.warten(15)
@@ -1427,7 +1496,6 @@ def _mw_tests():
     """MIDI-Weg seit 11.07: Takt-Schalter, Auswahlblatt (Touch halten, SEL halten, Regler, Pfeile, BACK), Ausblenden,
     Anpinnen, BeatStep bei Aktivität, Zuordnung Eingang/Kanal, Einstellungszeile „Takt: …“."""
     from zyngemeinsam import midiweg as _mwm
-    from zynsimple import hintergrund as _hg
 
     def _abh(sek=1.0):
         # nicht mehr „eine Sekunde warten“, sondern bis die Hintergrund-Arbeit der Seite wirklich fertig ist
@@ -2262,10 +2330,99 @@ except Exception:
     FEHLER.setdefault("Start-/Wechsel-Bild: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
     o.mode, o.sig = "mix", None
 
+# ---- Scheitert der Takt einer Seite (Fehler beim Zeichnen), bleibt sie nicht für immer stehen und füllt nicht das
+#      Protokoll: nach ≈ 2 s zurück ins Mischpult; kaputte Stand-Dateien der Nacht-Analyse legen den Mischer nicht lahm ----
+try:
+    grundstellung()
+    FEHLER_VOR = len(FEHLER)
+    _n_log = [0]
+
+    class _Zaehl(logging.Handler):
+        def emit(self, rec):
+            if "ZynSimple Bildschirm" in rec.getMessage():
+                _n_log[0] += 1
+    _zh = _Zaehl()
+    _fang = [h for h in logging.getLogger().handlers if isinstance(h, Fang)]
+    for _h in _fang:
+        logging.getLogger().removeHandler(_h)            # diese Fehler sind hier gewollt
+    logging.getLogger().addHandler(_zh)
+    o.open_settings()
+    _echt_ts = o.tick_settings
+    o.edit_tick = 0
+
+    def _kaputt():
+        raise RuntimeError("Probe: Seite kaputt")
+    o.tick_settings = _kaputt
+    _uhr_echt = scr.time.monotonic
+    _uhr = [_uhr_echt()]
+    scr.time.monotonic = lambda: _uhr[0]                 # der Takt alle 80 ms – mit gestellter Uhr
+    for _ in range(12 * 6):
+        _uhr[0] += 0.08
+        o.tick()
+    o.tick_settings = _echt_ts
+    if o.mode != "mix":
+        raise AssertionError(f"Seite mit Fehler im Takt bleibt stehen ({o.mode})")
+    if not 1 <= _n_log[0] <= 3:
+        raise AssertionError(f"Fehler im Takt: {_n_log[0]} Protokoll-Einträge (soll: einer, nicht bei jedem Takt)")
+    # Mischer selbst scheitert vorübergehend: danach baut er sich wieder ganz auf
+    _echt_sig = o._signature
+    o._signature = _kaputt
+    _uhr[0] += 10
+    o.mode, o.sig = "mix", None
+    for _ in range(12 * 5):
+        _uhr[0] += 0.08
+        o.tick()
+    o._signature = _echt_sig
+    _uhr[0] += 0.08
+    _n_vor = _n_log[0]
+    o.tick()
+    scr.time.monotonic = _uhr_echt
+    if o.mode != "mix" or len(o.canvas.find_all()) < 20 or _n_log[0] != _n_vor:
+        raise AssertionError(f"Mischer erholt sich nach einem Fehler im Takt nicht ({o.mode}, {len(o.canvas.find_all())} Teile)")
+    _n_log[0] = 1
+    # Stand-Dateien der Nacht-Analyse mit falschem Inhalt (Liste, Zahl, Müll): der Mischer zeichnet weiter
+    _nd2 = tempfile.mkdtemp()
+    _alt_pf = (o.NACHT, o.ANALYSE_STAND, o.STEMS_STAND)
+    o.NACHT, o.ANALYSE_STAND, o.STEMS_STAND = os.path.join(_nd2, "nacht"), os.path.join(_nd2, "a.json"), os.path.join(_nd2, "s.json")
+    open(o.NACHT, "w").close()
+    for _inhalt in ("[1, 2]", "7", "null", '"x"', "{halb", ""):
+        for _pf in (o.ANALYSE_STAND, o.STEMS_STAND):
+            open(_pf, "w").write(_inhalt)
+        o._nacht_cache = None
+        _n_log[0] = 0
+        o.mode, o.sig = "mix", None
+        o.tick()
+        if o.mode == "idle":
+            o.draw_nacht()
+            o.stop_idle()
+        if _n_log[0]:
+            raise AssertionError(f"Nacht-Stand „{_inhalt}“ lässt den Takt scheitern")
+    os.remove(o.NACHT)
+    o.NACHT, o.ANALYSE_STAND, o.STEMS_STAND = _alt_pf
+    o._nacht_cache = None
+    o._nacht_gezeigt = False
+    logging.getLogger().removeHandler(_zh)
+    for _h in _fang:
+        logging.getLogger().addHandler(_h)
+    o.mode, o.sig = "mix", None
+    print("Fehler im Takt: einmal protokolliert, nach 3 s zurück ins Mischpult, Mischer erholt sich; kaputter Nacht-Stand stört nicht ✓")
+except Exception:
+    FEHLER.setdefault("Fehler im Takt: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+    o.mode, o.sig = "mix", None
+    for _h in [h for h in logging.getLogger().handlers if h.__class__.__name__ == "_Zaehl"]:
+        logging.getLogger().removeHandler(_h)
+    if not any(isinstance(h, Fang) for h in logging.getLogger().handlers):
+        logging.getLogger().addHandler(Fang())
+    try:
+        scr.time.monotonic = _uhr_echt
+    except NameError:
+        pass
+
 print("Modi besucht:", dict(MODI))
 print("Hotkeys ausgelöst:", dict(HOTKEYS))
 if SCHRITTE >= 2000 and sum(HOTKEYS.values()) < 5:
     FEHLER.setdefault("Hotkeys: der Zufall löst (fast) keine Kombinationen aus – Erkenner kaputt?", ("", []))
+print("Dateien kaputt gemacht:", dict(KAPUTT))
 print("Sackgassen (Modus nach 6× BACK nicht Mischer):", dict(SACKGASSE))
 print(f"{len(FEHLER)} verschiedene Fehler")
 if _LESBAR is not None:

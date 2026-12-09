@@ -208,6 +208,8 @@ def gueltig(eintrag, ids=None):
         a = str(eintrag["aktion"])
     except Exception:
         return "unvollständig"
+    if isinstance(eintrag["tasten"], str) or not all(isinstance(x, str) for x in t):
+        return "Tasten müssen Namen sein"             # (eine Liste in der Liste ließ sonst die Prüfung selbst scheitern)
     if not 1 <= len(t) <= MAX_TASTEN:
         return f"1 bis {MAX_TASTEN} Tasten"
     if len(set(t)) != len(t):
@@ -259,7 +261,10 @@ def _schluessel(e):
 def laden(programm):
     """Die gültigen Kombinationen eines Programms."""
     erg = []
-    for e in (alle().get(programm) or []):
+    liste = alle().get(programm)
+    if not isinstance(liste, list):                   # Datei mit falschem Inhalt (Zahl, Text …): wie „keine Hotkeys“ –
+        liste = []                                    # sonst scheiterte im Mischer JEDER Tastendruck und jede Reglerdrehung
+    for e in liste:
         if isinstance(e, dict) and gueltig(e) is None:
             erg.append(_eintrag(e["tasten"], e["aktion"], haltezeit(e)))
     return erg

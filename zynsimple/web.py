@@ -418,6 +418,7 @@ def make_handler(bridge, pin):
                     n = int(self.headers.get("Content-Length", 0))
                     if not 0 < n < 20 * 1024 * 1024:
                         raise ValueError("Datei fehlt oder ist zu groß")
+                    update_erlaubt()
                     msg = install_update(self.rfile.read(n))
                     self._send(200, {"ok": True, "message": msg})
                 except Exception as e:
@@ -436,6 +437,19 @@ def make_handler(bridge, pin):
                 self._send(400, {"error": str(e)})
 
     return Handler
+
+
+def update_erlaubt():
+    """Hochgeladenes Update (Handy) und Update vom USB-Stick halten sich an dieselben Sperren wie das Update von GitHub:
+    kein Update im Auftritts-Modus, bei „Updates für heute sperren“ und während der Dauertest läuft. Bis 11.58 prüfte
+    das nur der GitHub-Weg – vom Handy aus ließ sich mitten im Dauertest oder trotz Sperre ein Update einspielen.
+    Wirft ValueError mit dem Grund."""
+    from . import auftritt, dauertest
+    g, grund = auftritt.updates_gesperrt()
+    if g:
+        raise ValueError(grund or "Updates sind gerade gesperrt")
+    if dauertest.zustand() == "laeuft":
+        raise ValueError("Dauertest läuft – erst beenden (BACK lange halten), dann updaten")
 
 
 def install_update(data, erlaube_gleich=True):
@@ -709,6 +723,7 @@ def version_pruefen(neu, erlaube_gleich=True):
 def install_local_update():
     from . import fortschritt as fs
     from .updater import UPDATE_SCHRITTE
+    update_erlaubt()
     p = find_local_update()
     if not p:
         alle = find_local_update(alle=True)

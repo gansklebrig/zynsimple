@@ -349,6 +349,39 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
         except Exception as e:
             log.debug(f"ZynSimple: aktive Spur: {e}")
 
+    TICK_FEHLER_S = 3.0             # so lange darf eine Seite immer wieder scheitern, dann zurück ins Mischpult
+    TICK_FEHLER_PAUSE_S = 2.5       # so lange ohne Fehler = überstanden (manche Seiten rechnen nur jeden 12. Takt)
+
+    def _tick_fehler(self, e):
+        """Der Takt einer Seite ist gescheitert. Bis 11.58 stand dann bei JEDEM Takt (12× je Sekunde) der ganze Stapel
+        im Protokoll, und eine Seite mit einem Fehler blieb für immer stehen (das Bild lebte, zeigte aber nichts Neues).
+        Jetzt: einmal protokollieren (dann jedes 150. Mal), und scheitert dieselbe Seite 3 s lang immer wieder, geht es
+        zurück ins Mischpult – der Ton läuft ohnehin weiter."""
+        jetzt = time.monotonic()
+        f = getattr(self, "_tick_f", None)
+        if f is None or jetzt - f["zuletzt"] > self.TICK_FEHLER_PAUSE_S or f["seite"] != self.mode:
+            f = self._tick_f = {"seit": jetzt, "n": 0, "seite": self.mode, "erledigt": False}
+        f["n"] += 1
+        f["zuletzt"] = jetzt
+        if f["n"] == 1 or f["n"] % 150 == 0:
+            log.exception(f"ZynSimple Bildschirm ({self.mode}, {f['n']}× seit {jetzt - f['seit']:.0f} s): {e}")
+        if f["erledigt"] or f["n"] < 3 or jetzt - f["seit"] < self.TICK_FEHLER_S:
+            return
+        f["erledigt"] = True
+        seite = self.mode
+        try:
+            self._gez = None
+            self.anim = None
+            self.sig = None
+            self.kl_sig = None
+            if seite != "mix":
+                self.mode = "mix"
+                self._flash(f"Die Seite „{seite}“ hatte einen Fehler – zurück im Mischpult (steht im Protokoll)")
+            else:
+                self.canvas.delete("all")           # Mischer selbst: Reste eines halben Bildes weg, ganz neu aufbauen
+        except Exception as e2:
+            log.debug(f"ZynSimple Bildschirm: Rückweg nach Fehler: {e2}")
+
     def tick(self):
         self.timer = None
         if not self.shown:
@@ -526,7 +559,7 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
                 # gleichmäßiger Takt: 25 Bilder/s (15, wenn Musik läuft) – die Arbeit dieses Bildes geht von der Pause ab
                 delay = max(10, int(((self.anim or {}).get("takt_s", 0.04) - (time.monotonic() - t_tick)) * 1000))
         except Exception as e:
-            log.exception(f"ZynSimple Bildschirm: {e}")
+            self._tick_fehler(e)
         try:                                        # REC wird gehalten: Ring über einer eben neu gezeichneten Seite halten
             ht_ = getattr(self, "_rec_ht", None)
             if ht_ is not None and ht_.gedrueckt():

@@ -86,6 +86,20 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.60 – Fehlersuche im Mischpult, Teil 2: eine Seite mit Fehler bleibt nicht stehen · kaputte Dateien · Update-Sperren für jeden Weg
+
+- **Fehler im Takt einer Seite:** scheiterte das Zeichnen einer Seite, stand sie für immer (das Bild lebte, zeigte aber
+  nichts Neues), und der ganze Fehler landete 12× je Sekunde im Protokoll. Jetzt: einmal protokolliert, und scheitert
+  dieselbe Seite 3 s lang immer wieder, geht es mit einem Hinweis zurück ins Mischpult. Der Ton war davon nie berührt.
+- **Dateien mit falschem Inhalt** (gültig geschrieben, aber Unsinn darin – z. B. von einem anderen Programm):
+  `tasten-kombis.json` ließ im Mischer **jeden Tastendruck und jede Reglerdrehung** scheitern, `tasten.json` die Seite
+  „Tasten belegen“, der Stand der Nacht-Analyse den ganzen Mischer. Jetzt gilt in allen drei Fällen der Standard.
+  (Halb geschriebene Dateien waren schon abgesichert: letzte gute `.bak`.)
+- **Update vom Handy (ZIP hochladen) und vom USB-Stick** halten sich jetzt an dieselben Sperren wie das Update von
+  GitHub: nicht während der Dauertest läuft, nicht bei „Updates für heute sperren“, nicht im Auftritts-Modus.
+- **Zufallstest schärfer:** sechs Saaten mit je 4000 Eingaben; er macht dabei zufällig die Dateien kaputt, die das
+  Mischpult liest (leer, halb, Müll, falsche Typen, gelöscht), sieht jetzt auch Ausnahmen in Hintergrund-Fäden und
+  besucht zusätzlich MIDI-Weg, Bühnen-Check, Ein- & Ausgänge, ⇄ Apps und die Start-/Update-Bilder direkt.
 ## Neu in Version 11.59 – 🎤 Gesang: Mikrofon mit Autotune, Harmonie und Effekten
 
 Auf der Startseite unten links, in „Alle Spuren“ rechts unter dem Klangteppich und unter ⋯: **🎤 Gesang**. Vorbild ist der

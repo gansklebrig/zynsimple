@@ -122,8 +122,11 @@ def karte(modus):
 
 def _karte(modus):
     k = {t: t for t in TASTEN.get(modus, [])}
-    for phys, log_ in (laden().get(modus) or {}).items():
-        if phys in k and log_ in k:
+    eigen = laden().get(modus)
+    if not isinstance(eigen, dict):                   # Datei mit falschem Inhalt: Standard-Belegung statt Ausnahme
+        eigen = {}
+    for phys, log_ in eigen.items():
+        if isinstance(log_, str) and phys in k and log_ in k:
             k[phys] = log_
     # Sicherheitsnetz: jede Funktion genau einmal, sonst Standard
     if sorted(k.values()) != sorted(k.keys()):

@@ -262,6 +262,8 @@ class RuhebildBaustein:
                 import json as _j
                 with open(self.ANALYSE_STAND, encoding="utf-8") as f:
                     st = _j.load(f)
+                if not isinstance(st, dict):          # Datei mit etwas anderem als einem Wörterbuch: wie „noch nichts“
+                    st = {}
             except Exception:
                 st = {}
         elif c and c[1] and not c[1].get("_fertig_seit"):
@@ -272,7 +274,8 @@ class RuhebildBaustein:
             try:
                 import json as _j
                 with open(self.STEMS_STAND, encoding="utf-8") as f:
-                    st["_stems"] = _j.load(f)
+                    stems = _j.load(f)
+                st["_stems"] = stems if isinstance(stems, dict) else {}
             except Exception:
                 pass
             try:
