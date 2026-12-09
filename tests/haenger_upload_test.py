@@ -109,6 +109,9 @@ wache = env["ZS_DIAG_WACHE"]
 zeilen = [f"2026-12-08 {11 + i // 3600:02d}:{i // 60 % 60:02d}:{i % 60:02d} strom=0x50000 temp=36.2'C zeile {i:06d} " + "x" * 60 + "\n"
           for i in range(8000)]
 open(wache, "w", encoding="utf-8").write("".join(zeilen))
+# dieselbe Datei liegt als Kopie im Diagnose-Ordner (wache-bis-….txt) – darf nur einmal mitgehen (8.12.2026: doppelt je ~1 MB)
+open(os.path.join(env["ZS_DIAG_ORDNER"], "wache-bis-2026-12-08_20-47.txt"), "w", encoding="utf-8").write("".join(zeilen))
+os.utime(os.path.join(env["ZS_DIAG_ORDNER"], "wache-bis-2026-12-08_20-47.txt"), (time.time() + 5, time.time() + 5))
 riesig = os.path.join(TMP, "zynsimple", "riesig.log")
 os.makedirs(os.path.dirname(riesig), exist_ok=True)
 open(riesig, "w", encoding="utf-8").write("anfang\n" + "y" * 1_300_000 + "\nende\n")
@@ -123,6 +126,10 @@ pruef("Alles senden: jede Zeile des großen Wache-Protokolls kommt an (nichts �
 pruef("Alles senden: großes Protokoll in Stücken, im Inhalt mit „Stück n/m“ verzeichnet",
       "Wache/wache.log · Stück 1/" in inh and all(len(t.encode()) <= 900 * 1024 for _, t in teile), inh[:400])
 pruef("Alles senden: ganz gesendetes Protokoll wird danach geleert", os.path.getsize(wache) == 0)
+pruef("Alles senden: gleicher Inhalt (Kopie im Diagnose-Ordner) geht nur einmal mit, im Inhalt als Verweis",
+      "gleicher Inhalt wie" in inh and alles.count("zeile 003999 ") == 1, inh[:600])
+pruef("Alles senden: die Kopie gilt als gesendet und wird aufgeräumt",
+      not os.path.exists(os.path.join(env["ZS_DIAG_ORDNER"], "wache-bis-2026-12-08_20-47.txt")))
 pruef("Alles senden: Datei über der Grenze → nur das Ende gesendet und auf dem Gerät NICHT angefasst",
       "ende" in alles and "anfang" not in alles and os.path.getsize(riesig) > 1_300_000)
 srv.shutdown()

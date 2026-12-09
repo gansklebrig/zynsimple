@@ -488,6 +488,32 @@ def wache_auswerten(von, bis, pfad=None):
 AKTIONEN = collections.deque(maxlen=4000)    # (zeit, text) – jede Taste, jeder Ton, jeder Wechsel des Tests
 _UHR = [time.time]                           # abschnitt() stellt hier seine Uhr ein (in den Tests eine falsche)
 HAENGER = os.environ.get("ZS_DT_HAENGER", os.path.join(DATEN, "haenger.log"))
+# Stapel aller Fäden, wenn die Mischpult-Oberfläche hart abbricht (faulthandler, zynsimple/__init__.py) bzw. wo ihr Beenden
+# hing (Notbremse)
+ABSTURZ = os.environ.get("ZS_DT_ABSTURZ", os.path.join(DATEN, "absturz-stapel.log"))
+
+
+def absturz_stapel(von, bis, pfad=None, n=40):
+    """Der letzte Absturz-Stapel aus absturz-stapel.log, wenn die Datei in [von, bis] geschrieben wurde: der Block ab
+    „Fatal Python error“ bis zur nächsten Kopfzeile, gekürzt. → Liste von Zeilen (leer = nichts passendes)."""
+    pfad = pfad or ABSTURZ
+    try:
+        if not (von <= os.path.getmtime(pfad) <= bis):
+            return []
+        with open(pfad, encoding="utf-8", errors="replace") as f:
+            zeilen = f.read().splitlines()
+    except OSError:
+        return []
+    start = max((i for i, z in enumerate(zeilen) if z.startswith("Fatal Python error")), default=None)
+    if start is None:
+        return []
+    block = []
+    for z in zeilen[start:]:
+        if z.startswith("=== Oberfläche gestartet"):
+            break
+        if z.strip():
+            block.append(z[:200])
+    return block[:n]
 CGROUP = os.environ.get("ZS_DT_CGROUP", "/sys/fs/cgroup/system.slice")
 KONTEXT_AKTIONEN = 20
 
@@ -604,8 +630,10 @@ def dj_start_zeiten(von, bis, pfad=None):
 
 
 def mischpult_stopp(von, bis, pfad=None):
-    """→ („selbst“|„term“|„kill“, Sekunden) des Mischpult-Endes zwischen von und bis, sonst None."""
-    erg = None
+    """→ („selbst“|„term“|„kill“|„notbremse“, Sekunden[, wo]) des Mischpult-Endes zwischen von und bis, sonst None.
+    Schrieb die Oberfläche vorher selbst „NOTBREMSE … <wo>“ (zynsimple/__init__.py), ging sie nicht wirklich selbst:
+    ihr Beenden hing, und erst die Notbremse beendete sie – „wo“ ist die Stelle im Hauptfaden."""
+    erg, bremse = None, None
     try:
         with open(pfad or STOPP_LOG, encoding="utf-8", errors="replace") as f:
             for z in f:
@@ -617,8 +645,17 @@ def mischpult_stopp(von, bis, pfad=None):
                         continue
                     if von <= t <= bis:
                         erg = (w[3], d)
+                elif len(w) >= 5 and w[2] == "NOTBREMSE":
+                    try:
+                        t = float(w[4])
+                    except ValueError:
+                        continue
+                    if von <= t <= bis:
+                        bremse = " ".join(w[5:]) or "?"
     except OSError:
         return None
+    if erg and bremse and erg[0] == "selbst":
+        return ("notbremse", erg[1], bremse)
     return erg
 
 
@@ -632,10 +669,13 @@ def dj_start_text(z):
         if name == "Einrichten" and z["teile"]:
             t += " [" + " · ".join(f"{n} {_s(x)}" for n, x in z["teile"][:4]) + "]"
         if name == "vorige App beenden" and z.get("stopp"):
-            art, d = z["stopp"]
+            art, d = z["stopp"][:2]
+            wo = z["stopp"][2] if len(z["stopp"]) > 2 else "?"
             t += " [" + {"selbst": f"Mischpult ging selbst nach {_s(d)} s",
                          "term": f"Mischpult ging erst nach TERM ({_s(d)} s)",
-                         "kill": f"Mischpult hing, abgeschossen nach {_s(d)} s"}.get(art, f"{art} {_s(d)} s") + "]"
+                         "kill": f"Mischpult hing, abgeschossen nach {_s(d)} s",
+                         "notbremse": f"Mischpult-Beenden hing, Notbremse nach {_s(d)} s – hing in {wo} (beenden-haenger.log)"
+                         }.get(art, f"{art} {_s(d)} s") + "]"
         if name == "vorige App beenden" and z.get("vorab_warten") and z["vorab_warten"] >= 0.1:
             t += f" + {_s(z['vorab_warten'])} s auf die Bibliotheks-Prüfung gewartet"
         if name == "Mixxx bis Fenster" and z["gdb"]:
@@ -681,7 +721,7 @@ def haenger_im_fenster(von, bis, pfad=None):
     return erg
 
 
-def oberflaeche_pid(dienst="zynthian"):
+def oberflaeche_pid(dienst="zynthian", muster=b"zynthian_main.py"):
     """PID der Mischpult-Oberfläche (zynthian_main.py im Dienst) oder None – nur Dateien lesen, kein Befehl."""
     try:
         with open(os.path.join(CGROUP, dienst + ".service", "cgroup.procs")) as f:
@@ -691,11 +731,21 @@ def oberflaeche_pid(dienst="zynthian"):
     for pid in pids:
         try:
             with open(f"/proc/{pid}/cmdline", "rb") as f:
-                if b"zynthian_main.py" in f.read():
+                if muster in f.read():
                     return pid
         except OSError:
             continue
     return None
+
+
+_BRUECKE = {"pid": None}
+
+
+def bruecke_pid():
+    """PID der Barden-Beats-Brücke (imres-bruecke.py, läuft immer) oder None. Dauertest 9.12.2026: 3× „Seite schwieg ? s“ –
+    das „?“ heißt, die Brücke hatte seit IHREM Start nie von der Seite gehört, sie war also neu angelaufen; warum, stand
+    nirgends (ihr Protokoll war nicht im Bericht)."""
+    return oberflaeche_pid("imres-bruecke", b"imres-bruecke.py")
 
 
 def prozesse(dienst, warten=0.5):
@@ -877,6 +927,10 @@ def kontext(ziel, dienst, meldung, t, von, pruefung=None, mit_prozessen=True):
         h = zeilen_im_fenster(HAENGER, von - 60, t + 15, 15)
         z.append("    haenger.log (Mischpult): " + ("gibt es nicht" if h is None else "nichts im Zeitfenster" if not h else ""))
         z += [f"      {x}" for x in h or []]
+        ab = absturz_stapel(von - 60, t + 60)
+        if ab:
+            z.append("    Absturz-Stapel (absturz-stapel.log – welcher Faden was tat, als die Oberfläche abbrach):")
+            z += [f"      {x}" for x in ab]
     if ziel == "dj":
         n = mixxx_bericht(t)
         z.append("    Mixxx-Absturzbericht: " + (n + " (im Diagnose-Ordner)" if n else "keiner zu dieser Zeit"))
@@ -892,6 +946,15 @@ def kontext(ziel, dienst, meldung, t, von, pruefung=None, mit_prozessen=True):
     if j is not None:
         z.append(f"    journalctl -u {dienst}:" + ("" if j else " nichts im Zeitfenster"))
         z += [f"      {x}" for x in j]
+    if ziel == "imres":
+        # die Brücke liefert Seite, Tasten und Zustand – lief sie neu an, verliert die Seite ihre Verbindung
+        zb = dienst_zustand("imres-bruecke")
+        if zb:
+            z.append(f"    Dienst imres-bruecke: {zb}")
+        jb = journal("imres-bruecke", von - 30, t + 15, 20)
+        if jb is not None:
+            z.append("    journalctl -u imres-bruecke:" + ("" if jb else " nichts im Zeitfenster"))
+            z += [f"      {x}" for x in jb]
     if not aktiv(dienst) or ziel == "dj":
         ws = wer_schaltete(von - 30, t + 15)
         if ws is not None:
@@ -1545,6 +1608,8 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
     ziel, dienst, name = prog
     _UHR[0] = uhr
     e = {"name": name, "ziel": ziel, "beginn": uhr(), "meldung": "", "aktion": "", "abbruch": False, "kontext": []}
+    # zuletzt gesehene PID (auch aus dem vorigen Bühnen-Abschnitt): so zählt auch ein Neustart der Brücke dazwischen
+    bruecke = [_BRUECKE.get("pid") or bruecke_pid()] if ziel == "imres" else []
     # 1) wechseln und Zeit nehmen
     t0 = uhr()
     if not aktiv(dienst):
@@ -1645,6 +1710,12 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
                     e.setdefault("neustarts", []).append(uhr())
                 if not pids_gesehen or pid != pids_gesehen[-1]:
                     pids_gesehen.append(pid)
+        if ziel == "imres":
+            bp = bruecke_pid()
+            if bp and bruecke and bruecke[-1] and bp != bruecke[-1]:
+                e.setdefault("bruecke_neu", []).append(uhr())
+            if bp:
+                bruecke.append(bp)
         m = messen()
         lasten.append(m.get("last", 0))
         temps.append(m.get("temp", 0))
@@ -1720,6 +1791,13 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
             for h in lang:
                 e["kontext"].append(_kontext_sicher(ziel, dienst, "Oberfläche hing", h["t"], max(e["beginn"], h["t"] - 60),
                                                     mit_prozessen=False))
+    if ziel == "imres" and bruecke and bruecke[-1]:
+        _BRUECKE["pid"] = bruecke[-1]
+    if ziel == "imres" and e.get("bruecke_neu"):
+        e["aktion"] += f" · Brücke (imres-bruecke) lief {len(e['bruecke_neu'])}× neu an"
+        for t_ in e["bruecke_neu"][:2]:
+            e["kontext"].append(_kontext_sicher(ziel, dienst, "Brücke von Barden Beats lief neu an (neuer Prozess)", t_,
+                                                max(e["beginn"], t_ - 60), mit_prozessen=False))
     if ziel == "imres":                       # Barden Beats zählt seine Ruckler selbst (Bild oder Ton stand kurz)
         j = http("http://127.0.0.1:8790/zyn/haenger", zeit=4) or {}
         def _seit_beginn(h):

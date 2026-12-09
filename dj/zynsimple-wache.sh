@@ -32,7 +32,10 @@ JACKFEHLER="${ZS_JACKFEHLER:-/run/zynsimple-jackfehler}"
 journalctl -u zynthian -f -n 0 -o cat 2>/dev/null | grep --line-buffered -E "Failed to initiali[sz]e zynmidirouter|Error activating jack client" >> "$JACKFEHLER" 2>/dev/null &
 JACK_NEU_AB=0
 dmesg -w -T 2>/dev/null | grep --line-buffered -iE "i2c|mcp23|gpio|under-?voltage|throttl|oom|out of memory|hung_task|blocked for more|soft lockup|mmc|usb .*disconnect|ext4.*error|fat.*error" \
-  | while read -r z; do echo "KERNEL $z" >> "$LOG"; done &
+  | while read -r z; do echo "KERNEL $z" >> "$LOG"
+      # hängt ein Prozess an der Karte: wer wartet worauf, wer hat ihn gestartet, wie viel ist noch zu schreiben (kernel-d.sh)
+      case "$z" in *"blocked for more"*) bash "$(dirname "$0")/kernel-d.sh" "$z" >> "$LOG" 2>/dev/null ;; esac
+    done &
 HIER="$(cd "$(dirname "$0")" && pwd)"
 KONF=/zynthian/zynthian-my-data/zynsimple/diagnose.json
 # Gemeinsamer MIDI-Verteiler (zyngemeinsam): fällt er aus, startet verteiler_pruefen den alten Weg (ttymidi + DIN-Thru)

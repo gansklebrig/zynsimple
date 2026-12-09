@@ -21,6 +21,7 @@ Aufruf:  diagnose-hochladen.py            neue Dateien hochladen (die Wache ruft
 """
 import base64
 import glob
+import hashlib
 import json
 import os
 import socket
@@ -227,12 +228,27 @@ def _alles(k):
     teile, jetzt, inhalt, gelesen = [], [], [], []
     anzahl = 0
     groesse = 0
+    schon = {}                                          # Prüfsumme → Name: gleicher Inhalt nur einmal
     for name, pfad, zeit, gr in dateien:
         try:
             roh = lesen(pfad)
         except OSError:
             continue
         anzahl += 1
+        # 8.12.2026: Wache/wache.log.vorher und Diagnose/wache-bis-….txt sind dieselbe Datei (die Wache legt beim Neustart
+        # eine Kopie in den Diagnose-Ordner) – je knapp 1 MB wurde doppelt geschickt. Gleicher Inhalt: nur ein Hinweis.
+        pruef = hashlib.sha1(roh).hexdigest()
+        if pruef in schon and len(roh) > 1024:
+            kopf = (f"\n\n===== {name} · {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(zeit))} · {gr} Bytes · "
+                    f"gleicher Inhalt wie {schon[pruef]} =====\n").encode()
+            jetzt.append(kopf)
+            groesse += len(kopf)
+            inhalt.append(f"Teil {len(teile) + 1:02d} · {time.strftime('%Y-%m-%d %H:%M', time.localtime(zeit))} · {gr:>9} Bytes · "
+                          f"{name} (gleicher Inhalt wie {schon[pruef]})")
+            if len(roh) <= JE_DATEI_MAX:
+                gelesen.append((pfad, zeit, gr))
+            continue
+        schon[pruef] = name
         if len(roh) > JE_DATEI_MAX:
             roh = b"[gekuerzt - nur das Ende, die Datei bleibt auf dem Geraet]\n" + roh[-JE_DATEI_MAX:]
         else:

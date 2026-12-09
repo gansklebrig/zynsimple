@@ -36,6 +36,7 @@ jobs:
         run: |
           set -e
           python3 tests/abgang_test.py
+          bash tests/kernel_d_test.sh
           python3 tests/arbeiter_test.py
           python3 tests/stems_werkzeug_test.py
           python3 tests/dauertest_test.py

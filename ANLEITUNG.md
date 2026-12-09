@@ -86,6 +86,27 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.56 – Programmwechsel nie mehr 13 s · Abstürze und Hänger nennen ihre Stelle
+
+Aus dem Dauertest vom 9.12. (5½ h, ZynSimple 11.55):
+- **„Mischpult ging selbst nach 7,3 s“ war die Notbremse.** Hängt Zynthians eigenes Beenden, beendet ZynSimple die
+  Oberfläche nach einer festen Zeit selbst – 0,3 s bis zum Aufruf + 7 s ergab die vielen 7,3/7,7 s. Gespannt wurde sie
+  aber erst nach dem Sichern; dauerte das, kam ihr das Stopp-Skript zuvor (5× „abgeschossen nach 13 s“). Jetzt ist sie
+  beim Programmwechsel sofort gespannt (6,5 s für alles), das Stopp-Skript wartet nach der Uhr (statt 8 s wurden es
+  11–12 s), und **vor** dem harten Ende steht in `beenden-haenger.log`, wo das Beenden hing (Stapel aller Fäden). Im
+  Dauertest heißt es dann „Mischpult-Beenden hing, Notbremse nach x s – hing in …“.
+- **Harter Abbruch der Oberfläche** (18:22: „jack_port_flags called an incorrect port 65534“ → Assertion in JACK →
+  Oberfläche weg): Python schreibt jetzt bei jedem solchen Abbruch die Stapel aller Fäden nach `absturz-stapel.log`, der
+  Dauertest-Bericht zeigt sie unter „Fehler im Einzelnen“. Damit sieht man beim nächsten Mal, welche JACK-Abfrage es war.
+- **Prüf-Synth nicht doppelt:** nach dem Neustart legte der Test „Dauertest-Synth 2“ an (blieb stumm), weil der erste
+  noch lud. Jetzt nie, solange der Zynthian lädt oder es die Spur schon gibt; die Töne gehen immer an den Prüf-Synth.
+- **Barden Beats:** dreimal „Seite schwieg ? s“ – das „?“ heißt, die Brücke war neu angelaufen. Der Bericht zählt jetzt
+  Neustarts der Brücke je Abschnitt und zeigt ihr Protokoll (`journalctl -u imres-bruecke`).
+- **Karte hängt:** meldet der Kernel „task … blocked for more than … seconds“ (17:02: `sync` hing über 4 min), schreibt
+  die Wache dazu, wer gerade auf die Karte wartet, wer den Prozess gestartet hat und wie viel noch zu schreiben ist.
+- **„Alle Meldungen senden“** schickt Dateien mit gleichem Inhalt nur einmal (die Wache-Sicherung lag doppelt dabei,
+  je fast 1 MB).
+
 ## Neu in Version 11.55 – Takt tippen: ALT + METRONOM gibt dem Klangteppich den Takt
 
 - **Takt tippen:** METRONOM im Takt antippen (mit oder ohne gehaltenes ALT, auch der TAP-Knopf im Bild) – ab dem zweiten

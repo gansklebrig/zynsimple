@@ -679,6 +679,19 @@ e = dt.abschnitt(dt.PROGRAMME[0], 40, schlaf=w.schlaf, uhr=w.uhr)
 dt.oberflaeche_pid = _pid_alt
 pruef("Bericht: Oberfläche lief zwischendurch neu an (neuer Prozess) – mit Kontext",
       "Oberfläche lief 1× zwischendurch neu an" in e["aktion"] and e["kontext"], e["aktion"])
+# ---- Brücke von Barden Beats lief neu an (9.12.2026: 3× „Seite schwieg ? s“ – das „?“ hieß: neue Brücke)
+_bp_alt, _jn_alt = dt.bruecke_pid, dt.journal
+_bpids = iter([300, 300, 301, 301, 301, 301, 301, 301])
+dt.bruecke_pid = lambda: next(_bpids, 301)
+dt.journal = lambda dienst, von, bis, n=25: [f"2026-12-09T19:36:32 zynthian python3[1]: Absturz in {dienst}"]
+dt._BRUECKE["pid"] = None
+_imres = next(p_ for p_ in dt.PROGRAMME if p_[0] == "imres")
+e = dt.abschnitt(_imres, 40, schlaf=w.schlaf, uhr=w.uhr)
+dt.bruecke_pid, dt.journal = _bp_alt, _jn_alt
+_kt = "\n".join(x for k_ in e["kontext"] for x in k_)
+pruef("Bericht: Brücke von Barden Beats lief neu an – mit ihrem Protokoll",
+      "Brücke (imres-bruecke) lief 1× neu an" in e["aktion"] and "journalctl -u imres-bruecke" in _kt
+      and "Absturz in imres-bruecke" in _kt and dt._BRUECKE["pid"] == 301, (e["aktion"], _kt[:400]))
 import subprocess as _sp  # noqa: E402
 _cg = tempfile.mkdtemp()
 os.makedirs(os.path.join(_cg, "zynthian.service"))
@@ -718,6 +731,23 @@ scr3.track_busy = "baut"
 zdt._pruef.update(t=-1e9, fehler="")
 pruef("Prüf-Synth: nie, solange das Mischpult gerade umbaut", "baut gerade um" in zdt.klang_herstellen(scr3, zg)["grund"]
       and sum(1 for x in laeufe if len(x) == 3) == 1)
+# Dauertest 9.12.2026 18:22–18:35: nach einem Neustart der Oberfläche entstand „Dauertest-Synth 2“ (stumm), weil der
+# gesicherte Prüf-Synth noch nicht geladen war → nie anlegen, solange der Zynthian lädt oder die Spur schon da ist
+scr3.track_busy = None
+zdt._pruef.update(t=-1e9, fehler="")
+br3.zynthian_bereit = lambda: False
+pruef("Prüf-Synth: nie, solange der Zynthian startet/einen Stand lädt", "lädt noch" in zdt.klang_herstellen(scr3, zg)["grund"]
+      and sum(1 for x in laeufe if len(x) == 3) == 1)
+br3.zynthian_bereit = lambda: True
+br3.strips.append({"id": 9, "kind": "audio", "name": zdt.PRUEF_TITEL, "level": 0.7, "mute": False, "solo": False, "meter": [-99, -99]})
+pruef("Prüf-Synth: Spur mit dem Namen gibt es schon (lädt noch) → kein zweiter",
+      "lädt aber noch" in zdt.klang_herstellen(scr3, zg)["grund"] and sum(1 for x in laeufe if len(x) == 3) == 1)
+# gibt es den Prüf-Synth, gehen die Töne an IHN – nicht an eine andere (vielleicht stumme) gewählte Spur
+strips5 = [dict(strips[0]), {"id": 3, "kind": "synth", "name": "Streichfett", "level": 0.7, "mute": False, "solo": False, "meter": [-99, -99]},
+           {"id": 8, "kind": "synth", "name": zdt.PRUEF_TITEL + " 2", "level": 0.7, "mute": False, "solo": False, "meter": [-99, -99]},
+           {"id": 6, "kind": "synth", "name": zdt.PRUEF_TITEL, "level": 0.7, "mute": False, "solo": False, "meter": [-99, -99]}]
+d5 = zdt.klang_herstellen(types.SimpleNamespace(bridge=BrueckeAttrappe(strips5), selected=1, mode="mix"), zg)
+pruef("Töne an den Prüf-Synth (genau der Name vor „… 2“), nicht an die gewählte Spur", d5["spur"] == zdt.PRUEF_TITEL, d5)
 # Spitzenpegel der Prüf-Spur aus den Pegeln, die das Mischpult ohnehin hat
 strips4 = [dict(strips[0]), {"id": 7, "kind": "synth", "name": "Pad", "level": 0.7, "mute": False, "solo": False, "meter": [-80, -80]}]
 scr4 = types.SimpleNamespace(bridge=BrueckeAttrappe(strips4), selected=1, mode="mix", strips=strips4)
