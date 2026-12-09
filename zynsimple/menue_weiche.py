@@ -62,6 +62,11 @@ class MenueWeicheBaustein:
 
     def _seite_merken(self):
         """Welche normale Seite zuletzt offen war (Mischer oder Klangteppich)."""
+        if getattr(self, "_durchreichen", False):
+            # Eine Taste wird gerade an die letzte Seite durchgereicht (_als_seite stellt self.mode dafür kurz um): das
+            # Menü ist NICHT zugegangen. Bis 11.56 vergaß die Weiche hier alles – eine gehaltene Fenster-Taste galt nach
+            # der ersten Taste als losgelassen (Tastenkarte weg, die zweite Pfeil-/SEL-Taste ging ans Menü statt an die Seite).
+            return
         if self.mode in SEITEN_MODI:
             self._letzte_seite = self.mode
         elif self.mode not in MENUE_MODI:

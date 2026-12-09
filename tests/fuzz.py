@@ -429,7 +429,8 @@ def schritt():
         ziel = random.choice(["track", "newtrack", "settings", "tool_autogain", "tool_tuner", "tool_looper", "xy", "fxview",
                               "help", "more", "tasten", "hotkeys", "hklernen", "editor", "lernen", "geraetneu", "speicher", "speicher_musik",
                               "playlists", "wlan", "wlanpw", "bluetooth", "klang", "klang_morph", "klang_gesten",
-                              "klang_toene", "klang_rhythmus", "klang_bearbeiten", "begleitung"])
+                              "klang_toene", "klang_rhythmus", "klang_bearbeiten", "begleitung",
+                              "midiweg", "buehnencheck", "anschluesse", "apps", "update_laeuft", "update_fertig", "wechsel"])
         VERLAUF.append(("springe", ziel))
         if ziel == "track": o.open_track(1)
         elif ziel == "newtrack": o.open_newtrack()
@@ -461,6 +462,14 @@ def schritt():
                 o._kl_aktion("bearbeiten", None)
                 o._kl_neu()
         elif ziel == "begleitung": o.open_begleitung()
+        elif ziel == "midiweg": o.open_midiweg()
+        elif ziel == "buehnencheck": o.open_buehnencheck(starten=random.random() < 0.3)
+        elif ziel == "anschluesse": o.open_anschluesse()
+        elif ziel == "apps": o.open_apps()
+        # „… startet …“ / „… wird geladen …“ (anderes Programm oder Update im Gang) und die fertige Meldung: nie eine Sackgasse
+        elif ziel == "update_laeuft": o.show_update("DJ-Pult startet …", "Zurück: BACK 3 s halten")
+        elif ziel == "update_fertig": o.show_update("Kein Update gefunden", "Antippen zum Schließen", error=random.random() < 0.5, done=True)
+        elif ziel == "wechsel": o._wechsel_schirm("Barden Beats startet …", "dauert etwa 20–30 Sekunden")
         elif ziel == "wlan": o.open_wlan()
         elif ziel == "bluetooth": o.open_bluetooth()
         elif ziel == "wlanpw": o.open_wlan(suchen=False); o.open_wlanpw({"ssid": "Proberaum", "sicherheit": "WPA2"})
@@ -679,6 +688,65 @@ os.remove(dt_.MARKE)
 if dt_.gesperrt("Probe"):
     FEHLER.setdefault("Dauertest: Sperre bleibt ohne Marke", ("", []))
 
+def ruhe(hoechstens=20.0, mindestens=0.0):
+    """Warten, bis die Hintergrund-Arbeit der Oberfläche fertig und ausgeliefert ist (hintergrund.ausfuehren →
+    abholen) – statt einer festen Wartezeit. Feste Zeiten (1 s) reichten auf einem ausgelasteten Rechner nicht: sechs
+    Läufe zugleich → „Tipp im Raster wählt nicht“, „SEL im Blatt wählt nicht“ (Dezember 2026). → True, wenn Ruhe ist."""
+    from zynsimple import hintergrund as _hgr
+    anfang = time.monotonic()
+    ende = anfang + hoechstens
+    still = 0
+    while time.monotonic() < ende:
+        _hgr.abholen()
+        arbeitet = [t for t in threading.enumerate() if t.is_alive() and t.name.startswith(("zs-midiweg", "zs-arbeit", "zs-eingang-auf"))]
+        if not arbeitet and _hgr._post.empty() and time.monotonic() - anfang >= mindestens:
+            still += 1
+            if still >= 3:                     # dreimal hintereinander nichts: auch Folge-Aufträge sind durch
+                return True
+        else:
+            still = 0
+        time.sleep(0.004)
+    return False
+
+
+def grundstellung():
+    """Vor jedem festen Ablauf: was der Zufallsteil (oder ein Ablauf davor) verstellt haben kann, zurück – eigene
+    Tastenbelegung, angelernte Hotkeys (Datei UND der 1-s-Zwischenspeicher in dj/kombis.py), der Kombi-Erkenner mit
+    „gehaltenen“ Tasten, die Menü-Weiche, ALT, gehaltenes ADMIN, REC-Halten. Sonst hängt das Ergebnis davon ab, welche
+    Seiten der Zufall erreicht hat – so entstanden die Wackler „more: PLAY wirkt nicht wie im Mischer“ (der Zufall hatte
+    PLAY als Hotkey angelernt; die Übungsdatei wurde zwar zurückgeschrieben, der Zwischenspeicher galt aber noch 1 s)
+    und der REC-Wackler (Erkenner nach dem Anlernen neu angelegt → wartete mit echter Uhr auf eine Kombination)."""
+    try:
+        _tb.zuruecksetzen("mischer")
+    except Exception:
+        pass
+    try:
+        os.remove(_tb.DATEI)
+    except OSError:
+        pass
+    _tb._cache.update(mt=None, d={}, karten={}, t=0.0)
+    with open(os.environ["ZS_KOMBIS"], "w", encoding="utf-8") as _fk:
+        _fk.write(_KOMBIS_TEXT)
+    dj_.kombis_modul()._cache.update(mt=None, d={}, t=0.0)
+    o._erk = None
+    o._erk_benutzt = set()
+    _w = getattr(o, "_weiche", None)
+    if _w is not None:
+        _w.zuruecksetzen(alles=True)
+    o._weiche_im_menue = False
+    o._tastenkarte_weg()
+    o.zyngui.alt = False
+    o.zyngui.zynpot_pr_state = [0, 0, 0, 0]
+    o._admin_unten = o._admin_benutzt = False
+    _ht = getattr(o, "_rec_ht", None)
+    if _ht is not None and _ht.gedrueckt():
+        _ht.los()
+    o._back_abbrechen()
+    o._rollen_stopp()
+    o.locked = False
+    ruhe(5.0)
+
+
 # Ab hier feste Abläufe: was der Zufall verstellt hat (eigene Tastenbelegung, Auftritts-Modus mit Schutz, ein noch
 # laufender Bühnen-Check), zurücksetzen – sonst hängt das Ergebnis davon ab, welche Seiten der Zufall erreicht hat
 try:
@@ -737,13 +805,26 @@ try:
             return echt_draw()
         o.draw = gezaehlt
         vorher = len(o.canvas.find_all())
-        o.selected = 1
-        o.tick()
-        teil = sorted(repr(o.canvas.items[i]) for i in o.canvas.find_all())
-        if voll[0]:
+        # Bis zu drei Anläufe: trifft gerade in diesem Moment ein Messwert aus einem Hintergrund-Faden ein (Auftritts-
+        # Modus, Klangteppich, „hört auf“ – alle 2 s bzw. wenn fertig), darf sich das Bild einmal ganz neu aufbauen. Ein
+        # echter Rückschritt baut jedes Mal neu auf. (Auf einem ausgelasteten Rechner war das sonst zufällig rot.)
+        for _anlauf in range(3):
+            ruhe(3.0)
+            o.selected = 0
+            o.sig = None
+            o.tick()
+            o.tick()
+            voll[0] = 0
+            o.selected = 1
+            o.tick()
+            teil = sorted(repr(o.canvas.items[i]) for i in o.canvas.find_all())
+            voll_wahl = voll[0]
+            o.sig = None
+            o.tick()
+            if not voll[0]:
+                break
+        if voll_wahl:
             FEHLER.setdefault("Mischer: Kanal-Wahl auf derselben Seite baut das ganze Bild neu auf", ("", []))
-        o.sig = None
-        o.tick()
         if voll[0]:
             FEHLER.setdefault("Mischer: ein Tastendruck ohne Änderung baut das ganze Bild neu auf", ("", []))
         o.draw = echt_draw
@@ -1330,10 +1411,8 @@ def _mw_tests():
     from zynsimple import hintergrund as _hg
 
     def _abh(sek=1.0):
-        _e = time.monotonic() + sek
-        while time.monotonic() < _e:
-            _hg.abholen()
-            time.sleep(0.02)
+        # nicht mehr „eine Sekunde warten“, sondern bis die Hintergrund-Arbeit der Seite wirklich fertig ist
+        ruhe(max(20.0, sek), mindestens=0.05)
 
     def _mitte(h):
         return Ev((h[0] + h[2]) / 2, (h[1] + h[3]) / 2)
@@ -1667,10 +1746,13 @@ try:
     _echt_uhr = o._halte_uhr
     o._halte_uhr = lambda: UHR[0]
     o._rec_ht = None                                  # neu anlegen – mit der simulierten Uhr
-    if getattr(o, "_erk", None) is not None:          # vom Zufallsteil „gehaltene“ Tasten vergessen (am Gerät gibt es kein Hängenbleiben)
-        o._erk.los()
-        o._erk_benutzt.clear()
-        o._erk._fest = []                             # ohne eigene Hotkeys: der Erkenner wartet mit echter Uhr (REC beginnt eine Übungs-Kombination)
+    grundstellung()                                   # Tastenbelegung, Hotkeys, „gehaltene“ Tasten des Zufallsteils: zurück
+    # Erkenner JETZT anlegen und ohne eigene Hotkeys betreiben: er wartet mit echter Uhr (REC beginnt eine Übungs-
+    # Kombination), die Prüfung hier läuft mit simulierter. Bis 11.56 geschah das nur, wenn es den Erkenner schon gab –
+    # hatte der Zufall zuletzt einen Hotkey angelernt (danach wird der Erkenner neu angelegt), entstand er erst beim
+    # ersten REC-Druck, mit Übungs-Hotkeys: „REC antippen: Freeze False“ (zufällig rot).
+    o._kombi_erk()._fest = []
+    o._erk._baue()
     REC_I = next(i_ for i_ in range(4, 36) if o._pad_role(i_) == "REC")
     o._admin_unten = False                            # (der Zufallsteil drückt Tasten ohne Loslassen – am Gerät gibt es das nicht)
     _REC_N = [0]
@@ -1911,10 +1993,7 @@ except Exception:
 # ---- „Der Beat bleibt in der Hand“: Menü offen → Hotkeys und Regler 2–4 wirken wie auf der letzten Seite (11.01) ----
 try:
     # der Zufallsteil darf Tasten umbelegen und Hotkeys anlernen (z. B. F1 allein = Tap) – hier gilt wieder die Übungsbelegung
-    _tb.zuruecksetzen("mischer")
-    with open(os.environ["ZS_KOMBIS"], "w", encoding="utf-8") as _f:
-        _f.write(_KOMBIS_TEXT)
-    o._erk = None
+    grundstellung()
     _aktionen = []
     _echt_action2, _fx_vorher = o.bridge.action, o.bridge._fx_procs
     o.bridge.action = lambda cid, op, v=None: (_aktionen.append((cid, op, v)), _echt_action2(cid, op, v))[1]
@@ -1980,9 +2059,28 @@ try:
     if _karte_h.get("PAD", ("", None))[1] != (120, 110, 90):
         raise AssertionError(f"Gehaltene Fenster-Taste leuchtet nicht warmweiß: {_karte_h.get('PAD')}")
     _aktionen.clear()
-    o.switch(15, "P"); o.switch(15, "S"); o.switch(10, "S")
-    if o.mode != "more" or "PAD gehalten" in o.canvas.svg():
+    o.switch(15, "P"); o.switch(15, "S")
+    # PAD ist weiter gehalten: die Ebene gilt weiter (bis 11.56 vergaß die Weiche sie nach der ersten Taste – die
+    # Tastenkarte verschwand, und PAD + ▲ ging ans Menü statt an die Seite)
+    if o._menue_weiche().ebene_gehalten() != "PAD" or "PAD gehalten" not in o.canvas.svg():
+        raise AssertionError(f"PAD gehalten + F2: danach gilt PAD nicht mehr als gehalten ({o._menue_weiche().ebene_gehalten()})")
+    if o.karte_menue().get("PAD", ("", None))[1] != (120, 110, 90):
+        raise AssertionError("PAD gehalten + F2: PAD leuchtet danach nicht mehr warmweiß")
+    _nudge.clear()
+    _fok0 = (getattr(o, "fokus_aktiv", False), getattr(o, "fokus_i", None))
+    o.switch(TASTE_HOCH, "P"); o.switch(TASTE_HOCH, "S")
+    if _nudge != [(0, 3)] or (getattr(o, "fokus_aktiv", False), getattr(o, "fokus_i", None)) != _fok0 or o.mode != "more":
+        raise AssertionError(f"PAD gehalten + F2, dann ▲: geht ans Menü statt an die Seite ({_nudge}, {o.mode})")
+    o.zynpot_cb(0, 2)                                     # auch Regler 1 gehört bei gehaltener Ebene weiter der Seite
+    if _nudge != [(0, 3), (0, 2)]:
+        raise AssertionError(f"PAD gehalten, zweite Eingabe Regler 1: geht ans Menü statt an die Seite ({_nudge})")
+    _nudge.clear()
+    o.switch(10, "S")
+    if o.mode != "more" or "PAD gehalten" in o.canvas.svg() or o._menue_weiche().ebene_gehalten() is not None:
         raise AssertionError(f"PAD + F2 im Menü wechselt das Fenster oder die Tastenkarte bleibt ({o.mode})")
+    o.switch(TASTE_HOCH, "P"); o.switch(TASTE_HOCH, "S")  # PAD los: ▲ gehört wieder dem Menü
+    if _nudge:
+        raise AssertionError(f"nach dem Loslassen von PAD geht ▲ weiter an die Seite ({_nudge})")
     if os.environ.get("ZS_FUZZ_BILDER"):
         o.switch(10, "P"); zeit(0.3)
         open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "mischpult-menue-tastenkarte.svg"), "w").write(o.canvas.svg())
@@ -2011,6 +2109,66 @@ try:
           "wechseln nicht, Licht = Menü + letzte Seite, Klangteppich als letzte Seite ✓")
 except Exception:
     FEHLER.setdefault("Menü durchreichen: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
+    o.mode, o.sig = "mix", None
+
+# ---- „… startet …“ ist nie eine Sackgasse: BACK und (beim Wechsel-Bild) ein Tipp führen zurück, kein Tipp fällt auf die
+#      unsichtbaren Mischer-Knöpfe darunter durch; startet das andere Programm nicht, steht es nach der Wartezeit da ----
+try:
+    grundstellung()
+    import zynsimple as _zs_start
+    o.mode, o.sig = "mix", None
+    o.draw()
+    _akt_s = []
+    _echt_action3 = o.bridge.action
+    o.bridge.action = lambda cid, op, v=None: (_akt_s.append((cid, op, v)), _echt_action3(cid, op, v))[1]
+    _alle_hits = [h for h in alle_hits() if h[2] - h[0] < 400]
+    for _name, _auf in (("update", lambda: o.show_update("DJ-Pult startet …", "x")),
+                        ("wechsel", lambda: o._wechsel_schirm("Barden Beats startet …", "x"))):
+        o.mode, o.sig = "mix", None
+        o.draw()
+        _auf()
+        if o.mode != _name:
+            raise AssertionError(f"{_name}-Bild geht nicht auf ({o.mode})")
+        _akt_s.clear()
+        for _h in _alle_hits:                              # überall hintippen, wo im Mischer ein Knopf lag
+            if o.mode != _name:
+                _auf()
+            o.on_press(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
+            o.on_release(Ev((_h[0] + _h[2]) / 2, (_h[1] + _h[3]) / 2))
+            if o.mode not in (_name, "mix"):
+                raise AssertionError(f"{_name}-Bild: ein Tipp öffnet „{o.mode}“ (unsichtbarer Knopf des Mischers darunter)")
+        if _akt_s:
+            raise AssertionError(f"{_name}-Bild: Tipps lösen Mischer-Aktionen aus: {_akt_s[:4]}")
+        _auf()
+        o.switch(16, "P"); o.switch(16, "S")              # BACK
+        if o.mode != "mix":
+            raise AssertionError(f"{_name}-Bild: BACK führt nicht zurück ins Mischpult ({o.mode})")
+    # fertige/gescheiterte Meldung: BACK schließt wie Antippen (und räumt den Fortschritt ab)
+    import zynsimple.fortschritt as _fs_s
+    _fs_s.start("Probe", [("eins", 1)])
+    _fs_s.fehler("ging nicht")
+    o.show_update("Probe ging nicht", "Antippen zum Schließen", error=True)
+    o.switch(16, "P"); o.switch(16, "S")
+    if o.mode != "mix" or _fs_s.STAND.get("aktiv"):
+        raise AssertionError(f"Fehler-Meldung: BACK schließt nicht oder der Fortschritt bleibt stehen ({o.mode})")
+    # Start überwachen: steht nach der Wartezeit noch „… startet …“ da → Fehler-Meldung, die man schließen kann
+    o.show_update("DJ-Pult startet …", "x")
+    _zs_start._start_abwarten_hintergrund(o, "DJ-Pult startet …", "Das DJ-Pult", nach=0.01)
+    if o.mode != "update" or not o.upd.get("error") or "nicht gestartet" not in o.upd.get("text", ""):
+        raise AssertionError(f"Start, der nicht übernimmt: keine Meldung ({o.mode}, {getattr(o, 'upd', None)})")
+    o.on_press(Ev(10, 10)); o.on_release(Ev(10, 10))
+    if o.mode != "mix":
+        raise AssertionError("Meldung „nicht gestartet“ lässt sich nicht wegtippen")
+    # … und meldet nichts, wenn inzwischen etwas anderes zu sehen ist
+    o.show_update("Etwas anderes", "x")
+    _zs_start._start_abwarten_hintergrund(o, "DJ-Pult startet …", "Das DJ-Pult", nach=0.01)
+    if o.upd.get("error"):
+        raise AssertionError("Start-Überwachung überschreibt eine andere Anzeige")
+    o.bridge.action = _echt_action3
+    o.mode, o.sig = "mix", None
+    print("Start-/Wechsel-Bild: BACK führt zurück, kein Tipp fällt durch, gescheiterter Start wird gemeldet ✓")
+except Exception:
+    FEHLER.setdefault("Start-/Wechsel-Bild: " + traceback.format_exc().strip().splitlines()[-1], (traceback.format_exc(), []))
     o.mode, o.sig = "mix", None
 
 print("Modi besucht:", dict(MODI))

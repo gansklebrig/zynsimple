@@ -90,6 +90,13 @@ class BeruehrungBaustein:
                 self.mode = "mix"
                 self.sig = None
             return
+        if self.mode == "wechsel":
+            # „… startet …“ (bleibt stehen, bis das andere Programm übernimmt): ein Tipp führt zurück ins Mischpult.
+            # Bis 11.56 fiel der Tipp auf die unsichtbaren Knöpfe des Mischers darunter durch (Mute, Szene, Klangteppich …).
+            self._touch()
+            self.mode = "mix"
+            self.sig = None
+            return
         was_idle = self.mode == "idle"
         self._touch()
         if was_idle:

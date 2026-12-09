@@ -698,6 +698,13 @@ os.makedirs(os.path.join(_cg, "zynthian.service"))
 _p = _sp.Popen([sys.executable, "-c", "import time; time.sleep(20)", "zynthian_main.py"])
 open(os.path.join(_cg, "zynthian.service", "cgroup.procs"), "w").write(f"{os.getpid()}\n{_p.pid}\n")
 _cg_alt, dt.CGROUP = dt.CGROUP, _cg
+for _ in range(200):                     # der Kindprozess zeigt seine Befehlszeile erst nach dem exec – kurz abwarten
+    try:                                 # (auf einem ausgelasteten Rechner war die Prüfung sonst zufällig rot)
+        if b"zynthian_main.py" in open(f"/proc/{_p.pid}/cmdline", "rb").read():
+            break
+    except OSError:
+        pass
+    time.sleep(0.01)
 pruef("PID der Oberfläche aus der cgroup des Dienstes (ohne Befehl)", dt.oberflaeche_pid() == _p.pid)
 dt.CGROUP = os.path.join(_cg, "gibt-es-nicht")
 pruef("ohne cgroup: None statt Fehler", dt.oberflaeche_pid() is None)

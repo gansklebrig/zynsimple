@@ -52,7 +52,11 @@ class Gui:
 
 
 modul = types.SimpleNamespace(zynthian_gui=Gui)
-sys.modules["zynthian_gui_config"] = types.SimpleNamespace(top=Top())
+# wie am Gerät: die Tk-Wurzel steht in zyngui.zynthian_gui_config – ein Modul „zynthian_gui_config“ gibt es dort nicht
+# (bis 11.56 stellte der Test genau dieses falsche Modul bereit und verdeckte so, dass der Schutz am Gerät nie griff)
+sys.modules.pop("zynthian_gui_config", None)
+sys.modules.setdefault("zyngui", types.ModuleType("zyngui"))
+sys.modules["zyngui.zynthian_gui_config"] = types.SimpleNamespace(top=Top())
 sys.modules["zynsimple"] = types.SimpleNamespace(redirect=lambda gui, s, h: s)   # kein echtes ZynSimple nötig
 B._patch(modul)
 g = Gui()
@@ -114,6 +118,19 @@ except Exception as e:
     pruefe(False, "ohne Sperre: %s" % e)
 else:
     pruefe(gezeigt == ["x"], "ohne Sperre geht es wie bisher")
+
+# 5. Kein Modul unter falschem Namen: der Schutz darf nichts importieren, was es am Gerät nicht gibt
+pruefe("zynthian_gui_config" not in sys.modules, "kein Import von „zynthian_gui_config“ (am Gerät: zyngui.zynthian_gui_config)")
+quelle = open(os.path.join(HIER, "..", "zynsimple_boot.py"), encoding="utf-8").read()
+pruefe("import zynthian_gui_config" not in quelle.replace("„import zynthian_gui_config“", ""),
+       "zynsimple_boot.py importiert zynthian_gui_config nicht unter falschem Namen")
+
+# 6. Ohne Tk-Wurzel (Zynthian ohne Bildschirm): wie bisher warten statt abzustürzen
+sys.modules["zyngui.zynthian_gui_config"] = types.SimpleNamespace(top=None)
+gezeigt.clear()
+g.screen_lock = threading.Lock()
+g.show_screen("y")
+pruefe(gezeigt == ["y"], "ohne Tk-Wurzel und freie Sperre: Bild wechselt")
 
 if fehler:
     print("bildschirm_sperre_test: %d Fehler" % len(fehler))

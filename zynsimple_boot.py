@@ -41,6 +41,17 @@ def _fehler_merken(wo):
         pass
 
 
+def _tk_wurzel():
+    """Zynthians Tk-Wurzel (zyngui.zynthian_gui_config.top) oder None. Nur nachsehen, nie neu importieren: ein zweiter
+    Import unter anderem Namen legte eine zweite Tk-Wurzel an."""
+    for name in ("zyngui.zynthian_gui_config", "zynthian_gui_config"):
+        m = sys.modules.get(name)
+        top = getattr(m, "top", None)
+        if top is not None and hasattr(top, "after"):
+            return top
+    return None
+
+
 def _patch(module):
     import logging
     log = logging.getLogger("zynsimple")
@@ -87,8 +98,12 @@ def _patch(module):
                 frei = True
             if not frei:
                 try:
-                    import zynthian_gui_config
-                    top = zynthian_gui_config.top
+                    # Die Tk-Wurzel des Zynthian – aus dem schon geladenen Modul. Bis 11.56 stand hier
+                    # „import zynthian_gui_config“: das gibt es am Gerät nicht (dort heißt es zyngui.zynthian_gui_config),
+                    # der Import scheiterte still und der Tk-Faden wartete doch wieder ohne Grenze auf die Sperre.
+                    top = _tk_wurzel()
+                    if top is None:
+                        raise RuntimeError("keine Tk-Wurzel")
                     _warten_seit.setdefault(id(self), time.monotonic())
                     if time.monotonic() - _warten_seit[id(self)] > 5.0 and not _gemeldet.get(id(self)):
                         _gemeldet[id(self)] = True

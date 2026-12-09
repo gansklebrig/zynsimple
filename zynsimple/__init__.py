@@ -1014,6 +1014,24 @@ def start_update(zyngui, *a, **k):
     threading.Thread(target=run, daemon=True).start()
 
 
+START_WARTEN_S = float(os.environ.get("ZS_START_WARTEN_S", "90"))
+
+
+def _start_abwarten_hintergrund(scr, text, name, nach=None):
+    """Läuft im Start-Faden, nachdem ein anderes Programm angestoßen wurde: übernimmt es, endet diese Oberfläche und
+    damit der Faden. Steht nach 90 s immer noch „… startet …“ da, hat es nicht geklappt – dann sagen, statt für immer
+    stehen zu bleiben (bis 11.56 blieb „DJ-Pult startet …“ ohne Ende stehen, BACK und Antippen taten nichts)."""
+    import time
+    time.sleep(START_WARTEN_S if nach is None else nach)
+    try:
+        if scr is not None and getattr(scr, "mode", "") == "update" and getattr(scr, "upd", {}).get("text") == text:
+            log.warning(f"ZynSimple: {name} hat nach dem Start nicht übernommen")
+            scr.show_update(f"{name} ist nicht gestartet", "noch einmal versuchen · Antippen oder BACK schließt",
+                            error=True)
+    except Exception as e:
+        log.debug(f"ZynSimple: Start abwarten: {e}")
+
+
 def start_dj(zyngui, *a, **k):
     """DJ-Pult starten – beim ersten Mal wird Mixxx installiert (mit Anzeige)."""
     from . import dauertest as _dt
@@ -1038,8 +1056,14 @@ def start_dj(zyngui, *a, **k):
             if not ok:
                 show("Mixxx fehlt noch", f"{msg} Antippen zum Schließen.", error=True)
                 return
-        show("DJ-Pult startet …", "Zurück: Mixxx beenden oder BACK 3 s halten → System-Menü")
-        dj.system("dj")
+        text = "DJ-Pult startet …"
+        show(text, "Zurück: Mixxx beenden oder BACK 3 s halten → System-Menü")
+        try:
+            dj.system("dj")
+        except Exception as e:
+            show("DJ-Pult startet nicht", f"{e} · Antippen zum Schließen", error=True)
+            return
+        _start_abwarten_hintergrund(scr, text, "Das DJ-Pult")
 
     if scr is not None:
         # im Tk-Hauptthread umschalten (der Aufruf kann auch vom Handy-Webserver kommen)
@@ -1083,8 +1107,14 @@ def start_spiel(zyngui, *a, wer="bardhero", **k):
             if not ok:
                 show(f"{name} fehlt noch", f"{msg} Antippen zum Schließen.", error=True)
                 return
-        show(f"{name} startet …", "Zurück: " + zurueck)
-        spiel.system("start", wer)
+        text = f"{name} startet …"
+        show(text, "Zurück: " + zurueck)
+        try:
+            spiel.system("start", wer)
+        except Exception as e:
+            show(f"{name} startet nicht", f"{e} · Antippen zum Schließen", error=True)
+            return
+        _start_abwarten_hintergrund(scr, text, name)
 
     if scr is not None:
         try:

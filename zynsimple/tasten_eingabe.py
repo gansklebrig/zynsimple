@@ -827,6 +827,25 @@ class TastenEingabeBaustein:
         elif self.mode in ("more", "xy", "fxview", "track", "newtrack", "settings"):
             self.mode = "mix"
             self.sig = None
+        elif self.mode in ("update", "wechsel"):
+            # „… startet …“ / „… wird geladen …“: BACK blendet die Anzeige aus – die Arbeit läuft im Hintergrund weiter
+            # und meldet sich, wenn sie fertig ist oder scheitert. Bis 11.56 tat BACK hier nichts: startete das andere
+            # Programm nicht, blieb „DJ-Pult startet …“ für immer stehen (Sackgasse – nur ADMIN führte heraus).
+            fertig = False
+            if self.mode == "update":
+                try:
+                    from . import fortschritt as fs
+                    u = getattr(self, "upd", {})
+                    fertig = bool(u.get("done") or u.get("error") or fs.STAND.get("fertig") or fs.STAND.get("fehler"))
+                    if fertig or u.get("abbrechbar") or fs.STAND.get("hintergrund"):
+                        fs.ende()                      # wie beim Antippen: eine abgeschlossene Anzeige ist damit erledigt
+                        fertig = True
+                except Exception as e:
+                    log.debug(f"BACK im Update-Bild: {e}")
+            self.mode = "mix"
+            self.sig = None
+            if not fertig:
+                self._flash("Anzeige ausgeblendet – läuft im Hintergrund weiter")
         return True
 
     def toggle_midi_learn(self, *a, **k):

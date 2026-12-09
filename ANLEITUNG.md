@@ -86,6 +86,26 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.57 – Fehlersuche im Mischpult: Schutz vor dem 44-s-Hänger greift jetzt wirklich · „… startet …“ ist keine Sackgasse mehr
+
+Aus einer gründlichen Durchsicht des Mischpults (Code, Zufallstests mit mehr Saaten):
+- **Bildschirm-Sperre (Hänger bis 44 s beim Seitenwechsel, 7.12.):** der Schutz aus 11.3x holte Zynthians Tk-Wurzel über
+  einen Modulnamen, den es am Gerät nicht gibt – er scheiterte still, und der Tk-Faden wartete doch wieder ohne Grenze.
+  Der Test stellte genau dieses falsche Modul bereit und war deshalb grün. Jetzt wird die Wurzel aus dem schon
+  geladenen `zyngui.zynthian_gui_config` genommen; der Test baut es wie am Gerät nach.
+- **„DJ-Pult startet …“ / „Tekk-Maschine startet …“ / „Barden Beats startet …“:** startete das andere Programm nicht,
+  blieb das Bild für immer stehen – BACK und Antippen taten nichts (nur ADMIN führte heraus). Jetzt: **BACK blendet die
+  Anzeige aus** (was läuft, läuft im Hintergrund weiter), und nach 90 s ohne Übernahme steht da „… ist nicht gestartet –
+  noch einmal versuchen“ (Antippen oder BACK schließt).
+- **Wechsel-Bild („Barden Beats startet …“):** ein Tipp fiel auf die unsichtbaren Knöpfe des Mischers darunter durch
+  (Mute, Szene laden, Klangteppich …). Jetzt führt ein Tipp nur zurück ins Mischpult.
+- **Menü offen, Fenster-Taste gehalten:** nach der ersten Taste galt die gehaltene Taste (z. B. PAD) als losgelassen –
+  die Tastenkarte verschwand, und die zweite Pfeil-/SEL-Taste ging ans Menü statt an die Seite. Jetzt gilt die Ebene,
+  bis die Taste wirklich losgelassen wird.
+- **Zufallstest:** die Wackler „more: PLAY wirkt nicht wie im Mischer“ und der REC-Test waren Testfehler, kein Wettlauf
+  im Programm (ein vom Zufall angelernter Hotkey galt dank 1-s-Zwischenspeicher noch; der Erkenner entstand manchmal
+  erst im Test mit echter Uhr). Feste Abläufe beginnen jetzt aus einer Grundstellung und warten auf Ruhe statt 1 s.
+
 ## Neu in Version 11.56 – Programmwechsel nie mehr 13 s · Abstürze und Hänger nennen ihre Stelle
 
 Aus dem Dauertest vom 9.12. (5½ h, ZynSimple 11.55):
