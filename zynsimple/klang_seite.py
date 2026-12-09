@@ -568,13 +568,16 @@ class KlangSeiteBaustein:
         # Takt-Zeile: kommt MIDI-Clock (TR-8S …)? Dann zählt das Muster Schritte im Takt, sonst die Anschläge
         quelle, bpm = kl.takt_quelle()
         im_takt = bool(kl._wert("takt_an")) and quelle
-        if im_takt:
+        if im_takt and quelle == "getippt":
+            txt = f"♩ {bpm:.0f} BPM getippt (ALT + METRONOM, jeder Tipp = die Eins) · Schritte in " \
+                f"{RASTER[int(kl._wert('raster')) % len(RASTER)][0]}"
+        elif im_takt:
             txt = (f"♩ {bpm:.0f} BPM von „{quelle}“ · " if bpm else f"♩ Takt von „{quelle}“ · ") + \
                 f"Schritte in {RASTER[int(kl._wert('raster')) % len(RASTER)][0]} – der Teppich landet auf dem Schlag"
         elif quelle:
             txt = f"♩ Takt von „{quelle}“ ist da – „Im Takt“ ist aus: das Muster zählt deine Anschläge"
         else:
-            txt = "Kein Takt (MIDI-Clock) – das Muster zählt deine Anschläge, nach 2,5 s Pause wieder von vorn"
+            txt = "Kein Takt – ALT + METRONOM im Takt tippen (oder MIDI-Clock) · sonst zählt das Muster deine Anschläge"
         cv.create_text(x0 + 4, y0 + 26, anchor="w", font=self.f_tiny, fill=P["gold"] if im_takt else P["tx2"],
                        text=self._clip_text(txt, x1 - x0 - 8, self.f_tiny))
         # Wahl: ◀ Name ▶

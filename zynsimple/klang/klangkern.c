@@ -22,6 +22,7 @@
  *   H (Lebenszeichen)   X (Panik)   Z 0|1 (Halten)   S 0|1 (stumm)   Q (beenden)
  *   D x (jeder x-te)   G vel (ab Anschlag)   E m0..m7 (ausgenommene Töne)   Y n s0..sn-1 lebendig (Rhythmus)
  *   P atempause nur_neue tupfer   C takt_an raster weiter_takte echo_ticks (Takt)   T byte (Clock-Byte, Probe)
+ *   I bpm [eins] (getippter Takt, 0 = aus; nur solange keine Clock von außen kommt)
  * MIDI: midi_in = Handpan (Töne), takt_in = Clock/Start/Stop der Drum-Machine.
  * Antwort alle 0,5 s an den Antwort-Socket:  STAT last stimmen spitzeL spitzeR noten grenze
  */
@@ -449,6 +450,28 @@ static void takt_spielen(int n, int vel, float f) {
     ton_frei = 1; ton_faktor = f;
     note_an(n, vel);
     ton_frei = 0; ton_faktor = 1.f;
+}
+
+static void takt_ereignis(int b);
+
+/* Getippter Takt (Befehl I): kommt keine MIDI-Clock von außen, erzeugt der Kern die Ticks selbst im getippten Tempo –
+   Rhythmus, Weiterpulsen und Echo laufen dann genauso im Takt. Eine echte Clock hat immer Vorrang. */
+static float intern_bpm = 0.f;
+static double intern_rest = 0, ext_letzt = -1e9;
+
+static void takt_von_aussen(int b) { ext_letzt = jetzt; takt_ereignis(b); }
+
+static void intern_takt(int n) {
+    if (intern_bpm <= 0.f || jetzt - ext_letzt < 1.0) return;
+    double d = 60.0 / intern_bpm / 24.0;
+    intern_rest -= n / SR;
+    for (int k = 0; intern_rest <= 0 && k < 64; k++) {
+        tick_dauer = d;                                             /* genau, nicht aus dem Block-Raster gemessen */
+        takt_letzt = jetzt - d;
+        takt_ereignis(0xF8);
+        tick_dauer = d;
+        intern_rest += d;
+    }
 }
 
 static void takt_ereignis(int b) {
@@ -959,7 +982,11 @@ static void befehl(const char *z) {
         if (nw >= 3) weiter_takte = (int)klemme(w[2], 0.f, 16.f);
         if (nw >= 4) echo_teil = (int)klemme(w[3], 0.f, 96.f);
         break;
-    case 'T': if (nw >= 1) takt_ereignis((int)w[0]); break;                        /* Clock-Byte (Probe/Tests) */
+    case 'T': if (nw >= 1) takt_von_aussen((int)w[0]); break;                      /* Clock-Byte (Probe/Tests) */
+    case 'I':                                                                       /* getippter Takt: BPM, 1 = hier ist die Eins */
+        if (nw >= 1) intern_bpm = w[0] < 20.f ? 0.f : klemme(w[0], 20.f, 400.f);
+        if (nw >= 2 && w[1] > 0.5f && jetzt - ext_letzt >= 1.0) { takt_tick = -1; intern_rest = 0; takt_laeuft = 1; }
+        break;
     case 'P':                                                                       /* Atempause, nur neue, Tupfer */
         if (nw >= 1) atem = klemme(w[0], 0.f, 4.f);
         if (nw >= 2) { nur_neue = w[1] > 0.5f; if (!nur_neue) letzte_note = -1; }
@@ -1018,6 +1045,7 @@ static void block(int n, float *outl, float *outr, double *dauer) {
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     for (int k = 0; k < 6; k++) memset(bus[k], 0, sizeof(float) * (size_t)n);
+    intern_takt(n);
     /* Gewichte nachführen */
     for (int c = 0; c < PLAETZE; c++) {
         Platz *pl = &plaetze[c];
@@ -1147,7 +1175,7 @@ static int ton(jack_nframes_t n, void *arg) {
             jack_midi_event_t te;
             if (jack_midi_event_get(&te, tb, it)) { it++; continue; }
             if (da && te.time > ev.time) break;
-            if (te.size >= 1 && te.buffer[0] >= 0xF8) takt_ereignis(te.buffer[0]);
+            if (te.size >= 1 && te.buffer[0] >= 0xF8) takt_von_aussen(te.buffer[0]);
             it++;
         }
         if (!da || ev.size < 2) continue;

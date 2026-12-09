@@ -86,6 +86,17 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.55 – Takt tippen: ALT + METRONOM gibt dem Klangteppich den Takt
+
+- **Takt tippen:** METRONOM im Takt antippen (mit oder ohne gehaltenes ALT, auch der TAP-Knopf im Bild) – ab dem zweiten
+  Tipp steht das Tempo. Neu: der **Klangteppich läuft dann in diesem Takt**, auch ohne Drum-Machine: Rhythmus im
+  Raster, „auf dem Schlag“, Weiterpulsen und Echo im Takt arbeiten genau wie mit MIDI-Clock.
+- **Jeder Tipp ist die Eins** – so lässt sich der Takt jederzeit neu ansetzen oder nachziehen.
+- **MIDI-Clock hat Vorrang:** läuft die TR-8S, gilt ihr Takt; das getippte Tempo übernimmt erst wieder, wenn keine Clock
+  mehr kommt. Die Seite „Rhythmus“ zeigt, woher der Takt kommt („♩ 96 BPM getippt …“ oder „… von „TR-8S““).
+- Tippen wirkt jetzt **auf jeder Seite** des Mischpults (bisher nur im Mischer und im Klangteppich).
+- Aus: „Im Takt“ auf der Seite Rhythmus ausschalten – dann zählt das Muster wieder die Anschläge.
+
 ## Neu in Version 11.54 – MIDI wie bei einem Hardware-Gerät: Takt geht durch · schwaches Mikrofon wird hörbar
 
 **MIDI IN, OUT und THRU – eine Regel für alle Programme** (Mischpult, DJ-Pult, Tekk-Maschine, Bard Hero, Barden Beats;

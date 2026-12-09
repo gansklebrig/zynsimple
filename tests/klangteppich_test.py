@@ -236,8 +236,21 @@ pruefe(len(kl.st["muster"]) == 16, "höchstens 16 Schritte")
 kl.regler("atem", 1)
 kl.regler("tupfer", 1)
 kl.regler("nur_neue", 1)
-pruefe("P 0.10 1 0.05" in gesendet and gesendet[-1].startswith("C 1 12 0 18") and kl.regler_text("nur_neue") == "an" and kl.regler_text("tupfer") == "0,05 s",
+pruefe("P 0.10 1 0.05" in gesendet and any(x.startswith("C 1 12 0 18") for x in gesendet[-3:]) and kl.regler_text("nur_neue") == "an" and kl.regler_text("tupfer") == "0,05 s",
        f"Atempause, nur neue Töne, Tupfer gehen an den Kern (P) {gesendet[-1]}")
+# Getippter Takt (ALT + METRONOM): ohne MIDI-Clock läuft der Teppich im getippten Tempo
+del gesendet[:]
+pruefe(kl.takt_quelle() == (None, 0.0), "ohne Clock und ohne Tippen: kein Takt")
+kl.takt_tippen(96.0)
+pruefe("I 96.0 1" in gesendet and kl.takt_quelle() == ("getippt", 96.0), f"Tippen schickt Tempo + „hier ist die Eins“ {gesendet}")
+kl.b.geraete = type("G", (), {"stat": {"TR-8S": {"takt": time.time(), "bpm": 122.0}}})()
+pruefe(kl.takt_quelle() == ("TR-8S", 122.0), "MIDI-Clock hat Vorrang vor dem Getippten")
+kl.b.geraete = None
+del gesendet[:]
+kl._ausduennen_senden()
+pruefe("I 96.0 0" in gesendet, "das getippte Tempo wird dem Kern regelmäßig neu gesagt (ohne die Eins zu verschieben)")
+kl.takt_tippen(0)
+pruefe(kl.takt_quelle() == (None, 0.0), "Tempo 0 = getippter Takt aus")
 pruefe(KT.muster_text("x●?") == "●?" and KT.muster_text("") == "●", "kaputtes Muster wird bereinigt")
 kl.regler_grundwert("muster_nr")
 pruefe(kl.st["muster"] == "●" and kl.regler_text("muster_nr") == "Jeder Ton", "Regler drücken = zurück auf „Jeder Ton“")
@@ -386,6 +399,12 @@ if shutil.which("gcc"):
         e_still = float(_np.sum(_einsatz(["0 C 1 24 0 0", "0 P 0 0 0.1", "0 " + _m("●–")] + _takt(), ["0.5 H 60 100"], 5.0)[int(2.5 * 48000):] ** 2))
         pruefe(e_puls > 3 * e_still + 1, f"Weiterpulsen 2 Takte: ohne neue Töne spielt der Teppich im Muster weiter "
                f"({e_puls:.3g} gegen {e_still:.3g})")
+        tipp = _beginn(_einsatz(["0 C 1 12 0 0", "0.1 I 120 1"], ["1.03 H 60 100"]))
+        pruefe(tipp is not None and frei is not None and 0.05 < tipp - frei < 0.095,
+               f"Getippter Takt 120 BPM (Eins bei 0,1 s): der Ton landet ebenfalls auf dem Achtel ({frei} → {tipp})")
+        beide = _beginn(_einsatz(["0 C 1 12 0 0", "0.05 I 77 1"] + _takt(), ["1.03 H 60 100"]))
+        pruefe(beide is not None and im is not None and abs(beide - im) < 0.012,
+               f"Clock von außen und getipptes Tempo zugleich: die Clock bestimmt ({im} / {beide})")
         e_stop = float(_np.sum(_einsatz(["0 C 1 24 2 0"] + _takt(bis=1.0), ["1.5 H 60 100"], 3.0) ** 2))
         pruefe(e_stop > 0, "Takt hört auf: Töne kommen wieder sofort (kein Hänger)")
     # Echte Aufnahmen: drei Instrumente vorbereiten (von der Bühne auf dem Gerät – hier von GitHub), Tonhöhe prüfen

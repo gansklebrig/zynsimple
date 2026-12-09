@@ -331,6 +331,12 @@ class Perform:
         avg = sorted(iv)[len(iv) // 2] if len(iv) >= 3 else sum(iv) / len(iv)
         bpm = round(max(40.0, min(240.0, 60.0 / avg)), 1)
         self.tap_bpm = bpm
+        try:                                    # der Klangteppich läuft im getippten Takt (solange keine MIDI-Clock kommt)
+            kl = getattr(self.b, "klang", None)
+            if kl is not None and hasattr(kl, "takt_tippen"):
+                kl.takt_tippen(bpm)
+        except Exception as e:
+            log.debug(f"Tap → Klangteppich: {e}")
         try:
             if hasattr(self.b.sm, "set_tempo"):
                 self.b.sm.set_tempo(bpm)

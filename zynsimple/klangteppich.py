@@ -1444,7 +1444,9 @@ class Klangteppich:
         self._senden("C %d %d %d %d" % (1 if self._wert("takt_an") else 0, RASTER[int(self._wert("raster")) % len(RASTER)][1],
                                         int(self._wert("weiter")), ECHO_TAKT[int(self._wert("echo_takt")) % len(ECHO_TAKT)][1]))
 
-    def takt_quelle(self):
+        self._senden("I %.1f 0" % (getattr(self, "tap_bpm", 0.0) or 0.0))
+
+    def takt_clock(self):
         """Von wem kommt gerade MIDI-Clock? → (Gerätename, BPM) oder (None, 0)."""
         g = getattr(self.b, "geraete", None)
         jetzt, beste = time.time(), (None, 0.0, 0.0)
@@ -1453,6 +1455,22 @@ class Klangteppich:
             if jetzt - t < 3.0 and t > beste[2]:
                 beste = (name, st.get("bpm") or 0.0, t)
         return beste[0], beste[1]
+
+    def takt_quelle(self):
+        """Woher der Takt gerade kommt: MIDI-Clock eines Geräts (hat Vorrang) oder das getippte Tempo
+        (ALT + METRONOM / TAP). → (Name, BPM) oder (None, 0)."""
+        name, bpm = self.takt_clock()
+        if name:
+            return name, bpm
+        tb = getattr(self, "tap_bpm", 0.0) or 0.0
+        return ("getippt", tb) if tb else (None, 0.0)
+
+    def takt_tippen(self, bpm, eins=True):
+        """Getipptes Tempo als Takt für den Teppich (9.12.: „Takt soll auch tappbar sein“). Jeder Tipp ist die Eins.
+        bpm 0 = getippten Takt wieder aus. Kommt MIDI-Clock, gilt die – das Getippte wartet im Hintergrund."""
+        self.tap_bpm = max(0.0, min(400.0, float(bpm or 0.0)))
+        self._senden("I %.1f %d" % (self.tap_bpm, 1 if eins and self.tap_bpm else 0))
+        return self.tap_bpm
 
     def muster_schritt_tippen(self, i):
         """Einen Schritt des Rhythmus antippen: ● → · → ? → – → ● (das Muster wird damit zum eigenen)."""
@@ -1753,7 +1771,7 @@ class Klangteppich:
                     jc.connect(n, ziel)
                     log.info(f"Klangteppich: höre „{n}“")
             # Takt: genau ein Gerät, das gerade MIDI-Clock schickt (z. B. die TR-8S), an takt_in – nie zwei (doppelte Ticks)
-            tq, _ = self.takt_quelle()
+            tq, _ = self.takt_clock()
             takt = [p.name for p in list(za.devices_in) if p is not None and tq and _name(p) == tq][:1]
             ziel = f"{KERN_NAME}:takt_in"
             if jc.get_ports("^" + KERN_NAME + ":takt_in$"):

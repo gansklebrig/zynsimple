@@ -447,6 +447,10 @@ class TastenEingabeBaustein:
                 elif self.rec_halten_los() == "antippen":
                     self._flash("● " + self._rec_satz() + " · ❄ Freeze wirkt im Mischer")
                 return True
+            if role == "TAP":                             # Tap-Tempo (METRONOM, auch mit ALT) wirkt auf jeder Seite
+                if t == "P":
+                    self.do_tap()
+                return True
             if role in ("TAP", "REC", "PLAY") or role.startswith("F"):
                 # Nie an den Zynthian weiterreichen: der würde sonst eigene Ansichten öffnen (Tempo, Pads …)
                 if t == "S":
