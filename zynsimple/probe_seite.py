@@ -182,7 +182,8 @@ class ProbeBaustein:
         k = self.probe_knopf()
         d = getattr(self, "_probe_daten", None) or {}
         return repr((k, getattr(self, "_probe_nr", 0), len(getattr(self, "_probe_liste", []) or []), d.get("name"),
-                     d.get("ursache"), [(x["stufe"], x["satz"]) for x in d.get("glieder", [])], d.get("kopf")))
+                     d.get("ursache"), [(x["stufe"], x["satz"]) for x in d.get("glieder", []) + (d.get("programme") or [])],
+                     d.get("kopf")))
 
     def draw_probe(self):
         from . import glatt
@@ -230,6 +231,16 @@ class ProbeBaustein:
                 cv.create_text(22, y + 10 + 2 * zs, anchor="nw", font=self.f_tiny, fill=P["gold"],
                                text=self._passend("Was tun: " + (d.get("was_tun") or "–"), W - 44, self.f_tiny, 2))
                 y += uh + 6
+                # Weitere Programme (Tekk-Maschine, Barden Beats …): je eine Zeile im Klartext – antippen = ganz lesen
+                for k, x_ in enumerate((d.get("programme") or [])[:2]):
+                    fa = PROBE_FARBE.get(x_["stufe"], P["tx2"])
+                    ph = max(40, 2 * zt + 8)
+                    self.rrect(10, y, W - 10, y + ph, 10, fill=PROBE_GRUND.get(x_["stufe"], P["card"]), outline=fa, width=2)
+                    cv.create_text(26, y + ph / 2, text=x_["zeichen"], font=self.f_small, fill=fa)
+                    cv.create_text(42, y + 4, anchor="nw", font=self.f_tiny, fill=P["champ"],
+                                   text=self._passend(f"{x_['titel']}: {x_['satz']}", W - 62, self.f_tiny, 2))
+                    self.trk_hits.append((10, y, W - 10, y + ph, "pr_programm", k))
+                    y += ph + 5
                 # Kettenglieder: zwei Spalten
                 glieder = d.get("glieder", [])[:8]
                 zeilen = max(1, (len(glieder) + 1) // 2)
@@ -280,10 +291,10 @@ class ProbeBaustein:
             return self.probe_blaettern(1)
         if art == "pr_neuer":
             return self.probe_blaettern(-1)
-        if art == "pr_glied":
+        if art in ("pr_glied", "pr_programm"):
             d = getattr(self, "_probe_daten", None) or {}
             try:
-                x_ = d["glieder"][extra]
+                x_ = d["glieder" if art == "pr_glied" else "programme"][extra]
             except (KeyError, IndexError, TypeError):
                 return
             self._flash(f"{x_['titel']}: {x_['satz']}" + (f" → {x_['was_tun']}" if x_.get("was_tun") else ""))

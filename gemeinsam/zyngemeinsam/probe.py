@@ -23,7 +23,8 @@ Für Apps (alles kehrt sofort zurück, nichts blockiert):
   midi_ein / midi_aus / takt     ruft midiweg selbst auf (aktivitaet, gesendet, takt_melden) – Apps tun nichts dazu
   liste()                        Berichte auf dem Gerät, neuester zuerst
   bericht(name=None)             Urteil als Daten: {"glieder": [{"id", "titel", "stufe", "satz", "was_tun"}],
-                                 "ursache", "was_tun", "kopf", "laeuft"} – auch für die laufende Probe
+                                 "ursache", "was_tun", "kopf", "laeuft", "programme": [wie glieder – je weiterem
+                                 Programm (Tekk-Maschine, Barden Beats …) eine Zeile im Klartext, seit 2.13]}
   bericht_text(name=None)        der ganze Bericht als Text (Urteil + Verlauf) – so liegt er auch im Diagnose-Repo
 
 Dateien (Ordner ORDNER, Umgebung ZG_PROBE): laeuft.json (Marke – übersteht Programmwechsel und Neustart),
@@ -59,6 +60,10 @@ VERSIONEN = [("Mischpult/DJ-Pult/Zentrale", "zynsimple/VERSION"), ("Tekk-Maschin
              ("Bard Hero", "bard-hero/VERSION"), ("Barden Beats", "imres/seite/zynthian/VERSION")]
 WURZEL = os.environ.get("ZG_PROBE_WURZEL", "/zynthian/zynthian-my-data")
 HAT_PROBE = True
+HAT_PROGRAMM_ZEILEN = True      # 2.13: der Bericht hat je weiterem Programm eine Zeile im Klartext (u["programme"])
+OHNE_ZEILE = ("Mischpult", "DJ-Pult", "Zentrale", "Gerät")      # stehen schon in der Kette
+KURZNAME = {"Tekk-Maschine": "Tekk"}
+MAX_PROGRAMM_ZEILEN = 4
 
 _sperre = threading.Lock()
 _st = {"an": False, "marke": None, "geprueft": 0.0, "mtime": None, "name": None}
@@ -600,6 +605,7 @@ class Mitschreiber(threading.Thread):
         self._minute = 0.0
         self._geraet_zeit = 0.0
         self._cpu = _Cpu()
+        self._zaehler_start = False
         self._aufwand = {"cpu": 0.0, "schritte": 0, "bytes": 0, "start": 0.0}
 
     def stop(self):
@@ -634,12 +640,17 @@ class Mitschreiber(threading.Thread):
             self._zuruecksetzen()
             self._minute = jetzt
             self._aufwand["start"] = jetzt
+            self._zaehler_start = True
             zeilen.append({"t": round(jetzt, 2), "p": self.app, "a": "dabei"})
         laeuft = _st["an"]
         if laeuft:
             self._app_lesen(jetzt, zeilen)
             if self.geraet and self._halter(jetzt):
                 self._geraet_lesen(jetzt, zeilen)
+            if self._zaehler_start and self._zaehler:          # Stand der Zähler beim Einstieg (seit 2.13): sonst fehlte in der
+                self._zaehler_start = False                    # Differenz alles aus der ersten Minute (Lücken, Thru, Eingang)
+                zeilen.append({"t": round(jetzt, 2), "p": self.app, "a": "mess", "mess": {},
+                               "zaehler": {k: v for k, v in self._zaehler.items() if v is not None}})
         while _ereignisse:
             t, art, text = _ereignisse.popleft()
             zeilen.append({"t": t, "p": self.app, "a": "ereignis", "art": art, "text": text})
@@ -826,6 +837,7 @@ def _sammeln_zeile(s, z):
         s["start"] = t
     if t and (s["ende"] is None or t > s["ende"]):
         s["ende"] = t
+    je = _je_programm(s, p) if a in ("dabei", "midi", "fest", "mess", "ereignis") else None
     if a == "start":
         s["von"] = p
     elif a == "dabei":
@@ -836,13 +848,20 @@ def _sammeln_zeile(s, z):
         s["midi_von"].add(p)
         for schl, f in (z.get("ein") or {}).items():
             _summe(s, "ein", schl, f)
+            if je is not None:
+                _summe(je, "ein", schl, f)
         for schl, f in (z.get("aus") or {}).items():
             _summe(s, "aus", schl, f)
+            if je is not None:
+                _summe(je, "aus", schl, f)
             if schl == "din":
                 s["aus_von"].add(p)
     elif a == "fest":
         for k, v in (z.get("neu") or {}).items():
             v = _fest_wert(v)
+            if je is not None:
+                je["fest"][k] = v
+                je["verlauf"].setdefault(k, []).append(v)
             s["verlauf"].setdefault(k, []).append((t, v))
             s["fest"][k] = v
             if k == "programm" and (not s["programme"] or s["programme"][-1][1] != str(v)):
@@ -856,15 +875,39 @@ def _sammeln_zeile(s, z):
                 s["mess"][k] = [m[0], m[1], m[2], 1]
             else:
                 e[0], e[1], e[2], e[3] = min(e[0], m[0]), e[1] + m[1], max(e[2], m[2]), e[3] + 1
+            if je is not None:
+                e = je["mess"].get(k)
+                if e is None:
+                    je["mess"][k] = [m[0], m[1], m[2], 1]
+                else:
+                    e[0], e[1], e[2], e[3] = min(e[0], m[0]), e[1] + m[1], max(e[2], m[2]), e[3] + 1
         for k, v in (z.get("zaehler") or {}).items():
             if _zahl(v):
                 e = s["zaehler"].setdefault(k, [v, v])
                 e[1] = v
+                if je is not None:
+                    e = je["zaehler"].setdefault(k, [v, v])
+                    e[1] = v
     elif a == "ereignis":
         s["ereignisse"].append((t, p, str(z.get("art", "")), str(z.get("text", ""))))
+        if je is not None and str(z.get("art", "")) == "fehler":
+            je["fehler"].append(str(z.get("text", "")))
     elif a == "aufwand":
         s["aufwand"].append((p, float(z.get("cpu_s") or 0), int(z.get("dauer_s") or 0), int(z.get("bytes") or 0),
                              int(z.get("schritte") or 0)))
+
+
+def _je_programm(s, p):
+    """Eigene Summen für jedes weitere Programm (Tekk-Maschine, Barden Beats, Bard Hero …): daraus wird im Bericht
+    je Programm EINE Zeile im Klartext. Mehrere Prozesse eines Programms („Tekk-Maschine/Ton“) zählen zusammen.
+    Mischpult, DJ-Pult, Zentrale und der Gerätezustand stehen schon in der Kette – für sie gibt es keine Zeile."""
+    name = p.split("/")[0].strip()
+    if not name or name in OHNE_ZEILE:
+        return None
+    je = s["je"].get(name)
+    if je is None:
+        je = s["je"][name] = {"ein": {}, "aus": {}, "fest": {}, "verlauf": {}, "mess": {}, "zaehler": {}, "fehler": []}
+    return je
 
 
 def sammeln(zeilen):
@@ -872,7 +915,7 @@ def sammeln(zeilen):
     Eine beschädigte Zeile (Stromausfall mitten im Schreiben) wird übersprungen – nie ein Fehler."""
     s = {"ein": {}, "aus": {}, "fest": {}, "verlauf": {}, "mess": {}, "zaehler": {}, "ereignisse": [], "start": None,
          "ende": None, "grund": "", "programme": [], "aufwand": [], "midi_von": set(), "dabei": set(), "von": "",
-         "aus_von": set()}
+         "aus_von": set(), "je": {}}
     for z in zeilen:
         try:
             _sammeln_zeile(s, z)
@@ -883,6 +926,65 @@ def sammeln(zeilen):
 
 def _war(s, schluessel, wert):
     return any(v == wert for _, v in s["verlauf"].get(schluessel, []))
+
+
+def _ziel_text(z):
+    return "DIN" if z == "din" else f"„{z}“"
+
+
+def programm_zeile(name, je, hp_an="din"):
+    """Was ein weiteres Programm (Tekk-Maschine, Barden Beats …) mitgeschrieben hat – als EINE Zeile im Klartext:
+    „Handpan-Noten kamen an: 212 auf Kanal 1 · Clock von TR-8S: ja, 124 BPM · weitergegeben an DIN: 212 Noten · Ton: JACK
+    da, 0 Lücken, Spitze −6 dB“. Namen, die dafür gelesen werden (alle freiwillig): fest `ton` (Text; beginnt er mit
+    „weg“, ist der Ton weg), `takt_von` (Name der Takt-Quelle) · mess `summe_db`, `tempo_bpm` · zaehler `luecken`, `thru_n`
+    · Ereignisse der Art „fehler“. → Glied wie in der Kette (id, titel, stufe, satz, was_tun, zeichen)."""
+    f, teile, stufe, was = je["fest"], [], "offen", ""
+    hp = je["ein"].get(hp_an) or {}
+    noten_alle = sum(v.get("noten", 0) for v in je["ein"].values())
+    if hp.get("noten"):
+        teile.append(f"Handpan-Noten kamen an: {hp['noten']} {_kanaele_text(hp['kanaele'])}".strip())
+    for k, v in sorted(je["ein"].items()):
+        if k != hp_an and v.get("noten"):
+            teile.append(f"Noten von „{k}“: {v['noten']} {_kanaele_text(v['kanaele'])}".strip())
+    if not noten_alle:
+        teile.append("keine Noten angekommen")
+    takt_q = [(k, v) for k, v in je["ein"].items() if v.get("clock")]
+    tempo = je["mess"].get("tempo_bpm")
+    if takt_q:
+        k, v = max(takt_q, key=lambda e: e[1]["clock"])
+        bpm = (sum(v["bpm"]) / len(v["bpm"])) if v["bpm"] else (tempo[1] / tempo[3] if tempo else 0)
+        teile.append(f"Clock von {f.get('takt_von') or '„' + k + '“'}: ja" + (f", {bpm:.0f} BPM" if bpm else ""))
+    else:
+        teile.append("Clock: nein" + (f" (eigener Takt, {tempo[1] / tempo[3]:.0f} BPM)" if tempo else ""))
+    raus = [(k, v) for k, v in sorted(je["aus"].items()) if v.get("noten")]
+    for k, v in raus:
+        teile.append(f"weitergegeben an {_ziel_text(k)}: {v['noten']} Noten")
+    thru = je["zaehler"].get("thru_n")
+    if not raus and thru and thru[1] - thru[0] > 0:
+        teile.append(f"weitergegeben: {thru[1] - thru[0]} Nachrichten")
+    elif not raus and noten_alle:
+        teile.append("nichts weitergegeben")
+    ton, lu, su = [], je["zaehler"].get("luecken"), je["mess"].get("summe_db")
+    ton_weg = str(f.get("ton", "")).startswith("weg")
+    war_weg = any(str(v).startswith("weg") for v in je["verlauf"].get("ton", []))
+    if f.get("ton"):
+        ton.append(str(f["ton"]) + (" (zwischendurch weg)" if war_weg and not ton_weg else ""))
+    luecken = (lu[1] - lu[0]) if lu else None
+    if luecken is not None:
+        ton.append(f"{luecken} Lücken")
+    if su:
+        ton.append(f"Spitze {db_text(su[2])}")
+    if ton:
+        teile.append("Ton: " + ", ".join(ton))
+    if je["fehler"]:
+        teile.append(f"{len(je['fehler'])} Fehler: {je['fehler'][-1][:70]}")
+    if ton_weg:
+        stufe, was = "rot", "Der Ton war am Ende weg – Programm neu starten; kommt es wieder: Bericht senden."
+    elif je["fehler"] or war_weg or (luecken or 0) > 0:
+        stufe, was = "gelb", "Im Verlauf unten stehen die Zeitpunkte – Bericht senden (Alle Meldungen senden)."
+    elif noten_alle or takt_q or (su and su[2] > -60.0):
+        stufe = "gruen"
+    return _glied("programm:" + name, KURZNAME.get(name, name), stufe, " · ".join(teile), was)
 
 
 def auswerten(zeilen, laeuft=False):
@@ -1071,8 +1173,14 @@ def auswerten(zeilen, laeuft=False):
               f"{max(0, seiten)} Seitenwechsel · {aenderungen} Änderungen am MIDI-Weg")
     aufwand = " · ".join(f"{p}: {cpu:.2f} s Rechenzeit in {max(1, d) // 60} min ({100 * cpu / max(1, d):.3f} % eines Kerns), "
                          f"{b // 1024} kB geschrieben" for p, cpu, d, b, _ in s["aufwand"]) or "wird am Ende gemessen"
+    programme = []
+    for name in sorted(s["je"])[:MAX_PROGRAMM_ZEILEN]:
+        try:
+            programme.append(programm_zeile(name, s["je"][name], hp_an))
+        except Exception as e:                                 # eine schiefe Zeile kostet nie das Urteil
+            programme.append(_glied("programm:" + name, KURZNAME.get(name, name), "offen", f"nicht lesbar ({type(e).__name__})"))
     return {"glieder": g, "ursache": ursache, "was_tun": was_tun, "stufe": stufe, "kopf": kopf, "ablauf": ablauf,
-            "aufwand": aufwand, "laeuft": laeuft, "dauer_s": dauer}
+            "aufwand": aufwand, "laeuft": laeuft, "dauer_s": dauer, "programme": programme}
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1088,7 +1196,7 @@ def auswerten_sicher(zeilen, laeuft=False):
                                    "Bericht senden – der Verlauf unten ist vollständig.")],
                 "ursache": "Die Auswertung ist gescheitert – der Verlauf unten ist trotzdem vollständig.",
                 "was_tun": "Bericht senden (Alle Meldungen senden).", "stufe": "gelb", "kopf": "", "ablauf": "", "aufwand": "",
-                "laeuft": laeuft, "dauer_s": 0}
+                "laeuft": laeuft, "dauer_s": 0, "programme": []}
 
 
 def _midi_zeile(richtung, schl, f):
@@ -1141,7 +1249,7 @@ def _verlauf_zeile(erg, z):
     elif a == "mess":
         m = " · ".join(f"{k} {v[0]}/{v[1]}/{v[2]}" for k, v in sorted((z.get("mess") or {}).items()))
         zz = " · ".join(f"{k}={v}" for k, v in sorted((z.get("zaehler") or {}).items()))
-        erg.append(kopf + "Minute (kleinst/mittel/größt): " + " · ".join(x for x in (m, zz) if x))
+        erg.append(kopf + ("Minute (kleinst/mittel/größt): " + " · ".join(x for x in (m, zz) if x) if m else "Zähler beim Einstieg: " + zz))
     elif a == "ereignis":
         erg.append(kopf + f"{z.get('art', '')}: {z.get('text', '')}")
     elif a == "aufwand":
@@ -1155,6 +1263,10 @@ def _text_bauen(name, zeilen, laeuft):
             "WAHRSCHEINLICHE URSACHE: " + u["ursache"], "WAS TUN: " + (u["was_tun"] or "–"), "", "KETTE:"]
     for x in u["glieder"]:
         kopf.append(f"  {x['zeichen']} {x['titel']}: {x['satz']}" + (f"  → {x['was_tun']}" if x["was_tun"] else ""))
+    if u.get("programme"):
+        kopf += ["", "PROGRAMME (was jedes weitere Programm gesehen hat):"]
+        for x in u["programme"]:
+            kopf.append(f"  {x['zeichen']} {x['titel']}: {x['satz']}" + (f"  → {x['was_tun']}" if x["was_tun"] else ""))
     kopf += ["", "ABLAUF: " + u["ablauf"], "LAST DES MITSCHREIBENS: " + u["aufwand"], "",
              "VERLAUF (alles, was mitgeschrieben wurde):"]
     verlauf = verlauf_zeilen(zeilen)
@@ -1207,7 +1319,8 @@ def bericht(name=None):
 def _aus_text(text):
     """Kopf eines fertigen Berichts zurück in Daten (die Mitschrift selbst ist dann schon gelöscht)."""
     u = {"glieder": [], "ursache": "", "was_tun": "", "stufe": "offen", "kopf": "", "ablauf": "", "aufwand": "",
-         "laeuft": False, "dauer_s": 0}
+         "laeuft": False, "dauer_s": 0, "programme": []}
+    ziel = u["glieder"]
     zeilen = text.split("\n")
     if len(zeilen) > 1:
         u["kopf"] = zeilen[1]
@@ -1223,10 +1336,12 @@ def _aus_text(text):
             u["aufwand"] = z[24:]
         elif z.startswith("VERLAUF"):
             break
+        elif z.startswith("PROGRAMME"):
+            ziel = u["programme"]
         elif z.startswith("  ") and len(z) > 4 and z[2] in stufe and ": " in z:
             titel, rest = z[4:].split(": ", 1)
             satz, _, was = rest.partition("  → ")
-            u["glieder"].append({"id": titel, "titel": titel, "stufe": stufe[z[2]], "satz": satz, "was_tun": was, "zeichen": z[2]})
+            ziel.append({"id": titel, "titel": titel, "stufe": stufe[z[2]], "satz": satz, "was_tun": was, "zeichen": z[2]})
     st = [x["stufe"] for x in u["glieder"]]
     u["stufe"] = "rot" if "rot" in st else "gelb" if "gelb" in st else "gruen" if "gruen" in st else "offen"
     if u["ursache"].startswith("Es wurde (noch) nichts gespielt"):

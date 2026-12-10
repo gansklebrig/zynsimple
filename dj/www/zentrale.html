@@ -2474,6 +2474,9 @@ async function prLaden(sofort) {
     <b style="color:${f}">Wahrscheinliche Ursache:</b> ${esc(b.ursache || "–")}<br><b>Was tun:</b> ${esc(b.was_tun || "–")}</div>`);
   prSetzen($("#pr-glieder"), (b.glieder || []).map(x => `<div style="border:2px solid ${MW_STUFE[x.stufe] || "#a69a8a"}; border-radius:10px; padding:6px 8px">
     <b style="color:${MW_STUFE[x.stufe] || "#a69a8a"}">${esc(x.zeichen)}</b> <b>${esc(x.titel)}</b><br><span class="klein">${esc(x.satz)}${
+    x.was_tun ? "<br>→ " + esc(x.was_tun) : ""}</span></div>`).join("") +
+    (b.programme || []).map(x => `<div style="grid-column:1/-1; border:2px solid ${MW_STUFE[x.stufe] || "#a69a8a"}; border-radius:10px; padding:6px 8px">
+    <b style="color:${MW_STUFE[x.stufe] || "#a69a8a"}">${esc(x.zeichen)}</b> <b>${esc(x.titel)}:</b> <span class="klein">${esc(x.satz)}${
     x.was_tun ? "<br>→ " + esc(x.was_tun) : ""}</span></div>`).join(""));
   prSetzen($("#pr-fuss"), esc((b.ablauf || "") + (b.aufwand ? " · Last des Mitschreibens: " + b.aufwand : "")));
 }

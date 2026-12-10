@@ -86,6 +86,29 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.65 – Probe-Bericht: Tekk-Maschine und Barden Beats schreiben mit
+
+Bisher schrieben nur Mischpult, DJ-Pult und Zentrale mit. Ab **Tekk-Maschine 1.36** und **Barden Beats 1.27** schreiben
+auch diese beiden mit, solange eine Probe läuft (ohne Probe tun sie nichts zusätzlich). Der **Probe-Bericht** (PAD dreimal)
+und die **Zentrale** (MIDI-Weg → Probe) zeigen dafür unter „Wahrscheinliche Ursache“ je weiterem Programm **eine Zeile im
+Klartext**, zum Beispiel:
+
+- ✓ Tekk: Handpan-Noten kamen an: 212 auf Kanal 1 · Clock von TR-8S: ja, 124 BPM · weitergegeben an DIN: 212 Noten ·
+  Ton: JACK da, 0 Lücken, Spitze −6 dB
+- ✗ Barden Beats: keine Noten angekommen · Clock: nein · Ton: weg – Seite antwortet nicht · 1 Fehler: …
+
+Grün = es kam etwas an und der Ton lief; gelb = Lücken, ein abgefangener Fehler oder der Ton war zwischendurch weg; rot =
+der Ton war am Ende weg. Antippen zeigt die ganze Zeile. Im ganzen Bericht (Zentrale → „ganzen Bericht zeigen“) steht der
+neue Abschnitt **PROGRAMME** zwischen Kette und Ablauf; im Verlauf darunter steht vor jeder Zeile, welches Programm sie
+geschrieben hat (`[Tekk-Maschine] taste: PLAY · Start`). Die acht Kettenglieder und das Urteil bleiben, wie sie waren –
+Noten, die die Tekk-Maschine oder Barden Beats am Eingang sehen, zählen dort wie bisher mit.
+
+Schalten lässt sich die Probe jetzt auch dort: Tekk-Maschine → Menü → „Takt und MIDI“ → **Probe mitschreiben**; Barden
+Beats → System-Menü → **Probe mitschreiben**. Es ist überall derselbe Schalter.
+
+Technik: `zyngemeinsam` API **2.13** (`probe.programm_zeile`, `bericht()["programme"]`, `probe.HAT_PROGRAMM_ZEILEN`);
+Namen, die die Zeile liest, stehen in `gemeinsam/LIESMICH.md`. Test: `tests/probe_test.py` (Abschnitt 15).
+
 ## Neu in Version 11.64 – Gesang: nach einem Neustart des Gesangskerns sofort wieder da
 
 - Stürzte der Gesangskern ab, hielt das Mischpult den neuen manchmal zu früh für bereit und verband das Mikro mit dem

@@ -8,7 +8,7 @@ Einstellungen. Ein Fix hier wirkt sofort in jeder App. **Nur Logik und Daten –
 Installiert wird sie von ZynSimple (`install.sh`) nach `/usr/local/lib/zyngemeinsam`; je eine `zyngemeinsam.pth` in
 System-Python und Zynthian-venv macht `import zyngemeinsam` überall möglich. Version: `zyngemeinsam/VERSION`
 (= ZynSimple-Version). Schnittstelle: `zyngemeinsam.API_VERSION` = **2** (abwärtskompatibel zu 1: alles aus 1 gibt es
-unverändert weiter), `API_UNTERVERSION` = **12** (2.12: `probe` – „Probe mitschreiben“, prüfen mit `getattr(zyngemeinsam, "HAT_PROBE", False)`; 2.1: `tasten.HalteTaste` für „REC 5 s halten“ – rein ergänzend; prüfen mit
+unverändert weiter), `API_UNTERVERSION` = **13** (2.13: `probe` – je weiterem Programm eine Zeile im Bericht, `probe.HAT_PROGRAMM_ZEILEN`; 2.12: `probe` – „Probe mitschreiben“, prüfen mit `getattr(zyngemeinsam, "HAT_PROBE", False)`; 2.1: `tasten.HalteTaste` für „REC 5 s halten“ – rein ergänzend; prüfen mit
 `getattr(tasten, "HAT_HALTETASTE", False)`; 2.2: `tasten.MenueWeiche` / `menue_durchreichen` / `menue_karte` – „Hotkeys
 gelten auch in Menüs“, prüfen mit `getattr(tasten, "HAT_MENUE_DURCHREICHEN", False)`; 2.3: Thru nur vom Nutzer aus;
 2.4: MIDI-Weg-Auswahlblatt, Entschlacken, Zuordnung Handpan/Keytar, Takt-Schalter – prüfen mit
@@ -182,6 +182,16 @@ u = probe.bericht()                               # {"glieder": [{"titel", "stuf
   `fest`: `seite`, `mithoerer` ja/nein, `thru_nach` („nichts“ = Ausgang nicht verbunden), `thru_direkt`, `spur` (Name
   oder „keine“), `spur_stumm` ja/nein, `spur_fader`, `spur_fader_unten` ja/nein · `mess`: `eingang_roh_db`, `spur_db`,
   `summe_db` (dB) · `zaehler`: `ein_din`, `thru_n`. Alles andere steht unverändert im Verlauf.
+- **Eine Zeile je weiterem Programm (seit 2.13):** Alles, was nicht Mischpult, DJ-Pult, Zentrale oder Gerät heißt,
+  bekommt im Bericht eine Zeile im Klartext (`bericht()["programme"]`, im Text der Abschnitt `PROGRAMME`, gebaut von
+  `probe.programm_zeile`): „Tekk: Handpan-Noten kamen an: 212 auf Kanal 1 · Clock von TR-8S: ja, 124 BPM · weitergegeben
+  an DIN: 212 Noten · Ton: JACK da, 0 Lücken, Spitze −6 dB“. Gelesen werden dafür (alle freiwillig): das mitgezählte MIDI
+  des Programms · `fest`: `ton` (Text; beginnt er mit „weg“, gilt der Ton als weg → rot), `takt_von` (Name der
+  Takt-Quelle) · `mess`: `summe_db`, `tempo_bpm` · `zaehler`: `luecken`, `thru_n` · Ereignisse der Art `fehler` (→ gelb).
+  Hat ein Programm mehrere Prozesse, heißt der zweite `"<Name>/<Teil>"` (z. B. „Tekk-Maschine/Ton“) – sie zählen zusammen.
+  Ein Programm, das immer läuft (die Brücke von Barden Beats), schreibt nur mit, solange es vorne ist.
+  Seit 2.13 schreibt jeder Mitschreiber beim Einstieg einmal den Stand seiner Zähler („Zähler beim Einstieg“), damit in
+  der Differenz (Lücken, Thru) auch die erste Minute zählt.
 - **Der Gerätezustand** (MIDI-Weg mit jeder Änderung, Soundkarte, wer die DIN-Buchse hält, Baudrate/Overlay,
   JACK-MIDI-Verbindungen, Netz, Versionen, Aussetzer, Last, Wärme, Strom) kommt von der Bibliothek selbst – ein Programm
   schreibt ihn (wer zuerst da ist, meist die Zentrale), die anderen lassen es.
@@ -195,6 +205,7 @@ u = probe.bericht()                               # {"glieder": [{"titel", "stuf
   sobald Internet da ist, und mit „Alle gespeicherten Meldungen senden“.
 - Umgesetzt im Mischpult (`zynsimple/probe_seite.py`: Schalter, Zustand, Seite „Probe-Bericht“), im DJ-Pult
   (`dj/dj-helfer.py` → `_probe_anbinden`) und in der Zentrale (`/api/probe`, `/api/probe/text`, Karte im MIDI-Weg).
+  Seit Tekk-Maschine 1.36 (`mitschrift.py`, zwei Prozesse) und Barden Beats 1.27 (`imres-bruecke.py`, `/zyn/probe`) auch dort.
 
 ### tasten – Grund-Karte
 

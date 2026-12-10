@@ -373,6 +373,55 @@ pruef("zweiter Lauf schickt nichts doppelt; „Alle Meldungen senden“ schickt 
       and diag.probe_senden({}, "zynthian", alle=True)[0] == 1)
 pruef("der Bericht bleibt auf dem Gerät (ohne Internet lesbar)", len(probe.liste()) == 1)
 
+print("15. Weitere Programme (Tekk-Maschine, Barden Beats): je eine Zeile im Klartext")
+frisch()
+t0 = time.time()
+tk = {"fest": {"seite": "raster", "ton": "JACK da", "takt_von": "TR-8S"}, "mess": {"summe_db": -6.0, "tempo_bpm": 124.0},
+      "zaehler": {"luecken": 0, "thru_n": 0}}
+m = probe.Mitschreiber("Tekk-Maschine", zustand=lambda: tk, geraet_fest_fn=lambda teuer: dict(GERAET, programm="Tekk-Maschine"), uhr=lambda: t0)
+probe.starten("Mischpult", warten=True, jetzt=t0)
+m.schritt(t0)
+for i in range(212):
+    midiweg.aktivitaet("din", bytes([0x90, 50 + i % 9, 90]), t0 + 1 + i * 0.1)
+    midiweg.gesendet("din", bytes([0x94, 50 + i % 9, 90]), t0 + 1 + i * 0.1)
+for i in range(48):
+    midiweg.aktivitaet("usb:tr-8s", b"\xf8", t0 + 2 + i * 0.02)
+probe.ereignis("taste", "PLAY · Start (raster)", t0 + 3)
+m.schritt(t0 + 61)
+u = probe.bericht()
+pz = (u.get("programme") or [{}])[0]
+pruef("laufende Probe: Zeile „Tekk“ mit Noten, Clock, Weitergabe und Ton", pz.get("titel") == "Tekk" and pz.get("stufe") == "gruen"
+      and "Handpan-Noten kamen an: 212 auf Kanal 1" in pz.get("satz", "") and "Clock von TR-8S: ja, 124 BPM" in pz["satz"]
+      and "weitergegeben an DIN: 212 Noten" in pz["satz"] and "Ton: JACK da, 0 Lücken, Spitze −6 dB" in pz["satz"], str(pz))
+pruef("die Kette liest die Tekk-Noten mit (Handpan-MIDI kam an: grün)", glied(u, "Handpan-MIDI kam an")["stufe"] == "gruen" and len(u["glieder"]) == 8)
+tk["fest"]["ton"] = "weg – JACK antwortet nicht"
+tk["zaehler"]["luecken"] = 3
+probe.ereignis("fehler", "Fehler abgefangen: KeyError 'x'", t0 + 70)
+m.schritt(t0 + 122)
+probe.beenden("Mischpult", warten=True, jetzt=t0 + 130)
+m.schritt(t0 + 131)
+name = probe.abschliessen(jetzt=t0 + 140)
+u, text = probe.bericht(name), probe.bericht_text(name)
+pz = (u.get("programme") or [{}])[0]
+pruef("fertiger Bericht (aus dem Text gelesen): Ton weg = rot, Lücken und Fehler stehen in der Zeile", pz.get("titel") == "Tekk"
+      and pz.get("stufe") == "rot" and "3 Lücken" in pz.get("satz", "") and "1 Fehler: Fehler abgefangen" in pz["satz"] and pz.get("was_tun"), str(pz))
+pruef("Text: Abschnitt PROGRAMME zwischen Kette und Ablauf, Kette bleibt bei 8 Gliedern", "\nPROGRAMME" in text and "\n  ✗ Tekk: " in text
+      and text.index("KETTE:") < text.index("PROGRAMME") < text.index("ABLAUF:") and len(u["glieder"]) == 8)
+pruef("Verlauf nennt das Programm je Zeile", "[Tekk-Maschine] taste: PLAY · Start (raster)" in text and "[Tekk-Maschine] fehler:" in text)
+zl = [{"t": 10, "p": "Mischpult", "a": "start", "max_s": 60}, {"t": 10, "p": "Tekk-Maschine", "a": "dabei"}, {"t": 10, "p": "Tekk-Maschine/Ton", "a": "dabei"},
+      {"t": 70, "p": "Tekk-Maschine/Ton", "a": "midi", "ein": {"din": {"noten": 7, "kanaele": {"2": 7}}}, "aus": {}},
+      {"t": 70, "p": "Tekk-Maschine", "a": "mess", "mess": {"tempo_bpm": [140, 140, 140]}, "zaehler": {}},
+      {"t": 71, "p": "Barden Beats", "a": "dabei"}, {"t": 72, "p": "Zentrale", "a": "dabei"}, {"t": 73, "p": "DJ-Pult", "a": "dabei"},
+      {"t": 74, "p": "Gerät", "a": "fest", "neu": {"programm": "Tekk-Maschine"}}]
+u = probe.auswerten(zl)
+pruef("Prozesse eines Programms zählen zusammen; Mischpult, DJ-Pult, Zentrale, Gerät bekommen keine Zeile",
+      [x["titel"] for x in u["programme"]] == ["Barden Beats", "Tekk"] and "7 auf Kanal 2" in u["programme"][1]["satz"]
+      and "eigener Takt, 140 BPM" in u["programme"][1]["satz"] and "nichts weitergegeben" in u["programme"][1]["satz"], str(u["programme"]))
+pruef("ohne weitere Programme: keine Zeile, kein Abschnitt (Bericht wie bisher)", lauf(noten=5)[0]["programme"] == [] and "PROGRAMME" not in lauf(noten=5)[1])
+pruef("Zähler: der Stand beim Einstieg steht in der Mitschrift – auch Lücken aus der ersten Minute zählen",
+      "[Tekk-Maschine] Zähler beim Einstieg: luecken=0 · thru_n=0" in text and "3 Lücken" in pz.get("satz", ""))
+pruef("API 2.13 angekündigt", probe.HAT_PROGRAMM_ZEILEN and zyngemeinsam.API_UNTERVERSION >= 13)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print("\nProbe-Test:", "alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)
