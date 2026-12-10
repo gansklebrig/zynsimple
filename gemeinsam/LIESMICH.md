@@ -8,7 +8,7 @@ Einstellungen. Ein Fix hier wirkt sofort in jeder App. **Nur Logik und Daten –
 Installiert wird sie von ZynSimple (`install.sh`) nach `/usr/local/lib/zyngemeinsam`; je eine `zyngemeinsam.pth` in
 System-Python und Zynthian-venv macht `import zyngemeinsam` überall möglich. Version: `zyngemeinsam/VERSION`
 (= ZynSimple-Version). Schnittstelle: `zyngemeinsam.API_VERSION` = **2** (abwärtskompatibel zu 1: alles aus 1 gibt es
-unverändert weiter), `API_UNTERVERSION` = **4** (2.1: `tasten.HalteTaste` für „REC 5 s halten“ – rein ergänzend; prüfen mit
+unverändert weiter), `API_UNTERVERSION` = **12** (2.12: `probe` – „Probe mitschreiben“, prüfen mit `getattr(zyngemeinsam, "HAT_PROBE", False)`; 2.1: `tasten.HalteTaste` für „REC 5 s halten“ – rein ergänzend; prüfen mit
 `getattr(tasten, "HAT_HALTETASTE", False)`; 2.2: `tasten.MenueWeiche` / `menue_durchreichen` / `menue_karte` – „Hotkeys
 gelten auch in Menüs“, prüfen mit `getattr(tasten, "HAT_MENUE_DURCHREICHEN", False)`; 2.3: Thru nur vom Nutzer aus;
 2.4: MIDI-Weg-Auswahlblatt, Entschlacken, Zuordnung Handpan/Keytar, Takt-Schalter – prüfen mit
@@ -57,6 +57,7 @@ Die Bibliothek aktualisiert sich **vor** den Apps: Zentrale → „Alles aktuali
 | `netzton` | `suchen()`, `abspielen(ip)`, `lautstaerke(ip, …)`, `kopplungs_modus(ip)`, `server()` | Musik übers WLAN an WiiM & Co. (in der Bluetooth-Geräteliste als „wlan:…“) |
 | `kanaele` | wie API 1 (`laden`, `speichern`, `zeilen`, `weiter`, `thru_regeln`) – jetzt eine Sicht auf den MIDI-Weg | für Apps mit den alten Namen |
 | `einstellungen` | `lesen`, `schreiben`, `aendern`, `Einstellungen(pfad, standard, migration)` | JSON atomar |
+| `probe` | `an()`, `starten(von)`, `beenden(von)`, `umschalten(von)`, `stand()`, `knopf_text()`, `mitschreiber(app, zustand=fn)`, `ereignis(art, text)`, `liste()`, `bericht(name)`, `bericht_text(name)`; `HAT_PROBE` | „Probe mitschreiben“ – was gespielt und weitergeleitet wird, Urteil je Kettenglied (ab API 2.12) |
 | `zg_laden` | `laden(mindest_api, ersatz_pfad)`, `wahl(…)` | neuere Fassung laden |
 
 ### midiweg – EIN MIDI-Weg
@@ -148,6 +149,52 @@ Streichfett-Kanal (F1/F2, ohne Antwort nach 20 s gelb – kein Dialog, sperrt ni
 Ton raus (Testton 1 s leise + Pegel, sonst Pegel der Summe) · Eingang · USB-Geräte · Rechner (CPU, °C, Unterspannung)
 · Speicher (Stunden Mitschnitt) · am Ende Auftritts-Modus an. `senden` gibt `None` zurück, wenn die App keinen
 DIN-Ausgang hat – dann wird nie ins Leere geschickt. Ergebnis ins Protokoll und nach `buehnen-check.log`.
+
+### probe – „Probe mitschreiben“ (seit 2.12)
+
+Bei einer echten Probe schreibt das Gerät mit; danach steht ohne Internet da, wo die Kette hakt. Eine Marke
+(`zyngemeinsam/probe/laeuft.json`) gilt fürs ganze Gerät – sie übersteht Programmwechsel und Neustart und endet nach
+höchstens 2 Stunden von selbst. Jedes Programm schreibt in dieselbe Mitschrift; der Bericht `probe-<Datum>.txt` entsteht
+am Ende von selbst (die letzten 8 bleiben). Prüfen mit `getattr(zyngemeinsam, "HAT_PROBE", False)`.
+
+**Was eine App tun muss (Tekk-Maschine, Barden Beats, Bard Hero, jede neue):**
+
+```python
+probe = zg.probe                                  # zyngemeinsam.probe
+# 1. EINMAL beim Start: der Mitschreiber (ein Faden; ohne Probe ein Dateiblick alle 5 s, mit Probe ein Takt alle 2 s)
+probe.mitschreiber("Tekk-Maschine", zustand=lambda: {
+    "fest":    {"seite": fenster, "spielt": "ja" if spielt else "nein", "eingang": eingang_name},   # nur Änderungen landen im Bericht
+    "mess":    {"summe_db": summe_db, "eingang_roh_db": eingang_db},     # je Minute kleinst/mittel/größt
+    "zaehler": {"thru_n": din_leser.stand().get("thru_n", 0)}})          # laufende Zähler
+# 2. MIDI: nichts – wer midiweg.aktivitaet(anschluss, bytes) / midiweg.gesendet(ziel, bytes) / takt_melden(…) aufruft
+#    (der DinLeser und die Anmeldung der Bibliothek tun das schon), wird mitgezählt. Nur Speicher, darf aus dem MIDI-Faden.
+# 3. Bedienung, wenn sie hilft (gedrosselt: „taste“ höchstens 40 je Minute):
+if probe.an(): probe.ereignis("taste", f"{name} ({fenster})")
+# 4. Schalter im Menü (weit oben, ein Tipp – kein Dialog) und Anzeige:
+text, laeuft = probe.knopf_text()                 # „● Probe läuft 12:40“ / „○ Probe mitschreiben“
+probe.umschalten("Tekk-Maschine")                 # kehrt sofort zurück
+# 5. Seite „Probe-Bericht“ (optional – das Mischpult und die Zentrale zeigen ihn ohnehin):
+u = probe.bericht()                               # {"glieder": [{"titel", "stufe" gruen|gelb|rot|offen, "satz", "was_tun", "zeichen"}],
+                                                  #  "ursache", "was_tun", "stufe", "kopf", "ablauf", "aufwand", "laeuft"}
+```
+
+- **Namen, die die Auswertung kennt** (alle freiwillig; was fehlt, heißt im Bericht „nicht gemessen“):
+  `fest`: `seite`, `mithoerer` ja/nein, `thru_nach` („nichts“ = Ausgang nicht verbunden), `thru_direkt`, `spur` (Name
+  oder „keine“), `spur_stumm` ja/nein, `spur_fader`, `spur_fader_unten` ja/nein · `mess`: `eingang_roh_db`, `spur_db`,
+  `summe_db` (dB) · `zaehler`: `ein_din`, `thru_n`. Alles andere steht unverändert im Verlauf.
+- **Der Gerätezustand** (MIDI-Weg mit jeder Änderung, Soundkarte, wer die DIN-Buchse hält, Baudrate/Overlay,
+  JACK-MIDI-Verbindungen, Netz, Versionen, Aussetzer, Last, Wärme, Strom) kommt von der Bibliothek selbst – ein Programm
+  schreibt ihn (wer zuerst da ist, meist die Zentrale), die anderen lassen es.
+- **Regeln:** nichts im Ton-Faden; `zustand()` läuft im Faden des Mitschreibers und darf nichts verstellen und nicht
+  warten; im Auftritts-Modus erlaubt (schreibt nur); im Dauertest den Schalter mit `auftritt.dauertest_sperrt("Probe")`
+  sperren. Die Rechenzeit jedes Mitschreibers steht im Bericht („Last des Mitschreibens“).
+- **Urteile:** Handpan-MIDI kam an · weitergeleitet an DIN-Out · Takt · Soundkarten-Eingang · Audio am Eingang (roh) ·
+  Handpan-Spur · Summe · Gerät – dazu „Wahrscheinliche Ursache / Was tun“ (der erste rote Punkt der MIDI- und der
+  Audio-Kette). `probe.auswerten(zeilen)` ist reine Rechnung (Tests: `tests/probe_test.py`).
+- **Upload:** `dj/diagnose-hochladen.py` schickt fertige Berichte nach `<gerät>/probe/probe-<Datum>.txt` – von selbst,
+  sobald Internet da ist, und mit „Alle gespeicherten Meldungen senden“.
+- Umgesetzt im Mischpult (`zynsimple/probe_seite.py`: Schalter, Zustand, Seite „Probe-Bericht“), im DJ-Pult
+  (`dj/dj-helfer.py` → `_probe_anbinden`) und in der Zentrale (`/api/probe`, `/api/probe/text`, Karte im MIDI-Weg).
 
 ### tasten – Grund-Karte
 
@@ -277,5 +324,6 @@ licht.karte(karte)
 ## Tests
 
 `tests/gemeinsam_test.py` (Installation in zwei Python-Welten, API 1), `tests/gemeinsam_midi_test.py` (Verteiler),
+`tests/probe_test.py` (Probe mitschreiben: Urteile mit Attrappen, Grenzen, Zufallsdaten),
 `tests/gemeinsam2_test.py` (API 2: MIDI-Weg, Leiste, Auftritt, Bühnen-Check, Grund-Karte, Teil-/Git-/Bibliotheks-Update,
 zg_laden, DinLeser, DJ-Pult ein Leser). Die Tests einer App können `gemeinsam2_test.py` aus ihrer Ersatzkopie mitlaufen lassen.

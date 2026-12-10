@@ -148,7 +148,7 @@ class BuehnenCheckBaustein:
             W, _ = self._geom()
             self._audio_hp_text(W - 160, 22, tag="bc_audio_hp")
             return
-        sig = repr((c.punkte(), c.urteil(), c.laeuft))
+        sig = repr((c.punkte(), c.urteil(), c.laeuft, self.probe_an() if hasattr(self, "probe_an") else None))
         if sig != getattr(self, "_bc_sig", None):
             self.draw_buehnencheck()
         else:
@@ -168,7 +168,7 @@ class BuehnenCheckBaustein:
         if c is None:
             return
         punkte, u = c.punkte(), c.urteil()
-        self._bc_sig = repr((punkte, u, c.laeuft))
+        self._bc_sig = repr((punkte, u, c.laeuft, self.probe_an() if hasattr(self, "probe_an") else None))
         cv.create_text(16, 22, anchor="w", text="Bühnen-Check", font=self.f_big, fill=P["gold"])
         cv.create_text(16 + self._textbreite("Bühnen-Check", self.f_big) + 14, 24, anchor="w", text=f"Mischpult · {c.zeit}",
                        font=self.f_tiny, fill=P["tx2"])
@@ -187,6 +187,10 @@ class BuehnenCheckBaustein:
                        text=self._clip_text(u["satz"], W - cx - r - 190, self.f_tiny))
         cv.create_text(W - 22, y0 + (y1 - y0) * 0.36, anchor="e", text="PLAY = nochmal", font=self.f_small, fill=P["gold"])
         self.trk_hits.append((W - 190, y0, W - 10, y1, "bc_nochmal", None))
+        pk = self.probe_knopf() if hasattr(self, "probe_knopf") else None
+        if pk is not None:                         # „Probe mitschreiben“ – kleiner Schalter im Urteil (PAD = Probe-Bericht)
+            cv.create_text(W - 22, y0 + (y1 - y0) * 0.76, anchor="e", font=self.f_tiny, fill=P["rose"] if pk[1] else P["emerald"],
+                           text="● Probe läuft · PAD" if pk[1] else "○ Probe mitschreiben · PAD")
         # Raster 3 × 3
         gy0 = y1 + 8
         was = H * 0.17

@@ -58,6 +58,48 @@ QUELLEN = [("zynsimple", "ZynSimple"), ("tekkmaschine", "Tekk-Maschine"), ("bard
            ("imres", "Barden Beats"), ("dj", "DJ-Pult")]
 
 
+# „Probe mitschreiben“ (zyngemeinsam.probe): fertige Berichte probe-<Datum>.txt – sie bekommen im Repository einen
+# eigenen Ordner <gerät>/probe/ (ein Bericht = eine Datei, direkt lesbar) und bleiben auf dem Gerät liegen (die
+# Bibliothek hält selbst nur die letzten acht).
+PROBE = os.environ.get("ZS_DIAG_PROBE", os.path.join(os.environ.get("ZG_DATEN", os.path.join(WURZEL, "zyngemeinsam")), "probe"))
+
+
+def probe_berichte():
+    """→ [(name, pfad, zeit)] der fertigen Probe-Berichte, älteste zuerst."""
+    erg = []
+    for p in sorted(glob.glob(os.path.join(glob.escape(PROBE), "probe-*.txt"))):
+        try:
+            if os.path.getsize(p) > 0:
+                erg.append((os.path.basename(p), p, int(os.path.getmtime(p))))
+        except OSError:
+            pass
+    return erg
+
+
+def probe_senden(k, geraet, erledigt=None, alle=False):
+    """Probe-Berichte nach <gerät>/probe/probe-<Datum>.txt. erledigt = Merkzettel (nur Neues); alle=True: jeden.
+    → (gesendet, fehler). Liegt eine Datei schon dort (422), gilt sie als gesendet."""
+    gesendet = fehler = 0
+    for name, pfad, zeit in probe_berichte():
+        if not alle and erledigt is not None and erledigt.get("@probe/" + name) == zeit:
+            continue
+        try:
+            hochladen(k, f"{geraet}/probe/{name}", lesen(pfad), f"Probe-Bericht: {name}")
+            gesendet += 1
+        except urllib.error.HTTPError as e:
+            if e.code != 422:
+                fehler += 1
+                print(name, "→ GitHub-Fehler", e.code)
+                break
+        except Exception as e:
+            fehler += 1
+            print(name, "→", e)
+            break
+        if erledigt is not None:
+            erledigt["@probe/" + name] = zeit
+    return gesendet, fehler
+
+
 def konf():
     try:
         with open(KONF, encoding="utf-8") as f:
@@ -220,10 +262,14 @@ def stuecke_teilen(roh, groesse):
 def _alles(k):
     """Sämtliche gespeicherten Meldungen gebündelt hochladen. Gibt Fortschritt als „SCHRITT n/m Text“ aus."""
     dateien = sammeln()
-    if not dateien:
-        print("Fertig! Es liegt nichts Gespeichertes auf dem Gerät.")
-        return 0
     geraet = socket.gethostname() or "zynthian"
+    n_probe, f_probe = probe_senden(k, geraet, alle=True)   # eigener Ordner <gerät>/probe/ – jeder Bericht eine Datei
+    if n_probe:
+        print(f"{n_probe} Probe-Bericht(e) gesendet nach {geraet}/probe/", flush=True)
+    if not dateien:
+        print("Fertig! " + (f"{n_probe} Probe-Bericht(e) gesendet – liegen in {k['repo']} unter {geraet}/probe/." if n_probe else
+                            "Es liegt nichts Gespeichertes auf dem Gerät."))
+        return 1 if f_probe else 0
     ziel = f"{geraet}/alles-{time.strftime('%Y-%m-%d_%H%M%S')}"
     teile, jetzt, inhalt, gelesen = [], [], [], []
     anzahl = 0
@@ -289,7 +335,8 @@ def _alles(k):
             time.sleep(3 * versuch)
         print(f"SCHRITT {i + 1}/{n} {name} gesendet", flush=True)
     weg, leer, frei = aufraeumen(gelesen)                # erst jetzt, wo wirklich jeder Teil auf GitHub liegt
-    print(f"Fertig! {anzahl} Dateien in {len(teile)} Teilen gesendet – liegen in {k['repo']} unter {ziel}/ · "
+    print(f"Fertig! {anzahl} Dateien in {len(teile)} Teilen gesendet – liegen in {k['repo']} unter {ziel}/"
+          + (f" (dazu {n_probe} Probe-Bericht(e) unter {geraet}/probe/)" if n_probe else "") + " · "
           f"auf dem Gerät aufgeräumt: {weg} gelöscht, {leer} Protokolle geleert ({frei // 1024} kB frei)")
     return 0
 
@@ -297,7 +344,8 @@ def _alles(k):
 def main():
     if "--alles-zaehlen" in sys.argv:
         d = sammeln()
-        print(json.dumps({"dateien": len(d), "bytes": sum(e[3] for e in d)}))
+        pb = probe_berichte()
+        print(json.dumps({"dateien": len(d) + len(pb), "bytes": sum(e[3] for e in d) + sum(os.path.getsize(e[1]) for e in pb)}))
         return 0
     k = konf()
     if not k:
@@ -406,6 +454,15 @@ def _main(k):
     except Exception as e:
         fehler += 1
         print("haenger.log →", e)
+    try:                                                   # fertige Probe-Berichte: sobald Internet da ist, von selbst
+        n_probe, f_probe = probe_senden(k, geraet, erledigt)
+        if n_probe:
+            neu.append(("@probe", PROBE, 0))
+            print(f"hochgeladen: {n_probe} Probe-Bericht(e)")
+        fehler += f_probe
+    except Exception as e:
+        fehler += 1
+        print("Probe-Berichte →", e)
     if "--jetzt" in sys.argv and os.path.exists(WACHE):
         try:
             hochladen(k, f"{geraet}/{tag}/wache-jetzt-{time.strftime('%H%M%S')}.txt", lesen(WACHE)[-MAX_BYTES:],

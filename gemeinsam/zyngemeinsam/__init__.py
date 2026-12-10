@@ -24,6 +24,7 @@ Module (alle nur Standardbibliothek, nichts davon blockiert eine Oberfläche):
   netz           WLAN/LAN-Verwalter (nmcli, Hintergrund-Faden) – vorher dj/wlan.py in ZynSimple; netz_lan: Kabel
   soundkarte     Audio-EINGANG der Soundkarte (ALSA): Eingangswahl, Capture-Schalter, Pegel – Prüfung „zu“, öffnen
   netz_ap        eigenes WLAN des Zynthian (Zugangspunkt, feste Adresse 10.42.0.1), Wache im Dienst der Zentrale
+  probe          „Probe mitschreiben“: was gespielt und weitergeleitet wird, Urteil je Kettenglied (ohne Internet)
   zg_laden       installierte Bibliothek oder Ersatzkopie der App laden – immer die neuere (laden())
 
 Regel für Apps (Rückfall): siehe zg_laden.py (Ersatzkopie, immer die neuere) oder kurz:
@@ -36,7 +37,7 @@ Regel für Apps (Rückfall): siehe zg_laden.py (Ersatzkopie, immer die neuere) o
 import os
 
 API_VERSION = 2          # 2: midiweg, zustand, auftritt, netz, BuehnenCheck, Grund-Karte, Teil-/Git-Update – alles aus 1 bleibt
-API_UNTERVERSION = 11    # 2.11: Takt durchreichen (midiweg.takt_durch, DinLeser reicht Clock/Start/Stop an OUT) · 2.10: MIDI-Weg-Ziel „MIDI OUT“, Thru einmal wieder an (thru_stand 3) · 2.9: Auftritts-Modus vorerst abgeschaltet (auftritt.ABGESCHALTET) · 2.8: netzton.asoundrc_mit_spiegel, loopback_laden(takt) – Bluetooth/WLAN für Programme ohne JACK · 2.7: ADMIN + REC (tasten.HAT_PARTNER) · 2.1: tasten.HalteTaste / REC_HALTEN_S · 2.3: MIDI-Weg Thru nur vom Nutzer aus, Dauertest ändert ihn nicht – rein ergänzend
+API_UNTERVERSION = 12    # 2.12: probe – „Probe mitschreiben“ (an/starten/beenden, mitschreiber, ereignis, bericht; prüfen mit getattr(zyngemeinsam, "HAT_PROBE", False)) · 2.11: Takt durchreichen (midiweg.takt_durch, DinLeser reicht Clock/Start/Stop an OUT) · 2.10: MIDI-Weg-Ziel „MIDI OUT“, Thru einmal wieder an (thru_stand 3) · 2.9: Auftritts-Modus vorerst abgeschaltet (auftritt.ABGESCHALTET) · 2.8: netzton.asoundrc_mit_spiegel, loopback_laden(takt) – Bluetooth/WLAN für Programme ohne JACK · 2.7: ADMIN + REC (tasten.HAT_PARTNER) · 2.1: tasten.HalteTaste / REC_HALTEN_S · 2.3: MIDI-Weg Thru nur vom Nutzer aus, Dauertest ändert ihn nicht – rein ergänzend
                          # 2.5: soundkarte (Eingang der Soundkarte: Stand, Prüfung „zu“, öffnen, Menüzeilen),
                          #      BuehnenCheck(eingang_weg=…) und Soundkarten-Prüfung im Punkt „Eingang“ –
                          #      prüfen mit getattr(zyngemeinsam, "HAT_SOUNDKARTE", False)
@@ -48,6 +49,7 @@ API_UNTERVERSION = 11    # 2.11: Takt durchreichen (midiweg.takt_durch, DinLeser
                          # 2.2: tasten.MenueWeiche / menue_durchreichen / menue_karte (Hotkeys gelten auch in Menüs) –
                          #      prüfen mit getattr(zyngemeinsam.tasten, "HAT_MENUE_DURCHREICHEN", False)
 HAT_SOUNDKARTE = True    # 2.5
+HAT_PROBE = True         # 2.12
 HIER = os.path.dirname(os.path.abspath(__file__))
 
 

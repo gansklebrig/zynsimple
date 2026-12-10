@@ -100,6 +100,10 @@ class MehrBaustein:
             if self._zg2("buehne") is not None:
                 items.append(("buehnencheck", "✓ Bühnen-Check", "Handpan → Streichfett, Takt, Ton, Rechner · echt geprüft · "
                               "am Ende Auftritts-Modus an"))
+            pk = self.probe_knopf()
+            if pk is not None:
+                items.append(("probe", pk[0], "schreibt bei der Probe mit, was gespielt und weitergeleitet wird · tippen: "
+                              "Probe-Bericht mit Schalter – zeigt, wo die Kette hakt (ohne Internet)"))
             if self._nacht_stand() is not None and os.path.exists(self.NACHT):
                 items.append(("nachtende", "■ Nacht-Analyse beenden", "die Gans macht Feierabend · danach wie gewohnt "
                               "nur, wenn nichts gespielt wird" + (" · Ausschalten abgesagt" if os.path.exists(self.NACHT_WAHL) else "")))
@@ -267,6 +271,8 @@ class MehrBaustein:
                     return self.open_settings()
                 elif art == "buehnencheck":
                     return self.open_buehnencheck()
+                elif art == "probe":
+                    return self.open_probe()
                 elif art == "imres":
                     from . import imres
                     threading.Thread(target=imres.system, args=("imres",), daemon=True).start()

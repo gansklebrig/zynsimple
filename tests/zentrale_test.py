@@ -690,6 +690,25 @@ post("/api/midiweg", {"was": "weiter", "schluessel": "takt"}); post("/api/midiwe
 soll("fehler" in post("/api/midiweg", {"was": "weiter", "schluessel": "../x"}), "MIDI-Weg: unbekannte Zeile abgelehnt")
 soll(post("/api/midiweg", {"was": "check"}).get("ok") and "check" in get("/api/midiweg"), "Bühnen-Check: startet, Stand abrufbar")
 soll('id="s-midiweg"' in seite and 'data-s="midiweg"' in seite and "mwSvg" in seite, "MIDI-Weg: Seite in der Zentrale")
+# ---- „Probe mitschreiben“: Schalter, Bericht ansehen und als Text holen (ohne Internet)
+_p = get("/api/probe")
+soll(_p.get("da") and not _p["stand"]["an"] and _p["max_min"] == 120, "Probe: Stand abrufbar, aus, höchstens 2 Stunden")
+soll(post("/api/probe", {"was": "umschalten"}).get("ok") and get("/api/probe")["stand"]["an"], "Probe: einschalten aus der Zentrale")
+_p = get("/api/probe")
+soll(_p["liste"] and _p["liste"][0]["laeuft"] and _p["bericht"] and len(_p["bericht"]["glieder"]) == 8
+     and _p["bericht"]["ursache"], "Probe: laufende Probe mit Urteil je Kettenglied")
+soll("läuft schon" in post("/api/probe", {"was": "an"}).get("text", ""), "Probe: zweimal einschalten = eine Probe")
+post("/api/probe", {"was": "aus"})
+soll(not get("/api/probe")["stand"]["an"], "Probe: ausschalten")
+import zyngemeinsam.probe as _zpr  # noqa: E402
+_zpr.abschliessen(sofort=True)
+_p = get("/api/probe")
+soll(_p["liste"] and not _p["liste"][0]["laeuft"] and _p["name"].startswith("probe-20"), "Probe: fertiger Bericht probe-<Datum> in der Liste")
+_t = urllib.request.urlopen(BASIS + "/api/probe/text?name=" + _p["name"], timeout=10).read().decode()
+soll(_t.startswith("PROBE-BERICHT probe-") and "WAHRSCHEINLICHE URSACHE:" in _t and "VERLAUF" in _t, "Probe: ganzer Bericht als Text (fürs Handy)")
+soll("fehler" in post("/api/probe", {"was": "loeschen"}) and get("/api/probe?name=../../etc/passwd")["name"] == _p["name"],
+     "Probe: Unsinn abgelehnt, fremde Namen führen nirgendwohin")
+soll('id="pr-schalter"' in seite and "prLaden" in seite and "/api/probe/text" in seite, "Probe: Karte auf der Seite MIDI-Weg der Zentrale")
 soll('id="s-saetze"' in seite and 'data-s="saetze"' in seite and ":8790/zyn/fern#saetze" in seite and '["saetze", "Sätze", "sprache"]' in seite,
      "Barden Beats: „Sätze & Stimme“ (Handy-Seite der Bühne) in der Zentrale, auch am Handy erreichbar")
 

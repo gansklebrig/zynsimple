@@ -1776,6 +1776,56 @@ try:
     o.back_action()
     if o.mode != "mix":
         raise AssertionError("BACK aus dem Bühnen-Check landet nicht im Mischer")
+    # PAD dreimal = Probe-Bericht · PLAY = Probe mitschreiben an/aus · Bericht mit Urteil je Kettenglied
+    from zyngemeinsam import probe as _pr
+    from zyngemeinsam import midiweg as _prmw
+    o.open_midiweg()
+    o.open_buehnencheck(starten=False)
+    if _pr.an():                                        # (die Zufallstasten haben evtl. schon eine Probe gestartet)
+        _pr.beenden("Test", warten=True)
+    _pr.abschliessen(sofort=True)
+    time.sleep(1.1)
+    o.open_probe()
+    _abholen(0.4)
+    if "Probe-Bericht" not in o.canvas.svg() or "Probe mitschreiben" not in o.canvas.svg():
+        raise AssertionError("Seite Probe-Bericht unvollständig (leer)")
+    _bilder_neu["mischpult-probe-leer"] = o.canvas.svg()
+    o.probe_taste("PLAY", "S")
+    if not _pr.an() or not o.probe_an():
+        raise AssertionError("PLAY auf der Seite Probe-Bericht schaltet das Mitschreiben nicht ein")
+    for _k in range(30):
+        _prmw.aktivitaet("din", bytes([0x90, 62 + _k % 5, 80]))
+    o._probe_ms.schritt()
+    o.paint_leds(_ws)
+    if any(_tg.ohne_blau(c) != tuple(c) for c in _ws.wsleds) or _ws.wsleds[o._led("PLAY")] == (0, 0, 0):
+        raise AssertionError(f"Tastenlicht Probe-Bericht falsch – Blau oder PLAY aus: {_ws.wsleds}")
+    time.sleep(1.3)
+    o.probe_taste("PLAY", "S")
+    if _pr.an():
+        raise AssertionError("PLAY schaltet das Mitschreiben nicht wieder aus")
+    time.sleep(0.4)
+    o._probe_ms.schritt()
+    _pr.abschliessen(sofort=True)
+    _e = time.monotonic() + 8
+    while time.monotonic() < _e and not [x for x in _pr.liste() if not x["laeuft"]]:
+        time.sleep(0.1)                                 # (der Mitschreiber schreibt den Bericht evtl. gerade selbst)
+    if not [x for x in _pr.liste() if not x["laeuft"]]:
+        raise AssertionError("Probe beendet, aber kein Bericht entstanden")
+    o._probe_laedt = False
+    o._probe_holen()
+    time.sleep(0.4)
+    _abholen()
+    o.tick_probe()
+    _svg = o.canvas.svg()
+    if "Wahrscheinliche Ursache" not in _svg or "Handpan-MIDI kam an" not in _svg or "30 Noten" not in _svg:
+        raise AssertionError("Probe-Bericht zeigt das Urteil nicht (30 Noten der Handpan): "
+                             f"{_pr.liste()} · {_pr.bericht_text()[:1500]} · Seite: {getattr(o, '_probe_daten', None)}")
+    _bilder_neu["mischpult-probe-bericht"] = _svg
+    o.probe_taste("F1", "S")
+    o.probe_taste("F2", "S")
+    o.back_action()
+    if o.mode != "mix":
+        raise AssertionError("BACK aus dem Probe-Bericht landet nicht im Mischer")
     o.draw()
     _h = next(h for h in o.hits if h[4] == "lock" and h[6] == "leiste")
     o.press = ["lock", None, "leiste", None, time.monotonic(), False]

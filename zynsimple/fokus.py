@@ -25,7 +25,7 @@ class FokusBaustein:
     # Bedienung mit den Zynthian-Tasten: Drehregler/Pfeile wählen, SEL löst aus, BACK zurück
     # ------------------------------------------------------------------
     FOKUS_MODES = ("more", "settings", "track", "newtrack", "autogain", "tuner", "looper", "stick", "lernen", "tasten", "hotkeys",
-                   "speicher", "playlists", "wlan", "bluetooth", "midiweg", "buehnencheck", "anschluesse")
+                   "speicher", "playlists", "wlan", "bluetooth", "midiweg", "buehnencheck", "probe", "anschluesse")
 
     def _fokus_ziele(self):
         roh = [(h[0], h[1], h[2], h[3], h[4], None) for h in getattr(self, "more_hits", [])] if self.mode == "more" \

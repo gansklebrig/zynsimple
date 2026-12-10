@@ -121,7 +121,7 @@ class TastenlichtBaustein:
         tg = self._zg2("tasten")
         if tg is None or not hasattr(tg, "karte_erben"):
             return {}
-        fenster = {"PAD": "MIDI-Weg" if self.mode != "buehnencheck" else "Bühnen-Check", "CTRL": "⇄ Apps",
+        fenster = {"PAD": {"buehnencheck": "Bühnen-Check", "probe": "Probe-Bericht"}.get(self.mode, "MIDI-Weg"), "CTRL": "⇄ Apps",
                    "MIXER": "Mischer", "ZS3": "Klangteppich"}
         eigene = {"TEMPO": None, "ALT": None, "F1": None, "F2": None, "F3": None, "F4": None}   # REC: Grund (5 s = Aufnahme)
         if self.mode == "buehnencheck":
@@ -131,6 +131,13 @@ class TastenlichtBaustein:
                            "F2": ("nicht", tg.ROT if warte else tg.matt(tg.ROT, 0.2))})
             ausnahmen = {"PLAY": "Bühnen-Check: PLAY = nochmal prüfen"}
             eigene["PLAY"] = ("nochmal", tg.GRUEN if not (c and c.laeuft) else tg.matt(tg.GRUEN, 0.3))
+        elif self.mode == "probe":
+            an = self.probe_an()
+            liste, nr = getattr(self, "_probe_liste", []) or [], getattr(self, "_probe_nr", 0)
+            ausnahmen = {"PLAY": "Probe-Bericht: PLAY = Probe mitschreiben an/aus"}
+            eigene["PLAY"] = ("Probe aus" if an else "Probe an", tg.ROT if an else tg.GRUEN)
+            eigene["F1"] = ("älter", tg.GOLD if nr < len(liste) - 1 else tg.matt(tg.GOLD, 0.2))
+            eigene["F2"] = ("neuer", tg.GOLD if nr > 0 else tg.matt(tg.GOLD, 0.2))
         else:
             ausnahmen = {"PLAY": "keine Musik-Steuerung auf dieser Seite"}
             eigene["PLAY"] = None
@@ -257,7 +264,7 @@ class TastenlichtBaustein:
             return self.begleitung_leds(ws, col)
         if self.mode == "gesang":                                  # Gesang: eigene Karte (gesang_seite.py)
             return self.gesang_leds(ws, col)
-        if self.mode in ("midiweg", "buehnencheck"):              # Grund-Karte der Bibliothek (gleich in jeder App)
+        if self.mode in ("midiweg", "buehnencheck", "probe"):     # Grund-Karte der Bibliothek (gleich in jeder App)
             return self._grund_leds(ws, col)
         if self.mode in self.MENUE_MODI and self._menue_weiche() is not None:
             # Menü offen: Menü-Tasten + alles andere wie auf der letzten Seite – EINE Karte (menue_weiche.py)

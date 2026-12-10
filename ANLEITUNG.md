@@ -59,7 +59,7 @@ Antippen: Takt oder Handpan → **MIDI-Weg** · Ton oder CPU → **Bühnen-Check
 
 **Touch:** Fader ziehen, Tasten tippen, langer Druck auf M, S, ❄ … erklärt sie. Unten: ◀ ▶ blättern (mehr Kanäle als
 aufs Display passen), Szenen 1–4 (tippen = laden, lang = speichern), Überblenden, TAP (Tempo), ● REC (Set aufnehmen: **ADMIN-Taste halten und den Finger 5 s auf ● REC lassen**),
-**⇄ Apps** (DJ-Pult, Barden Beats, Bard Hero, Tekk-Maschine, Auftritts-Modus, Bühnen-Check), 🔒 Auftritt, ⋯ Mehr.
+**⇄ Apps** (DJ-Pult, Barden Beats, Bard Hero, Tekk-Maschine, Auftritts-Modus, Bühnen-Check, **Probe mitschreiben**), 🔒 Auftritt, ⋯ Mehr.
 
 **Tasten** (so sitzen sie am V5; das Tastenbild steht unter ⋯ → ? Hilfe):
 
@@ -69,7 +69,7 @@ aufs Display passen), Szenen 1–4 (tippen = laden, lang = speichern), Überblen
 | MIXER | alle Effekte · in Menüs: nur halten + Taste (antippen tut dort nichts) |
 | CTRL | ⇄ Apps (Programme wählen; gestartet wird erst mit Tipp oder SEL) |
 | ZS3 | ≈ Klangteppich |
-| PAD | **MIDI-Weg** · nochmal PAD = **Bühnen-Check** |
+| PAD | **MIDI-Weg** · nochmal PAD = **Bühnen-Check** · nochmal PAD = **Probe-Bericht** (PLAY = Probe mitschreiben an/aus) |
 | ALT halten | F1–F4 = Szenen |
 | F1–F4 | Effekte des gewählten Kanals an/aus |
 | TEMPO | Tap-Tempo |
@@ -86,6 +86,60 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.61 – Probe mitschreiben: das Gerät sagt nach der Probe selbst, wo die Kette hakt
+
+Handpan → Zynthian → Streichfett hat bei Proben mehrfach nicht funktioniert, obwohl alle Tests grün waren – und am
+Probenort gibt es oft kein Internet. Jetzt schreibt der Zynthian bei einer echten Probe mit und wertet danach **am Gerät**
+aus. Niemand muss mehr beschreiben, was passiert ist.
+
+**So geht es (3 Schritte):**
+
+1. **Vor der Probe einschalten:** „○ Probe mitschreiben“ antippen – im **MIDI-Weg** (PAD, Knopf unten), in **⇄ Apps**
+   (CTRL), auf der Seite **Probe-Bericht** (PAD dreimal, dort auch mit **PLAY**) oder in der **Zentrale** (MIDI-Weg →
+   „Probe mitschreiben“). Dann einfach spielen. Die Probe läuft, bis man sie ausschaltet – höchstens 2 Stunden – und
+   übersteht jeden Programmwechsel (Mischpult, DJ-Pult, Tekk-Maschine …) und einen Neustart.
+2. **Nach der Probe ausschalten** (derselbe Knopf, jetzt „● Probe läuft 47:12“). Vergessen? Sie endet von selbst.
+3. **Probe-Bericht ansehen** (PAD dreimal oder ⇄ Apps): oben EIN Satz „Wahrscheinliche Ursache / Was tun“, darunter je
+   Kettenglied ein Urteil im Klartext, zum Beispiel:
+   - ✓ Handpan-MIDI kam an: ja, 412 Noten auf Kanal 1 (erste D3 um 19:02:11, letzte A4 um 19:40:03)
+   - ✗ weitergeleitet an DIN-Out: nein – Thru war aus → MIDI-Weg: die Linie Handpan → Streichfett antippen
+   - ! Audio am Eingang (roh): nur −58 dB – eher Rauschen als ein Instrument
+   - ✓ Handpan-Spur: Spur „Handpan“ – stumm: nein · Fader 80 % · Pegel bis −20 dB
+   - dazu Takt (MIDI-Clock), Soundkarten-Eingang, Summe, Gerät (Ton-Aussetzer, Last, Wärme, Strom).
+   Ein Kettenglied antippen zeigt den ganzen Satz. F1 / F2 blättern zu älteren Berichten (die letzten 8 bleiben liegen).
+
+**Was mitgeschrieben wird** (kompakt, mit Uhrzeit – **kein Ton-Mitschnitt**):
+- **MIDI-Eingang je Quelle:** Noten, Note-aus, CC, anderes, Clock – je Minute zusammengefasst (Anzahl, Kanäle, erste/letzte
+  Note, Tempo) und die Rohbytes der ersten 12 Nachrichten je Minute.
+- **Weiterleitung:** was an den DIN-Ausgang ging (Anzahl, Kanal), Thru an/aus, Kanal rein/raus, womit der Thru-Ausgang
+  verbunden ist (JACK, direkt, Verteiler), alle MIDI-Verbindungen in JACK, Baudrate/Overlay, wer die DIN-Buchse hält.
+- **Audio:** Pegel roh an der Eingangsbuchse (vor Mute und Fader), Pegel der Handpan-Spur, Pegel der Summe – je Minute
+  kleinster/mittlerer/größter Wert; alle Soundkarten-Regler (Eingangswahl, Pegel, Schalter); Spur stumm, Fader.
+- **Bedienung:** Seitenwechsel, Tasten (höchstens 40 je Minute, der Rest wird nur gezählt), Programmwechsel, alle
+  Einstellungen des MIDI-Wegs und jede Änderung daran mit Uhrzeit.
+- **Zustand:** Ton-Aussetzer, Rechenlast, Wärme, Strom, freier Speicher, WLAN/LAN, Versionen aller Programme.
+
+**Ohne Internet** bleibt der Bericht auf dem Gerät (`zyngemeinsam/probe/probe-<Datum>.txt`). Ganz lesen und aufs Handy
+holen: Zentrale → MIDI-Weg → „Probe mitschreiben“ → Bericht wählen → „ganzen Bericht zeigen“ oder „als Datei sichern“ (geht auch
+im eigenen WLAN des Zynthian, also ganz ohne Internet). **Mit Internet** geht jeder Bericht von selbst und mit „Alle gespeicherten Meldungen senden“ ins
+Diagnose-Repository, in einen eigenen Ordner: `<gerät>/probe/probe-<Datum>.txt`.
+
+**Kostet kaum etwas:** Es wird nur gezählt, was die Programme ohnehin schon sehen – nichts Neues im Ton-Faden. Ein
+Faden je Programm schreibt alle 2 Sekunden höchstens eine kleine Zeile, je Minute eine Zusammenfassung; ist keine Probe
+an, schaut er alle 5 Sekunden auf eine Datei. Gemessen im Test (PC, nicht am Zynthian): je MIDI-Nachricht rund 3 µs
+Mehraufwand, ein Takt des Mitschreibers rund 0,2 ms alle 2 s. **Die echte Rechenzeit am Gerät steht in jedem Bericht**
+(Zeile „Last des Mitschreibens“, je Programm). Einzige Dauerlast während der Probe: der kleine Pegelmesser an der
+Eingangsbuchse (derselbe wie im MIDI-Weg und im Bühnen-Check) bleibt im Mischpult an. Im Auftritts-Modus ist das
+Mitschreiben erlaubt (es schreibt nur, gesendet wird dann nichts); im Dauertest bleibt der Schalter gesperrt.
+
+**Für die anderen Programme** (Tekk-Maschine, Barden Beats, Bard Hero): Die Bibliothek bringt alles mit
+(`zyngemeinsam.probe`, API 2.12) – wer MIDI schon an den MIDI-Weg meldet, braucht nur eine Zeile beim Start; siehe
+`gemeinsam/LIESMICH.md`. Das DJ-Pult schreibt bereits mit (DIN-Eingang und Thru).
+
+Geprüft mit `tests/probe_test.py` (MIDI kommt/kommt nicht, Thru an/aus/falscher Kanal/nicht verbunden, Audio da/leise/weg,
+Soundkarte zu, Spur stumm, Programmwechsel in einem zweiten Prozess, Ende nach 2 Stunden, Größen-Grenzen, Zufallsdaten),
+im Tasten-Zufallstest und im Zentrale-Test. **Ohne Gerät nicht prüfbar** und deshalb offen: wie viel Rechenzeit es am
+Zynthian wirklich kostet (steht dann im ersten Bericht) und ob die Urteile bei der nächsten echten Probe treffen.
 ## Neu in Version 11.60 – Fehlersuche im Mischpult, Teil 2: eine Seite mit Fehler bleibt nicht stehen · kaputte Dateien · Update-Sperren für jeden Weg
 
 - **Fehler im Takt einer Seite:** scheiterte das Zeichnen einer Seite, stand sie für immer (das Bild lebte, zeigte aber

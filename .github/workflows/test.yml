@@ -48,6 +48,7 @@ jobs:
           python3 tests/gemeinsam_test.py
           python3 tests/gemeinsam_midi_test.py
           python3 tests/gemeinsam2_test.py
+          python3 tests/probe_test.py
           python3 tests/dj_rec_test.py
           python3 tests/menue_weiche_test.py
           python3 tests/ruhebild_test.py

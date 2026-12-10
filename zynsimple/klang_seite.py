@@ -816,7 +816,8 @@ class KlangSeiteBaustein:
         cv.create_text(fx0 + 6, (fy0 + fy1) / 2 - 10, anchor="w", text="leise", font=self.f_tiny, fill=P["tx2"])
         cv.create_text(fx1 - 6, (fy0 + fy1) / 2 - 10, anchor="e", text="kräftig", font=self.f_tiny, fill=P["tx2"])
         cv.create_text((fx0 + fx1) / 2 + 6, fy0 + 40, anchor="w", text="hoch", font=self.f_tiny, fill=P["tx2"])
-        cv.create_text((fx0 + fx1) / 2 + 6, fy1 - 40, anchor="w", text="tief", font=self.f_tiny, fill=P["tx2"])
+        # (fy1 − 52 statt − 40: ein langer Eck-Name unten rechts wie „Streicher-Teppich“ reichte sonst in das Wort hinein)
+        cv.create_text((fx0 + fx1) / 2 + 6, fy1 - 52, anchor="w", text="tief", font=self.f_tiny, fill=P["tx2"])
 
         def lage_p(p):
             return fx0 + 14 + (S - 28) * p[0], fy1 - 14 - (S - 28) * p[1]

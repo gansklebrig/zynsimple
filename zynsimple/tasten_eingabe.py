@@ -383,6 +383,13 @@ class TastenEingabeBaustein:
         role = self._pad_role(i)
         if role is None:
             return self._fremde_taste(i, t)
+        if t != "P" and getattr(self, "_probe_ms", None) is not None:
+            try:                                      # „Probe mitschreiben“: Taste + Seite notieren (nur Speicher, gedrosselt)
+                pr = self._zg2("probe")
+                if pr._st["an"]:
+                    pr.ereignis("taste", f"{role} ({self.mode})")
+            except Exception:
+                pass
         if role == "BACK":
             # BACK: kurz = eine Ebene zurück (überall), 3 s halten = System-Menü
             if t == "P":
@@ -443,6 +450,8 @@ class TastenEingabeBaustein:
             return self.gesang_taste(role, t)         # (REC, TEMPO, STOP, BACK wirken wie auf jeder Seite)
         if self.mode == "buehnencheck" and self.buehnencheck_taste(role, t):
             return True                               # PLAY = nochmal · F1 klingt · F2 nicht
+        if self.mode == "probe" and self.probe_taste(role, t):
+            return True                               # PLAY = Probe an/aus · F1 älterer · F2 neuerer Bericht
         if self.mode != "mix":
             # In den Unterseiten bleiben die Pfeile normale Navigation
             if role in ("LEFT", "RIGHT") and self.mode == "browse" and t == "P":
@@ -573,12 +582,14 @@ class TastenEingabeBaustein:
         if kname in ("ZS3", "PAD") and self.mode == "gesang":
             self._touch()
             return self.gesang_fremd(kname, "S" if t == "B" else t)
-        if kname == "PAD" and self.mode in ("mix", "more", "fxview", "midiweg", "buehnencheck"):
-            # PAD = MIDI-Weg · nochmal PAD = Bühnen-Check · nochmal = MIDI-Weg (Fenster-Taste der Grund-Karte)
+        if kname == "PAD" and self.mode in ("mix", "more", "fxview", "midiweg", "buehnencheck", "probe"):
+            # PAD = MIDI-Weg · nochmal PAD = Bühnen-Check · nochmal = Probe-Bericht · nochmal = MIDI-Weg
             if t in ("S", "B"):
                 self._touch()
                 if self.mode == "midiweg":
                     self.open_buehnencheck(starten=False)
+                elif self.mode == "buehnencheck" and self._zg2("probe") is not None:
+                    self.open_probe()
                 else:
                     self.open_midiweg()
             return True
@@ -839,6 +850,8 @@ class TastenEingabeBaustein:
             self.midiweg_zurueck()
         elif self.mode == "buehnencheck":
             self.buehnencheck_zurueck()
+        elif self.mode == "probe":
+            self.probe_zurueck()
         elif self.mode == "hklernen":
             self._hk_ende()
             self.mode = "hotkeys"

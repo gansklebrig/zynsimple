@@ -59,6 +59,7 @@ import time
 
 from . import DATEN
 from . import einstellungen as _e
+from . import probe as _probe
 
 PFAD = os.environ.get("ZG_MIDI_WEG") or (os.path.join(DATEN, "midi-weg.json") if os.environ.get("ZG_DATEN")
                                          else "/zynthian/zynthian-my-data/midi-weg.json")
@@ -831,6 +832,8 @@ def aktivitaet(anschluss, daten, t=None):
     if not daten:
         return
     t = time.time() if t is None else t
+    if _probe._st["an"]:                               # „Probe mitschreiben“ läuft: mitzählen (nur Speicher)
+        _probe.midi_ein(anschluss, daten, t)
     s = daten[0]
     a = _akt["quellen"].get(anschluss)
     if a is None:
@@ -857,6 +860,8 @@ def takt_melden(anschluss, bpm=None, t=None):
     """Für Apps, die die Clock selbst zählen (nicht jedes F8 einzeln melden wollen): „Takt kommt von hier“, ggf. mit
     Tempo. Nur Speicher – darf aus jedem Faden."""
     t = time.time() if t is None else t
+    if _probe._st["an"]:
+        _probe.takt(anschluss, bpm, t)
     a = _akt["quellen"].setdefault(anschluss, {"zuletzt": 0.0, "noten": 0.0, "note": None, "kanal": None, "clock": 0.0,
                                                "bpm": 0.0, "kanaele": {}})
     a["clock"] = t
@@ -869,6 +874,8 @@ def gesendet(ziel_anschluss, daten, t=None):
     if not daten or daten[0] >= 0xF0:
         return
     t = time.time() if t is None else t
+    if _probe._st["an"]:
+        _probe.midi_aus(ziel_anschluss, daten, t)
     z = _akt["ziele"].setdefault(ziel_anschluss, {"zuletzt": 0.0, "note": None, "kanal": None})
     z["zuletzt"] = t
     if daten[0] & 0xF0 == 0x90 and len(daten) > 2 and daten[2]:

@@ -167,6 +167,8 @@ class BeruehrungBaustein:
             return self.midiweg_press(ev)
         if self.mode == "buehnencheck":
             return self.buehnencheck_press(ev)
+        if self.mode == "probe":
+            return self.probe_press(ev)
         h = self._hit(self.hits, ev.x, ev.y)
         if not h:
             return

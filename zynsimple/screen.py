@@ -47,6 +47,7 @@ from .klang_seite import KlangSeiteBaustein
 from .leiste import LeisteBaustein
 from .midiweg_seite import MidiWegBaustein
 from .buehnencheck_seite import BuehnenCheckBaustein
+from .probe_seite import ProbeBaustein
 from .rec_halten import RecHaltenBaustein
 from .menue_weiche import MenueWeicheBaustein
 
@@ -56,7 +57,7 @@ log = logging.getLogger("zynsimple")
 class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaustein, TastenlichtBaustein, RuhebildBaustein, EinstellungenBaustein,
                        SpurenBaustein, EffekteBaustein, MehrBaustein, BeruehrungBaustein, MischerBaustein,
                        WerkzeugBaustein, HilfeBaustein, TastenSeitenBaustein, StickBaustein, PlaylistBaustein, WlanBaustein, BluetoothBaustein, AnschlussBaustein, StartseiteBaustein,
-                       KlangSeiteBaustein, BegleitSeiteBaustein, GesangSeiteBaustein, LeisteBaustein, MidiWegBaustein, BuehnenCheckBaustein, FokusBaustein, ZeichenBaustein,
+                       KlangSeiteBaustein, BegleitSeiteBaustein, GesangSeiteBaustein, LeisteBaustein, MidiWegBaustein, BuehnenCheckBaustein, ProbeBaustein, FokusBaustein, ZeichenBaustein,
                        zynthian_gui_base):
     """Die Mischpult-Oberfläche. Hier: Aufbau, Lebenszyklus und der Takt (tick); alles Weitere erben die Bausteine."""
 
@@ -236,6 +237,8 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
             self.draw_midiweg()
         elif self.mode == "buehnencheck":
             self.draw_buehnencheck()
+        elif self.mode == "probe":
+            self.draw_probe()
         elif self.mode == "tasten":
             self.draw_tasten()
         elif self.mode == "hotkeys":
@@ -279,6 +282,7 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
             pass
         self._touch()
         self.sig = None
+        self.probe_starten_faden()               # „Probe mitschreiben“: ein Faden, ohne Probe ein Dateiblick alle 5 s
         if not self.splash_done:
             self.start_splash()
         if self.timer is None:
@@ -521,6 +525,10 @@ class zynsimple_screen(RecHaltenBaustein, MenueWeicheBaustein, TastenEingabeBaus
                 self.edit_tick += 1
                 if self.edit_tick % 2 == 1:
                     self.tick_buehnencheck()
+            elif self.mode == "probe":
+                self.edit_tick += 1
+                if self.edit_tick % 4 == 1:
+                    self.tick_probe()
             elif self.mode == "playlists":
                 if getattr(self, "pl", {}).get("neu"):
                     self.pl["neu"] = False

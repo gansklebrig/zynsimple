@@ -100,6 +100,7 @@ class MidiWegBaustein:
                      [(li["text"], li["an"]) for li in b["linien"]], [(s["text"], s["unter"], s["an"], s["farbe"])
                                                                      for s in b.get("takt_schalter", [])],
                      b.get("alle_zeigen"), len(b.get("verborgen", [])), self._mw_diagnose(),
+                     self.probe_an() if hasattr(self, "probe_an") else None,
                      (bl.get("ref"), bl.get("i"), repr(bl.get("daten")))))
 
     def _mw_diagnose(self):
@@ -260,8 +261,13 @@ class MidiWegBaustein:
             cv.create_text(lx + 24, unten + 20, anchor="w", text=e["text"], font=self.f_tiny, fill=P["tx2"])
             lx += 24 + self._textbreite(e["text"], self.f_tiny) + 16       # gemessen: die Einträge berühren sich nie
         hx = max(W * 0.5, lx)
-        cv.create_text(hx, unten + 20, anchor="w", font=self.f_tiny, fill=P["gold_dim"],
-                       text=self._clip_text("halten = Kanal-Raster", W * 0.78 - hx - 8, self.f_tiny))
+        pk = self.probe_knopf() if hasattr(self, "probe_knopf") else None
+        if pk is None or (self.mw or {}).get("blatt"):   # (unter dem offenen Auswahlblatt liegt kein Knopf)
+            cv.create_text(hx, unten + 20, anchor="w", font=self.f_tiny, fill=P["gold_dim"],
+                           text=self._clip_text("halten = Kanal-Raster", W * 0.78 - hx - 8, self.f_tiny))
+        else:                                       # „Probe mitschreiben“: gut sichtbar dort, wo man den Weg einstellt
+            self._tbtn(hx, unten + 3, W * 0.78 - 6, H - 5, "● Probe läuft" if pk[1] else "○ Probe mitschreiben", "mw_probe",
+                       font=self.f_small, fg=P["rose"] if pk[1] else P["emerald"], outline=P["rose"] if pk[1] else None)
         self._tbtn(W * 0.78, unten + 3, W - 10, H - 5, "Bühnen-Check ▸", "mw_check", font=self.f_small, fg=P["gold"])
         if (self.mw or {}).get("blatt"):
             self._mw_blatt_zeichnen(W, H)
@@ -381,6 +387,9 @@ class MidiWegBaustein:
             return self.midiweg_zurueck()
         if art == "mw_check":
             return self.open_buehnencheck()
+        if art == "mw_probe":
+            self.probe_umschalten()
+            return self.draw_midiweg()
         if art == "mw_alle":
             return self._mw_aufgabe(lambda mw: ("alle Geräte im Bild" if mw.alle_zeigen() else "nur aktive Geräte im Bild"))
         if art == "mw_takt":

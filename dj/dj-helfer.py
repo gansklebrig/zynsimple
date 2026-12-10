@@ -892,6 +892,24 @@ def notausgang(wer, dienst):
             pass
 
 
+def _probe_anbinden(thru, s):
+    """„Probe mitschreiben“ (zyngemeinsam.probe) gilt auch im DJ-Pult: was an der DIN-Buchse ankommt und was das Thru
+    weitergibt, wird gezählt (nur Speicher); ein Faden schreibt mit, solange eine Probe läuft (sonst ein Dateiblick / 5 s)."""
+    try:
+        import zg
+        pr = zg.modul("probe", 2)
+        if pr is None:
+            return
+        thru.mitlesen = lambda richtung, n: (pr.midi_ein if richtung == "ein" else pr.midi_aus)("din", n)
+        pr.mitschreiber("DJ-Pult", zustand=lambda: {
+            "fest": {"dj_thru": "an" if thru.noten else "aus", "dj_thru_buchse": "offen" if thru.fd is not None else "zu",
+                     "dj_thru_kanaele": f"rein {thru.kanal_ein or 'alle'} → raus {thru.kanal_aus or 'wie gekommen'}",
+                     "dj_takt": s.get("takt", "")},
+            "zaehler": {"thru_n": thru.zahl}})
+    except Exception as e:
+        log("Probe mitschreiben:", e)
+
+
 def main():
     scharf = {}                     # Wechsel, die nach einer Nachfrage bestätigt werden dürfen (Ziel → bis wann)
     s = einstellungen()
@@ -913,10 +931,12 @@ def main():
     if (s.get("din_thru", True) or takt_durch) and os.path.exists(os.environ.get("DJ_DIN", "/dev/ttyAMA0")):
         try:
             import din_thru
-            din_thru.DinThru(os.environ.get("DJ_DIN", "/dev/ttyAMA0"), melden=log,
-                             kanal_ein=s.get("thru_kanal_ein", 0), kanal_aus=s.get("thru_kanal_aus", 0),
-                             takt_durch=takt_durch, noten=bool(s.get("din_thru", True)),
-                             bei_takt=takt_ein.takt_byte if takt_ein else None).start()   # wartet, bis ttymidi weg ist
+            thru = din_thru.DinThru(os.environ.get("DJ_DIN", "/dev/ttyAMA0"), melden=log,
+                                    kanal_ein=s.get("thru_kanal_ein", 0), kanal_aus=s.get("thru_kanal_aus", 0),
+                                    takt_durch=takt_durch, noten=bool(s.get("din_thru", True)),
+                                    bei_takt=takt_ein.takt_byte if takt_ein else None)
+            _probe_anbinden(thru, s)
+            thru.start()                                                                  # wartet, bis ttymidi weg ist
             thru_laeuft = True
         except Exception as e:
             log("DIN-Thru:", e)

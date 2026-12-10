@@ -117,6 +117,9 @@ class DinThru(threading.Thread):
         self.zuletzt = 0.0
         self.fd = None
         self.baud_text = ""
+        # „Probe mitschreiben“ (zyngemeinsam.probe): mitlesen("ein" | "aus", nachricht) – nur zählen im Speicher, kein
+        # Dateizugriff. None = aus (dann kostet es nichts).
+        self.mitlesen = None
 
     def oeffnen(self):
         self.fd = os.open(self.pfad, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
@@ -162,7 +165,15 @@ class DinThru(threading.Thread):
                                 self.bei_takt(b, t)
                             except Exception:
                                 pass
-            for n in (z.futter(roh) if self.noten else ()):
+            mit = self.mitlesen
+            for n in (z.futter(roh) if (self.noten or mit is not None) else ()):
+                if mit is not None:
+                    try:
+                        mit("ein", n)
+                    except Exception:
+                        pass
+                if not self.noten:
+                    continue
                 n = umkanalen(n, self.kanal_ein, self.kanal_aus)
                 if n is None:
                     continue
@@ -170,6 +181,8 @@ class DinThru(threading.Thread):
                     os.write(self.fd, n)
                     self.zahl += 1
                     self.zuletzt = time.monotonic()
+                    if mit is not None:
+                        mit("aus", n)
                 except OSError:
                     pass
 

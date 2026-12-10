@@ -885,6 +885,24 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
             Streichfett schickt am besten der Bühnen-Check im Programm vorne (Mischpult: PAD zweimal) – von hier nur, wenn
             der gemeinsame MIDI-Verteiler läuft. Am Ende ist der Auftritts-Modus an.</p>
         </div>
+        <div class="karte" id="pr-karte">
+          <h2>Probe mitschreiben <span class="klein" id="pr-lauf"></span></h2>
+          <p class="klein">Vor der Probe einschalten, spielen, danach ausschalten: Der Zynthian schreibt mit, was gespielt und was
+            weitergeleitet wird (MIDI, Thru, Pegel, Soundkarte, Bedienung – kein Ton-Mitschnitt) und sagt danach je Kettenglied,
+            wo es hakt. Geht ohne Internet; läuft höchstens 2 Stunden und übersteht jeden Programmwechsel.</p>
+          <div class="reihe" style="align-items:center">
+            <button id="pr-schalter" class="haupt" style="min-height:44px">Probe mitschreiben</button>
+            <select id="pr-wahl" aria-label="Bericht wählen" style="min-height:44px; max-width:100%"></select>
+            <button id="pr-zeigen">ganzen Bericht zeigen</button>
+            <a id="pr-text" download style="min-height:44px; display:inline-flex; align-items:center; padding:0 12px; border:1px solid var(--line2); border-radius:10px; color:var(--gold); text-decoration:none">als Datei sichern</a>
+          </div>
+          <div id="pr-urteil" style="margin-top:8px"></div>
+          <div id="pr-glieder" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:8px; margin:8px 0"></div>
+          <p class="klein" id="pr-fuss"></p>
+          <pre id="pr-voll" hidden style="max-height:60vh; overflow:auto; white-space:pre-wrap; word-break:break-word; font-size:12px; background:#0b0908; border:1px solid var(--line); border-radius:10px; padding:8px"></pre>
+          <p class="klein">Ins Diagnose-Repository: System &amp; Updates → „Alle gespeicherten Meldungen senden“ – jeder Bericht liegt
+            dann als <code>probe-&lt;Datum&gt;.txt</code> im Ordner <code>probe/</code>. Ohne Internet bleiben die letzten Berichte auf dem Gerät.</p>
+        </div>
       </div>
     </section>
     <section class="seite" id="s-stabil">
@@ -2429,8 +2447,44 @@ async function mwLaden() {
     $("#bc-ja").hidden = $("#bc-nein").hidden = !c.wartet;
     $("#bc-start").textContent = c.laeuft ? "prüft …" : "Prüfen";
   }
+  prLaden();
   if ($("#s-midiweg").classList.contains("an")) MW_UHR = setTimeout(mwLaden, c && c.laeuft ? 700 : 2000);
 }
+// „Probe mitschreiben“: Schalter, Bericht wählen, Urteil je Kettenglied – flüssig: nur schreiben, was sich geändert hat
+let PR_NAME = "", PR_ZEIT = 0, PR_GEZEIGT = "";
+function prSetzen(el, html) { if (el.dataset.stand !== html) { el.innerHTML = html; el.dataset.stand = html; } }
+async function prLaden(sofort) {
+  if (!sofort && Date.now() - PR_ZEIT < 3500) return;
+  PR_ZEIT = Date.now();
+  let d; try { d = await api("/api/probe" + (PR_NAME ? "?name=" + encodeURIComponent(PR_NAME) : "")); } catch (e) { return; }
+  if (!d.da) { prSetzen($("#pr-urteil"), `<p class="klein">${esc(d.grund || "")}</p>`); return; }
+  const an = d.stand.an, sch = $("#pr-schalter");
+  sch.textContent = an ? `● Probe läuft ${d.stand.dauer_text} – beenden` : "○ Probe mitschreiben";
+  sch.style.borderColor = an ? "#e0445e" : ""; sch.style.color = an ? "#e0445e" : "";
+  $("#pr-lauf").textContent = an ? `läuft seit ${d.stand.dauer_text} · noch höchstens ${Math.ceil(d.stand.rest_s / 60)} min` : "";
+  prSetzen($("#pr-wahl"), (d.liste || []).map(x => `<option value="${esc(x.name)}"${x.name === d.name ? " selected" : ""}>${
+    esc(x.name.replace("probe-", "").replace("_", " "))}${x.laeuft ? " (läuft)" : ""}</option>`).join("") || `<option value="">noch kein Bericht</option>`);
+  const lk = $("#pr-text"); lk.href = "/api/probe/text" + (d.name ? "?name=" + encodeURIComponent(d.name) : ""); lk.style.visibility = d.name ? "" : "hidden";
+  lk.setAttribute("download", (d.name || "probe") + ".txt"); $("#pr-zeigen").style.visibility = d.name ? "" : "hidden";
+  if (PR_GEZEIGT && PR_GEZEIGT !== d.name) { PR_GEZEIGT = ""; $("#pr-voll").hidden = true; $("#pr-zeigen").textContent = "ganzen Bericht zeigen"; }
+  const b = d.bericht;
+  if (!b) { prSetzen($("#pr-urteil"), `<p class="klein">Noch kein Bericht – einschalten, spielen, ausschalten.</p>`); prSetzen($("#pr-glieder"), ""); prSetzen($("#pr-fuss"), ""); return; }
+  const f = MW_STUFE[b.stufe] || "#a69a8a";
+  prSetzen($("#pr-urteil"), `<div style="border:2px solid ${f}; border-radius:12px; padding:8px 12px"><span class="klein">${esc(b.kopf || "")}</span><br>
+    <b style="color:${f}">Wahrscheinliche Ursache:</b> ${esc(b.ursache || "–")}<br><b>Was tun:</b> ${esc(b.was_tun || "–")}</div>`);
+  prSetzen($("#pr-glieder"), (b.glieder || []).map(x => `<div style="border:2px solid ${MW_STUFE[x.stufe] || "#a69a8a"}; border-radius:10px; padding:6px 8px">
+    <b style="color:${MW_STUFE[x.stufe] || "#a69a8a"}">${esc(x.zeichen)}</b> <b>${esc(x.titel)}</b><br><span class="klein">${esc(x.satz)}${
+    x.was_tun ? "<br>→ " + esc(x.was_tun) : ""}</span></div>`).join(""));
+  prSetzen($("#pr-fuss"), esc((b.ablauf || "") + (b.aufwand ? " · Last des Mitschreibens: " + b.aufwand : "")));
+}
+$("#pr-schalter").onclick = async () => { await tu("/api/probe", { was: "umschalten" }); PR_NAME = ""; prLaden(true); };
+$("#pr-wahl").onchange = e => { PR_NAME = e.target.value; prLaden(true); };
+$("#pr-zeigen").onclick = async () => {          // der ganze Bericht auf derselben Seite (am Handy öffnet sich kein neues Fenster)
+  const v = $("#pr-voll");
+  if (!v.hidden) { v.hidden = true; PR_GEZEIGT = ""; $("#pr-zeigen").textContent = "ganzen Bericht zeigen"; return; }
+  try { const r = await fetch($("#pr-text").href, { headers: kopf() }); if (!r.ok) throw new Error("x"); v.textContent = await r.text(); v.hidden = false;
+    PR_GEZEIGT = $("#pr-wahl").value; $("#pr-zeigen").textContent = "Bericht zuklappen"; } catch (e) { toast("Bericht nicht lesbar", true); }
+};
 // Auswahlblatt: Gerät/Ziel halten (0,6 s) oder Rechtsklick → Kanal-Raster, Eingang, anpinnen, verbergen
 let MW_AUSWAHL = {}, MW_BLATT = null, MW_HALT = null, MW_LANG = false;
 function mwBlatt(ref, nurNeu) {

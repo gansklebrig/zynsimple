@@ -2818,6 +2818,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, midi_stand())
             if p == "/api/midiweg":
                 return self.antwort(200, midiweg_stand())
+            if p == "/api/probe":
+                return self.antwort(200, probe_stand(q.get("name", [""])[0]))
+            if p == "/api/probe/text":                    # der ganze Bericht als Text – am Handy ansehen und sichern
+                name, text = probe_text(q.get("name", [""])[0])
+                return self.antwort(200 if text else 404, text or "Diesen Bericht gibt es nicht (mehr).",
+                                    "text/plain; charset=utf-8",
+                                    {"Content-Disposition": f'inline; filename="{name or "probe"}.txt"'})
             if p == "/api/wlan":
                 return self.antwort(200, wlan_stand(q.get("suchen", [""])[0] == "1"))
             if p == "/api/eigenes-wlan":
@@ -2940,6 +2947,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": midi_befehl(d)})
             if p == "/api/midiweg":
                 return self.antwort(200, {"ok": True, "text": midiweg_befehl(d)})
+            if p == "/api/probe":
+                return self.antwort(200, {"ok": True, "text": probe_befehl(d)})
             if p == "/api/wlan":
                 return self.antwort(200, {"ok": True, "text": wlan_befehl(d)})
             if p.startswith("/api/update/handy/") and not hu.lokal(self.client_address[0]):
@@ -3278,6 +3287,46 @@ def midiweg_stand():
         d["check"] = {"punkte": c.punkte(), "urteil": c.urteil(), "laeuft": c.laeuft, "zeit": c.zeit,
                       "wartet": c.wartet_auf_antwort()}
     return d
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# „Probe mitschreiben“ (zyngemeinsam.probe): Schalter, Berichte ansehen und aufs Handy holen – ohne Internet
+# ---------------------------------------------------------------------------------------------------------------
+def probe_stand(name=""):
+    pr = zg.modul("probe", 2)
+    if pr is None:
+        return {"da": False, "grund": "gemeinsame Bibliothek (API 2.12) fehlt"}
+    liste = pr.liste()
+    namen = [x["name"] for x in liste]
+    name = name if name in namen else (namen[0] if namen else "")
+    return {"da": True, "stand": pr.stand(), "liste": liste, "name": name, "bericht": pr.bericht(name) if name else None,
+            "max_min": pr.MAX_S // 60, "behalten": pr.MAX_BERICHTE}
+
+
+def probe_text(name=""):
+    pr = zg.modul("probe", 2)
+    if pr is None:
+        return "", ""
+    namen = [x["name"] for x in pr.liste()]
+    name = name if name in namen else (namen[0] if namen and not name else "")
+    return name, (pr.bericht_text(name) if name else "")
+
+
+def probe_befehl(d):
+    pr = zg.modul("probe", 2)
+    if pr is None:
+        raise ValueError("gemeinsame Bibliothek (API 2.12) fehlt")
+    was = str(d.get("was", "umschalten"))
+    if was not in ("umschalten", "an", "aus"):
+        raise ValueError("Unbekannter Befehl")
+    an = pr.an()
+    if was == "aus" or (was == "umschalten" and an):
+        pr.beenden("Zentrale", warten=True)
+        return "Probe beendet – der Bericht steht gleich hier"
+    if an:
+        return "Probe läuft schon"
+    pr.starten("Zentrale", warten=True)
+    return f"Probe wird mitgeschrieben (höchstens {pr.MAX_S // 3600} Stunden) – einfach spielen"
 
 
 def midiweg_befehl(d):
@@ -3640,6 +3689,12 @@ def main():
         fern.wache_starten()                                    # Fernzugriff öffnen/schließen (Einstellung, Auftritt)
     aussen_starten()                                            # Eingang für draußen (nur 127.0.0.1:8092)
     if not os.environ.get("ZS_OHNE_FAEDEN"):
+        try:                                                    # „Probe mitschreiben“: Die Zentrale läuft in jedem Programm –
+            pr = zg.modul("probe", 2)                           # sie schreibt den Gerätezustand mit (ohne Probe: ein Dateiblick / 5 s)
+            if pr is not None:
+                pr.mitschreiber("Zentrale")
+        except Exception as e:
+            print("Probe-Mitschreiber:", e, flush=True)
         wlan_ap.wache_starten(lambda t: print(t, flush=True))   # 📡 eigenes WLAN: aus · an · automatisch (ein Faden, sparsam)
     def pflegen():                                             # Stem-Titel markieren, Reste von „Stems erzeugen“ austragen
         try:
