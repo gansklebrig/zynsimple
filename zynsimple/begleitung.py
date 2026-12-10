@@ -30,6 +30,8 @@ import re
 import threading
 import time
 
+from . import jack_sicher
+
 log = logging.getLogger("zynsimple")
 
 HOME_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -678,7 +680,7 @@ class Begleitung:
                 c = self.b._chain(int(ziel.split(":")[1]))
                 proc = c.synth_slots[0][0]
                 j = proc.get_jackname()
-                return [p.name for p in jc.get_ports("^" + re.escape(j), is_midi=True, is_input=True)][:1]
+                return jack_sicher.namen(jc, "^" + re.escape(j), is_midi=True, is_input=True)[:1]
         except Exception as e:
             log.debug(f"Begleitung Ziel {ziel}: {e}")
         return []

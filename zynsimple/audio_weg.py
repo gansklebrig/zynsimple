@@ -18,6 +18,8 @@ import os
 import re
 import time
 
+from . import jack_sicher
+
 log = logging.getLogger("zynsimple")
 
 LOG_NAME = "audio-weg.log"
@@ -26,14 +28,14 @@ LOG_MAX = 120_000
 
 def _ports(jc, muster, **kw):
     try:
-        return [p.name for p in jc.get_ports(muster, is_audio=True, **kw)]
+        return jack_sicher.namen(jc, muster, is_audio=True, **kw)
     except Exception:
         return []
 
 
 def _verb(jc, port):
     try:
-        return [p.name for p in jc.get_all_connections(port)]
+        return jack_sicher.verbindungen(jc, port)
     except Exception:
         return []
 
@@ -41,7 +43,9 @@ def _verb(jc, port):
 def capture_ports(jc):
     """Wie Zynthians get_audio_capture_ports(): physische system-Ausgänge (= Buchsen), dann zynain."""
     try:
-        ps = [p.name for p in jc.get_ports("system", is_output=True, is_audio=True, is_physical=True)]
+        ps = jack_sicher.namen(jc, "system", is_output=True, is_audio=True, is_physical=True)
+        if not ps:
+            raise LookupError("keine physischen Eingänge gemeldet")
     except Exception:
         ps = _ports(jc, "^system:capture_", is_output=True)
     return ps + _ports(jc, "^zynain", is_output=True)

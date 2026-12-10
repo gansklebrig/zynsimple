@@ -17,6 +17,8 @@ import re
 import threading
 import time
 
+from . import jack_sicher
+
 log = logging.getLogger("zynsimple")
 # Eine Zeile je Zustandswechsel des MIDI-Thru (landet mit „Alle Meldungen senden“ im Fehlerbericht: *.log im Datenordner)
 THRU_LOG = os.environ.get("ZS_MIDI_THRU_LOG", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -174,7 +176,7 @@ class Geraete:
             self._begleit_q[rolle] = collections.deque(maxlen=512)
             self._begleit[rolle] = port
         try:
-            ist = [c.name for c in jc.get_all_connections(port)]
+            ist = jack_sicher.verbindungen(jc, port)
             for n in ist:
                 if n not in soll:
                     jc.disconnect(port, n)
@@ -260,7 +262,7 @@ class Geraete:
                         log.info(f"ZynSimple: höre MIDI von „{anzeige}“ mit")
                     else:
                         port = self.ports[anzeige]
-                        if pname not in [c.name for c in self.jc.get_all_connections(port)]:
+                        if pname not in jack_sicher.verbindungen(self.jc, port):
                             self.jc.connect(pname, port)
                 self._multi_pflegen()
                 self._thru_pflegen()
@@ -320,14 +322,14 @@ class Geraete:
         nach = []
         try:
             if self.thru is not None and self.jc is not None:
-                nach = [c.name for c in self.jc.get_all_connections(self.thru)]
+                nach = jack_sicher.verbindungen(self.jc, self.thru)
         except Exception:
             pass
         von = "–"
         if self._hp:
             try:
                 p = self.ports.get(self._hp)
-                ein = [c.name for c in self.jc.get_all_connections(p)] if p is not None and self.jc is not None else []
+                ein = jack_sicher.verbindungen(self.jc, p) if p is not None and self.jc is not None else []
                 von = f"{self._hp} ({', '.join(ein) or 'nicht verbunden'})"
             except Exception:
                 von = self._hp
@@ -379,10 +381,10 @@ class Geraete:
         nach = von = []
         try:
             if self.thru is not None and self.jc is not None:
-                nach = [c.name.split(":")[-1] for c in self.jc.get_all_connections(self.thru)]
+                nach = [n.split(":")[-1] for n in jack_sicher.verbindungen(self.jc, self.thru)]
             p = self.ports.get(self._hp) if self._hp else None
             if p is not None and self.jc is not None:
-                von = [c.name.split(":")[-1] for c in self.jc.get_all_connections(p)]
+                von = [n.split(":")[-1] for n in jack_sicher.verbindungen(self.jc, p)]
         except Exception:
             pass
         if not an:
@@ -457,7 +459,7 @@ class Geraete:
         if self.thru is None or not self.lauf:
             return None
         try:
-            if not [c for c in self.jc.get_all_connections(self.thru)]:
+            if not jack_sicher.verbindungen(self.jc, self.thru):
                 return None
         except Exception:
             return None
@@ -612,7 +614,7 @@ class Geraete:
             self._direkt.discard(v)
         for v in neu - self._direkt:
             try:
-                if v[1] in [c.name for c in self.jc.get_all_connections(v[0])]:
+                if v[1] in jack_sicher.verbindungen(self.jc, v[0]):
                     self._direkt.add(v)
                     continue
                 self.jc.connect(*v)
@@ -657,7 +659,7 @@ class Geraete:
                 self.thru = self.jc.midi_outports.register("thru_out")
             hp, soll = din
             self._direkt_pflegen(hp, soll)
-            ist = [c.name for c in self.jc.get_all_connections(self.thru)]
+            ist = jack_sicher.verbindungen(self.jc, self.thru)
             for n in ist:
                 if n not in soll:
                     self.jc.disconnect(self.thru, n)
@@ -671,14 +673,14 @@ class Geraete:
         if not ziel or not hp:
             self._hp = None
             if self.thru is not None:
-                for c in self.jc.get_all_connections(self.thru):
+                for c in jack_sicher.verbindungen(self.jc, self.thru):
                     self.jc.disconnect(self.thru, c)
             return
         if self.thru is None:
             self.thru = self.jc.midi_outports.register("thru_out")
         import zynautoconnect as za
         soll = [p.name for p in list(za.devices_out) if p is not None and _name(p) == ziel]
-        ist = [c.name for c in self.jc.get_all_connections(self.thru)]
+        ist = jack_sicher.verbindungen(self.jc, self.thru)
         for n in ist:
             if n not in soll:
                 self.jc.disconnect(self.thru, n)

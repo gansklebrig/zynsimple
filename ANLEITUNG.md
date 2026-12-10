@@ -86,6 +86,21 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.62 – JACK-Abfragen des Mischpults rechnen mit verschwindenden Ports
+
+Zum harten Abbruch der Oberfläche im Dauertest (9.12., 18:22: „jack_port_flags called an incorrect port 65534“, danach
+Assertion in JACK):
+- Die Python-Bibliothek für JACK holt erst die Namen der Ports und schlägt dann jeden einzeln nach. Verschwindet ein
+  Port dazwischen (der Klangkern endet, ein Synth wird entladen, ein USB-Gerät geht), arbeitet sie mit einem Port, den
+  es nicht mehr gibt. Klangteppich, MIDI-Thru/Mithören, Audio-Wege und Begleitung fragen jetzt nur noch **Namen** ab
+  (`zynsimple/jack_sicher.py`), bauen nie Port-Objekte fremder Ports, geben den Merker „kein Port“ (65534) nie an JACK
+  weiter und laufen nacheinander statt aus mehreren Fäden zugleich.
+- Geprüft an einem echten JACK-Server: ein Client mit acht Ports kommt und geht immer wieder, drei Fäden fragen
+  zehntausende Male – keine Ausnahme, kein Abbruch (der alte Weg warf dabei regelmäßig „Port not available“).
+- **Ehrlich:** nachstellen ließ sich der Abbruch selbst nicht – ob er aus diesen Abfragen kam oder aus Zynthians
+  eigenem Code im selben Prozess, zeigt beim nächsten Mal `absturz-stapel.log` (seit 11.56). Die neue Gesang-Seite
+  (`gesang.py`) fragt noch auf dem alten Weg und wird nachgezogen.
+
 ## Neu in Version 11.61 – Probe mitschreiben: das Gerät sagt nach der Probe selbst, wo die Kette hakt
 
 Handpan → Zynthian → Streichfett hat bei Proben mehrfach nicht funktioniert, obwohl alle Tests grün waren – und am

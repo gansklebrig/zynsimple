@@ -29,6 +29,7 @@ import subprocess
 import threading
 import time
 
+from . import jack_sicher
 from . import klang_katalog as K
 
 log = logging.getLogger("zynsimple")
@@ -1688,13 +1689,13 @@ class Klangteppich:
                 muster = "^" + re.escape(f"{j}:input_{int(proc.mixer_chan):02d}")
             else:
                 muster = "^" + re.escape(j) + ":"
-            ports = jc.get_ports(muster, is_input=True, is_audio=True)
+            ports = jack_sicher.namen(jc, muster, is_input=True, is_audio=True)
             try:
                 import zynautoconnect as za
                 seiten = set(getattr(za, "sidechain_ports", None) or [])
             except Exception:
                 seiten = set()
-            return [p.name for p in ports if p.name not in seiten][:2]
+            return [n for n in ports if n not in seiten][:2]
         except Exception as e:
             log.debug(f"Klangteppich Ziel: {e}")
             return []
@@ -1712,7 +1713,7 @@ class Klangteppich:
             return
         aus = [f"{KERN_NAME}:out_1", f"{KERN_NAME}:out_2"]
         try:
-            if not jc.get_ports("^" + KERN_NAME + ":", is_audio=True):
+            if not jack_sicher.namen(jc, "^" + KERN_NAME + ":", is_audio=True):
                 return
         except Exception:
             return
@@ -1740,7 +1741,7 @@ class Klangteppich:
         for i, quelle in enumerate(aus if ziele else []):       # kein Ziel bekannt: Verbindungen nicht anfassen
             soll = ziele[min(i, len(ziele) - 1)]
             try:
-                ist = [p.name for p in jc.get_all_connections(quelle)]
+                ist = jack_sicher.verbindungen(jc, quelle)
                 for n in ist:
                     if n != soll:
                         jc.disconnect(quelle, n)
@@ -1763,7 +1764,7 @@ class Klangteppich:
                 elif RX_DIN.search(_text(p)) and not RX_DDJ.search(_text(p)) and not RX_BSP.search(_text(p)):
                     quellen.append(p.name)
             ziel = f"{KERN_NAME}:midi_in"
-            ist = [p.name for p in jc.get_all_connections(ziel)]
+            ist = jack_sicher.verbindungen(jc, ziel)
             for n in ist:
                 if n not in quellen:
                     jc.disconnect(n, ziel)
@@ -1775,8 +1776,8 @@ class Klangteppich:
             tq, _ = self.takt_clock()
             takt = [p.name for p in list(za.devices_in) if p is not None and tq and _name(p) == tq][:1]
             ziel = f"{KERN_NAME}:takt_in"
-            if jc.get_ports("^" + KERN_NAME + ":takt_in$"):
-                ist = [p.name for p in jc.get_all_connections(ziel)]
+            if jack_sicher.namen(jc, "^" + KERN_NAME + ":takt_in$"):
+                ist = jack_sicher.verbindungen(jc, ziel)
                 if takt or not tq:                      # Gerät gerade nicht zu finden: Verbindung lassen
                     for n in ist:
                         if n not in takt:

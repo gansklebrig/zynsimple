@@ -126,6 +126,7 @@ jobs:
           python3 tests/selbstheilung_test.py
           python3 tests/haenger_mischpult_test.py
           python3 tests/mischpult_hart_test.py
+          python3 tests/jack_sicher_test.py
           python3 tests/haenger_upload_test.py
           python3 tests/sperre_test.py
           python3 tests/tk_last_test.py
