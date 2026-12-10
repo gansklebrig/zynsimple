@@ -86,6 +86,11 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.64 – Gesang: nach einem Neustart des Gesangskerns sofort wieder da
+
+- Stürzte der Gesangskern ab, hielt das Mischpult den neuen manchmal zu früh für bereit und verband das Mikro mit dem
+  alten – bis zu 3 s Stille. Jetzt ist die Stimme nach gut einer Sekunde wieder da. (Der neue 🎤 Gesang: siehe 11.59.)
+
 ## Neu in Version 11.63 – Prüfung wieder grün (eine Zeile)
 
 - Die Seite „Probe mitschreiben“ (11.61) fragte die Thru-Verbindungen noch auf dem alten JACK-Weg ab; die neue Prüfung

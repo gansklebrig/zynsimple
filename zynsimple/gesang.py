@@ -19,12 +19,12 @@ import collections
 import copy
 import logging
 import os
-import re
 import socket
 import subprocess
 import threading
 import time
 
+from . import jack_sicher
 from . import klangteppich as KT
 
 log = logging.getLogger("zynsimple")
@@ -196,6 +196,7 @@ class Gesang:
         self.messen = None                              # Pegel einmessen: {"bis", "spitze", "runde"}
         self.mithoerer = []                             # andere Spuren, die denselben Eingang hören (roh, ohne Effekte)
         self._mit_gesagt = False
+        self._gestartet = 0.0
         self.eingaenge = 2
         self._gesendet = {}
         self._tonart_gesendet = None
@@ -683,6 +684,8 @@ class Gesang:
         except (OSError, ValueError):
             pass
         try:
+            if os.path.exists(SOCK):                     # Rest eines abgestürzten Kerns: sonst gälte der neue sofort als da
+                os.unlink(SOCK)
             with open(os.path.join(KT.KERN_ORDNER, "gesangkern.log"), "w") as lg:
                 self.kern = subprocess.Popen([pfad, "--sock", SOCK, "--antwort", ANTWORT, "--name", KERN_NAME], stdout=lg,
                                              stderr=lg, stdin=subprocess.DEVNULL, start_new_session=True)
@@ -696,7 +699,9 @@ class Gesang:
         while time.monotonic() - t0 < 3.0 and not os.path.exists(SOCK) and self.kern.poll() is None:
             time.sleep(0.02)
         self._gesendet, self._tonart_gesendet = {}, None
+        self.stat_zeit = 0.0                             # Meldungen des alten Kerns zählen nicht mehr
         self.bau.update(fehler=None)
+        self._gestartet = time.monotonic()
         log.info("Gesang: Gesangskern gestartet")
         return True
 
@@ -841,7 +846,7 @@ class Gesang:
     @staticmethod
     def _genau(jc, port, soll, ist_quelle):
         """Port genau mit „soll“ verbinden. ist_quelle: port ist ein Ausgang."""
-        ist = [p.name for p in jc.get_all_connections(port)]
+        ist = jack_sicher.verbindungen(jc, port)           # nur Namen – Ports können jederzeit verschwinden (11.62)
         for n in ist:
             if n not in soll:
                 jc.disconnect(*((port, n) if ist_quelle else (n, port)))
@@ -856,8 +861,8 @@ class Gesang:
         except AttributeError:
             pass
         jc = self._jack()
-        if not jc.get_ports(f"^{re.escape(KERN_NAME)}:", is_audio=True):
-            return
+        if not jack_sicher.da(jc, f"{KERN_NAME}:out_2"):      # (der letzte, den er anmeldet)
+            raise RuntimeError("Gesangskern ist noch nicht bei JACK angemeldet")
         ein = self._eingangs_ports()
         if ein:
             self.eingaenge = len(ein)
@@ -928,9 +933,14 @@ class Gesang:
                     self._antwort_lesen()
                     if self.messen is not None and jetzt > self.messen["bis"]:
                         self._messen_fertig()
-                    if jetzt - pflege > 3.0:
+                    # alle 3 s; frisch gestartet öfter (ein abgestürzter Kern steht noch kurz mit demselben Namen in JACK)
+                    if jetzt - pflege > (0.4 if jetzt - self._gestartet < 4.0 else 3.0):
                         pflege = jetzt
-                        self._verbinden()
+                        try:
+                            self._verbinden()
+                        except Exception as e:           # Kern meldet sich gerade erst bei JACK an
+                            log.debug(f"Gesang verbinden: {e} – gleich nochmal")
+                            pflege = max(0.0, jetzt - 2.7)
                 else:
                     self._raus.clear()
                 if self._dirty and jetzt - self._dirty > 2.0:
