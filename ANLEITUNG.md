@@ -86,6 +86,11 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.63 – Prüfung wieder grün (eine Zeile)
+
+- Die Seite „Probe mitschreiben“ (11.61) fragte die Thru-Verbindungen noch auf dem alten JACK-Weg ab; die neue Prüfung
+  aus 11.62 schlug deshalb an. Jetzt auch dort über `jack_sicher`.
+
 ## Neu in Version 11.62 – JACK-Abfragen des Mischpults rechnen mit verschwindenden Ports
 
 Zum harten Abbruch der Oberfläche im Dauertest (9.12., 18:22: „jack_port_flags called an incorrect port 65534“, danach

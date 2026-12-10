@@ -53,7 +53,8 @@ class ProbeBaustein:
             nach = []
             try:
                 if g.thru is not None and g.jc is not None:
-                    nach = [c.name for c in g.jc.get_all_connections(g.thru)]
+                    from . import jack_sicher            # nur Namen – rechnet mit verschwindenden Ports
+                    nach = jack_sicher.verbindungen(g.jc, g.thru)
             except Exception:
                 pass
             fest["thru_ausgang"] = "da" if g.thru is not None else "fehlt"
