@@ -325,7 +325,7 @@ licht.karte(karte)
 ## Der MIDI-Verteiler (unverändert, Standard AUS)
 
 - Dienst `zyngemeinsam-midi.service` (`python3 -m zyngemeinsam.midi dienst`); an/aus in ZynSimple → Einstellungen →
-  Geräte → „Gemeinsamer MIDI-Verteiler“ oder Zentrale → Stabilität. Er liest seine Thru-Wege jetzt aus dem MIDI-Weg.
+  Geräte → „Gemeinsamer MIDI-Verteiler“ oder Zentrale → 🎹 MIDI-Verteiler. Er liest seine Thru-Wege jetzt aus dem MIDI-Weg.
 - Er ist der **einzige Leser** der DIN-Buchse; Zynthian bekommt sie über denselben `ttymidi` an einer Pseudo-Buchse.
   Läuft eine App, die die Buchse selbst liest, gibt er sie frei; öffnet ein anderes Programm sie, tritt er zurück.
 - Fällt er aus: `ExecStopPost` startet ttymidi wieder, die Wache schaltet nach 20 s ganz auf den alten Weg zurück.

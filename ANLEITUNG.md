@@ -86,6 +86,13 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.66 – Zentrale: MIDI-Verteiler hat eine eigene Seite
+
+- Der Teil „🎹 MIDI für alle Programme“ steht nicht mehr unter 📈 Stabilität, sondern auf einer eigenen Seite
+  **🎹 MIDI-Verteiler** (in der Leiste direkt vor Stabilität; am Handy unter Gerät). Dort: Verteiler ein/aus, alle
+  MIDI-Zeilen, „Updates für heute sperren“ und der Check – alles wie bisher.
+- Stabilität zeigt jetzt nur noch Dauertest, die letzten Tage und das Protokoll.
+
 ## Neu in Version 11.65 – Probe-Bericht: Tekk-Maschine und Barden Beats schreiben mit
 
 Bisher schrieben nur Mischpult, DJ-Pult und Zentrale mit. Ab **Tekk-Maschine 1.36** und **Barden Beats 1.27** schreiben
@@ -727,7 +734,7 @@ wechselst du zwischen zwei Ansichten. Das Handy merkt sich deine Wahl.
   - Musik: Titel, Bandcamp, Hochladen, Aufnahmen
   - Spielen: Tasten, MIDI-Weg
   - Netz: WLAN, Bluetooth, Fernzugriff
-  - Gerät: Updates, Speicher, Sichern, Stabilität, Prüfen, Notfall
+  - Gerät: Updates, Speicher, Sichern, Stabilität, MIDI-Verteiler, Prüfen, Notfall
 - **Kacheln:** Die Startseite zeigt alle Seiten als Kacheln, nach denselben Bereichen sortiert. ‹ oben links bringt dich
   zurück zu den Kacheln. Die Zurück-Taste des Handys geht auch.
 - **Titel und Aufnahmen** stehen am Handy als Liste mit zwei Zeilen statt als breite Tabelle: Titel und Interpret links,
@@ -1727,7 +1734,7 @@ Bluetooth, Tasten und LEDs, Updates, Einstellungen – liegt jetzt an EINER Stel
 umgestellt; bis dahin arbeiten sie wie bisher.
 
 - **MIDI-Kanäle gelten für alle Apps:** Einstellungen → Geräte („MIDI-Thru an der DIN-Buchse“, „Kanal rein“, „Kanal raus“)
-  stehen jetzt in einer gemeinsamen Datei; dieselben Zeilen gibt es in der Zentrale → Stabilität → „🎹 MIDI für alle Programme“.
+  stehen jetzt in einer gemeinsamen Datei; dieselben Zeilen gibt es in der Zentrale → 🎹 MIDI-Verteiler.
 - **DIN-Geschwindigkeit richtig an jeder Stelle:** Mit dem Overlay „midi-uart“ wird wie bisher 38400 eingestellt (= 31250 an
   der Buchse), ohne Overlay jetzt echte 31250 – auch im DJ-Pult (MIDI-Thru und Takt an der DIN-Buchse). Geht das nicht,
   steht es laut im Protokoll statt still falsch zu laufen.
@@ -1736,11 +1743,11 @@ umgestellt; bis dahin arbeiten sie wie bisher.
   beim Lesen. Nie mehr zwei Leser an der Buchse. Solange Tekk-Maschine, Barden Beats oder DJ-Pult vorne sind, gibt er die
   Buchse an sie ab (wie bisher).
   - **Einschalten:** Einstellungen → Geräte → „⇶ Gemeinsamer MIDI-Verteiler“ → „Einschalten“, zweimal tippen
-    (oder Zentrale → Stabilität → „Gemeinsamen MIDI-Verteiler einschalten“, zweimal tippen).
+    (oder Zentrale → 🎹 MIDI-Verteiler → „Gemeinsamen MIDI-Verteiler einschalten“, zweimal tippen).
   - **Zurückschalten:** dieselbe Zeile → „Ausschalten“ (zweimal tippen) – dann gilt wieder genau der bisherige Weg.
   - **Fällt er aus,** startet sofort wieder ttymidi, und nach 20 s schaltet die Wache ganz auf den bisherigen Weg zurück
     (Zeile zeigt „RÜCKFALL“). Erst nach dem Gerätetest mit Handpan → Streichfett ausprobieren.
-- **Updates für heute sperren:** Zentrale → Stabilität → „Updates für heute sperren“ – bis Mitternacht sucht und installiert
+- **Updates für heute sperren:** Zentrale → 🎹 MIDI-Verteiler → „Updates für heute sperren“ – bis Mitternacht sucht und installiert
   kein Programm, das die gemeinsame Bibliothek nutzt, ein Update (der Auftritts-Modus sperrt wie bisher auch).
 - **Bluetooth** kommt jetzt aus der gemeinsamen Bibliothek – Bedienung unverändert.
 - Für Entwickler: `gemeinsam/LIESMICH.md` (neue App anschließen) und `gemeinsam/beispiel_app.py`.

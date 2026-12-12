@@ -357,6 +357,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
     <button data-s="sichern">🛟 Sichern</button>
     <button data-s="midiweg">🎹 MIDI-Weg</button>
     <button data-s="saetze">🎙 Sätze &amp; Stimme</button>
+    <button data-s="midi">🎹 MIDI-Verteiler</button>
     <button data-s="stabil">📈 Stabilität</button>
     <button data-s="pruefen">🩺 Alles prüfen</button>
     <button data-s="wlan">📶 WLAN</button>
@@ -858,7 +859,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
       </div>
     </section>
 
-    <!-- STABILITÄT -->
+    <!-- MIDI-WEG -->
     <section class="seite" id="s-midiweg">
       <h1>MIDI-Weg <span class="klein">gilt in jedem Programm · eine Einstellung für alle</span></h1>
       <div class="karte">
@@ -905,11 +906,12 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
         </div>
       </div>
     </section>
-    <section class="seite" id="s-stabil">
-      <h1>Stabilität</h1>
+    <!-- 🎹 MIDI-VERTEILER (eigene Seite, früher Teil von Stabilität) -->
+    <section class="seite" id="s-midi">
+      <h1>🎹 MIDI-Verteiler <span class="klein">gemeinsamer MIDI-Weg für alle Programme</span></h1>
       <div class="raster">
         <div class="karte" id="midi-karte">
-          <h2>🎹 MIDI für alle Programme</h2>
+          <h2>MIDI für alle Programme</h2>
           <div id="midi-stand"><p class="klein">schaut …</p></div>
           <div id="midi-zeilen"></div>
           <div class="reihe" style="margin-top:10px">
@@ -924,6 +926,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
             (MIDI-Thru Handpan → Streichfett inklusive). Aus = der bisherige Weg. Fällt er aus, schaltet die Wache von selbst
             auf den bisherigen Weg zurück. Umschalten: zweimal tippen.</p>
         </div>
+      </div>
+    </section>
+    <section class="seite" id="s-stabil">
+      <h1>Stabilität</h1>
+      <div class="raster">
         <div class="karte" id="dt-karte">
           <h2>Dauertest</h2>
           <div class="werte" id="dt-werte"></div>
@@ -1319,7 +1326,7 @@ function geh(s) {
   if (s === "bandcamp") bcLaden(true);
   if (s === "wlan") wlanLaden(false);
   if (s === "bluetooth") btLaden();
-  if (s === "stabil") midiLaden();
+  if (s === "midi") midiLaden();
   if (s === "midiweg") mwLaden();
   if (s === "wlan") apLaden();
   if (s === "fern") fernLaden();
@@ -1393,7 +1400,7 @@ const MOB_GRUPPEN = [
   { k: "spielen", name: "Spielen", d: "spielen", seiten: [["tasten", "Tasten", "tasten"], ["midiweg", "MIDI-Weg", "midi"], ["saetze", "Sätze", "sprache"]] },
   { k: "netz", name: "Netz", d: "netz", seiten: [["wlan", "WLAN", "netz"], ["bluetooth", "Bluetooth", "bt"], ["fern", "Fernzugriff", "fern"]] },
   { k: "geraet", name: "Gerät", d: "geraet", seiten: [["system", "Updates", "upd"], ["speicher", "Speicher", "speicher"], ["sichern", "Sichern", "sichern"],
-    ["stabil", "Stabilität", "stabil"], ["pruefen", "Prüfen", "pruefen"], ["notfall", "Notfall", "notfall"]] }
+    ["stabil", "Stabilität", "stabil"], ["midi", "MIDI-Verteiler", "midi"], ["pruefen", "Prüfen", "pruefen"], ["notfall", "Notfall", "notfall"]] }
 ];
 let MOB_LAYOUT = "faecher";
 try { MOB_LAYOUT = localStorage.getItem("zs_handy_layout") === "kacheln" ? "kacheln" : "faecher"; } catch (e) {}
@@ -2574,7 +2581,7 @@ async function midiLaden() {
   $("#midi-job").textContent = j.laeuft || j.text || "";
   $("#midi-check").innerHTML = (d.check || []).map(c => `<div class="klein">${esc(c[0])} <b>${esc(c[1])}</b> – ${esc(c[2])}</div>`).join("");
   clearTimeout(MIDI_UHR);
-  if ($("#s-stabil").classList.contains("an")) MIDI_UHR = setTimeout(midiLaden, j.laeuft ? 1500 : 5000);
+  if ($("#s-midi").classList.contains("an")) MIDI_UHR = setTimeout(midiLaden, j.laeuft ? 1500 : 5000);
 }
 async function midiBefehl(daten) { await tu("/api/midi", daten); setTimeout(midiLaden, 400); }
 function zweimal(b, fn) {

@@ -141,5 +141,13 @@ arten = {e["art"] for e in p["ereignisse"]}
 pruef("Protokoll: Start, Aussetzer, Wechsel, Unterspannung, Absturz", {"start", "aussetzer", "wechsel", "strom", "absturz"} <= arten)
 pruef("Protokoll: Übersicht je Tag zählt Aussetzer", p["tage"] and p["tage"][0]["aussetzer"] == 3)
 
+# 11.66: MIDI-Verteiler ist eine eigene Seite, nicht mehr Teil von Stabilität
+_h = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dj", "www", "zentrale.html"), encoding="utf-8").read()
+_stabil = _h[_h.index('id="s-stabil"'):_h.index("</section>", _h.index('id="s-stabil"'))]
+_midi = _h[_h.index('id="s-midi"'):_h.index("</section>", _h.index('id="s-midi"'))]
+pruef("MIDI-Verteiler: eigene Seite mit Karte, nicht mehr unter Stabilität", 'id="midi-karte"' in _midi and "midi-karte" not in _stabil)
+pruef("MIDI-Verteiler: Leiste, Handy-Gruppe, Laden", 'data-s="midi"' in _h and '["midi", "MIDI-Verteiler", "midi"]' in _h
+      and 'if (s === "midi") midiLaden();' in _h and '$("#s-midi").classList.contains("an")) MIDI_UHR' in _h)
+
 print("Zentrale-Erweiterungen: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)
