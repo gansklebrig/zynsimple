@@ -86,6 +86,11 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.67 – USB-Stick-Fenster: kein Absturz bei leerer Liste
+
+- Im Fenster „USB-Stick“ konnte bei ganz leerer Liste ein Druck auf → und danach ein Drehregler einen Fehler auslösen.
+  Die Auswahl bleibt jetzt immer im gültigen Bereich.
+
 ## Neu in Version 11.66 – Zentrale: MIDI-Verteiler hat eine eigene Seite
 
 - Der Teil „🎹 MIDI für alle Programme“ steht nicht mehr unter 📈 Stabilität, sondern auf einer eigenen Seite

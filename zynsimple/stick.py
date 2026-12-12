@@ -247,9 +247,9 @@ class StickBaustein:
             return self._stick_rahmen()
         n, leiste = st.get("n_zeilen", 0), st.get("leiste") or []
         gesamt = n + len(leiste)
-        cur = min(st.get("cur", 0), max(0, gesamt - 1))
+        cur = max(0, min(st.get("cur", 0), gesamt - 1))   # nie negativ, auch bei leerer Liste
         za = st.get("zeilen_art") or []                 # fehlt, solange die Liste noch nie gezeichnet wurde
-        zeile = za[cur] if cur < min(n, len(za)) else None
+        zeile = za[cur] if 0 <= cur < min(n, len(za)) else None
         if was in (1, -1):
             neu = max(0, min(gesamt - 1, cur + was))
             if neu == cur:
@@ -266,7 +266,7 @@ class StickBaustein:
             return self._stick_hoch()
         if was == "RIGHT":
             if cur >= n:
-                st["cur"] = min(gesamt - 1, cur + 1)
+                st["cur"] = max(0, min(gesamt - 1, cur + 1))
                 return self._stick_rahmen()
             if zeile and zeile[0] == "eintrag" and zeile[1]["ordner"]:
                 return self._stick_tippen("k_auf", zeile[1]["pfad"])
