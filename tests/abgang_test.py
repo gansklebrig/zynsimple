@@ -93,6 +93,37 @@ for code in (101, 102, 0):
     """, timeout=15)
     soll(r.returncode == code, f"hängt das Beenden, endet der Prozess von selbst mit Rückgabewert {code}", str(r.returncode))
 
+# 4: Das Programm ist schon fertig, aber ein fremder Nicht-Dämon-Faden hängt (Zynthians on_title_timeout schreibt nach
+# dem Ende der Tk-Schleife in Tk – Dauertest 12./13.12.2026, 3 von 7 Notbremsen): nicht die volle Notbremse abwarten,
+# sondern nach ~1 s gehen – mit dem richtigen Rückgabewert und einem Eintrag im Protokoll.
+tmp4 = tempfile.mkdtemp()
+t0 = _t.monotonic()
+r = lauf(f"""
+    import threading, zynsimple
+    zynsimple.NOTBREMSE_LOG = {os.path.join(tmp4, "beenden-haenger.log")!r}
+    zynsimple.STOPP_LOG = {os.path.join(tmp4, "stopp.log")!r}
+    def zeitgeber():                                   # wie threading.Timer aus zynthian_gui_base: kein Dämon
+        l = threading.Lock(); l.acquire(); l.acquire()
+    threading.Thread(target=zeitgeber, name="Thread-153").start()
+    zynsimple._notbremse(101, nach=8.0)
+""", timeout=15)
+dauer = _t.monotonic() - t0
+sl4 = open(os.path.join(tmp4, "stopp.log"), encoding="utf-8").read() if os.path.exists(os.path.join(tmp4, "stopp.log")) else ""
+soll(r.returncode == 101 and dauer < 5.0, f"Programm fertig, nur ein Nebenfaden hängt: endet nach {dauer:.1f} s statt 8 s (101)",
+     f"{r.returncode} {r.stderr[-300:]}")
+soll("_shutdown" in sl4, "Stopp-Protokoll nennt threading._shutdown als Stelle", sl4)
+
+# 4b: ein normales Beenden ohne hängende Fäden bleibt unberührt (Rückgabewert von sys.exit, kein Notbremsen-Eintrag)
+tmp5 = tempfile.mkdtemp()
+r = lauf(f"""
+    import sys, zynsimple
+    zynsimple.STOPP_LOG = {os.path.join(tmp5, "stopp.log")!r}
+    zynsimple._notbremse(101, nach=8.0)
+    sys.exit(7)
+""", timeout=15)
+soll(r.returncode == 7 and not os.path.exists(os.path.join(tmp5, "stopp.log")),
+     "normales Ende ohne hängenden Faden: eigener Rückgabewert, keine Notbremse", f"{r.returncode}")
+
 # Harter Abbruch (SIGABRT aus einer C-Bibliothek wie JACK, Dauertest 9.12.2026 18:22): die Stapel aller Fäden stehen in
 # absturz-stapel.log, und der Dauertest-Bericht holt sie sich
 ab = os.path.join(tmp, "absturz-stapel.log")

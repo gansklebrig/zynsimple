@@ -786,6 +786,25 @@ def _notbremse_protokoll(nach, pfad=None, stopp_log=None):
     return wo
 
 
+# Wie lange der Hauptfaden in threading._shutdown stehen darf, bevor die Notbremse sofort zieht. Normal sind dort
+# wenige Millisekunden (alle Nebenfäden sind Dämonen); hängt ein fremder Zeitgeber-Faden, kommt er nie zurück.
+NEBENFADEN_GNADE_S = float(os.environ.get("ZS_NEBENFADEN_GNADE_S", "1.0"))
+
+
+def _hauptfaden_wartet_auf_nebenfaeden():
+    """True, wenn der Hauptfaden schon in threading._shutdown steht (Programm fertig, wartet nur auf Nebenfäden)."""
+    import sys
+    try:
+        rahmen = sys._current_frames().get(threading.main_thread().ident)
+        while rahmen is not None:
+            if rahmen.f_code.co_name == "_shutdown" and rahmen.f_code.co_filename.endswith("threading.py"):
+                return True
+            rahmen = rahmen.f_back
+    except Exception:
+        pass
+    return False
+
+
 def _notbremse(code, nach=7.0):
     """Hängt das Beenden der Oberfläche (verklemmte Fäden, Ton-Server weg), endet der Prozess nach 7 s trotzdem –
     mit dem richtigen Rückgabewert, damit Zynthians Startskript weiß, was gemeint war (101 = beenden,
@@ -798,7 +817,25 @@ def _notbremse(code, nach=7.0):
     import time
 
     def los():
-        time.sleep(nach)
+        nonlocal nach
+        anfang = time.monotonic()
+        seit = None
+        while True:
+            jetzt = time.monotonic()
+            if jetzt - anfang >= nach:
+                break
+            # Python ist schon fertig und wartet nur noch auf Nebenfäden (threading._shutdown)? Dann gibt es nichts mehr
+            # zu sichern – nach kurzer Gnadenfrist sofort gehen statt die volle Notbremse abzuwarten. Dauertest
+            # 12./13.12.2026: 3 von 7 Notbremsen hingen dort, weil ein Zynthian-Zeitgeber (on_title_timeout) aus seinem
+            # Faden noch in Tk schreiben wollte, obwohl die Tk-Schleife schon beendet war – der wartet für immer.
+            if _hauptfaden_wartet_auf_nebenfaeden():
+                seit = seit or jetzt
+                if jetzt - seit >= NEBENFADEN_GNADE_S:
+                    nach = jetzt - anfang
+                    break
+            else:
+                seit = None
+            time.sleep(0.1)
         try:
             wo = _notbremse_protokoll(nach)
             log.warning(f"ZynSimple: Beenden hing länger als {nach:.1f} s (in {wo}) – Prozess endet jetzt (Stand ist gesichert)")

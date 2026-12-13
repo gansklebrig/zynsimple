@@ -86,6 +86,15 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.68 – Programmwechsel: das Mischpult geht schneller
+
+Der Nacht-Dauertest vom 12./13.12.2026 lief 8 h ohne Absturz und ohne Ton-Aussetzer – aber beim Wechsel vom Mischpult
+ins DJ-Pult griff oft die Notbremse (6,5 s). In 3 von 7 Fällen war ZynSimple längst fertig: ein Zeitgeber von Zynthian
+selbst (`on_title_timeout`) wollte nach dem Ende der Bildschirm-Schleife noch die Titelzeile setzen und wartete darauf
+für immer – und Python wartete auf ihn. Jetzt erkennt die Notbremse diesen Zustand (Hauptfaden steht nur noch in
+`threading._shutdown`) und beendet den Prozess nach 1 s statt nach 6,5 s. Der Stand ist da schon gesichert. Steht im
+Protokoll weiter als NOTBREMSE mit der Stelle `_shutdown`. Test: `tests/abgang_test.py`.
+
 ## Neu in Version 11.67 – USB-Stick-Fenster: kein Absturz bei leerer Liste
 
 - Im Fenster „USB-Stick“ konnte bei ganz leerer Liste ein Druck auf → und danach ein Drehregler einen Fehler auslösen.
