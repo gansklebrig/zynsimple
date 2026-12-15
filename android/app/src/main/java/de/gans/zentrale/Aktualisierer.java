@@ -41,6 +41,9 @@ import java.util.regex.Pattern;
  * Die Oberfläche (Menü → Update) fragt den Stand als JSON ab und bekommt jede Änderung über {@link Melder}.
  */
 public final class Aktualisierer {
+    /** liefert ein Netz mit Internet (oder null = Standardweg) – von der MainActivity gesetzt */
+    static volatile java.util.function.Supplier<android.net.Network> internetNetz;
+
 
     /** bekommt jede Änderung des Stands (läuft auf einem Hintergrund-Faden) */
     public interface Melder {
@@ -273,7 +276,10 @@ public final class Aktualisierer {
     // ------------------------------------------------------------------ Suchen
 
     private static HttpURLConnection oeffnen(String adresse, String annehmen) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(adresse).openConnection();
+        // Ist die App an das WLAN „Zynthian“ gebunden (kein Internet), geht die Update-Suche über ein Netz mit Internet.
+        android.net.Network n = internetNetz == null ? null : internetNetz.get();
+        URL u = new URL(adresse);
+        HttpURLConnection c = (HttpURLConnection) (n != null ? n.openConnection(u) : u.openConnection());
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
         c.setInstanceFollowRedirects(true);

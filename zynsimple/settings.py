@@ -261,7 +261,15 @@ def address(settings):
         pass
     try:                                    # steckt ein Netzwerkkabel: die LAN-Adresse zeigen (dj/lan.py, liest nur /sys)
         from . import dj
-        ip = dj._dj_modul("lan").bevorzugte_ip(ip)
+        import threading
+        if threading.current_thread() is threading.main_thread():
+            # Tk-Faden: nie auf das erste Laden des Moduls warten (13.12.2026: 10,8 s Hänger bei „⇄ Apps“) – ist es
+            # noch nicht da, gilt dieses eine Mal die Adresse ohne LAN-Vorrang, geladen wird im Hintergrund.
+            lan = dj._dj_modul_wenn_da("lan")
+        else:
+            lan = dj._dj_modul("lan")
+        if lan is not None:
+            ip = lan.bevorzugte_ip(ip)
     except Exception:
         pass
     port = settings.get("web_port", 8090)

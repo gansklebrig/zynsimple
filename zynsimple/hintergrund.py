@@ -8,6 +8,7 @@ Oberfläche ein. Darum:
   gepuffert(name, fn, max_alter, vorgabe)   letzter fertiger Wert sofort; ist er älter als max_alter, rechnet ein
                                             Hintergrund-Faden nach. Solange es noch keinen gibt: vorgabe („…“).
   ausfuehren(fn, fertig)                    fn im Hintergrund; fertig(ok, wert) läuft danach im Tk-Faden
+  ausfuehren_kurz(fn, fertig, warten)       wie ausfuehren(), wartet aber kurz (0,25 s) – meist ist es dann schon fertig
   abholen()                                 (nur im Tk-Faden) erledigte Rückmeldungen ausliefern – rufen der
                                             Bildschirm-Takt und der Herzschlag des Hänger-Wächters auf
   schreiben(pfad, daten, fsync)             Datei im Hintergrund schreiben (der neueste Stand gewinnt); daten darf auch
@@ -109,6 +110,39 @@ def ausfuehren(fn, fertig=None, name="zs-arbeit"):
     t = threading.Thread(target=lauf, name=name, daemon=True)
     t.start()
     return t
+
+
+def ausfuehren_kurz(fn, fertig=None, warten=0.25, name="zs-arbeit"):
+    """Nur im Tk-Faden aufrufen. Wie ausfuehren(), wartet aber bis zu `warten` Sekunden auf das Ergebnis: Im Normalfall
+    (kleine Datei, Karte frei) ist fn() dann fertig und fertig(ok, wert) läuft sofort – alles wie bisher. Steht die
+    Karte (fsync wartet), geht die Oberfläche weiter, und fertig() kommt später über abholen(). Für kleine Schreibarbeiten
+    aus Einstellungs-Seiten (Tasten tauschen, Hotkey anlernen), die bis 11.68 im Tk-Faden mit fsync schrieben.
+    → True = war sofort fertig"""
+    zustand = {"da": False, "spaet": False, "erg": None}
+    sperre = threading.Lock()
+
+    def lauf():
+        try:
+            w, ok = fn(), True
+        except Exception as ex:
+            w, ok = ex, False
+        with sperre:
+            zustand.update(da=True, erg=(ok, w))
+            spaet = zustand["spaet"]
+        if spaet and fertig is not None:
+            _post.put((fertig, ok, w))
+
+    t = threading.Thread(target=lauf, name=name, daemon=True)
+    t.start()
+    t.join(warten)
+    with sperre:
+        if not zustand["da"]:
+            zustand["spaet"] = True
+            return False
+        ok, w = zustand["erg"]
+    if fertig is not None:
+        fertig(ok, w)
+    return True
 
 
 def abholen(hoechstens=20):

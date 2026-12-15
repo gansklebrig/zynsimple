@@ -286,6 +286,56 @@ def _dj_modul_laden(name):
     return mod
 
 
+def _dj_modul_wenn_da(name):
+    """Für Anzeigen im Tk-Faden: das Modul nur nehmen, wenn es schon fertig geladen ist – sonst None, und es wird im
+    Hintergrund geladen. Das erste Laden liest (und nach einem Update: übersetzt und schreibt) Dateien auf der Karte;
+    am 13.12.2026 stand das Mischpult so 10,8 s, als „⇄ Apps“ nur die Adresse der Zentrale zeigen wollte (haenger.log:
+    dj.py _dj_modul_laden → _write_atomic)."""
+    import sys
+    mod = sys.modules.get(name)
+    if mod is not None and name not in _DJ_LAEDT and not getattr(getattr(mod, "__spec__", None), "_initializing", False):
+        return mod
+    vorladen((name,))
+    return None
+
+
+VORLADEN = ("lan", "wlan_ap", "wlan", "wlan_speicher", "bluetooth_verwalter", "bildtastatur")
+_vorlade = {"faden": None, "offen": []}
+_vorlade_sperre = threading.Lock()
+
+
+def vorladen(namen=None, verzoegerung=0.0, pause=0.0):
+    """Module aus dj/ in EINEM Hintergrund-Faden laden (beim Start der Oberfläche: alle aus VORLADEN, nacheinander, mit
+    Pausen) – damit der Tk-Faden später nie auf das erste Laden warten muss. → der Faden"""
+    import time
+
+    def lauf():  # hintergrund
+        if verzoegerung:
+            time.sleep(verzoegerung)
+        while True:
+            with _vorlade_sperre:
+                if not _vorlade["offen"]:
+                    _vorlade["faden"] = None
+                    return
+                name = _vorlade["offen"].pop(0)
+            try:
+                _dj_modul(name)
+            except BaseException:                      # fehlt etwas: der eigentliche Aufrufer meldet es später selbst
+                pass
+            if pause:
+                time.sleep(pause)
+
+    with _vorlade_sperre:
+        for n in (VORLADEN if namen is None else namen):
+            if n not in _vorlade["offen"]:
+                _vorlade["offen"].append(n)
+        f = _vorlade["faden"]
+        if f is None or not f.is_alive():
+            f = _vorlade["faden"] = threading.Thread(target=lauf, daemon=True, name="zs-vorladen")
+            f.start()
+    return f
+
+
 def wlan_modul():
     """dj/wlan.py – WLAN: Stand, Netze suchen, verbinden mit Rückfall (gemeinsam mit DJ-Pult und Zentrale)."""
     _dj_modul("wlan_speicher")

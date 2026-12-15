@@ -39,6 +39,13 @@ os.environ.update(ZS_KLANG_DATEI=os.path.join(_kl_tmp, "klangteppich.json"), ZS_
 os.environ["ZS_MEIN"] = os.path.join(tempfile.mkdtemp(), "kein-zynthian")
 _ap_tmp = tempfile.mkdtemp()                                                     # 📡 eigenes WLAN: nie die echten Dateien
 os.environ.update(ZG_EIGENES_WLAN=os.path.join(_ap_tmp, "eigenes-wlan.json"), ZG_EIGENES_WLAN_STAND=os.path.join(_ap_tmp, "stand.json"))
+with open(os.path.join(_ap_tmp, "stand.json"), "w", encoding="utf-8") as _f:    # eigenes WLAN an, Handy verbunden, aber noch keine
+    __import__("json").dump({"modus": "an", "modus_text": "immer an", "gleichzeitig": False, "ssid": "Zynthian", "aktiv": True,   # Anfrage: die
+               "geraet": "wlan0", "adresse": "10.42.0.1", "text": "an · „Zynthian“ · 10.42.0.1", "grund": "auf dem eingebauten Chip",
+               "fehler": "", "letzte": "", "teilen": "kein Internet für Handys (gesperrt)", "funke": [], "zeit": time.time() + 1e6,
+               "pruefung": {"gaeste": 1, "gaeste_ips": ["10.42.0.57"], "port": 8091, "dnsmasq": True, "adresse_da": True,
+                            "zentrale_ok": True, "zentrale_text": "antwortet auf 10.42.0.1:8091 (3 ms)", "firewall": ""},
+               "anfragen": {"zeit": 0, "ip": "", "pfad": "", "anzahl": 0, "ips": []}, "gaeste": 1}, _f)   # Karte mit Rat (3 Zeilen)
 os.environ.setdefault("HOME", tempfile.mkdtemp())
 # Hotkeys: Übungsdatei mit Kombinationen (2–3 Tasten, Tasten + Regler, einzelne Taste) – so läuft der Erkenner mit
 os.environ["ZS_KOMBIS"] = os.path.join(tempfile.mkdtemp(), "tasten-kombis.json")

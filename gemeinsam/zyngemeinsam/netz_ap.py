@@ -39,6 +39,9 @@ Für Apps:  from zyngemeinsam import netz_ap
     netz_ap.stand_lesen()          → was die Wache zuletzt gemeldet hat (aktiv, geraet, text, grund …), ohne nmcli
     netz_ap.wlan_qr_text(e)        → „WIFI:T:WPA;S:Zynthian;P:…;;“ für den QR-Code zum Verbinden
     netz_ap.adressen()             → alle eigenen IPv4-Adressen [{geraet, ip}] (ip -4, Zeitgrenze 2 s)
+    netz_ap.diagnose()             → Selbstdiagnose im Klartext {"ok", "kurz", "zeilen", "rat"} aus dem Stand der Wache
+    netz_ap.anfrage_merken(ip, p)  → die Zentrale meldet jede Anfrage; aus 10.42.0.x wird gemerkt (wann, von wem)
+Protokoll auf der Karte: LOG (eigenes-wlan.log im ZynSimple-Ordner) – Schalten, Fehler, Selbstdiagnose bei Änderung.
 Für Tests: ZG_EIGENES_WLAN, ZG_EIGENES_WLAN_STAND, ZG_PROC_ARP, ZG_SYS_NET, ZS_SPIELT, ZS_AUFTRITT;
 _nm, _iw, _nft, _usb, _kann_ap austauschbar."""
 import json
@@ -64,6 +67,14 @@ AUFTRITT = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-mo
 NMCLI = os.environ.get("ZG_NMCLI") or os.environ.get("ZS_NMCLI", "nmcli")
 IW = os.environ.get("ZG_IW", "iw")
 NFT = os.environ.get("ZG_NFT", "nft")
+# Protokoll auf der Karte (eine *.log im ZynSimple-Ordner → geht mit jedem Fehlerbericht und „Alle Meldungen“ mit).
+# Bis 11.68 stand das nur im Journal des Dienstes – in den Berichten vom 13.12.2026 fehlte deshalb jede Spur.
+LOG = os.environ.get("ZG_EIGENES_WLAN_LOG") or (                       # Tests stellen DATEI um → Protokoll gleich daneben
+    os.path.join(os.path.dirname(DATEI), "eigenes-wlan.log") if os.environ.get("ZG_EIGENES_WLAN")
+    else "/zynthian/zynthian-my-data/zynsimple/eigenes-wlan.log")
+LOG_MAX = 200_000
+PACHT = os.environ.get("ZG_DNSMASQ_PACHT", "/var/lib/NetworkManager/dnsmasq-{geraet}.leases")
+PROC = os.environ.get("ZG_PROC", "/proc")
 
 PROFIL = "Zynthian-WLAN"                 # Name des NetworkManager-Profils
 SSID = "Zynthian"
@@ -76,6 +87,9 @@ WARTEN_S = 60.0                          # so lange ohne WLAN, dann geht (bei �
 PROBE_ALLE_S = 15 * 60.0                 # bei „auto“: so lange ohne Gerät im eigenen WLAN, dann bekannte Netze probieren
 PROBE_DAUER_S = 45.0                     # so lange darf ein bekanntes Netz zum Verbinden brauchen
 VERSUCH_PAUSE_S = 30 * 60.0              # nach einem gescheiterten „gleichzeitig“: so lange nicht wieder versuchen
+FEHLER_PAUSEN_S = (60.0, 120.0, 300.0, 900.0, 1800.0)   # geht es nicht an: immer seltener versuchen (keine Dauerschleife)
+PROBE_MAX_FACH = 4                       # findet die Probe kein bekanntes Netz: 15 → 30 → 60 min (nie öfter das WLAN kappen)
+PRUEF_ALLE_S = 300.0                     # Selbsttest höchstens so oft (und sofort, wenn sich etwas ändert)
 SPIELT_RUHE_S = 180.0
 WORTE = ("glut", "takt", "gans", "funke", "bass", "hall", "echo", "klang", "loop", "puls", "welle", "drone", "flamme", "sinus")
 
@@ -99,20 +113,52 @@ def _schreiben(pfad, daten):
     os.replace(tmp, pfad)
 
 
+def _datei_lesen(pfad):
+    """→ dict oder None (fehlt, leer, kaputt, falscher Inhalt)"""
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def protokoll(text):
+    """Eine Zeile ins Protokoll auf der Karte (klein gehalten: ab LOG_MAX wandert es nach .log.1). Nie eine Ausnahme."""
+    try:
+        os.makedirs(os.path.dirname(LOG) or ".", exist_ok=True)
+        try:
+            if os.path.getsize(LOG) > LOG_MAX:
+                os.replace(LOG, LOG + ".1")
+        except OSError:
+            pass
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + str(text).replace("\n", " ¶ ") + "\n")
+    except OSError:
+        pass
+
+
 _sperre = threading.Lock()
 FELDER = ("modus", "gleichzeitig", "ssid", "passwort")
 
 
 def lesen():
-    """→ {"modus", "gleichzeitig", "ssid", "passwort"}; fehlt etwas, wird es ergänzt und gespeichert."""
+    """→ {"modus", "gleichzeitig", "ssid", "passwort"}; fehlt etwas, wird es ergänzt und gespeichert.
+    Ist die Datei unlesbar (Stromausfall beim Schreiben, kaputte Karte), gilt die Sicherung DATEI.bak – sonst bekäme
+    das eigene WLAN ein neues Zufalls-Passwort, und kein Handy käme mehr von selbst hinein."""
     with _sperre:
-        try:
-            with open(DATEI, encoding="utf-8") as f:
-                d = json.load(f)
-            if not isinstance(d, dict):
+        d = _datei_lesen(DATEI)
+        aus_sicherung = False
+        if d is None:
+            b = _datei_lesen(DATEI + ".bak")
+            if b is not None and isinstance(b.get("passwort"), str) and 8 <= len(b["passwort"]) <= 63:
+                d, aus_sicherung = b, True
+                if os.path.exists(DATEI):
+                    protokoll("Einstellung eigenes-wlan.json war unlesbar – Sicherung (.bak) genommen, Passwort bleibt")
+            else:
+                if os.path.exists(DATEI):
+                    protokoll("Einstellung eigenes-wlan.json war unlesbar und es gibt keine Sicherung – neues Passwort")
                 d = {}
-        except (OSError, ValueError):
-            d = {}
         neu = dict(d)
         if neu.get("modus") not in MODI:
             neu["modus"] = "auto"
@@ -122,11 +168,16 @@ def lesen():
         pw = neu.get("passwort")
         if not isinstance(pw, str) or not 8 <= len(pw) <= 63:
             neu["passwort"] = passwort_neu()
-        if neu != d:
+        if neu != d or aus_sicherung:
             try:
                 _schreiben(DATEI, neu)
             except OSError:
                 pass                                  # Karte voll/schreibgeschützt: gilt trotzdem für diesen Lauf
+        if _datei_lesen(DATEI + ".bak") != neu:       # Sicherung nachziehen (nur wenn sich etwas geändert hat)
+            try:
+                _schreiben(DATEI + ".bak", neu)
+            except OSError:
+                pass
         return {k: neu[k] for k in FELDER}
 
 
@@ -135,6 +186,10 @@ def _aendern(**werte):
     with _sperre:
         e.update(werte)
         _schreiben(DATEI, e)
+        try:
+            _schreiben(DATEI + ".bak", e)
+        except OSError:
+            pass
     return e
 
 
@@ -388,17 +443,214 @@ def weitergabe(geraet, teilen):
 
 def gaeste(geraet):
     """Wie viele Geräte hängen gerade am eigenen WLAN? (ARP-Tabelle, ohne Befehl)"""
+    return len(gaeste_liste(geraet))
+
+
+def gaeste_liste(geraet):
+    """Welche Geräte hängen am eigenen WLAN? → sortierte Adressen (ARP-Tabelle und DHCP-Vergaben von dnsmasq, ohne Befehl)"""
+    ips = set()
     try:
         with open(ARP, encoding="utf-8") as f:
-            zeilen = f.read().splitlines()[1:]
+            for z in f.read().splitlines()[1:]:
+                t = z.split()
+                if len(t) >= 6 and t[5] == geraet and t[2] != "0x0" and t[3] != "00:00:00:00:00:00":
+                    ips.add(t[0])
     except OSError:
-        return 0
-    n = 0
+        pass
+    return sorted(ips)
+
+
+def pacht(geraet, jetzt=None):
+    """Adressen, die dnsmasq (DHCP des NetworkManager) gerade vergeben hat → Liste oder None (Datei fehlt)."""
+    jetzt = time.time() if jetzt is None else jetzt
+    try:
+        with open(PACHT.format(geraet=geraet), encoding="utf-8") as f:
+            zeilen = f.read().splitlines()
+    except OSError:
+        return None
+    erg = []
     for z in zeilen:
         t = z.split()
-        if len(t) >= 6 and t[5] == geraet and t[2] != "0x0" and t[3] != "00:00:00:00:00:00":
-            n += 1
-    return n
+        if len(t) >= 3 and t[0].isdigit() and (int(t[0]) == 0 or int(t[0]) > jetzt):
+            erg.append(t[2])
+    return erg
+
+
+def dnsmasq_laeuft(geraet):
+    """Läuft der DHCP-/DNS-Helfer des NetworkManager für dieses Gerät? → True · False · None (nicht feststellbar)"""
+    try:
+        namen = [n for n in os.listdir(PROC) if n.isdigit()]
+    except OSError:
+        return None
+    gesehen = False
+    for n in namen:
+        try:
+            with open(os.path.join(PROC, n, "cmdline"), "rb") as f:
+                teile = f.read(4096).split(b"\0")
+        except OSError:
+            continue
+        gesehen = True
+        if teile and os.path.basename(teile[0]) == b"dnsmasq" and any(geraet.encode() in t for t in teile[1:]):
+            return True
+    return False if gesehen else None
+
+
+def selbsttest(port=8091, zeit=2.0, adresse=None):
+    """Antwortet die Zentrale auf der Adresse des eigenen WLANs? Eigene Anfrage VON 10.42.0.1 AN 10.42.0.1:port/api/ping.
+    Das beweist: Adresse liegt an, der Dienst lauscht dort und antwortet. Es beweist NICHT den Funkweg zum Handy.
+    → (ok, Text)"""
+    import socket
+    adresse = adresse or ADRESSE
+    t0 = time.monotonic()
+    try:
+        with socket.create_connection((adresse, int(port)), timeout=zeit, source_address=(adresse, 0)) as sk:
+            sk.settimeout(zeit)
+            sk.sendall(b"GET /api/ping HTTP/1.0\r\nHost: " + adresse.encode() + b"\r\n\r\n")
+            roh = b""
+            while len(roh) < 65536:
+                teil = sk.recv(4096)
+                if not teil:
+                    break
+                roh += teil
+    except OSError as e:
+        return False, f"keine Antwort auf {adresse}:{port} ({e.__class__.__name__}: {str(e)[:60]})"
+    ms = int((time.monotonic() - t0) * 1000)
+    if roh.startswith(b"HTTP/") and b" 200 " in roh[:16] and b'"zynthian"' in roh:
+        return True, f"antwortet auf {adresse}:{port} ({ms} ms)"
+    return False, f"falsche Antwort auf {adresse}:{port}: {roh[:40]!r}"
+
+
+def firewall_sperrt():
+    """Gibt es eine Firewall-Kette für eingehende Verbindungen, die alles verwirft? → Text oder "" (nichts gefunden/kein nft)"""
+    rc, aus = _nft("list", "ruleset", zeit=5)
+    if rc != 0:
+        return ""
+    tabelle = ""
+    for z in aus.splitlines():
+        m = re.match(r"^\s*table\s+(\S+\s+\S+)", z)
+        if m:
+            tabelle = m.group(1)
+        if re.search(r"hook\s+input\b.*policy\s+drop", z):
+            return f"Firewall-Tabelle „{tabelle}“ verwirft eingehende Verbindungen (policy drop)"
+    return ""
+
+
+# Anfragen aus dem eigenen WLAN: die Zentrale meldet jede (anfrage_merken) – so sieht man am Gerät, ob das Handy ankommt.
+_anfragen = {"zeit": 0.0, "ip": "", "pfad": "", "anzahl": 0, "ips": []}
+_anfragen_sperre = threading.Lock()
+
+
+def im_eigenen_netz(ip):
+    return isinstance(ip, str) and ip.startswith(ADRESSE.rsplit(".", 1)[0] + ".") and ip != ADRESSE
+
+
+def anfrage_merken(ip, pfad=""):
+    """Von der Zentrale bei jeder Anfrage gerufen (billig: ein Vergleich). Merkt Anfragen aus 10.42.0.x."""
+    if not im_eigenen_netz(ip):
+        return False
+    with _anfragen_sperre:
+        neu = ip not in _anfragen["ips"]
+        if neu:
+            _anfragen["ips"] = (_anfragen["ips"] + [ip])[-16:]
+        _anfragen.update(zeit=time.time(), ip=ip, pfad=str(pfad)[:60], anzahl=_anfragen["anzahl"] + 1)
+    if neu:
+        protokoll(f"erste Anfrage aus dem eigenen WLAN: {ip} {str(pfad)[:60]}")
+    w = _wache
+    if w is not None:
+        w.anfrage_gesehen(neu)
+    return True
+
+
+def anfragen():
+    with _anfragen_sperre:
+        return dict(_anfragen, ips=list(_anfragen["ips"]))
+
+
+def _vor(sek):
+    sek = max(0, int(sek))
+    if sek < 90:
+        return f"vor {sek} s"
+    if sek < 5400:
+        return f"vor {sek // 60} min"
+    return f"vor {sek // 3600} h"
+
+
+def diagnose(st=None, jetzt=None):
+    """Selbstdiagnose im Klartext aus dem Stand der Wache → {"ok": True/False/None, "kurz": eine Zeile, "zeilen": [...],
+    "rat": was zu tun ist, "rat_kurz": dasselbe in einer Zeile fürs Display}. Liest nur die Stand-Datei – für Mischpult (Einstellungen → WLAN), Zentrale und Fehlerbericht."""
+    st = stand_lesen() if st is None else st
+    jetzt = time.time() if jetzt is None else jetzt
+    if not st:
+        return {"ok": None, "kurz": "Wache des eigenen WLANs meldet sich nicht (Dienst der Zentrale läuft nicht?)",
+                "zeilen": ["✗ kein Stand der Wache – läuft der Dienst zynsimple-zentrale?"],
+                "rat": "Gerät neu starten; bleibt es so: Fehlerbericht senden.", "rat_kurz": "→ neu starten, sonst Fehlerbericht senden"}
+    alt = jetzt - float(st.get("zeit") or 0)
+    zeilen, rat, ok, rat_kurz = [], "", True, ""
+    if alt > 120:
+        zeilen.append(f"⚠ Stand ist {_vor(alt)[4:]} alt – die Wache (Dienst der Zentrale) steht")
+        ok = None
+    if not st.get("aktiv"):
+        grund = st.get("grund") or st.get("text") or "aus"
+        zeilen.append(f"○ Eigenes WLAN ist nicht an: {grund}")
+        if st.get("fehler"):
+            zeilen.append("✗ " + st["fehler"])
+        return {"ok": False if st.get("fehler") else None, "kurz": "nicht an – " + grund, "zeilen": zeilen,
+                "rat": "Schalter auf „immer an“ stellen, wenn das Handy sich direkt verbinden soll." if st.get("modus") != "aus"
+                else "Schalter steht auf „aus“.", "rat_kurz": ""}
+    p = st.get("pruefung") or {}
+    zeilen.append(f"✓ Eigenes WLAN „{st.get('ssid', SSID)}“ ist an ({st.get('geraet', '?')})")
+    if p.get("adresse_da") is False:
+        zeilen.append(f"✗ Die Adresse {ADRESSE} liegt nicht am Funk an")
+        ok, rat = False, "Fehler am Zynthian: Schalter einmal aus und wieder an; sonst Fehlerbericht senden."
+    elif p.get("adresse_da"):
+        zeilen.append(f"✓ Adresse {ADRESSE} liegt an")
+    if p.get("dnsmasq") is False:
+        zeilen.append("✗ Der Adress-Verteiler (dnsmasq) läuft nicht – Handys bekommen keine Adresse")
+        ok, rat = False, rat or "Fehler am Zynthian (dnsmasq fehlt oder startet nicht): Fehlerbericht senden."
+    elif p.get("dnsmasq"):
+        zeilen.append("✓ Adress-Verteiler (dnsmasq) läuft")
+    if p.get("firewall"):
+        zeilen.append("✗ " + p["firewall"])
+        ok, rat = False, rat or "Eine Firewall am Zynthian sperrt den Eingang: Fehlerbericht senden."
+    if "zentrale_ok" in p:
+        zeilen.append(("✓ Zentrale " if p["zentrale_ok"] else "✗ Zentrale: ") + str(p.get("zentrale_text", "")))
+        if not p["zentrale_ok"]:
+            ok, rat = False, rat or "Die Zentrale antwortet am eigenen WLAN nicht – Fehler am Zynthian: Fehlerbericht senden."
+    n = int(p.get("gaeste", st.get("gaeste", 0)) or 0)
+    ips = p.get("gaeste_ips") or []
+    zeilen.append((f"✓ {n} Gerät{'e' if n != 1 else ''} verbunden" + (f" ({', '.join(ips[:4])})" if ips else ""))
+                  if n else "○ kein Gerät verbunden")
+    a = st.get("anfragen") or {}
+    if a.get("zeit"):
+        zeilen.append(f"✓ letzte Anfrage an die Zentrale aus dem eigenen WLAN {_vor(jetzt - a['zeit'])} "
+                      f"(von {a.get('ip', '?')}, {a.get('anzahl', 0)} insgesamt)")
+    else:
+        zeilen.append("○ noch keine Anfrage an die Zentrale aus dem eigenen WLAN")
+    if ok is False:
+        kurz = next((z[2:] for z in zeilen if z.startswith("✗")), "Fehler")
+        rat_kurz = "→ Fehler am Zynthian: Schalter aus/an, sonst Fehlerbericht senden"
+    elif n and not a.get("zeit"):
+        kurz = f"{n} Gerät{'e' if n != 1 else ''} verbunden, aber noch keine Anfrage angekommen"
+        rat = ("Das Handy ist im WLAN, fragt die Zentrale aber nicht über dieses WLAN – Android schickt bei „kein Internet“ "
+               "alles über den Mobilfunk. Am Handy: die App „Zentrale“ nehmen (sie bindet sich ans WLAN) ODER mobile Daten "
+               "kurz ausschalten ODER in der WLAN-Meldung „Verbunden bleiben / trotzdem nutzen“ wählen. "
+               f"Im Browser die ganze Adresse tippen: http://{ADRESSE}:{p.get('port', 8091)}")
+        rat_kurz = "→ am Handy: App „Zentrale“ nehmen oder mobile Daten kurz aus"
+    elif not n:
+        kurz = "an, kein Gerät verbunden"
+        rat = (f"Handy mit „{st.get('ssid', SSID)}“ verbinden (QR-Code ①). Wechselt es von selbst zurück ins Mobilnetz: "
+               "am Handy bei diesem WLAN „automatisch wechseln“ ausschalten bzw. „Verbunden bleiben“ wählen.")
+        rat_kurz = "→ Handy verbinden (QR ①); bleibt es nicht drin: „Verbunden bleiben“ wählen"
+    else:
+        kurz = f"{n} Gerät{'e' if n != 1 else ''} verbunden · Zentrale erreicht {_vor(jetzt - a['zeit'])}"
+    return {"ok": ok, "kurz": kurz, "zeilen": zeilen, "rat": rat, "rat_kurz": rat_kurz}
+
+
+def diagnose_text(st=None, jetzt=None):
+    """Dasselbe als Textblock (Fehlerbericht, Protokoll)."""
+    d = diagnose(st, jetzt)
+    return "\n".join(["Eigenes WLAN – Selbstdiagnose: " + d["kurz"]] + ["  " + z for z in d["zeilen"]]
+                     + (["  → " + d["rat"]] if d["rat"] else []))
 
 
 def adressen():
@@ -488,8 +740,14 @@ def planen(modus, fs, gleichzeitig=False, versuch_gesperrt=False, kann_ap=None):
 class Wache:
     """schritt(jetzt) ist die ganze Logik (Tests rufen ihn direkt auf); starten() lässt ihn im Faden laufen."""
 
-    def __init__(self, protokoll=None):
+    def __init__(self, protokoll=None, port=8091):
         self.protokoll = protokoll or (lambda t: None)
+        self.port = port                               # Port der Zentrale für den Selbsttest (0 = kein Selbsttest)
+        self.pruefung = {}                             # Ergebnis der letzten Selbstprüfung (solange das eigene WLAN an ist)
+        self._pruef_sig, self._pruef_zeit, self._diag_sig = None, -1e9, None
+        self._stand_zeit = 0.0
+        self.fehl_zahl = 0                             # so oft ging das eigene WLAN hintereinander nicht an
+        self.probe_fach = 1                            # Abstand der Probe „bekanntes WLAN da?“ (×1, ×2, ×4)
         self.getrennt_seit = None
         self.ap_seit = None
         self.gast_zuletzt = None
@@ -511,6 +769,7 @@ class Wache:
 
     def _log(self, t):
         self.letzte = t
+        protokoll(t)                                   # auf die Karte (geht mit jedem Fehlerbericht mit)
         try:
             self.protokoll("Eigenes WLAN: " + t)
         except Exception:
@@ -538,6 +797,7 @@ class Wache:
             return tat
         if modus != "auto":
             self.probe_bis = self.getrennt_seit = None
+            self.probe_fach = 1
         plan = planen(modus, fs, e["gleichzeitig"], jetzt < self.versuch_gesperrt_bis)
         self.grund = plan["grund"]
 
@@ -545,13 +805,17 @@ class Wache:
             if clients:
                 self._log(f"bekanntes WLAN „{clients[0]['profil']}“ gefunden – eigenes bleibt aus")
                 self.probe_bis = self.ap_seit = None
+                self.probe_fach = 1
             elif jetzt < self.probe_bis:
                 self.grund = "schaut kurz, ob ein bekanntes WLAN da ist"
                 self._stand_schreiben(jetzt)
                 return "warten"
             else:
                 self.probe_bis = None
-                self._log("kein bekanntes WLAN in Reichweite")
+                # Nichts gefunden: beim nächsten Mal länger warten (15 → 30 → 60 min), statt das eigene WLAN alle
+                # 15 Minuten für 45 s zu kappen, solange die bekannten Netze ohnehin außer Reichweite sind.
+                self.probe_fach = min(PROBE_MAX_FACH, self.probe_fach * 2)
+                self._log(f"kein bekanntes WLAN in Reichweite (nächster Blick frühestens in {int(PROBE_ALLE_S * self.probe_fach / 60)} min)")
                 return self._fertig(self._an(e, plan, jetzt), jetzt)
 
         if not plan["ap"]:
@@ -574,7 +838,7 @@ class Wache:
                 if gaeste(laeuft["geraet"]) > 0:
                     self.gast_zuletzt = jetzt
                 ruhe_seit = max(self.ap_seit, self.gast_zuletzt or self.ap_seit)
-                if jetzt - ruhe_seit >= PROBE_ALLE_S and _ruhig() and bekannte_netze():
+                if jetzt - ruhe_seit >= PROBE_ALLE_S * self.probe_fach and _ruhig() and bekannte_netze():
                     ok, t = ap_aus()
                     if ok:
                         self.probe_bis = jetzt + PROBE_DAUER_S
@@ -601,8 +865,47 @@ class Wache:
         return self._fertig(self._an(e, plan, jetzt), jetzt)
 
     def _fertig(self, tat, jetzt):
+        if self.ap_geraet and tat not in ("aus", "probe", "fehler"):
+            try:
+                self._pruefen(jetzt)
+            except Exception as ex:                    # die Prüfung darf das Schalten nie stören
+                self.pruefung = {"fehler": f"{ex!r}"[:120]}
+        else:
+            self.pruefung, self._pruef_sig = {}, None
         self._stand_schreiben(jetzt)
         return tat
+
+    def _pruefen(self, jetzt):
+        """Selbstprüfung, solange das eigene WLAN an ist: sofort bei jeder Änderung (Gerät, verbundene Handys), sonst
+        höchstens alle PRUEF_ALLE_S. Kosten: zwei kleine Dateien, ein Blick in /proc, ein `ip`-Aufruf, eine Anfrage an sich selbst."""
+        g = self.ap_geraet
+        ips = gaeste_liste(g)
+        sig = (g, tuple(ips))
+        if sig == self._pruef_sig and jetzt - self._pruef_zeit < PRUEF_ALLE_S:
+            return
+        erst = self._pruef_sig is None or self._pruef_sig[0] != g
+        self._pruef_sig, self._pruef_zeit = sig, jetzt
+        p = {"gaeste": len(ips), "gaeste_ips": ips, "port": self.port, "zeit": time.time()}
+        pa = pacht(g)
+        if pa is not None:
+            p["pacht"] = len(pa)
+        p["dnsmasq"] = dnsmasq_laeuft(g)
+        p["adresse_da"] = any(a["ip"] == ADRESSE for a in adressen())
+        if self.port:
+            p["zentrale_ok"], p["zentrale_text"] = selbsttest(self.port)
+        p["firewall"] = firewall_sperrt() if erst else self.pruefung.get("firewall", "")
+        self.pruefung = p
+        d = diagnose(self.stand(jetzt))
+        dsig = (d["ok"], len(ips), bool(anfragen()["zeit"]), tuple(z for z in d["zeilen"] if z.startswith("✗")))
+        if dsig != self._diag_sig:                     # nur Änderungen ins Protokoll (kein Zeilen-Regen)
+            self._diag_sig = dsig
+            protokoll(diagnose_text(self.stand(jetzt)))
+
+    def anfrage_gesehen(self, neu):
+        """Die Zentrale bekam eine Anfrage aus dem eigenen WLAN: Stand nachführen (höchstens alle 3 s), damit das
+        Mischpult es gleich zeigt – ohne nmcli."""
+        if neu or time.time() - self._stand_zeit > 3.0:
+            self._stand_schreiben(None)
 
     def _an(self, e, plan, jetzt):
         geraet, kanal, band = plan["ap"], 0, "bg"
@@ -619,6 +922,7 @@ class Wache:
         self._log(t)
         if ok:
             self.fehler = ""
+            self.fehl_zahl = 0
             self.getrennt_seit = None
             self.ap_seit = self.gast_zuletzt = jetzt
             self.ap_geraet = geraet
@@ -630,7 +934,13 @@ class Wache:
         if any(f["geraet"] == geraet and f["usb"] for f in self.fs):
             _ap_faehig[geraet] = False                # Stick wollte nicht – nächstes Mal den Chip
         self.fehler = t
-        self.naechster_versuch = jetzt + 60.0         # nicht in einer Schleife hämmern
+        # Nicht in einer Schleife hämmern – und immer seltener: jeder Versuch auf dem eingebauten Chip beendet eine
+        # bestehende WLAN-Verbindung für ein paar Sekunden (bis 11.68: alle 60 s, ohne Ende).
+        pause = FEHLER_PAUSEN_S[min(self.fehl_zahl, len(FEHLER_PAUSEN_S) - 1)]
+        self.fehl_zahl += 1
+        self.naechster_versuch = jetzt + pause
+        self._log(f"nächster Versuch in {int(pause / 60)} min ({self.fehl_zahl}. Fehlversuch)")
+        self.fehler = t
         return "fehler"
 
     def _versuch_gescheitert(self, t, jetzt):
@@ -666,13 +976,15 @@ class Wache:
                 "ssid": e["ssid"], "aktiv": bool(self.ap_geraet), "geraet": self.ap_geraet,
                 "virtuell": self.ap_geraet == VIRTUELL, "adresse": ADRESSE, "text": self.text(jetzt), "grund": self.grund,
                 "fehler": self.fehler, "letzte": self.letzte, "teilen": self.teilen_text if self.ap_geraet else "",
-                "funke": [{k: f[k] for k in ("geraet", "art", "profil", "usb")} for f in self.fs], "zeit": time.time()}
+                "funke": [{k: f[k] for k in ("geraet", "art", "profil", "usb")} for f in self.fs], "zeit": time.time(),
+                "pruefung": dict(self.pruefung), "anfragen": anfragen(), "gaeste": self.pruefung.get("gaeste", 0)}
 
     def _stand_schreiben(self, jetzt):
         try:
             _schreiben(STAND, self.stand(jetzt))
         except OSError:
             pass
+        self._stand_zeit = time.time()
         self.nr += 1
 
     # ---- Faden ----
@@ -736,11 +1048,11 @@ class Wache:
 _wache = None
 
 
-def wache_starten(protokoll=None):
-    """Einmal je Gerät (im Dienst der Zentrale)."""
+def wache_starten(protokoll=None, port=8091):
+    """Einmal je Gerät (im Dienst der Zentrale). port = Port der Zentrale für den Selbsttest."""
     global _wache
     if _wache is None:
-        _wache = Wache(protokoll).starten()
+        _wache = Wache(protokoll, port).starten()
     return _wache
 
 

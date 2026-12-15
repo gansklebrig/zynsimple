@@ -1825,6 +1825,7 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
     e["temp"] = round(max(temps), 1) if temps else 0
     e["frei"] = min(freie) if freie else 0
     e["aussetzer"], e["kernel"] = wache_auswerten(e["beginn"], e["ende"] + TAKT)
+    e["aussetzer"] = aussetzer_gesamt(e["aussetzer"], e.get("ruckler_arten"))
     if ziel == "dj":                          # wo die Zeit beim Start hinging (Zeitmarken, seit 11.36)
         try:
             e["dj_start"] = dj_start_zeiten(e["beginn"] - 5, e["ende"])
@@ -1882,6 +1883,18 @@ def mixxx_absturz_zeiten(von, bis):
 def mixxx_abstuerze(von, bis):
     """Wie oft ist Mixxx zwischen von und bis abgestürzt?"""
     return len(mixxx_absturz_zeiten(von, bis))
+
+
+def aussetzer_gesamt(wache_zahl, ruckler_arten):
+    """Ton-Aussetzer eines Abschnitts: was die Wache zählte ODER was die Bühne als JACK-Aussetzer („xrun“) meldete – das
+    Größere von beiden (nicht die Summe: dieselben Aussetzer können in beiden stehen). Die Wache sieht nur, was im
+    Journal von jack2 steht; die Brücke von Barden Beats bekommt jeden Aussetzer direkt von JACK. Dauertest 13.12.2026:
+    01:36 meldete die Bühne 118 JACK-Aussetzer, die Wache keinen – oben stand „0 Ton-Aussetzer“."""
+    try:
+        x = int((ruckler_arten or {}).get("xrun", 0) or 0)
+    except (TypeError, ValueError, AttributeError):
+        x = 0
+    return max(int(wache_zahl or 0), x)
 
 
 def kurzfassung(liste, beginn, ende):

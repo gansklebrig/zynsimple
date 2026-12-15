@@ -206,18 +206,28 @@ class TastenSeitenBaustein:
         elif art == "u_ab":
             t["wahl"] = None
         elif art == "u_ziel":
-            try:
-                tb.tauschen(t["modus"], t["wahl"], extra)
-                self._flash(f"{tb.ANZEIGE.get(extra, extra)}: jetzt „"
-                            f"{tb.FUNKTIONEN[t['modus']].get(t['wahl'], ('',))[0]}“")
-            except Exception as e:
-                self._flash(str(e))
+            # Schreiben (Sperre + fsync) nie im Tk-Faden abwarten: steht die Karte, geht das Bild weiter und die
+            # Meldung kommt nach (hintergrund.ausfuehren_kurz) – sonst stand die Oberfläche so lange.
+            modus, wahl = t["modus"], t["wahl"]
+
+            def getauscht(ok, w, modus=modus, wahl=wahl, extra=extra):
+                self._flash(f"{tb.ANZEIGE.get(extra, extra)}: jetzt „{tb.FUNKTIONEN[modus].get(wahl, ('',))[0]}“" if ok else str(w))
+                if self.mode == "tasten":
+                    self.draw_tasten()
+            from . import hintergrund
+            hintergrund.ausfuehren_kurz(lambda: tb.tauschen(modus, wahl, extra), getauscht, name="zs-tasten")
             t["wahl"] = None
         elif art == "u_reset":
             if t["armed"] > time.monotonic():
-                tb.zuruecksetzen(t["modus"])
+                modus = t["modus"]
+
+                def zurueck(ok, w, modus=modus):
+                    self._flash(f"{tb.MODUS_NAME[modus]}: alle Tasten wieder wie ab Werk" if ok else str(w))
+                    if self.mode == "tasten":
+                        self.draw_tasten()
+                from . import hintergrund
+                hintergrund.ausfuehren_kurz(lambda: tb.zuruecksetzen(modus), zurueck, name="zs-tasten")
                 t["armed"] = 0
-                self._flash(f"{tb.MODUS_NAME[t['modus']]}: alle Tasten wieder wie ab Werk")
             else:
                 t["armed"] = time.monotonic() + 3
                 self.canvas.after(3100, lambda: self.mode == "tasten" and self.draw_tasten())
@@ -384,10 +394,20 @@ class TastenSeitenBaustein:
         L = h["lerner"]
         if L.fertig and not h.get("gespeichert"):
             h["gespeichert"] = True
-            h["vorher"], h["ersetzt"] = km.setzen(h["programm"], h["aktion"], L.fertig)
-            self._hk_ende()
-            if h["programm"] == "dj":
-                self._flash("Gilt im DJ-Pult beim nächsten Start")
+            programm, aktion, tasten = h["programm"], h["aktion"], L.fertig
+
+            def gesetzt(ok, w, h=h, programm=programm):     # Schreiben (fsync) nie im Tk-Faden abwarten
+                self._hk_ende()                             # erst jetzt: der Erkenner soll die NEUE Belegung laden
+                if ok:
+                    h["vorher"], h["ersetzt"] = w
+                    if programm == "dj":
+                        self._flash("Gilt im DJ-Pult beim nächsten Start")
+                else:
+                    self._flash(f"Belegung nicht gespeichert: {w}")
+                if self.mode == "hklernen":
+                    self.draw_hklernen()
+            from . import hintergrund
+            hintergrund.ausfuehren_kurz(lambda: km.setzen(programm, aktion, tasten), gesetzt, name="zs-hotkey")
         self.draw_hklernen()
 
     def hotkeys_press(self, ev):
@@ -414,13 +434,17 @@ class TastenSeitenBaustein:
         elif art == "h_neu":
             return self._hk_lernen(h["aktion"])
         elif art == "h_undo":
-            km.speichern(h["programm"], h["vorher"] or [])
-            self._hk_ende()
-            self._flash("Rückgängig – wie vorher")
+            from . import hintergrund
+            programm, vorher = h["programm"], h["vorher"] or []
+            hintergrund.ausfuehren_kurz(lambda: km.speichern(programm, vorher),
+                                        lambda ok, w: (self._hk_ende(), self._flash("Rückgängig – wie vorher" if ok else str(w))),
+                                        name="zs-hotkey")
         elif art == "h_weg":
-            km.entfernen(h["programm"], h["aktion"])
-            self._hk_ende()
-            self._flash("Belegung gelöscht")
+            from . import hintergrund
+            programm, aktion = h["programm"], h["aktion"]
+            hintergrund.ausfuehren_kurz(lambda: km.entfernen(programm, aktion),
+                                        lambda ok, w: (self._hk_ende(), self._flash("Belegung gelöscht" if ok else str(w))),
+                                        name="zs-hotkey")
         elif art in ("h_ok", "h_ab"):
             pass
         else:

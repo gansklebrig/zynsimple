@@ -77,6 +77,7 @@ z.modus = lambda: "mischpult"
 subprocess_call = z.subprocess.call
 z.subprocess.call = lambda *a, **k: 0
 
+z.UPDATE_WARTEN_S = 60.0          # die Prüfungen unten wollen das Ergebnis der Update-Suche sehen (nicht „sucht noch“)
 srv = ThreadingHTTPServer(("127.0.0.1", 0), z.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASIS = f"http://127.0.0.1:{srv.server_port}"
@@ -711,6 +712,99 @@ soll("fehler" in post("/api/probe", {"was": "loeschen"}) and get("/api/probe?nam
 soll('id="pr-schalter"' in seite and "prLaden" in seite and "/api/probe/text" in seite, "Probe: Karte auf der Seite MIDI-Weg der Zentrale")
 soll('id="s-saetze"' in seite and 'data-s="saetze"' in seite and ":8790/zyn/fern#saetze" in seite and '["saetze", "Sätze", "sprache"]' in seite,
      "Barden Beats: „Sätze & Stimme“ (Handy-Seite der Bühne) in der Zentrale, auch am Handy erreichbar")
+
+# ---- Ohne Internet (eigenes WLAN im Proberaum): keine Anfrage der Zentrale darf auf GitHub warten. Nachgebaut wird der
+#      schlimmste Fall: die Namensauflösung hängt (für sie gilt die Zeitgrenze von urlopen nicht). Bis 11.68 stand
+#      /api/updates dann je Zweig so lange – die Seite „System & Updates“ blieb leer.
+import re as _re2  # noqa: E402
+_urlopen = urllib.request.urlopen
+_dns = {"n": 0}
+
+
+def _netz_haengt(*a, **k):
+    """wie eine hängende Namensauflösung: lange nichts, dann ein Fehler (gilt auch hinter einem Proxy)"""
+    _dns["n"] += 1
+    time.sleep(7)
+    raise urllib.error.URLError("Temporary failure in name resolution")
+
+
+with open(os.path.join(HIER, "..", "dj", "zentrale.py"), encoding="utf-8") as f:
+    _quelle = f.read()
+_anfang = _quelle.index("    def do_GET(self):")
+_ende = _quelle.index("    def do_POST(self):", _anfang)
+_wege = sorted(set(_re2.findall(r'if p == "(/api/[a-z0-9/_-]+)"', _quelle[_anfang:_ende])))
+soll(len(_wege) > 30 and "/api/updates" in _wege, f"Ohne Internet: {len(_wege)} Abruf-Wege der Zentrale gefunden")
+z._update.update(t=0, daten={})
+z.UPDATE_WARTEN_S = 1.0
+urllib.request.urlopen = _netz_haengt
+_lang = []
+try:
+    for _w in _wege + ["/", "/api/updates"]:
+        _t0 = time.time()
+        try:
+            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(BASIS + _w, timeout=30).read()
+        except urllib.error.HTTPError:
+            pass                                       # 400/404 ohne Angaben ist in Ordnung – es geht um die Zeit
+        except Exception as _e:
+            _lang.append(f"{_w}: {_e!r}"[:80])
+        _dauer = time.time() - _t0
+        if _dauer > 3.0:
+            _lang.append(f"{_w}: {_dauer:.1f} s")
+finally:
+    urllib.request.urlopen = _urlopen
+soll(not _lang, f"Ohne Internet: jeder Abruf antwortet in unter 3 s, auch wenn die Namensauflösung hängt ({_lang or 'alle schnell'})")
+soll(_dns["n"] >= 1, "Ohne Internet: die Update-Suche lief dabei wirklich (im Hintergrund)")
+_u = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(BASIS + "/api/updates", timeout=30).read()
+soll(json.loads(_u).get("zynsimple", {}).get("installiert"), "Ohne Internet: /api/updates nennt trotzdem die installierten Versionen")
+z.UPDATE_WARTEN_S = 3.0
+try:
+    urllib.request.urlopen(BASIS + "/api/diagnose/datei", timeout=10).read()
+    soll(False, "Datei-Abruf ohne Namen: saubere Absage")
+except urllib.error.HTTPError as _e:
+    soll(_e.code in (400, 404) and b"fehler" in _e.read(), "Datei-Abruf ohne Namen (Ordner): saubere Absage statt halber Antwort")
+except Exception as _e:
+    soll(False, f"Datei-Abruf ohne Namen: saubere Absage ({_e!r})")
+# ---- Abgebrochenes Hochladen: das Handy verschwindet mitten in der Datei (ohne die Verbindung zu schließen)
+import socket as _so  # noqa: E402
+soll(30 <= (z.Handler.timeout or 0) <= 600, f"Hochladen: Verbindungen haben eine Zeitgrenze ({z.Handler.timeout} s)")
+_zeit_vorher, z.Handler.timeout = z.Handler.timeout, 1.5
+_sk = _so.create_connection(("127.0.0.1", srv.server_port), timeout=10)
+_sk.sendall(b"PUT /api/upload?pfad=Band/halb.mp3 HTTP/1.1\r\nHost: x\r\nContent-Length: 500000\r\n\r\n" + b"ID3" + bytes(2000))
+_t0 = time.time()
+try:
+    _antw = _sk.recv(4096)                             # Server gibt nach der Zeitgrenze auf (Antwort oder Ende)
+except OSError:
+    _antw = b""
+_dauer = time.time() - _t0
+_sk.close()
+time.sleep(0.3)
+_reste = [n for n in os.listdir(os.path.join(M, "Band")) if "halb" in n]
+soll(_dauer < 6 and not _reste, f"Hochladen bricht ab: Verbindung endet nach der Zeitgrenze ({_dauer:.1f} s), keine halbe Datei bleibt liegen ({_reste})")
+z.Handler.timeout = _zeit_vorher
+soll(get("/api/status") is not None, "Hochladen bricht ab: die Zentrale antwortet danach normal weiter")
+# ---- Pfade mit „..“: kein Abruf-Weg gibt etwas von außerhalb heraus
+_geheim = os.path.join(T, "geheim.txt")
+with open(_geheim, "w") as f:
+    f.write("STRENG-GEHEIM-4711")
+_leck = []
+for _w in _wege + ["/pc/zynstems.py", "/starter/x"]:
+    for _wert in ("../geheim.txt", "../../geheim.txt", _geheim, "..%2f..%2fgeheim.txt", "Band/../../geheim.txt", "....//geheim.txt"):
+        _qs = "&".join(f"{k}={urllib.parse.quote(_wert, safe='%')}" for k in ("name", "pfad", "datei", "auftrag", "id", "bereich", "p"))
+        for _adr in (f"{_w}?{_qs}", f"{_w}/{_wert}"):
+            try:
+                _b = urllib.request.urlopen(BASIS + _adr, timeout=20).read()
+            except urllib.error.HTTPError as _e:
+                _b = _e.read()
+            except Exception:
+                _b = b""
+            if b"STRENG-GEHEIM-4711" in _b:
+                _leck.append(_adr[:70])
+soll(not _leck, f"Pfade mit „..“: nichts von außerhalb der erlaubten Ordner abrufbar ({_leck[:3] or 'dicht'})")
+# eigenes WLAN: Anfragen aus 10.42.0.x werden gemerkt, die Selbstdiagnose steht in /api/eigenes-wlan
+soll("diagnose" in get("/api/eigenes-wlan") and get("/api/eigenes-wlan")["diagnose"]["kurz"], "Eigenes WLAN: Selbstdiagnose in /api/eigenes-wlan")
+soll(z.wlan_ap.anfrage_merken("10.42.0.77", "/") and z.wlan_ap.anfragen()["ip"] == "10.42.0.77"
+     and not z.wlan_ap.anfrage_merken("127.0.0.1", "/"), "Eigenes WLAN: Anfragen aus 10.42.0.x gemerkt, andere nicht")
+soll("wlan_ap.anfrage_merken(self.client_address[0]" in _quelle and 'id="ap-diag"' in seite, "Eigenes WLAN: Zentrale meldet jede Anfrage, Seite zeigt die Diagnose")
 
 z.subprocess.call = subprocess_call
 print("\nalles gut" if not probleme else f"\n{probleme} Problem(e)")

@@ -22,6 +22,8 @@ os.makedirs(os.path.join(T, "sys"))
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HIER, "..", "dj"))
 import wlan_ap as ap  # noqa: E402   (leitet auf gemeinsam/zyngemeinsam/netz_ap.py)
+ap.LOG = os.path.join(T, "eigenes-wlan.log")           # Protokoll auf der Karte (11.70) – nie das echte
+_echt = {n: getattr(ap, n) for n in ("selbsttest", "adressen", "dnsmasq_laeuft", "firewall_sperrt")}
 
 fehler = 0
 
@@ -132,9 +134,16 @@ def neu(**k):
     ap._nm, ap._iw, ap._nft = f.nm, f.iw, f.nft
     ap._usb = lambda g: g in f.usb
     ap._kann_ap = lambda g: f.ap_faehig.get(g, True)
-    for p in (ap.DATEI, ap.STAND, ap.SPIELT, ap.AUFTRITT):
+    for p in (ap.DATEI, ap.DATEI + ".bak", ap.STAND, ap.SPIELT, ap.AUFTRITT, ap.LOG):
         if os.path.exists(p):
             os.remove(p)
+    # Selbstprüfung (11.70): im Test ist alles in Ordnung, solange ein Abschnitt nichts anderes vorgibt
+    ap.selbsttest = lambda port=8091, zeit=2.0, adresse=None: (True, "antwortet auf 10.42.0.1:8091 (3 ms)")
+    ap.adressen = lambda: [{"geraet": "wlan0", "ip": ap.ADRESSE}]
+    ap.dnsmasq_laeuft = lambda g: True
+    ap.firewall_sperrt = lambda: ""
+    with ap._anfragen_sperre:
+        ap._anfragen.update(zeit=0.0, ip="", pfad="", anzahl=0, ips=[])
     return f, ap.Wache()
 
 
@@ -193,6 +202,170 @@ w.gast_zuletzt = None
 pruef("nächste Probe", w.schritt(5000) == "probe")
 f.geraete["wlan0"] = {"art": "client", "profil": "Heim"}
 pruef("bekanntes WLAN gefunden → eigenes bleibt aus", w.schritt(5010) == "" and w.probe_bis is None and not w.ap_geraet)
+
+# ---- 11.70: Einstellung unlesbar → Sicherung (.bak) gilt, das Passwort bleibt (bisher: neues Zufalls-Passwort)
+f, w = neu()
+ap.modus_setzen("an")
+pw_vorher = ap.lesen()["passwort"]
+with open(ap.DATEI, "w") as fk:
+    fk.write('{"modus": "an", "passw')                 # Stromausfall mitten im Schreiben
+e2 = ap.lesen()
+pruef("unlesbare Einstellung: Passwort und Schalter aus der Sicherung", e2["passwort"] == pw_vorher and e2["modus"] == "an")
+pruef("… und die Datei ist wieder heil", json.load(open(ap.DATEI))["passwort"] == pw_vorher)
+pruef("… steht im Protokoll auf der Karte", "unlesbar" in open(ap.LOG, encoding="utf-8").read())
+os.remove(ap.DATEI)                                    # Datei ganz weg (Karte repariert) → ebenfalls die Sicherung
+pruef("fehlende Einstellung: Sicherung gilt", ap.lesen()["passwort"] == pw_vorher)
+with open(ap.DATEI, "w") as fk:
+    fk.write("[1, 2]")
+with open(ap.DATEI + ".bak", "w") as fk:
+    fk.write("auch kaputt")
+pruef("beides kaputt: neues Passwort, kein Absturz", 8 <= len(ap.lesen()["passwort"]) <= 63)
+
+# ---- 11.70: geht das eigene WLAN nicht an, wird immer seltener versucht (bisher alle 60 s ohne Ende – jeder Versuch
+#      auf dem eingebauten Chip kappt eine bestehende WLAN-Verbindung)
+f, w = neu()
+ap.modus_setzen("an")
+f.ap_faehig["wlan0"] = False                           # „con up“ scheitert
+ap._kann_ap = lambda g: True
+ups = lambda: sum(1 for a in f.aufrufe if a[:4] == ("-w", "25", "con", "up"))  # noqa: E731
+pruef("1. Versuch scheitert", w.schritt(0) == "fehler" and ups() == 1)
+w.schritt(59)
+pruef("vor 60 s kein neuer Versuch", ups() == 1)
+w.schritt(61)
+pruef("nach 60 s der zweite", ups() == 2)
+w.schritt(61 + 100)
+pruef("danach erst nach 2 min (nicht wieder nach 60 s)", ups() == 2)
+w.schritt(61 + 121)
+pruef("… dann der dritte", ups() == 3)
+w.schritt(61 + 121 + 250)
+pruef("danach erst nach 5 min", ups() == 3)
+for t in (1000, 3000, 6000, 9000, 12000):
+    w.schritt(t)
+pruef("nie seltener als alle 30 min", ups() >= 7 and max(ap.FEHLER_PAUSEN_S) == 1800)
+f.ap_faehig["wlan0"] = True
+pruef("geht es wieder, zählt er von vorn", w.schritt(20000) == "an" and w.fehl_zahl == 0)
+
+# ---- 11.70: Probe „bekanntes WLAN da?“ wird seltener, wenn sie nichts findet (15 → 30 → 60 min)
+f, w = neu()
+f.geraete["wlan0"] = {"art": "getrennt", "profil": ""}
+w.schritt(0)
+pruef("auto ohne WLAN: an", w.schritt(61) == "an")
+pruef("1. Probe nach 15 min", w.schritt(61 + 901) == "probe")
+pruef("nichts gefunden → wieder an", w.schritt(61 + 901 + 46) == "an" and w.probe_fach == 2)
+t0 = 61 + 901 + 46
+pruef("15 min später: KEINE Probe (WLAN bleibt stehen)", w.schritt(t0 + 905) == "")
+pruef("erst nach 30 min die nächste", w.schritt(t0 + 1805) == "probe")
+w.schritt(t0 + 1805 + 46)
+pruef("höchstens alle 60 min", w.probe_fach == 4 and w.schritt(t0 + 1805 + 46 + 3605) == "probe" and w.schritt(t0 + 9000) == "an"
+      and w.probe_fach == 4)
+
+# ---- 11.70: ohne WLAN-Funk (wlan0 fehlt, z. B. Chip abgeschaltet): kein Fehler, klare Auskunft
+f, w = neu()
+ap.modus_setzen("an")
+f.geraete.clear()
+pruef("kein Funk: nichts getan, kein Absturz", w.schritt(0) == "" and w.schritt(40) == "")
+d = ap.diagnose()
+pruef(f"kein Funk: Diagnose sagt es ({d['kurz']})", "kein WLAN-Funk" in d["kurz"] and d["ok"] is None)
+
+# ---- 11.70: Selbstdiagnose – an, wie viele Geräte, Zentrale erreichbar, letzte Anfrage aus dem eigenen WLAN
+f, w = neu()
+ap.modus_setzen("an")
+pruef("an", w.schritt(0) == "an")
+w.schritt(5)
+d = ap.diagnose()
+pruef(f"Diagnose: an, kein Gerät ({d['kurz']})", d["ok"] is True and "kein Gerät" in d["kurz"] and "verbinden" in d["rat"])
+pruef("Diagnose-Zeilen: Adresse, Verteiler, Zentrale", any("10.42.0.1 liegt an" in z for z in d["zeilen"])
+      and any("dnsmasq" in z and z.startswith("✓") for z in d["zeilen"]) and any(z.startswith("✓ Zentrale antwortet") for z in d["zeilen"]))
+with open(ap.ARP, "w") as fa:
+    fa.write("IP address HW type Flags HW address Mask Device\n10.42.0.50 0x1 0x2 aa:bb:cc:dd:ee:ff * wlan0\n"
+             "192.168.0.9 0x1 0x2 aa:bb:cc:dd:ee:01 * eth0\n10.42.0.51 0x1 0x0 00:00:00:00:00:00 * wlan0\n")
+w.schritt(10)                                          # neues Gerät → sofort neu geprüft (nicht erst nach 5 min)
+d = ap.diagnose()
+pruef(f"Handy verbunden, aber nie angekommen → sagt es und nennt den Mobilfunk ({d['kurz']})",
+      "1 Gerät verbunden" in d["kurz"] and "keine Anfrage" in d["kurz"] and "Mobilfunk" in d["rat"] and "10.42.0.1:8091" in d["rat"])
+pruef("Anfrage aus dem Heimnetz zählt nicht", ap.anfrage_merken("192.168.0.9", "/") is False
+      and ap.anfrage_merken("10.42.0.1", "/api/ping") is False and not ap.anfragen()["zeit"])
+ap._wache = w
+pruef("Anfrage aus dem eigenen WLAN wird gemerkt", ap.anfrage_merken("10.42.0.50", "/api/status") is True)
+ap._wache = None
+st = ap.stand_lesen()
+pruef("… und steht sofort im Stand (ohne nmcli)", st.get("anfragen", {}).get("ip") == "10.42.0.50" and st["anfragen"]["anzahl"] == 1)
+d = ap.diagnose()
+pruef(f"Diagnose: alles gut ({d['kurz']})", d["ok"] is True and "Zentrale erreicht vor" in d["kurz"] and not d["rat"])
+ap.selbsttest = lambda port=8091, zeit=2.0, adresse=None: (False, "keine Antwort auf 10.42.0.1:8091 (ConnectionRefusedError)")
+w._pruef_zeit = -1e9
+w.schritt(20)
+d = ap.diagnose()
+pruef(f"Zentrale antwortet nicht → Fehler am Zynthian ({d['kurz']})", d["ok"] is False and "keine Antwort" in d["kurz"]
+      and "Fehlerbericht" in d["rat"])
+ap.dnsmasq_laeuft = lambda g: False
+ap.firewall_sperrt = lambda: "Firewall-Tabelle „inet filter“ verwirft eingehende Verbindungen (policy drop)"
+w._pruef_sig = None
+w.schritt(30)
+d = ap.diagnose()
+pruef("Verteiler fehlt und Firewall sperrt: beides steht da", sum(1 for z in d["zeilen"] if z.startswith("✗")) >= 3)
+aufrufe_vorher = len(f.aufrufe)
+log_text = open(ap.LOG, encoding="utf-8").read()
+pruef("Protokoll auf der Karte: Schalten, erste Anfrage, Selbstdiagnose – ohne Passwort",
+      "ist an (wlan0)" in log_text and "erste Anfrage aus dem eigenen WLAN: 10.42.0.50" in log_text
+      and "Selbstdiagnose" in log_text and ap.lesen()["passwort"] not in log_text)
+pruef("Protokoll regnet nicht (Diagnose nur bei Änderung)", log_text.count("Selbstdiagnose") <= 5)
+pruef("Stand veraltet → Diagnose warnt", "steht" in " ".join(ap.diagnose(jetzt=time.time() + 600)["zeilen"]))
+pruef("kein Stand → Diagnose sagt es", ap.diagnose({})["ok"] is None and "meldet sich nicht" in ap.diagnose({})["kurz"])
+os.remove(ap.ARP)
+# echte Helfer: Selbsttest gegen einen kleinen Server, DHCP-Vergaben, dnsmasq-Suche in /proc, nft-Auswertung
+for n, fn in _echt.items():
+    setattr(ap, n, fn)
+from http.server import BaseHTTPRequestHandler, HTTPServer  # noqa: E402
+
+
+class _Ping(BaseHTTPRequestHandler):
+    def do_GET(self):
+        roh = b'{"zynthian": true}' if self.path == "/api/ping" else b"nix"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(roh)))
+        self.end_headers()
+        self.wfile.write(roh)
+
+    def log_message(self, *a):
+        pass
+
+
+_ps = HTTPServer(("127.0.0.1", 0), _Ping)
+threading.Thread(target=_ps.serve_forever, daemon=True).start()
+ok, text = ap.selbsttest(_ps.server_port, 2.0, "127.0.0.1")
+pruef(f"Selbsttest: echte Anfrage an die eigene Adresse ({text})", ok and "antwortet" in text)
+_ps.shutdown()
+_ps.server_close()
+ok, text = ap.selbsttest(_ps.server_port, 1.0, "127.0.0.1")
+pruef(f"Selbsttest: Dienst weg → nein, mit Grund ({text})", not ok and "keine Antwort" in text)
+t0 = time.time()
+ok, text = ap.selbsttest(8091, 1.0, "10.42.0.1")
+pruef("Selbsttest: Adresse liegt nicht an → schnell nein", not ok and time.time() - t0 < 1.5)
+ap.PACHT = os.path.join(T, "pacht-{geraet}")
+pruef("DHCP-Vergaben: Datei fehlt → unbekannt", ap.pacht("wlan0") is None)
+with open(os.path.join(T, "pacht-wlan0"), "w") as fk:
+    fk.write(f"{int(time.time()) + 600} aa:bb:cc:dd:ee:ff 10.42.0.50 Handy 01:aa\n{int(time.time()) - 5} aa:bb:cc:dd:ee:00 10.42.0.60 alt *\n")
+pruef("DHCP-Vergaben: nur gültige", ap.pacht("wlan0") == ["10.42.0.50"])
+ap.PROC = os.path.join(T, "proc")
+os.makedirs(os.path.join(ap.PROC, "77"))
+with open(os.path.join(ap.PROC, "77", "cmdline"), "wb") as fk:
+    fk.write(b"/usr/bin/python3\0zentrale.py\0")
+pruef("dnsmasq läuft nicht → False", ap.dnsmasq_laeuft("wlan0") is False)
+os.makedirs(os.path.join(ap.PROC, "78"))
+with open(os.path.join(ap.PROC, "78", "cmdline"), "wb") as fk:
+    fk.write(b"/usr/sbin/dnsmasq\0--conf-file=/dev/null\0--interface=wlan0\0--dhcp-range=10.42.0.10,10.42.0.254,60m\0")
+pruef("dnsmasq für wlan0 → True, für wlan1 → False", ap.dnsmasq_laeuft("wlan0") is True and ap.dnsmasq_laeuft("wlan1") is False)
+ap._nft = lambda *a, zeit=8: (0, "table inet zynthian_ap {\n chain vor {\n  type filter hook forward priority -10; policy accept;\n }\n}\n")
+pruef("nft: nur die eigene Weiterleit-Sperre → kein Alarm", ap.firewall_sperrt() == "")
+ap._nft = lambda *a, zeit=8: (0, "table inet filter {\n chain input {\n  type filter hook input priority 0; policy drop;\n }\n}\n")
+pruef("nft: Eingang mit „policy drop“ → gemeldet", "inet filter" in ap.firewall_sperrt())
+ap._nft = lambda *a, zeit=8: (127, "nft fehlt")
+pruef("nft fehlt → kein Alarm", ap.firewall_sperrt() == "")
+with open(ap.LOG, "w") as fk:
+    fk.write("x" * (ap.LOG_MAX + 10))
+ap.protokoll("neu")
+pruef("Protokoll bleibt klein (alte Datei → .log.1)", os.path.getsize(ap.LOG) < 100 and os.path.exists(ap.LOG + ".1"))
 
 # ---- immer an: ohne Stick übernimmt es den Chip (Hotspot-Verbindung endet), Grund steht da
 f, w = neu()

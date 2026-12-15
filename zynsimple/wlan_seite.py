@@ -189,7 +189,13 @@ class WlanBaustein:
         # 📡 Eigenes WLAN: Schalter (antippen = nächste Stellung), Name, Passwort, was gerade läuft und warum
         y = y1 + 8
         if apm:
-            ya1 = y + 50
+            # Selbstdiagnose der Wache (11.70): an? wie viele Geräte? kommt das Handy bei der Zentrale an? – und was zu tun ist
+            try:
+                diag = apm.diagnose(aps) if aps and hasattr(apm, "diagnose") else {}
+            except Exception:
+                diag = {}
+            rat = diag.get("rat_kurz", "") if ap_an else ""
+            ya1 = y + (68 if rat else 50)
             self.rrect(10, y, W - 10, ya1, 12, fill=P["card"], outline=P["gold_dim"] if ap_an else P["line"])
             cv.create_text(24, y + 14, anchor="w", font=self.f_small, fill=P["gold2"],
                            text=self._clip_text(f"📡 Eigenes WLAN „{ape.get('ssid', '')}“ · Passwort {ape.get('passwort', '')}",
@@ -197,9 +203,15 @@ class WlanBaustein:
             warum = aps.get("grund") or aps.get("text") or "Wache startet …"
             if aps.get("fehler"):
                 warum += " · " + aps["fehler"]
-            cv.create_text(24, y + 36, anchor="w", font=self.f_tiny, fill=P["emerald"] if ap_an else P["tx2"],
+            if ap_an and diag.get("kurz"):
+                warum = diag["kurz"]
+            cv.create_text(24, y + 36, anchor="w", font=self.f_tiny,
+                           fill=P["rose"] if ap_an and diag.get("ok") is False else (P["emerald"] if ap_an else P["tx2"]),
                            text=self._clip_text(("● an · " if ap_an else "") + warum, W - 300, self.f_tiny))
-            self._tbtn(W - 270, y + 6, W - 18, ya1 - 6, "Schalter: " + apm.MODUS_TEXT.get(ape.get("modus"), "?") + " ▸", "w_ap",
+            if rat:
+                cv.create_text(24, y + 54, anchor="w", font=self.f_tiny, fill=P["gold2"],
+                               text=self._clip_text(rat, W - 300, self.f_tiny))
+            self._tbtn(W - 270, y + 6, W - 18, y + 44, "Schalter: " + apm.MODUS_TEXT.get(ape.get("modus"), "?") + " ▸", "w_ap",
                        fill=P["card2"], fg=P["gold"], outline=P["gold_dim"], font=self.f_small)
             y = ya1 + 6
         # Ergebnis des letzten Verbindens

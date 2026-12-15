@@ -1312,6 +1312,7 @@ def eigenes_wlan_stand(port=8091):
             "qr_wlan": wlan_ap.wlan_qr_text(e), "aktiv": bool(st.get("aktiv")), "text": st.get("text") or "Wache startet …",
             "grund": st.get("grund", ""), "geraet": st.get("geraet", ""), "teilen": st.get("teilen", ""),
             "funke": st.get("funke", []), "fehler": st.get("fehler", ""), "adresse": wlan_ap.ADRESSE, "adressen": liste, "beste": beste,
+            "diagnose": wlan_ap.diagnose(st),             # Selbstdiagnose im Klartext (11.70): an? Geräte? Zentrale erreichbar? letzte Anfrage?
             "zentrale": f"http://{beste}:{port}/" if beste else "", "handy": f"http://{beste}:{HANDY_PORT}/" if beste else ""}
 
 
@@ -1956,12 +1957,21 @@ def app_update(wer):
         _app_lauf.pop(wer, None)
 
 
-def updates(frisch=False):
-    if (not frisch and time.time() - _update["t"] < 600) or (os.path.exists(AUFTRITT) and _update["daten"]):
-        return _apps_stand(_update["daten"])           # Auftritts-Modus: keine Update-Suche (nur das schon Bekannte)
-    if os.path.exists(AUFTRITT):
-        return _apps_stand({"zynsimple": {"installiert": version(), "online": None, "neu": False}, "barden": {"online": None},
-                            "apps": {w: {"name": a["name"], "online": None} for w, a in APPS.items()}, "auftritt": True})
+UPDATE_WARTEN_S = 3.0           # so lange wartet eine Anfrage höchstens auf die Update-Suche (ohne Internet hängt DNS)
+UPDATE_WARTEN_FRISCH_S = 20.0   # … und so lange nach „Jetzt prüfen“
+_update_suche = {"faden": None}
+_update_suche_lock = threading.Lock()
+
+
+def _updates_leer():
+    return {"zynsimple": {"installiert": version(), "online": None, "neu": False}, "barden": {"online": None},
+            "apps": {w: {"name": a["name"], "online": None} for w, a in APPS.items()}}
+
+
+def _updates_suchen():  # hintergrund
+    """Bei GitHub nachsehen (Netz!) und das Ergebnis merken. Läuft nie im Faden einer Anfrage: Ohne Internet wartet
+    schon die Namensauflösung – die Zeitgrenze von urlopen gilt dafür nicht –, und die Seite „System & Updates“ der
+    Zentrale stand so lange (im eigenen WLAN ohne Internet der Normalfall)."""
     s = einstellungen()
     repo, zweig, hinweise = update_kanal.repo_zweig(s)
     for h in hinweise:
@@ -1988,7 +1998,23 @@ def updates(frisch=False):
     if on is not None and os.path.exists(BARDEN_BEFEHL):
         d["barden"]["online"] = _barden_online()
     _update.update(t=time.time(), daten=d)
-    return _apps_stand(d)
+
+
+def updates(frisch=False):
+    if (not frisch and time.time() - _update["t"] < 600) or (os.path.exists(AUFTRITT) and _update["daten"]):
+        return _apps_stand(_update["daten"])           # Auftritts-Modus: keine Update-Suche (nur das schon Bekannte)
+    if os.path.exists(AUFTRITT):
+        return _apps_stand(dict(_updates_leer(), auftritt=True))
+    with _update_suche_lock:
+        f = _update_suche["faden"]
+        if f is None or not f.is_alive():              # höchstens eine Suche zugleich
+            f = _update_suche["faden"] = threading.Thread(target=_updates_suchen, daemon=True, name="zentrale-updatesuche")
+            f.start()
+    f.join(UPDATE_WARTEN_FRISCH_S if frisch else UPDATE_WARTEN_S)
+    if f.is_alive():                                    # hängt (kein Internet): letzter bekannter Stand, die Seite fragt nach
+        d = dict(_update["daten"] or _updates_leer(), sucht=True, internet=False)
+        return _apps_stand(d)
+    return _apps_stand(_update["daten"] or _updates_leer())
 
 
 AUFTRITT = os.environ.get("ZS_AUFTRITT", "/zynthian/zynthian-my-data/auftritt-modus")   # 🎤 wie zynsimple/auftritt.py DATEI
@@ -2544,6 +2570,8 @@ def bericht_senden(notiz=""):
              "--- Tekk-Maschine: haenger.log ---", _ende(os.path.join(tekk, "haenger.log"), 60), "",
              "--- Tekk-Maschine: letztes Update ---", _ende(os.path.join(tekk, "updates", "update.log"), 25), _ende("/zynthian/zynthian-my-data/.tekk-update.log", 25), "",
              "--- Wache ---", "\n".join(_lesen(WACHE_LOG).splitlines()[-60:]), "",
+             "--- Netz und eigenes WLAN ---", _netz_bericht(), "",
+             "--- Zentrale (Journal des Dienstes) ---", _aus(["journalctl", "-u", "zynsimple-zentrale", "-n", "60", "--no-pager", "-o", "short-precise"]), "",
              "--- JACK ---", _aus(["journalctl", "-u", "jack2", "-n", "40", "--no-pager", "-o", "short-precise"]), "",
              "--- Fehler im System-Protokoll (letzte Stunde) ---", _aus(["journalctl", "-p", "3", "--since", "-1h", "-n", "60", "--no-pager", "-o", "short-precise"], 10), "",
              "--- Kern-Meldungen ---", "\n".join(_aus(["dmesg", "--ctime"]).splitlines()[-60:])]
@@ -2567,6 +2595,38 @@ def bericht_senden(notiz=""):
 
 
 _alles = {"laeuft": "", "ergebnis": "", "fehler": False, "gezaehlt": 0.0, "dateien": 0, "bytes": 0}
+
+
+def _netz_bericht():
+    """Für den Fehlerbericht: Selbstdiagnose des eigenen WLANs im Klartext, dazu was NetworkManager, Adressen, Firewall und
+    der Adress-Verteiler sagen und das Ende des Protokolls (11.70 – am 13.12.2026 fehlte dazu jede Angabe im Bericht)."""
+    def aus(cmd, zeit=5):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=zeit, stdin=subprocess.DEVNULL)
+            return ((r.stdout or "") + (r.stderr or "")).strip()
+        except Exception as e:
+            return f"({cmd[0]}: {e})"
+    teile = []
+    try:
+        st = wlan_ap.stand_lesen()
+        teile.append(wlan_ap.diagnose_text(st))
+        g = st.get("geraet") or "wlan0"
+        pa = wlan_ap.pacht(g)
+        teile.append(f"DHCP-Vergaben ({g}): " + ("Datei fehlt" if pa is None else (", ".join(pa) or "keine")))
+    except Exception as e:
+        teile.append(f"Selbstdiagnose ging nicht: {e!r}")
+    teile.append("Geräte (nmcli): " + aus(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"]).replace("\n", " | "))
+    teile.append("Adressen: " + aus(["ip", "-4", "-o", "addr", "show"]).replace("\n", " | "))
+    teile.append("Lauscht: " + " | ".join(z for z in aus(["ss", "-ltnH"]).splitlines() if any(f":{p_} " in z for p_ in (80, 8090, 8091, 8790, 8085)))[:900])
+    teile.append("Firewall (nft, gekürzt):\n" + "\n".join(aus(["nft", "list", "ruleset"]).splitlines()[:60]))
+    teile.append("eigenes-wlan.log (Ende):\n" + "\n".join(_lesen(wlan_ap.LOG).splitlines()[-40:]))
+    pw = ""
+    try:
+        pw = wlan_ap.lesen()["passwort"]
+    except Exception:
+        pass
+    text = "\n".join(teile)
+    return text.replace(pw, "•••") if pw else text
 
 
 def alles_stand():
@@ -2652,6 +2712,10 @@ STARTER = {
 class Handler(BaseHTTPRequestHandler):
     server_version = "Zynthian-Zentrale"
     protocol_version = "HTTP/1.1"
+    # Zeitgrenze je Verbindung (Lesen/Senden ohne Fortschritt): Bricht ein Handy mitten im Hochladen weg (WLAN verlassen,
+    # Bildschirm aus), endete die Verbindung bisher nie – der Faden hing für immer im Lesen, die halbe Datei (.teil) blieb
+    # liegen. Lange Arbeiten des Zynthian selbst betrifft das nicht (die Uhr läuft nur, während auf das Netz gewartet wird).
+    timeout = 180
     AUSSEN = False                  # True = Eingang für draußen (Tailscale Funnel), siehe AussenHandler
 
     def ich(self):
@@ -2691,6 +2755,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def datei_senden(self, pfad, typ=None):
         """Datei mit Range-Unterstützung (zum Anhören und Springen im Browser)."""
+        if not os.path.isfile(pfad):                   # Ordner (z. B. leerer Name): sonst gingen Kopfzeilen mit der
+            raise FileNotFoundError(pfad)              # „Größe“ des Ordners raus und danach eine zweite, kaputte Antwort
         groesse = os.path.getsize(pfad)
         typ = typ or TYPEN.get(os.path.splitext(pfad)[1].lower(), "application/octet-stream")
         von, bis = 0, groesse - 1
@@ -2766,6 +2832,10 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         p = u.path
+        try:
+            wlan_ap.anfrage_merken(self.client_address[0], p)   # 📡 kommt das Handy im eigenen WLAN an? (Selbstdiagnose)
+        except Exception:
+            pass
         try:
             if p in ("/", "/index.html"):
                 return self.seite("zentrale.html")
@@ -2889,6 +2959,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.antwort(404, {"fehler": "nicht gefunden"})
         except (ValueError, RuntimeError) as e:
             return self.antwort(400, {"fehler": str(e)})
+        except FileNotFoundError:
+            return self.antwort(404, {"fehler": "Datei nicht gefunden"})
         except sqlite3.OperationalError as e:
             if "locked" in str(e) or "busy" in str(e):
                 return self.antwort(503, {"fehler": BIB_BESETZT})
@@ -2898,6 +2970,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = urlparse(self.path).path
+        try:
+            wlan_ap.anfrage_merken(self.client_address[0], p)
+        except Exception:
+            pass
         if not self.erlaubt():
             return self.antwort(401, {"fehler": "pin"})
         try:
@@ -3695,7 +3771,7 @@ def main():
                 pr.mitschreiber("Zentrale")
         except Exception as e:
             print("Probe-Mitschreiber:", e, flush=True)
-        wlan_ap.wache_starten(lambda t: print(t, flush=True))   # 📡 eigenes WLAN: aus · an · automatisch (ein Faden, sparsam)
+        wlan_ap.wache_starten(lambda t: print(t, flush=True), port)   # 📡 eigenes WLAN: aus · an · automatisch (ein Faden, sparsam)
     def pflegen():                                             # Stem-Titel markieren, Reste von „Stems erzeugen“ austragen
         try:
             with _lock:

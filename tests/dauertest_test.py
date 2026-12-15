@@ -922,5 +922,17 @@ pruef("wer_schaltete: nur Start-/Stopp-Zeilen, offene Aufträge dabei", ws is no
       and "irgendeine" not in " ".join(ws) and "Starting zynthian.service" in ws[2] and "offene systemd-Aufträge" in ws[3], ws)
 dt._lauf = lauf_pruefer
 
+# ---- 11.70: von der Bühne gemeldete JACK-Aussetzer zählen als Ton-Aussetzer (13.12.2026: 118 gemeldet, oben stand „0“)
+pruef("Aussetzer: 118 JACK-Aussetzer der Bühne zählen, auch wenn die Wache keinen sah",
+      dt.aussetzer_gesamt(0, {"info": 2, "xrun": 118}) == 118, dt.aussetzer_gesamt(0, {"info": 2, "xrun": 118}))
+pruef("Aussetzer: nicht doppelt (Wache und Bühne sehen dieselben)", dt.aussetzer_gesamt(5, {"xrun": 3}) == 5
+      and dt.aussetzer_gesamt(2, {"xrun": 7}) == 7)
+pruef("Aussetzer: ohne Meldung der Bühne bleibt die Zahl der Wache, Unsinn stört nicht",
+      dt.aussetzer_gesamt(4, None) == 4 and dt.aussetzer_gesamt(0, {"ui": 3}) == 0 and dt.aussetzer_gesamt(1, {"xrun": "x"}) == 1)
+_k = dt.kurzfassung([{"aussetzer": dt.aussetzer_gesamt(0, {"xrun": 118}), "wechsel": 5.0}], 0, 3600)
+pruef("Aussetzer: stehen in der Kurzfassung oben", "118 Ton-Aussetzer" in _k, _k)
+with open(os.path.join(HIER, "dj", "dauertest.py"), encoding="utf-8") as _f:
+    pruef("Aussetzer: der Abschnitt nutzt die gemeinsame Zählung", 'aussetzer_gesamt(e["aussetzer"], e.get("ruckler_arten"))' in _f.read())
+
 print("Dauertest-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

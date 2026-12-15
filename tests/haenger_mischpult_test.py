@@ -489,6 +489,31 @@ pruef("Kernel-Muster: Grafik-/Strom-Meldungen ja, „capacity change“ nicht",
       and bool(waechter.KERNEL_MUSTER.search("[drm:vc4_crtc] *ERROR* flip_done timed out"))
       and not waechter.KERNEL_MUSTER.search("vdb: detected capacity change from 1 to 2"))
 
+# ---------------------------------------------------------------------------------------------------------------
+# 11.70: Tasten tauschen / Hotkey anlernen schreiben (Sperre + fsync) nicht mehr im Tk-Faden – steht die Karte, geht
+# die Oberfläche nach 0,25 s weiter und die Meldung kommt nach (hintergrund.ausfuehren_kurz).
+# ---------------------------------------------------------------------------------------------------------------
+_erg = []
+_t0 = time.time()
+_sofort = hintergrund.ausfuehren_kurz(lambda: 7, lambda ok, w: _erg.append((ok, w)))
+pruef("kurze Arbeit: sofort fertig, Rückmeldung gleich (alles wie bisher)", _sofort is True and _erg == [(True, 7)] and time.time() - _t0 < 0.2, _erg)
+_erg.clear()
+_t0 = time.time()
+_sofort = hintergrund.ausfuehren_kurz(lambda: (time.sleep(1.2), "spät")[1], lambda ok, w: _erg.append((ok, w)))
+_dauer = time.time() - _t0
+pruef("Karte steht (Schreiben braucht 1,2 s): der Tk-Faden wartet höchstens 0,25 s", _sofort is False and _dauer < 0.6 and not _erg, f"{_dauer:.2f} s {_erg}")
+time.sleep(1.4)
+hintergrund.abholen()
+pruef("… die Rückmeldung kommt nach, genau einmal", _erg == [(True, "spät")], _erg)
+_erg.clear()
+hintergrund.ausfuehren_kurz(lambda: 1 / 0, lambda ok, w: _erg.append((ok, type(w).__name__)))
+pruef("Fehler beim Schreiben landet in der Rückmeldung, nicht im Tk-Faden", _erg == [(False, "ZeroDivisionError")], _erg)
+with open(os.path.join(REPO, "zynsimple", "tastenseiten.py"), encoding="utf-8") as _f:
+    _ts = _f.read().splitlines()
+_direkt = [z.strip() for z in _ts if any(k in z for k in ("tb.tauschen(", "tb.zuruecksetzen(", "km.setzen(", "km.speichern(", "km.entfernen("))
+           and "lambda" not in z]
+pruef("Tasten-Seiten: kein Schreiben mehr direkt im Tk-Faden (Tauschen, Zurücksetzen, Anlernen, Rückgängig, Löschen)", not _direkt, _direkt)
+
 tk.lauf = False
 print("\nHänger-Test:", "alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

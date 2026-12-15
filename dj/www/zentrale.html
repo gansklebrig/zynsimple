@@ -777,6 +777,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
           </div>
           <div id="ap-stand">…</div>
           <div id="ap-grund" class="klein"></div>
+          <div id="ap-diag" class="klein" style="margin-top:6px;white-space:pre-line"></div>
           <label class="klein" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ap-gleich">
             Ein Chip für beides (Versuch): eigenes WLAN neben einer WLAN-Verbindung, z. B. im Handy-Hotspot. Sicherer: USB-WLAN-Stick.</label>
           <p style="margin:10px 0 0">Name <b id="ap-ssid">Zynthian</b> · Passwort <span class="pw" id="ap-pw">…</span></p>
@@ -1846,6 +1847,7 @@ $("#aufn-loeschen").onclick = async e => {
 async function systemLaden(frisch) {
   try {
     const u = await api("/api/updates" + (frisch ? "?frisch=1" : ""));
+    if (u.sucht) setTimeout(() => { if ($("#s-system") && $("#s-system").classList.contains("an")) systemLaden(); }, 4000);   // Suche läuft noch (kein Internet?) – gleich nochmal schauen
     const z = u.zynsimple || {};
     $("#upd").innerHTML = `<span>ZynSimple</span><b>${esc(z.installiert)}${z.laeuft ? ` · <span style="color:var(--gold)">${esc(z.laeuft)}</span>` : z.gesperrt ? ` → ${esc(z.gesperrt)} ging zuletzt schief (zurückgenommen) – nochmal versuchen geht` : z.online ? (z.neu ? ` → <span style="color:var(--gruen)">${esc(z.online)} ist da</span>` : " (aktuell)") : (u.internet === false ? " · kein Internet" : "")}${z.fehler ? ` · <span style="color:var(--rot)">${esc(z.fehler)}</span>` : ""}</b>` +
       "";
@@ -3023,6 +3025,9 @@ async function apLaden() {
   $("#ap-stand").innerHTML = `<b style="color:${d.aktiv ? "var(--gruen)" : "var(--tx2)"}">${d.aktiv ? "● " : ""}${esc(d.text)}</b>`
     + (d.geraet ? ` <span class="klein">(${esc(d.geraet)})</span>` : "");
   $("#ap-grund").textContent = [d.grund, d.teilen, d.fehler].filter(Boolean).join(" · ");
+  const dg = d.diagnose || {};                  // Selbstdiagnose im Klartext: an? Geräte? Zentrale erreichbar? letzte Anfrage?
+  $("#ap-diag").textContent = dg.zeilen ? "Selbstdiagnose: " + dg.kurz + "\n" + dg.zeilen.join("\n") + (dg.rat ? "\n→ " + dg.rat : "") : "";
+  $("#ap-diag").style.color = dg.ok === false ? "var(--rot)" : "";
   $("#ap-gleich").checked = !!d.gleichzeitig;
   $("#ap-ssid").textContent = d.ssid; $("#ap-pw").textContent = d.passwort;
   const qr = (id, text) => { const el = $(id); if (!el || typeof qrcode !== "function" || el.dataset.t === text) return;

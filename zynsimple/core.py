@@ -41,6 +41,11 @@ class Bridge:
         self.tracks = None
         self.settings = {}
         threading.Thread(target=self._worker, name="zynsimple-worker", daemon=True).start()
+        try:                                               # dj-Module vorab im Hintergrund laden (nie im Tk-Faden)
+            from . import dj as _dj
+            _dj.vorladen(verzoegerung=4.0, pause=0.3)
+        except Exception:
+            pass
         log.info(f"ZynSimple Bridge aktiv (Zynthian {self.version})")
 
     # ------------------------------------------------------------------

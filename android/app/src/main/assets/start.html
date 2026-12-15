@@ -131,7 +131,14 @@ const zuletzt = A ? A.zuletzt() : "";
 if (zuletzt) { $("#adresse").value = zuletzt; $("#wieder").hidden = false; $("#wieder").textContent = "Wieder verbinden (" + zuletzt + ")"; }
 $("#ap-los").onclick = () => { document.body.classList.remove("still"); $("#fehler").textContent = ""; stand("Verbinde mit 10.42.0.1 (WLAN „Zynthian“) …"); A && A.adresse("10.42.0.1"); };
 $("#wieder").onclick = () => { stand("Verbinde mit " + zuletzt + " …"); A && A.adresse(zuletzt); };
-if (q.get("wahl")) { document.body.classList.add("still"); stand(zuletzt ? "Verbunden war: " + zuletzt : "Nicht verbunden"); }
+if (q.get("lahm")) {   // gefunden, aber die Seite kam nicht binnen 15 s: klare Meldung statt endlosem Laden
+  document.body.classList.add("still"); stand("Gefunden, aber die Zentrale lädt nicht");
+  $("#fehler").textContent = "Der Zynthian antwortet unter " + q.get("lahm") + ", die Seite kam aber nicht an. "
+    + "Meist schickt das Handy die Seite über Mobilfunk oder ein VPN statt über das WLAN: mobile Daten (und VPN) kurz ausschalten, "
+    + "in der WLAN-Meldung „Verbunden bleiben“ wählen – dann „↻ Neu suchen“. "
+    + "Am Zynthian zeigt Einstellungen → 📶 WLAN, ob das Handy ankommt. (Handy gerade: " + (q.get("lage") || "unbekannt") + ")";
+}
+else if (q.get("wahl")) { document.body.classList.add("still"); stand(zuletzt ? "Verbunden war: " + zuletzt : "Nicht verbunden"); }
 else { if (q.get("weg")) $("#fehler").textContent = "Die Verbindung war weg – ich suche neu."; suchen(); }
 
 // 📲 Updates übers Handy

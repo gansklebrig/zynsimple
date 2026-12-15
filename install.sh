@@ -173,6 +173,12 @@ rm -f "$DEST/zynsimple.disabled"
 find "$DEST" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null || true
 # gleich übersetzen: sonst tut das die Oberfläche beim ersten Start nach jedem Update selbst (kostet dort Sekunden)
 "$PY" -m compileall -q -j 2 "$DEST/zynsimple" "$DEST/zynsimple_boot.py" >/dev/null 2>&1 || true
+# auch dj/ (Zentrale, WLAN, LAN …): die Oberfläche lädt daraus Module nach – unübersetzt schrieb sie beim ersten
+# „⇄ Apps“ nach einem Update selbst auf die Karte und stand so lange (13.12.2026: 10,8 s). Für beide Pythons.
+"$PY" -m compileall -q -j 2 -x '/(pc|mixxx|analyse|www)/' "$DEST/dj" >/dev/null 2>&1 || true
+if [ -x /usr/bin/python3 ] && [ "$(readlink -f "$PY" 2>/dev/null)" != "$(readlink -f /usr/bin/python3)" ]; then
+    /usr/bin/python3 -m compileall -q -j 2 -x '/(pc|mixxx|analyse|www)/' "$DEST/dj" >/dev/null 2>&1 || true
+fi
 # Klangkern (Klangteppich) und Gesangskern gleich mit übersetzen (wenige Sekunden) – sonst beim ersten Einschalten. Fehlen
 # gcc oder die JACK-Kopfdateien, holt ZynSimple sie beim ersten Gebrauch selbst (nicht im Auftritts-Modus).
 for KERN in klangkern gesangkern; do

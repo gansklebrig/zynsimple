@@ -86,6 +86,53 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.70 – Eigenes WLAN sagt selbst, was los ist · Zentrale wartet nie auf das Internet · Hänger bei „⇄ Apps“ behoben
+
+Ausgewertet: die Meldungen vom 13.12.2026 (Hänger im Mischpult 11:11, Wache, Alle Meldungen).
+
+- **Hänger im Mischpult (13.12., 10,8 s) behoben.** Direkt nach dem Update auf 11.68 tippte „⇄ Apps“ – das Bild wollte
+  nur die Adresse der Zentrale zeigen, lud dafür im Bild-Faden zum ersten Mal ein Modul aus `dj/`, und Python schrieb
+  dessen übersetzte Fassung auf die (gerade beschäftigte) Karte. Jetzt: `install.sh` übersetzt `dj/` gleich mit, die
+  Oberfläche lädt diese Module beim Start im Hintergrund vor (Faden „zs-vorladen“), und Anzeigen warten nie mehr auf
+  das erste Laden.
+- **📡 Eigenes WLAN – Selbstdiagnose.** Am Gerät (Einstellungen → 📶 WLAN, in der Karte „Eigenes WLAN“), in der Zentrale
+  (📶 WLAN) und in jedem Fehlerbericht steht jetzt im Klartext: ist es an · liegt die Adresse 10.42.0.1 an · läuft der
+  Adress-Verteiler · antwortet die Zentrale auf 10.42.0.1:8091 (der Zynthian fragt sich selbst) · wie viele Geräte sind
+  verbunden · wann kam die letzte Anfrage aus dem eigenen WLAN bei der Zentrale an. Typischer Fall „Handy ist verbunden,
+  aber die Zentrale lädt nicht“ heißt dann: **„1 Gerät verbunden, aber noch keine Anfrage angekommen → am Handy: App
+  „Zentrale“ nehmen oder mobile Daten kurz aus“** – Android schickt bei einem WLAN ohne Internet alles über den Mobilfunk.
+- **Protokoll auf der Karte:** `zynsimple/eigenes-wlan.log` (Schalten, Fehler, erste Anfrage je Handy, Diagnose bei
+  jeder Änderung; ohne Passwort). Es geht mit jedem Bericht und mit „Alle Meldungen senden“ mit – bisher stand davon
+  nichts in den Berichten.
+- **„10.42.0.1“ ohne Port** zeigt weiterhin die Weboberfläche des Zynthian selbst (sie belegt Port 80); die Zentrale ist
+  **http://10.42.0.1:8091** – der QR-Code ② führt genau dorthin.
+- **Zentrale ohne Internet:** Die Update-Suche läuft jetzt im Hintergrund. Vorher wartete „System & Updates“ ohne
+  Internet auf GitHub (die Namensauflösung kennt keine Zeitgrenze) – im eigenen WLAN der Normalfall. Geprüft: jeder
+  Abruf der Zentrale antwortet auch dann in unter 3 s.
+- **Eigenes WLAN robuster:** Einstellung unlesbar (Stromausfall) → die Sicherung `eigenes-wlan.json.bak` gilt, das
+  Passwort bleibt (bisher: neues Zufalls-Passwort). Geht das eigene WLAN nicht an, wird immer seltener versucht (1, 2,
+  5, 15, 30 min statt alle 60 s – jeder Versuch kappte eine bestehende WLAN-Verbindung). Findet die Probe „ist ein
+  bekanntes WLAN da?“ nichts, kommt sie erst nach 30, dann 60 min wieder (statt alle 15 min das eigene WLAN für 45 s
+  zu schließen). Ohne WLAN-Funk: klare Auskunft statt Stille.
+- **Zentrale:** Verbindungen haben eine Zeitgrenze (180 s ohne Fortschritt) – ein Handy, das mitten im Hochladen
+  verschwindet, lässt keinen hängenden Auftrag und keine halbe Datei mehr zurück. Ein Datei-Abruf ohne Namen bekommt
+  eine saubere Absage. Geprüft: kein Abruf-Weg gibt mit „..“ etwas von außerhalb heraus.
+- **Dauertest zählt ehrlicher:** JACK-Aussetzer, die die Bühne (Barden Beats) meldet, zählen jetzt als Ton-Aussetzer.
+  In der Nacht zum 13.12. meldete sie um 01:36 118 Stück, eine Minute später nahm JACK die Tekk-Maschine nicht an –
+  oben im Bericht stand trotzdem „0 Ton-Aussetzer“, weil die Wache nur das Journal von JACK liest.
+- **Tasten tauschen / Hotkey anlernen** schreiben nicht mehr im Bild-Faden (steht die Karte, läuft das Bild weiter,
+  die Meldung kommt nach).
+- **App „Zentrale“ (Android) 1.4:** bindet sich immer an das WLAN, in dem der Zynthian antwortet (bisher nur, solange
+  Android das WLAN als „ohne Internet“ führte – mit „Internet teilen“ oder einem VPN am Handy ging die Seite dann doch
+  über den Standardweg des Handys); sucht nach einem Neuaufbau neu (Android hatte die App im Hintergrund beendet: die
+  alte Seite wurde ohne Bindung wiederhergestellt und lud über den Mobilfunk – endlos); die Adresse 10.42.0.1 bekommt
+  mehr Geduld (1,5 s statt 0,7 s) und einen zweiten Versuch; lädt die Zentrale 15 s lang nicht, kommt eine klare
+  Meldung mit dem Grund statt endlosem Laden; das App-Update geht über ein Netz mit Internet.
+
+**Am Gerät prüfen (bitte einmal):** Schalter „Eigenes WLAN“ auf „immer an“ → Handy verbinden → am Zynthian
+Einstellungen → 📶 WLAN ansehen: Steht dort „1 Gerät verbunden · Zentrale erreicht vor … s“, ist alles gut. Steht
+dort „verbunden, aber noch keine Anfrage“, liegt es am Handy (Mobilfunk/VPN) – dann die App 1.4 nehmen. Steht dort
+„kein Gerät verbunden“, hat das Handy das WLAN wieder verlassen. Danach in der Zentrale „Fehlerbericht senden“.
 ## Neu in Version 11.69 – 🎤 Gesang: einfacher und sicherer zu bedienen
 
 - **Kachel wählen statt aus Versehen ausschalten:** Ist ein Effekt schon an, wählt der erste Tipp ihn nur für Regler 3

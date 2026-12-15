@@ -78,6 +78,9 @@ takt     {"modus": extern | app | aus, "geraet": "tr8s"} – NUR über midiweg.w
   und die geänderten Thru-/Takt-Schlüssel in `zynsimple.json` (Mischpult und DJ-Pult lesen sie dort).
 - **Thru für eine App**: `t = midiweg.thru("din", "din")` → `{"an", "kanal_rein", "kanal_raus"}` – „Note aus“ nimmt
   immer den Weg seines „Note an“ (`midi.thru_umschreiben(…, offen)` bzw. der `DinLeser`).
+- **Eigenes WLAN – Selbstdiagnose (2.14)**: `netz_ap.diagnose()` → `{"ok", "kurz", "zeilen", "rat", "rat_kurz"}` aus dem
+  Stand der Wache (an? Adresse? dnsmasq? Zentrale erreichbar? wie viele Geräte? letzte Anfrage aus 10.42.0.x?);
+  ein Webserver meldet Anfragen mit `netz_ap.anfrage_merken(ip, pfad)`. Protokoll: `netz_ap.LOG`.
 - **Takt durchreichen (2.11)**: `midiweg.takt_durch()` – True, solange die Zeile „Takt durchreichen“ an ist und nicht
   die App selbst den Takt gibt. Der `DinLeser` reicht dann Clock/Start/Stop/Weiter vom Eingang sofort an den Ausgang
   (`_schreiben`, zählt nicht als gesendete Note, `takt_n`); der Verteiler bekommt eine eigene Regel `nur_takt`. Eine App,

@@ -50,6 +50,10 @@ public class MainActivity extends Activity {
     private Aktualisierer update;
     private ValueCallback<Uri[]> dateiRueck;
     private volatile String zynthian = "";
+    /** Lädt die Zentrale nach „gefunden“ nicht binnen dieser Zeit, kommt eine klare Meldung statt endlosem Laden. */
+    private static final long LADE_GRENZE_MS = 15000;
+    private final android.os.Handler uhr = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable ladeWache;
 
     @Override
     protected void onCreate(Bundle zustand) {
@@ -72,6 +76,7 @@ public class MainActivity extends Activity {
         s.setTextZoom(100);
 
         update = new Aktualisierer(this);
+        Aktualisierer.internetNetz = this::internetNetz;
         update.melderSetzen(json -> rufen("window.appUpdate && window.appUpdate(" + json + ")"));
         web.addJavascriptInterface(new Bruecke(), "ZentraleApp");
 
@@ -94,13 +99,22 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError fehler) {
                 if (r.isForMainFrame() && !"file".equals(r.getUrl().getScheme())) {
+                    ladeWacheAus();
                     v.loadUrl(START + "?weg=1");       // Verbindung weg → neu suchen
+                }
+            }
+
+            @Override
+            public void onPageCommitVisible(WebView v, String adresse) {
+                if (adresse != null && adresse.startsWith("http")) {
+                    ladeWacheAus();                    // die Seite kommt an
                 }
             }
 
             @Override
             public void onPageFinished(WebView v, String adresse) {
                 if (adresse != null && adresse.startsWith("http")) {
+                    ladeWacheAus();
                     v.evaluateJavascript(ZUSATZ, null);
                     update.suchen(true);
                 }
@@ -134,13 +148,29 @@ public class MainActivity extends Activity {
         });
         web.setDownloadListener((adresse, agent, inhalt, typ, laenge) -> herunterladen(adresse, inhalt, typ));
 
-        if (zustand != null) {
-            web.restoreState(zustand);
-            zynthian = zustand.getString("zynthian", "");
+        // Nach einem Neuaufbau (Android hat die App im Hintergrund beendet) immer neu suchen statt die alte Seite
+        // wiederherzustellen: die Bindung ans WLAN gilt nur für den alten Prozess – die wiederhergestellte Seite ginge
+        // über den Mobilfunk und lüde endlos (bis 1.3). Die Suche fragt die letzte Adresse zuerst (unter 1 s).
+        web.loadUrl(START);
+    }
+
+    private void ladeWacheAus() {
+        if (ladeWache != null) {
+            uhr.removeCallbacks(ladeWache);
+            ladeWache = null;
         }
-        if (web.getUrl() == null) {
-            web.loadUrl(START);
-        }
+    }
+
+    /** Im UI-Faden: nach LADE_GRENZE_MS ohne Seite zurück zur Startseite, mit Klartext, woran es liegt. */
+    private void ladeWacheStellen(final String host) {
+        ladeWacheAus();
+        ladeWache = () -> {
+            ladeWache = null;
+            web.stopLoading();
+            String lage = sucher.netzLage() + (sucher.gebunden() ? " · App ans WLAN gebunden" : " · App nicht ans WLAN gebunden");
+            web.loadUrl(START + "?lahm=" + Uri.encode(host) + "&lage=" + Uri.encode(lage));
+        };
+        uhr.postDelayed(ladeWache, LADE_GRENZE_MS);
     }
 
     /** Kleiner Knopf in der Zentrale: zurück zur Suche (anderer Zynthian, neu verbinden) – und der Update-Hinweis. */
@@ -242,6 +272,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        ladeWacheAus();
         sucher.abbrechen();
         if (web != null) {
             web.destroy();
@@ -332,7 +363,10 @@ public class MainActivity extends Activity {
     private void verbinden(final String host) {
         zynthian = host;
         merker.edit().putString("zuletzt", host).apply();
-        runOnUiThread(() -> web.loadUrl("http://" + host + ":" + Sucher.PORT + "/"));
+        runOnUiThread(() -> {
+            web.loadUrl("http://" + host + ":" + Sucher.PORT + "/");
+            ladeWacheStellen(host);
+        });
     }
 
     /** Fernzugriff von unterwegs: https://name.tailnet.ts.net (Tailscale Funnel der Zentrale, mit Anmeldung) */
@@ -348,7 +382,10 @@ public class MainActivity extends Activity {
 
     private void verbindenFern(final String url) {
         zynthian = Uri.parse(url).getHost();
-        runOnUiThread(() -> web.loadUrl(url + "/"));
+        runOnUiThread(() -> {
+            ladeWacheAus();
+            web.loadUrl(url + "/");
+        });
     }
 
     private void fernVersuchen(final String url) {
@@ -494,7 +531,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void startseite() {
             sucher.abbrechen();
-            runOnUiThread(() -> web.loadUrl(START + "?wahl=1"));
+            runOnUiThread(() -> {
+                ladeWacheAus();
+                web.loadUrl(START + "?wahl=1");
+            });
         }
 
         @JavascriptInterface

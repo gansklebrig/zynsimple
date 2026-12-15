@@ -53,6 +53,7 @@ final class Sucher {
 
     private final Context ctx;
     private volatile boolean abbrechen;
+    private volatile boolean gebunden;
 
     Sucher(Context c) {
         ctx = c.getApplicationContext();
@@ -141,6 +142,7 @@ final class Sucher {
 
     /** Bindung an ein WLAN ohne Internet lösen (neue Suche, „von unterwegs“, App-Update) */
     void bindungLoesen() {
+        gebunden = false;
         try {
             cm().bindProcessToNetwork(null);
         } catch (Exception ignoriert) {
@@ -148,19 +150,50 @@ final class Sucher {
         }
     }
 
-    /** Hat der Zynthian über ein WLAN ohne Internet geantwortet: die App an dieses WLAN binden (sonst geht alles in den Mobilfunk). */
+    /**
+     * Die App an das WLAN binden, über das der Zynthian geantwortet hat – immer (seit 1.4). Bis 1.3 nur, solange
+     * Android das WLAN als „ohne Internet“ führte. Galt es als „mit Internet“ (Zynthian teilt sein Internet) und lief am
+     * Handy ein VPN, nahm die Seite (WebView) den Standardweg des Handys – der Zynthian war „gefunden“, die Zentrale lud
+     * aber nicht. Updates von GitHub gehen über {@code MainActivity.internetNetz()} weiter ins Internet.
+     */
     private void binden(Network net) {
+        gebunden = false;
         if (net == null) {
             return;
         }
         try {
-            NetworkCapabilities nc = cm().getNetworkCapabilities(net);
-            if (nc != null && !nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                cm().bindProcessToNetwork(net);
-            }
+            gebunden = cm().bindProcessToNetwork(net);
         } catch (Exception ignoriert) {
             // dann eben ohne Bindung
         }
+    }
+
+    /** Ist die App gerade an ein WLAN gebunden? (für die Meldung, wenn die Zentrale trotzdem nicht lädt) */
+    boolean gebunden() {
+        return gebunden;
+    }
+
+    /** In Worten, wie das Handy gerade verbunden ist – für die Meldung „gefunden, lädt aber nicht“. */
+    String netzLage() {
+        StringBuilder t = new StringBuilder();
+        try {
+            for (Network n : cm().getAllNetworks()) {
+                NetworkCapabilities nc = cm().getNetworkCapabilities(n);
+                if (nc == null) {
+                    continue;
+                }
+                String art = nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ? "VPN"
+                        : nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "WLAN"
+                        : nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "Mobilfunk" : "anderes Netz";
+                if (t.length() > 0) {
+                    t.append(", ");
+                }
+                t.append(art).append(nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? " mit Internet" : " ohne Internet");
+            }
+        } catch (Exception ignoriert) {
+            // ohne Netzinfo
+        }
+        return t.length() == 0 ? "unbekannt" : t.toString();
     }
 
     private static boolean mobilfunk(String name) {
@@ -239,18 +272,25 @@ final class Sucher {
 
     /** schnell: diese Adresse über jedes WLAN einzeln und über den Standardweg → Network (oder null) bzw. Exception-frei false */
     private boolean schnellPruefen(String host, List<Network> netze, AtomicReference<Network> ueber) {
-        for (Network n : netze) {
-            if (abbrechen) {
-                return false;
+        // Die feste Adresse des eigenen WLANs bekommt mehr Geduld und einen zweiten Versuch: direkt nach dem Verbinden
+        // braucht der erste Verbindungsaufbau oft länger als 700 ms (Stromsparen des Funks, Zynthian unter Last) – und
+        // die große Suche danach lässt diese Adresse aus. Bis 1.3 hieß es dann „Kein Zynthian gefunden“.
+        boolean eigenes = EIGENES_WLAN.equals(host);
+        for (int versuch = 0; versuch < (eigenes ? 2 : 1); versuch++) {
+            int zeit = eigenes ? 1500 : 700;
+            for (Network n : netze) {
+                if (abbrechen) {
+                    return false;
+                }
+                if (istZentrale(n, host, zeit)) {
+                    ueber.set(n);
+                    return true;
+                }
             }
-            if (istZentrale(n, host, 700)) {
-                ueber.set(n);
+            if (istZentrale(null, host, zeit)) {
+                ueber.set(null);
                 return true;
             }
-        }
-        if (istZentrale(null, host, 700)) {
-            ueber.set(null);
-            return true;
         }
         return false;
     }
