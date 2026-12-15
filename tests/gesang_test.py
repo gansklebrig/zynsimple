@@ -130,6 +130,21 @@ for k in G.EINSTELLUNGEN:
     if k != "autotune":
         g.grundwert(k)
         pruef(f"Regler {k}: drücken = Grundwert", g.wert(k) == (G.FX_GRUND[g.st["wahl"]] if k == "staerke" else G.EINSTELLUNGEN[k]["grund"]), g.wert(k))
+g.st["fx"]["chorus"], g.st["wahl"] = False, "chorus"
+g.setzen("staerke", 0.4)
+an1 = g.st["fx"]["chorus"]
+g.setzen("staerke", 0)
+pruef("Stärke aufdrehen = an, auf 0 = aus", an1 and not g.st["fx"]["chorus"])
+g.st["fx"]["oktave"], g.st["wahl"] = False, "oktave"
+g.setzen("staerke", 0)
+pruef("Oktave: ganz links (nur tief) schaltet ein, nicht aus", g.st["fx"]["oktave"])
+g.fx_um("vocoder")
+g.st["wahl"] = "roboter"
+g.setzen("staerke", 0.6)
+pruef("Stärke einer Stimm-Art löst die andere ab", g.st["fx"]["roboter"] and not g.st["fx"]["vocoder"])
+g.st["fx"]["harmonie"] = False
+g.stimme_um(2); g.stimme_um(-2); g.stimme_um(4)
+pruef("dritte Harmonie-Stimme: meldet, welche gehen musste", g.weg_stimme == 2, g.weg_stimme)
 g.regler_umbelegen("effekte", 3, 1)
 pruef("Regler umbelegen, je Seite gemerkt", g.regler_umbelegt("effekte", 3) and not g.regler_umbelegt("ton", 3))
 g._speichern()
@@ -153,6 +168,20 @@ pruef("Einmessen: −19 dB → +10 dB", g.st["gain"] == 10, g.st["gain"])
 g.messen = {"bis": 0, "spitze": -90.0, "runde": 1}
 g._messen_fertig()
 pruef("Einmessen ohne Ton: Pegel bleibt, Hinweis kommt", g.st["gain"] == 10 and "Kein Ton" in g.hinweis)
+
+# ---- trennen nimmt keiner Spur ihren einzigen Eingang
+class Spuren:
+    gesetzt = {}
+
+    def set_inputs(self, cid, ins):
+        Spuren.gesetzt[cid] = list(ins)
+
+
+g.b.tracks = Spuren()
+g.st["eingang"] = 1
+g.mithoerer = [{"id": 1, "name": "Handpan", "inputs": [1]}, {"id": 2, "name": "Looper", "inputs": [1, 2]}]
+satz = g.trennen()
+pruef("trennen: Handpan (nur Audio 1) bleibt, Looper verliert Audio 1", Spuren.gesetzt == {2: [2]} and "bleibt" in satz, (Spuren.gesetzt, satz))
 
 # ---- der Kern mit einer künstlichen Stimme
 try:

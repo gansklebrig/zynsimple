@@ -129,12 +129,16 @@ class SpurenBaustein:
             cv.create_text(18, y + 22, anchor="w", text="EINGANG", font=self.f_tiny, fill=P["gold"])
             n = max(2, info["n_inputs"])
             cw = min(76, (W - 130 - 8 * n) / n)
+            gs_ = getattr(self.bridge, "gesang", None) if info["name"] == "Stimme" else None
             for k in range(1, n + 1):
-                on = k in info["inputs"]
+                on = k == gs_.eingang_nr() if gs_ is not None else k in info["inputs"]
                 x0 = 110 + (k - 1) * (cw + 8)
                 self._tbtn(x0, y, x0 + cw, y + 46, str(k), "inp", k, fill=P["gold"] if on else P["bg"],
                            fg=P["black"] if on else P["champ"], outline=None if on else P["line"])
-            if not info["inputs"] and info["name"] == "Klangteppich":    # der Klangkern spielt direkt hinein
+            if gs_ is not None:                                         # Stimme: das Mikro geht über den Gesangskern
+                cv.create_text(W - 18, y + 23, anchor="e", text="🎤 Mikro über den Gesang (Effekte)", font=self.f_tiny,
+                               fill=P["gold2"])
+            elif not info["inputs"] and info["name"] == "Klangteppich":    # der Klangkern spielt direkt hinein
                 cv.create_text(W - 18, y + 23, anchor="e", text="Klangteppich spielt direkt hinein", font=self.f_tiny,
                                fill=P["gold2"])
             elif not info["inputs"]:
@@ -311,7 +315,13 @@ class SpurenBaustein:
             if art in ("autogain", "tuner", "looper"):
                 self.open_tool(art, cid)
                 return
-            if art == "inp":
+            gs_ = getattr(b, "gesang", None)
+            if art == "inp" and gs_ is not None and (b.tracks.info(cid) or {}).get("name") == "Stimme":
+                gs_.st["eingang"] = int(extra)                         # Mikro-Eingang des Gesangs, nicht roh in die Spur
+                gs_.merken()
+                self._flash(f"🎤 Gesang hört jetzt auf Audio {extra}")
+                self.draw_track()
+            elif art == "inp":
                 b.action(cid, "track_inputs", {"toggle": extra})
                 self.draw_track()
             elif art == "midi":

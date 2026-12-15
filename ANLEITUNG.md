@@ -86,6 +86,23 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.69 – 🎤 Gesang: einfacher und sicherer zu bedienen
+
+- **Kachel wählen statt aus Versehen ausschalten:** Ist ein Effekt schon an, wählt der erste Tipp ihn nur für Regler 3
+  (kleines ③ in der Ecke). Erst ein zweiter Tipp schaltet ihn aus.
+- **Aufdrehen schaltet ein:** Regler 3 oder Wischen auf einer Kachel, die aus ist, schaltet sie ein; ganz auf 0 schaltet sie
+  aus (wie beim Autotune-Regler). Bei Oktave und Charakter klingt jede Stellung, dort schaltet Drehen nur ein.
+- **Wer einen Klang wählt, hört ihn:** Vorlage, Effekt oder Harmonie-Stimme wählen schaltet den Gesang mit an.
+- **Stimmgerät oben:** ein Punkt zeigt, wie genau du triffst (Mitte und grün = getroffen). Daneben steht „zu laut“ oder
+  „leise – Pegel einmessen“, wenn es nötig ist, und beim Einmessen zählen die Sekunden mit.
+- **Erstes Mal:** Ist das Mikro noch nie eingemessen, steht oben „hier antippen und 5 s singen“ – antippen misst gleich.
+- **Dritte Harmonie-Stimme** sagt, welche dafür gehen musste (höchstens zwei).
+- **„trennen“ nimmt keiner Spur ihren einzigen Eingang:** Steht der Gesang auf dem Eingang der Handpan, steht dort
+  „anderer Eingang“ statt „trennen“ – die Handpan bleibt, wie sie ist.
+- **Spur „Stimme“ im Mischer:** Die Eingangs-Knöpfe der Spur stellen jetzt das Mikro des Gesangs (vorher stand dort rot
+  „kein Eingang – stumm“, und ein Tipp hätte das Mikro ohne Effekte dazugeschaltet).
+- Die Empfindlichkeit des Eingangs wird beim Öffnen gleich gelesen, nicht erst beim Seitenwechsel.
+
 ## Neu in Version 11.68 – Programmwechsel: das Mischpult geht schneller
 
 Der Nacht-Dauertest vom 12./13.12.2026 lief 8 h ohne Absturz und ohne Ton-Aussetzer – aber beim Wechsel vom Mischpult

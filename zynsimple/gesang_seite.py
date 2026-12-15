@@ -45,6 +45,7 @@ class GesangSeiteBaustein:
         self.sig = None
         self.gs_griff = None
         self.draw_gesang()
+        self._gs_empf_lesen()
 
     def _gesang_sig(self):
         """Für Mischer und Startseite: None (nie benutzt) oder (an, Name der Vorlage) – nie anlegen, nur nachsehen."""
@@ -57,10 +58,14 @@ class GesangSeiteBaustein:
             return
         s = gs.stat
         sig = (gs.kern_status(), gs.st["an"], gs.tonart["name"], gs.tonart["woher"], gs.bau.get("text"), gs.messen is not None,
-               len(gs.mithoerer), round(s.get("ein", -99) / 2), s.get("stimmhaft"), round(s.get("note", 0), 1), s.get("ziel"))
+               len(gs.mithoerer), round(s.get("ein", -99) / 2), self._gs_mess_rest(gs), gs.st.get("eingemessen"), s.get("stimmhaft"), round(s.get("note", 0), 1), s.get("ziel"))
         if sig != getattr(self, "_gs_tick_sig", None):
             self._gs_tick_sig = sig
             self.draw_gesang()
+
+    @staticmethod
+    def _gs_mess_rest(gs):
+        return None if gs.messen is None else max(0, int(gs.messen["bis"] - time.monotonic() + 0.99))
 
     # ---- Zeichnen ---------------------------------------------------------------------------------------------------
     def draw_gesang(self):
@@ -97,7 +102,7 @@ class GesangSeiteBaustein:
             hilfe = "💡 Grundton antippen = Tonart fest · „Handpan“ = sie folgt deinem Spiel · Regler halten + drehen = umbelegen"
         else:
             self._gs_effekte(gs, 8, y0, x1, y1)
-            hilfe = "💡 antippen = an/aus · seitlich wischen = Stärke · Vorlage lang drücken = speichern"
+            hilfe = "💡 antippen = an/aus · seitlich wischen = Stärke · ③ = auf Regler 3 · Vorlage lang = speichern"
         cv.create_text(10, H - BH - HILFE / 2 - 1, anchor="w", font=self.f_tiny, fill=P["tx2"],
                        text=self._clip_text(hilfe, W - 20, self.f_tiny))
         # ---- Leiste: die zwei Seiten, nur Stimme, zurück
@@ -130,23 +135,41 @@ class GesangSeiteBaustein:
         if ein > -60:
             cv.create_rectangle(px0, 42, px0 + (px1 - px0) * min(1.0, (ein + 60) / 60), 47,
                                 fill=P["rose"] if ein > -3 else P["gold"] if ein > -8 else P["emerald"], outline="")
+        stimmhaft = an and kern == "laeuft" and gs.messen is None and s.get("stimmhaft")
         if not an:
             text, farbe = "aus – PLAY oder hier links antippen", P["tx2"]
         elif kern != "laeuft":
             text, farbe = {"baut": gs.bau["text"], "fehler": "⚠ " + str(gs.bau.get("fehler"))}.get(kern, "startet …"), P["gold"]
         elif gs.messen is not None:
-            text, farbe = "Jetzt so laut singen wie beim Auftritt …", P["gold2"]
-        elif s.get("stimmhaft"):
+            text, farbe = f"🎤 Jetzt so laut singen wie beim Auftritt … {self._gs_mess_rest(gs)} s", P["gold2"]
+        elif ein > -3:
+            text, farbe = "⚠ zu laut – Mikro-Pegel runter oder „Pegel einmessen“", P["rose"]
+        elif stimmhaft:
             n, z = s["note"], s["ziel"]
             m = int(round(n))
-            text = f"{NOTEN[m % 12]}{m // 12 - 1} {round((n - m) * 100):+d} ct"
+            text = f"{NOTEN[m % 12]}{m // 12 - 1}"
             if abs(z - n) > 0.04:
                 mz = int(round(z))
-                text += f"  →  {NOTEN[mz % 12]}{mz // 12 - 1}"
+                text += f" → {NOTEN[mz % 12]}{mz // 12 - 1}"
+            if ein < -38:
+                text += " · leise – Pegel einmessen"
             farbe = P["champ"]
+        elif not gs.st.get("eingemessen"):
+            text, farbe = "Erst einmal: hier antippen und 5 s singen (Pegel einmessen)", P["gold2"]
+            self.gs_hits.append((x0, 8, x1, 52, "messen", None))
         else:
             text, farbe = ("höre …" if ein > -55 else "sing ins Mikro · Audio %d" % gs.eingang_nr()), P["tx2"]
-        cv.create_text(x0 + 10, 24, anchor="w", text=self._clip_text(text, x1 - x0 - 20, self.f_small), font=self.f_small, fill=farbe)
+        tw = x1 - x0 - 20 - (118 if stimmhaft else 0)
+        cv.create_text(x0 + 10, 24, anchor="w", text=self._clip_text(text, tw, self.f_small), font=self.f_small, fill=farbe)
+        if stimmhaft:                                     # Stimmgerät: ±50 Cent, Mitte = genau getroffen
+            ab = (s["note"] - round(s["note"])) * 100
+            sx0, sx1, sy = x1 - 118, x1 - 10, 24
+            cv.create_line(sx0, sy, sx1, sy, fill=P["line"], width=2)
+            sm = (sx0 + sx1) / 2
+            cv.create_line(sm, sy - 9, sm, sy + 9, fill=P["gold_dim"], width=1)
+            px = sm + (sx1 - sx0) / 2 * max(-1.0, min(1.0, ab / 50))
+            ok = abs(ab) < 12
+            cv.create_oval(px - 6, sy - 6, px + 6, sy + 6, fill=P["emerald"] if ok else P["gold"], outline="")
         t = gs.tonart
         self.rrect(W - 202, 8, W - 8, 52, 8, fill="#2a2014", outline=P["gold"])
         cv.create_text(W - 192, 22, anchor="w", text=self._clip_text("♯ " + t["name"], 176, self.f_small), font=self.f_small,
@@ -218,6 +241,9 @@ class GesangSeiteBaustein:
             von = 0.5 if k in ("oktave", "charakter") else 0.0
             cv.create_line(bx0 + (bx1 - bx0) * min(von, s), by, bx0 + (bx1 - bx0) * max(von, s) + 1, by,
                            fill=P["champ"] if an else P["gold_dim"], width=3)
+            if wahl:                                      # kleines ③: diese Kachel stellt Regler 3
+                cv.create_oval(kx0 + kw - 21, ky0 + 4, kx0 + kw - 5, ky0 + 20, fill=P["champ"], outline="")
+                cv.create_text(kx0 + kw - 13, ky0 + 12, text="3", font=self.f_tiny, fill=P["black"])
             self.gs_hits.append((kx0, ky0, kx0 + kw, ky0 + kh, "fx", k))
         # ---- Vorlagen
         n = len(VORLAGEN)
@@ -270,7 +296,13 @@ class GesangSeiteBaustein:
             self._gs_knopf(kx, ky, kx + b, ky + kh, text, art, fill=P["gold"] if hell else P["card2"], fg=P["black"] if hell else None,
                            font=self.f_tiny, outline=P["gold_dim"])
         ty = ky + kh + 8
-        if gs.mithoerer:
+        eigen = [s for s in gs.mithoerer if s["inputs"] == [nr]]      # Audio nr ist ihr einziger Eingang = ihr Instrument
+        if eigen:
+            self._gs_knopf(x1 - 8 - 150, ty, x1 - 8, ty + 40, "anderer Eingang", "eingang", fill=P["gold"], fg=P["black"])
+            text = (f"⚠ Audio {nr} ist der Eingang von „{eigen[0]['name']}“. Steckt das Mikro in einem anderen Eingang? "
+                    f"Dann den hier wählen – „{eigen[0]['name']}“ bleibt, wie sie ist.")
+            breite = x1 - x0 - 16 - 162
+        elif gs.mithoerer:
             namen = " und ".join(f"„{s['name']}“" for s in gs.mithoerer[:2])
             self._gs_knopf(x1 - 8 - 110, ty, x1 - 8, ty + 40, "trennen", "trennen", fill=P["rose"], fg="#ffffff")
             text = f"⚠ Die Spur {namen} hört Audio {nr} auch – deine Stimme käme dort noch einmal ohne Effekte."
@@ -297,21 +329,29 @@ class GesangSeiteBaustein:
         from . import gesang as G
         if art == "an_aus":
             self._flash("🎤 Gesang an – sing los" if gs.an_aus() else "Gesang aus – Echo und Hall klingen aus")
+        elif art == "fx_wahl":                            # angeschaltete Kachel, noch nicht gewählt: erst wählen
+            gs.st["wahl"] = extra
+            gs.merken()
+            self._flash(f"{G.FX_NAME[extra]} gewählt – Regler 3 = {G.FX_STAERKE[extra]} · nochmal tippen = aus")
         elif art == "fx":
             an = gs.fx_um(extra)
-            self._flash(f"{G.FX_NAME[extra]} " + (f"an · Regler 3: {G.FX_STAERKE[extra]}" if an else "aus"))
+            self._flash(f"{G.FX_NAME[extra]} " + (f"an · Regler 3 oder wischen = {G.FX_STAERKE[extra]}" if an else "aus")
+                        + self._gs_einschalten(an))
         elif art == "stimme":
             name = next(n for _, n, s in G.STIMMEN if s == extra)
-            self._flash(f"Harmonie {name} " + ("an" if gs.stimme_um(extra) else "aus"))
+            an = gs.stimme_um(extra)
+            weg = next((n for _, n, s in G.STIMMEN if s == getattr(gs, "weg_stimme", None)), None)
+            self._flash(f"Harmonie {name} " + ("an" if an else "aus") + (f" · {weg} weg (höchstens zwei)" if weg else "")
+                        + self._gs_einschalten(an))
         elif art == "schritte":
             gs.drehen("schritte", extra)
             self._flash(f"Ganze Stimme: {gs.regler_text('schritte')} in {gs.tonart['name']}")
         elif art == "trocken":
             self._flash("Nur Stimme – nochmal = wie vorher" if gs.alles_aus() else "Effekte wie vorher")
         elif art == "vorlage":
-            self._flash("🎤 " + gs.vorlage_laden(extra))
+            self._flash("🎤 " + gs.vorlage_laden(extra) + self._gs_einschalten(True))
         elif art == "vorlage_weiter":
-            self._flash("🎤 " + gs.vorlage_laden(gs.st["vorlage"] + extra))
+            self._flash("🎤 " + gs.vorlage_laden(gs.st["vorlage"] + extra) + self._gs_einschalten(True))
         elif art == "seite":
             gs.seite(extra)
             self._gs_empf_lesen()
@@ -347,6 +387,14 @@ class GesangSeiteBaustein:
         elif art == "zurueck":
             return self.gesang_zurueck()
         return self._gs_neu()
+
+    def _gs_einschalten(self, gewollt):
+        """Wer einen Klang wählt, will ihn hören: ist der Gesang aus, geht er mit an. → Zusatz für die Meldung"""
+        gs = self.gs
+        if gewollt and not gs.ist_an():
+            gs.an_aus(True)
+            return " · 🎤 Gesang an"
+        return ""
 
     def _gs_neu(self):
         if self.mode == "gesang":
@@ -438,8 +486,10 @@ class GesangSeiteBaustein:
         self._gs_uhr_aus()
         gs = self.gs
         gs.st["wahl"] = g["extra"]
+        war = gs.st["fx"][g["extra"]]
         gs.setzen("staerke", g["start"] + dx / max(60.0, g["breite"]))
-        self._flash(f"{gs.regler_titel('staerke')}: {gs.regler_text('staerke')}")
+        self._flash(f"{gs.regler_titel('staerke')}: {gs.regler_text('staerke')}"
+                    + self._gs_einschalten(gs.st["fx"][g["extra"]] and not war))
         self._gs_neu()
 
     def gesang_release(self, ev):
@@ -449,7 +499,10 @@ class GesangSeiteBaustein:
         self._gs_uhr_aus()
         self.gs_griff = None
         if not g["wischt"]:
-            self._gs_aktion(g["art"], g["extra"])
+            art, k = g["art"], g["extra"]
+            if art == "fx" and self.gs.st["fx"][k] and self.gs.st["wahl"] != k:
+                art = "fx_wahl"
+            self._gs_aktion(art, k)
 
     # ---- Tasten
     def _gs_alt(self):
@@ -476,7 +529,8 @@ class GesangSeiteBaustein:
                 if n == 0:
                     return self._gs_aktion("fx", gs._tune_fx())
                 return self._gs_aktion(*[("fx", "harmonie"), ("fx", "vocoder"), ("trocken", None)][n - 1])
-            return self._gs_aktion(["quelle_weiter", "eingang", "messen", "trennen" if gs.mithoerer else "traeger"][n])
+            trennbar = any(s["inputs"] != [gs.eingang_nr()] for s in gs.mithoerer)
+            return self._gs_aktion(["quelle_weiter", "eingang", "messen", "trennen" if trennbar else "traeger"][n])
         from . import gesang as G
         if effekte:
             i = G.FX_REIHE.index(gs.st["wahl"])
@@ -571,7 +625,7 @@ class GesangSeiteBaustein:
             setz("F1", "Tonart: Quelle", gold)
             setz("F2", "Mikro-Eingang", gold, 0.5)
             setz("F3", "Pegel einmessen", gruen if gs.messen is not None else gold, 0.6)
-            if gs.mithoerer:
+            if any(s["inputs"] != [gs.eingang_nr()] for s in gs.mithoerer):
                 setz("F4", "Mikro trennen", rot)
             else:
                 setz("F4", "Vocoder-Töne", gold, 0.4)

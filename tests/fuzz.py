@@ -2091,8 +2091,23 @@ try:
     _vor, _y = _gs.st["fx"]["chorus"], (_h[1] + _h[3]) / 2
     _gs.st["staerke"]["chorus"] = 0.5
     o.on_press(Ev(_h[0] + 20, _y)); o.on_motion(Ev(_h[0] + 70, _y)); o.on_release(Ev(_h[0] + 70, _y))
-    if _gs.st["staerke"]["chorus"] <= 0.6 or _gs.st["fx"]["chorus"] != _vor:
-        raise AssertionError("Gesang: Wischen stellt die Stärke nicht (oder schaltet um)")
+    if _gs.st["staerke"]["chorus"] <= 0.6 or not _gs.st["fx"]["chorus"]:
+        raise AssertionError("Gesang: Wischen stellt die Stärke nicht (oder schaltet nicht ein)")
+    # an, aber nicht gewählt: erster Tipp wählt nur (Regler 3), zweiter schaltet aus
+    _gs.st["fx"]["chorus"], _gs.st["wahl"] = True, "tune"
+    o.on_press(Ev(_h[0] + 20, _y)); o.on_release(Ev(_h[0] + 20, _y))
+    _erst = (_gs.st["fx"]["chorus"], _gs.st["wahl"])
+    o.on_press(Ev(_h[0] + 20, _y)); o.on_release(Ev(_h[0] + 20, _y))
+    if _erst != (True, "chorus") or _gs.st["fx"]["chorus"]:
+        raise AssertionError(f"Gesang: Tippen auf angeschaltete Kachel – erst wählen, dann aus ({_erst}, {_gs.st['fx']['chorus']})")
+    # aus + Vorlage gewählt = Gesang an
+    _gs.an_aus(False)
+    o.open_gesang("effekte")
+    _v = next(h for h in o.gs_hits if h[4] == "vorlage" and h[5] == 3)
+    o.on_press(Ev(_v[0] + 5, _v[1] + 5)); o.on_release(Ev(_v[0] + 5, _v[1] + 5))
+    if not _gs.ist_an():
+        raise AssertionError("Gesang: Vorlage gewählt, Gesang blieb aus")
+    o.open_gesang("effekte")
     o.gesang_fremd("ZS3", "S")
     if _gs.st["seite"] != "ton":
         raise AssertionError("Gesang: ZS3 wechselt die Seite nicht")

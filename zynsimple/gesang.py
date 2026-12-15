@@ -72,6 +72,7 @@ FX_STAERKE = {k: s for k, _, _, s, _ in EFFEKTE}
 FX_ERKL = {k: e for k, *_, e in EFFEKTE}
 FX_REIHE = [e[0] for e in EFFEKTE]
 GRUPPEN = [tuple(ARTEN), ("tune", "chrom")]         # davon gilt immer nur einer
+ZWEISEITIG = ("oktave", "charakter")                # Stärke geht von einer Seite zur anderen, Mitte = neutral
 
 FEST = 99
 STIMMEN = [("tiefer", "Tiefer", -4), ("tief", "Tief", -2), ("fest", "Fest", FEST), ("hoch", "Hoch", 2), ("hoeher", "Höher", 4)]
@@ -148,7 +149,7 @@ GRUNDSTAND = {
     "stimmen": [2], "traeger": "akkord",
     "quelle": "handpan", "grund": 2, "leiter": "moll",
     "eingang": 0,                            # 0 = von selbst (siehe eingang_nr)
-    "regler": {}, "vorlagen": {}, "vorlage": 0,
+    "regler": {}, "vorlagen": {}, "vorlage": 0, "eingemessen": False,
     **{k: e["grund"] for k, e in EINSTELLUNGEN.items() if k not in ("autotune", "staerke", "harm1", "harm2", "harm_laut")},
 }
 
@@ -277,6 +278,13 @@ class Gesang:
         self.merken()
         return an
 
+    def _fx_an(self, k):
+        for g in GRUPPEN:
+            if k in g:
+                for a in g:
+                    self.st["fx"][a] = False
+        self.st["fx"][k] = True
+
     def fx_um(self, k, an=None):
         """Effekt an/aus. Stimm-Arten schließen sich gegenseitig aus, ebenso die beiden Autotunes. → an?"""
         with self._lock:
@@ -311,6 +319,7 @@ class Gesang:
 
     def stimme_um(self, schritt):
         """Harmonie-Knopf (Tiefer … Höher): dazu oder weg, höchstens zwei – die dritte löst die älteste ab."""
+        self.weg_stimme = None
         with self._lock:
             s = list(self.st["stimmen"])
             if schritt in s and self.st["fx"]["harmonie"]:
@@ -321,7 +330,9 @@ class Gesang:
             else:
                 if not self.st["fx"]["harmonie"]:
                     s = []
-                s = [x for x in s if x != schritt][-1:] + [schritt]
+                rest = [x for x in s if x != schritt]
+                self.weg_stimme = rest[0] if len(rest) >= 2 else None     # für die Meldung: diese musste gehen
+                s = rest[-1:] + [schritt]
                 self.st["fx"]["harmonie"] = True
             self.st["stimmen"] = s
             self.st["wahl"] = "harmonie"
@@ -430,8 +441,16 @@ class Gesang:
                     st["fx"][k] = True
                 else:
                     st["fx"][k] = False
-            elif name == "staerke":
-                st["staerke"][st["wahl"]] = self._klemmen(name, v)
+            elif name == "staerke":                     # wie der Autotune-Regler: aufdrehen = an, auf 0 = aus
+                k, v = st["wahl"], self._klemmen(name, v)
+                st["staerke"][k] = v
+                if k in ZWEISEITIG:                     # (Oktave, Charakter: jede Stellung klingt – drehen schaltet nur ein)
+                    if not st["fx"][k]:
+                        self._fx_an(k)
+                elif v > 0 and not st["fx"][k]:
+                    self._fx_an(k)
+                elif v <= 0:
+                    st["fx"][k] = False
             elif name == "harm_laut":
                 st["staerke"]["harmonie"] = self._klemmen(name, v)
             elif name in ("harm1", "harm2"):
@@ -779,6 +798,9 @@ class Gesang:
         nr, getan = self.eingang_nr(), []
         for s in list(self.mithoerer):
             rest = [i for i in s["inputs"] if i != nr]
+            if not rest:                                 # ihr einziger Eingang: das ist ihr Instrument, nicht das Mikro
+                getan.append(f"„{s['name']}“ bleibt – sie hat nur Audio {nr}; steckt das Mikro woanders, Eingang wechseln")
+                continue
             try:
                 self.b.tracks.set_inputs(s["id"], rest)
                 getan.append(f"„{s['name']}“ hört jetzt " + ("auf Audio " + "+".join(map(str, rest)) if rest else "auf keinen Eingang"))
@@ -819,6 +841,7 @@ class Gesang:
                 self.hinweis = "🎤 Leises Mikro – Eingang empfindlicher gestellt, sing bitte noch 5 s weiter"
                 return
         self.setzen("gain", soll)
+        self.st["eingemessen"] = True
         self.hinweis = f"🎤 Mikro-Pegel eingestellt: {self.regler_text('gain')}" + \
                        (" – mehr geht nicht, näher ans Mikro" if soll > EINSTELLUNGEN["gain"]["max"] else "")
 
@@ -871,7 +894,10 @@ class Gesang:
         self.mithoerer = [s for s in handpan_kanal.kanaele(self.b) if nr in s["inputs"] and not s["mute"]]
         if self.mithoerer and self.st["an"] and not self._mit_gesagt:
             self._mit_gesagt = True                      # einmal je Start sagen; geändert wird nur auf Tipp
-            self.hinweis = f"⚠ „{self.mithoerer[0]['name']}“ hört das Mikro auch – 🎤 Gesang → Tonart & Mikro → trennen"
+            s0 = self.mithoerer[0]
+            self.hinweis = (f"⚠ Audio {nr} ist der Eingang von „{s0['name']}“ – steckt das Mikro woanders? 🎤 Gesang → Tonart & Mikro"
+                            if s0["inputs"] == [nr] else
+                            f"⚠ „{s0['name']}“ hört das Mikro auch – 🎤 Gesang → Tonart & Mikro → trennen")
         try:
             ch = self._spur_sicher()
         except Exception as e:
