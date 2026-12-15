@@ -236,7 +236,7 @@ pruefe(len(kl.st["muster"]) == 16, "höchstens 16 Schritte")
 kl.regler("atem", 1)
 kl.regler("tupfer", 1)
 kl.regler("nur_neue", 1)
-pruefe("P 0.10 1 0.05" in gesendet and any(x.startswith("C 1 12 0 18") for x in gesendet[-3:]) and kl.regler_text("nur_neue") == "an" and kl.regler_text("tupfer") == "0,05 s",
+pruefe("P 0.10 1 0.05" in gesendet and any(x.startswith("C 2 12 0 18") for x in gesendet[-3:]) and kl.regler_text("nur_neue") == "an" and kl.regler_text("tupfer") == "0,05 s",
        f"Atempause, nur neue Töne, Tupfer gehen an den Kern (P) {gesendet[-1]}")
 # Getippter Takt (ALT + METRONOM): ohne MIDI-Clock läuft der Teppich im getippten Tempo
 del gesendet[:]
@@ -251,6 +251,46 @@ kl._ausduennen_senden()
 pruefe("I 96.0 0" in gesendet, "das getippte Tempo wird dem Kern regelmäßig neu gesagt (ohne die Eins zu verschieben)")
 kl.takt_tippen(0)
 pruefe(kl.takt_quelle() == (None, 0.0), "Tempo 0 = getippter Takt aus")
+# Tempo aus der Handpan (15.12.): Raster bis 16 Takte, Kern meldet das erkannte Tempo in STAT
+pruefe([n for n, _ in KT.RASTER[5:]] == ["1 Takt", "2 Takte", "3 Takte", "4 Takte", "8 Takte", "16 Takte"]
+       and [t for _, t in KT.RASTER[5:]] == [96, 192, 288, 384, 768, 1536]
+       and KT.EINSTELLUNGEN["raster"]["max"] == len(KT.RASTER) - 1, "Raster: 1, 2, 3, 4, 8 und 16 Takte wählbar")
+del gesendet[:]
+for _ in range(12):
+    kl.regler("raster", 1)
+pruefe(kl.regler_text("raster") == "16 Takte" and any(x.startswith("C 2 1536 ") for x in gesendet),
+       f"Raster ganz aufgedreht = 16 Takte, Kern bekommt 1536 Ticks {gesendet[-2:]}")
+kl.regler("takt_auto", -1)
+pruefe(any(x.startswith("C 1 1536 ") for x in gesendet[-3:]) and kl.regler_text("takt_auto") == "aus",
+       "Tempo aus der Handpan aus: Kern bekommt „Im Takt“ ohne Erkennung (C 1)")
+kl.regler("takt_auto", 1)
+kl.regler_grundwert("raster")
+
+
+class _Antwort:
+    def __init__(self, zeilen):
+        self.z = list(zeilen)
+
+    def recv(self, n):
+        if not self.z:
+            raise BlockingIOError
+        return self.z.pop(0).encode()
+
+
+_alt_antwort = kl._antwort
+kl._antwort = _Antwort(["STAT 12.0 3 0.100 0.100 40 0 98.5 0.44"])
+kl._antwort_lesen()
+pruefe(kl.handpan_bpm() == 98.5 and kl.takt_quelle() == ("Handpan", 98.5), f"STAT mit Tempo: Takt kommt von der Handpan {kl.takt_quelle()}")
+kl.takt_tippen(80.0)
+pruefe(kl.takt_quelle() == ("Handpan", 98.5), "erkanntes Handpan-Tempo geht vor dem Getippten (der Kern führt es nach)")
+kl.b.geraete = type("G", (), {"stat": {"TR-8S": {"takt": time.time(), "bpm": 122.0}}})()
+pruefe(kl.takt_quelle() == ("TR-8S", 122.0), "MIDI-Clock geht auch vor dem Handpan-Tempo")
+kl.b.geraete = None
+kl.takt_tippen(0)
+kl._antwort = _Antwort(["STAT 12.0 3 0.100 0.100 40 0"])
+kl._antwort_lesen()
+pruefe(kl.handpan_bpm() == 0.0 and kl.takt_quelle() == (None, 0.0), "alte STAT-Zeile (ohne Tempo) geht weiter")
+kl._antwort = _alt_antwort
 pruefe(KT.muster_text("x●?") == "●?" and KT.muster_text("") == "●", "kaputtes Muster wird bereinigt")
 kl.regler_grundwert("muster_nr")
 pruefe(kl.st["muster"] == "●" and kl.regler_text("muster_nr") == "Jeder Ton", "Regler drücken = zurück auf „Jeder Ton“")
@@ -407,6 +447,75 @@ if shutil.which("gcc"):
                f"Clock von außen und getipptes Tempo zugleich: die Clock bestimmt ({im} / {beide})")
         e_stop = float(_np.sum(_einsatz(["0 C 1 24 2 0"] + _takt(bis=1.0), ["1.5 H 60 100"], 3.0) ** 2))
         pruefe(e_stop > 0, "Takt hört auf: Töne kommen wieder sofort (kein Hänger)")
+        # Tempo aus der Handpan (C 2): Groove mit schnellen Wirbeln → Tempo erkannt, Teppich nur auf der Eins jedes Takts
+        def _groove(bpm, sek, seed, betont=True, wirbel=0.15, wackeln=0.012):
+            rnd_ = random.Random(seed)
+            s16, t_, k_, out_ = 60.0 / bpm / 4, 0.5, 0, []
+            wahr = [.95, 0, .3, 0, .7, 0, .5, .2, .9, 0, .3, .1, .7, .2, .5, 0]
+            while t_ < 0.5 + sek:
+                if rnd_.random() < wahr[k_ % 16]:
+                    out_.append(f"{t_ + rnd_.gauss(0, wackeln):.4f} H {rnd_.choice([50, 57, 60, 62, 64])} "
+                                f"{(120 if k_ % 16 == 0 else 90 if k_ % 4 == 0 else 70) if betont else 90}")
+                    if rnd_.random() < wirbel:          # vier schnelle Schläge mit einem Finger
+                        out_ += [f"{t_ + j * s16 / 2 + rnd_.gauss(0, 0.006):.4f} H 62 70" for j in (1, 2, 3)]
+                t_ += s16
+                k_ += 1
+            return out_
+
+        def _probe_takt(noten, extra, sek_):
+            v_ = dict(proben[1])
+            v_["atmo"] = None
+            bef = ["0 V 0.5", "0 W 1 0 0 0 0.02"] + ["0 " + b_ for b_ in K.befehle(v_, 0, 1.0, {})] + list(extra) + noten
+            bef.sort(key=lambda z_: float(z_.split()[0]))
+            bp_ = os.path.join(T, "t.txt")
+            with open(bp_, "w") as f:
+                f.write("\n".join(bef) + "\n")
+            aus = subprocess.run([probe, "--probe", bp_, os.path.join(T, "t.wav"), str(sek_)],
+                                 capture_output=True, text=True).stdout.split("\n")
+            toene = [float(z_.split()[1]) for z_ in aus if z_.startswith("TON ")]
+            tempo = [z_.split() for z_ in aus if z_.startswith("TEMPO ")]
+            return toene, (float(tempo[0][1]), float(tempo[0][3])) if tempo else (0.0, 0.0)
+
+        fehl = []
+        for bpm_, seed_ in ((84, 1), (100, 2), (126, 3), (150, 4)):
+            noten_ = _groove(bpm_, 22, seed_)
+            toene, (erkannt, seit) = _probe_takt(noten_, ["0 C 2 96 0 0"], 24)
+            takt_s = 240.0 / bpm_
+            nach = [x for x in toene if x > seit + takt_s]
+            abst = [b_ - a_ for a_, b_ in zip(nach, nach[1:])]
+            eins = [((x - 0.5) / takt_s) % 1.0 for x in nach]
+            ok_ = (abs(erkannt / bpm_ - 1) < 0.02 and seit < 12 and len(nach) >= 3
+                   and all(abs(a_ / takt_s - 1) < 0.04 for a_ in abst) and sum(min(e_, 1 - e_) < 0.04 for e_ in eins) >= len(eins) - 1)
+            print(f"  ({bpm_} BPM: erkannt {erkannt:.1f} nach {seit - 0.5:.1f} s · {len(noten_)} Anschläge · "
+                  f"Teppich danach {len(nach)}× · Abstände {[round(a_, 2) for a_ in abst[:4]]} · Lage {[round(e_, 2) for e_ in eins[:4]]})")
+            if not ok_:
+                fehl.append(bpm_)
+        pruefe(not fehl, f"Handpan-Groove mit Wirbeln: Tempo erkannt, Teppich nur einmal je Takt auf der Eins (daneben: {fehl})")
+        noten_ = _groove(110, 22, 5)
+        toene, (erkannt, seit) = _probe_takt(noten_, ["0 C 2 192 0 0"], 24)
+        nach = [x for x in toene if x > seit + 4.4]
+        abst = [b_ - a_ for a_, b_ in zip(nach, nach[1:])]
+        pruefe(abs(erkannt - 110) < 2 and nach and all(abs(a_ / (480 / 110) - 1) < 0.04 for a_ in abst),
+               f"Raster „2 Takte“: der Teppich setzt alle 2 Takte ein ({[round(a_, 2) for a_ in abst]})")
+        frei_falsch = 0
+        for seed_ in range(6):
+            rnd_ = random.Random(200 + seed_)
+            t_, noten_ = 0.5, []
+            while t_ < 22:
+                t_ += rnd_.uniform(*[(0.08, 0.9), (0.15, 0.5), (0.05, 1.5)][seed_ % 3])
+                noten_.append(f"{t_:.4f} H 60 {rnd_.randint(40, 120)}")
+            toene, (erkannt, _) = _probe_takt(noten_, ["0 C 2 96 0 0"], 23)
+            frei_falsch += erkannt > 0
+            if seed_ == 0:
+                toene_ohne, _ = _probe_takt(noten_, ["0 C 0 96 0 0"], 23)
+                pruefe(len(toene) == len(toene_ohne) and toene, f"Freies Spiel ohne Puls: der Teppich zählt wie bisher die Anschläge "
+                       f"({len(toene)} / {len(toene_ohne)})")
+        pruefe(frei_falsch <= 1, f"Freies Spiel rastet (fast) nie auf ein Tempo ein ({frei_falsch} von 6)")
+        toene, (erkannt, _) = _probe_takt(_groove(100, 22, 2), ["0 C 1 96 0 0"], 24)
+        pruefe(erkannt == 0, "„Tempo aus der Handpan“ aus: nichts erkannt, kein Takt")
+        noten_ = _groove(120, 10, 6) + [f"{20 + k * 0.5:.4f} T 248" for k in range(0)]
+        toene, (erkannt, _) = _probe_takt(noten_ + ["4.0 I 90 1"], ["0 C 2 96 0 0"], 14)
+        pruefe(abs(erkannt - 120) < 2.5, f"Getipptes Tempo daneben: das Spiel setzt sich durch ({erkannt:.1f})")
     # Echte Aufnahmen: drei Instrumente vorbereiten (von der Bühne auf dem Gerät – hier von GitHub), Tonhöhe prüfen
     if r.returncode == 0 and shutil.which("ffmpeg"):
         from zynsimple import klang_proben as KP

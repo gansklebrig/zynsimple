@@ -130,6 +130,22 @@ for n in (69, 67, 69):
     time.sleep(0.2)
 m = pegel(1.0)
 pruefe(m[0] > 0.005, f"Morph: Ecke oben links klingt (RMS {m[0]:.4f})")
+# Tempo aus der Handpan (15.12.): 120 BPM in Achteln, die Eins betont, dazu ein schneller Wirbel – der Rechen-Faden
+# erkennt das Tempo, ohne den Ton anzuhalten
+kl.morph_um(False)
+t_start = time.monotonic()
+for k in range(int(10.0 / 0.25)):
+    ziel = t_start + k * 0.25
+    while time.monotonic() < ziel:
+        time.sleep(0.002)
+    midi_raus.append(bytes([0x90, (50, 57, 62, 65)[k % 4], 120 if k % 8 == 0 else 90 if k % 2 == 0 else 60]))
+    if k % 6 == 3:                                   # vier schnelle Tipper mit einem Finger
+        for j in (1, 2, 3):
+            time.sleep(0.06)
+            midi_raus.append(bytes([0x90, 62, 50]))
+time.sleep(0.8)
+pruefe(abs(kl.handpan_bpm() - 120) < 3 and kl.takt_quelle()[0] == "Handpan",
+       f"JACK: Tempo aus dem Handpan-Spiel erkannt ({kl.handpan_bpm():.1f} BPM, {kl.takt_quelle()}, {kl.kern_stat})")
 # Würfeln, Halten, stumm
 kl.wuerfeln()
 kl.halten_um(True)

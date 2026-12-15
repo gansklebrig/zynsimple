@@ -86,6 +86,39 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.71 – Klangteppich hört dein Tempo: Takt aus der Handpan, Raster bis 16 Takte
+
+Wunsch vom 15.12.: schnelle Tipper auf der Handpan (viermal mit einem Finger) sollen den Teppich nicht jedes Mal
+anstoßen – lieber das gespielte Tempo erkennen und im Takt, alle 1, 2, 3, 4, 8 oder 16 Takte, dazuspielen.
+
+- **Tempo aus der Handpan** (Seite Rhythmus, neuer Schalter, Grundwert an): kommt keine MIDI-Clock, hört der Klangteppich
+  auf dein Spiel. Nach etwa 5–10 s Spiel im Puls steht das Tempo (70–170 BPM), die zweite Zeile zeigt
+  „♩ 104 BPM aus deinem Handpan-Spiel“. Ab da läuft der Teppich in diesem Takt – genau wie mit der TR-8S oder getippt.
+- **Die Eins** ist der Schlag, auf dem du am kräftigsten spielst. Der Takt zieht sanft nach, wenn du schneller oder
+  langsamer wirst; einen echten Tempowechsel übernimmt er nach einigen Sekunden.
+- **Schnelle Wirbel zählen kaum:** Schläge kurz hintereinander (unter 0,11 s) zählen für das Tempo nur wenig. Für den
+  Teppich landen sie im selben Rasterschritt – mehr Teppich-Töne gibt es dadurch nicht.
+- **Raster bis 16 Takte:** zu 1/16 … 1/2 kommen 1, 2, 3, 4, 8 und 16 Takte dazu (Regler „Raster“ weiter aufdrehen). Bei
+  „4 Takte“ setzt der Teppich nur alle vier Takte auf der Eins ein, mit den Tönen, die du zuletzt gespielt hast
+  (höchstens die der letzten 4 Takte).
+- **Freies Spiel ohne Puls** rastet nicht ein: dann zählt das Muster wie bisher deine Anschläge. Hört der Puls auf
+  (etwa 6 s), lässt der Teppich das Tempo wieder los.
+- **Reihenfolge:** MIDI-Clock (TR-8S) vor Handpan-Tempo. Wenn du mit ALT + METRONOM tippst, setzt das Tempo sofort
+  und hilft der Erkennung (doppelt oder halb so schnell wird dann nicht verwechselt); danach führt dein Spiel weiter.
+- Das Echo vom 🎤 Gesang läuft ohne Clock ebenfalls im erkannten Tempo.
+- Aus: „Tempo aus der Handpan“ ausschalten – dann gilt nur Clock oder Getipptes. Der Schalter „Nur neue Töne“ ist von
+  der Rhythmus-Seite auf F3 und die Regler gewandert (Platz für den neuen Schalter).
+
+Was gemessen wurde (ohne Gerät, mit künstlichem Handpan-Spiel): 24 Grooves zwischen 72 und 165 BPM mit Wirbeln und
+etwas Wackeln – 21 rasten richtig ein, ohne Verwechslung von doppeltem/halbem Tempo; nur Spiel mit sehr dichten, lauten
+Wirbeln oder viel Wackeln blieb ohne Takt (dann zählt das Muster wie früher). Freies Spiel ohne Puls rastete in 1 von 24 Fällen ein.
+Die Rechnung läuft in einem eigenen Faden neben dem Ton (bis 1–2 ms alle 0,25 s), der Ton-Faden wartet nie darauf.
+
+| Einstellung | Grundwert | Bereich | Wirkung |
+|---|---|---|---|
+| Tempo aus der Handpan | an | an/aus | ohne MIDI-Clock das Tempo aus dem Handpan-Spiel erkennen (braucht „Im Takt“) |
+| Raster | 1/8 | 1/16 · 1/8 · 1/4 · 1/8 Triole · 1/2 · 1 · 2 · 3 · 4 · 8 · 16 Takte | wie lang ein Schritt des Musters ist |
+
 ## Neu in Version 11.70 – Eigenes WLAN sagt selbst, was los ist · Zentrale wartet nie auf das Internet · Hänger bei „⇄ Apps“ behoben
 
 Ausgewertet: die Meldungen vom 13.12.2026 (Hänger im Mischpult 11:11, Wache, Alle Meldungen).
@@ -434,7 +467,7 @@ Auf der Seite **Rhythmus** zeigt die zweite Zeile, ob Takt kommt („♩ 122 BPM
 | Einstellung | Grundwert | Bereich | Wirkung |
 |---|---|---|---|
 | Im Takt | an | an/aus | Rhythmus nach MIDI-Clock (aus = Anschläge zählen) |
-| Raster | 1/8 | 1/16 · 1/8 · 1/4 · 1/8 Triole · 1/2 | wie lang ein Schritt des Musters ist (Regler 2) |
+| Raster | 1/8 | 1/16 · 1/8 · 1/4 · 1/8 Triole · 1/2 · (seit 11.71) 1–16 Takte | wie lang ein Schritt des Musters ist (Regler 2) |
 | Weiterpulsen | aus | aus – 8 Takte | ohne neue Töne spielt der Teppich die letzten im Muster weiter |
 | Echo im Takt | 1/8 punktiert | frei · 1/4 · 1/8 punktiert · 1/8 · 1/16 · 1/4 Triole · 1/2 | Echo des Teppichs (und seine Echo-Stimmen) im Tempo |
 

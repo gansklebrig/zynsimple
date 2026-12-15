@@ -568,7 +568,10 @@ class KlangSeiteBaustein:
         # Takt-Zeile: kommt MIDI-Clock (TR-8S …)? Dann zählt das Muster Schritte im Takt, sonst die Anschläge
         quelle, bpm = kl.takt_quelle()
         im_takt = bool(kl._wert("takt_an")) and quelle
-        if im_takt and quelle == "getippt":
+        schritte = RASTER[int(kl._wert('raster')) % len(RASTER)][0]
+        if im_takt and quelle == "Handpan":
+            txt = f"♩ {bpm:.0f} BPM aus deinem Handpan-Spiel · Schritte in {schritte} – schnelle Wirbel stoßen nichts an"
+        elif im_takt and quelle == "getippt":
             txt = f"♩ {bpm:.0f} BPM getippt (ALT + METRONOM, jeder Tipp = die Eins) · Schritte in " \
                 f"{RASTER[int(kl._wert('raster')) % len(RASTER)][0]}"
         elif im_takt:
@@ -576,6 +579,8 @@ class KlangSeiteBaustein:
                 f"Schritte in {RASTER[int(kl._wert('raster')) % len(RASTER)][0]} – der Teppich landet auf dem Schlag"
         elif quelle:
             txt = f"♩ Takt von „{quelle}“ ist da – „Im Takt“ ist aus: das Muster zählt deine Anschläge"
+        elif kl._wert("takt_an") and kl._wert("takt_auto"):
+            txt = "Hört auf dein Tempo – spiel ein paar Takte im Puls (oder ALT + METRONOM tippen) · bis dahin zählt das Muster"
         else:
             txt = "Kein Takt – ALT + METRONOM im Takt tippen (oder MIDI-Clock) · sonst zählt das Muster deine Anschläge"
         cv.create_text(x0 + 4, y0 + 26, anchor="w", font=self.f_tiny, fill=P["gold"] if im_takt else P["tx2"],
@@ -611,11 +616,12 @@ class KlangSeiteBaustein:
         yd = yc + 31
         sw = (x1 - x0 - 10) / 2
         zh = 33
-        for i, was in enumerate(("takt_an", "lebendig", "raster", "atem", "weiter", "tupfer", "echo_takt", "nur_neue")):
+        # (Nur neue Töne liegt auf F3 und auf den Reglern – hier sitzt dafür „Tempo aus der Handpan“)
+        for i, was in enumerate(("takt_an", "lebendig", "takt_auto", "atem", "raster", "tupfer", "weiter", "echo_takt")):
             sx, sy = x0 + (i % 2) * (sw + 10), yd + (i // 2) * (zh + 4)
             if sy + zh > y1 + 2:
                 break
-            takt_teil = was in ("takt_an", "raster", "weiter", "echo_takt")
+            takt_teil = was in ("takt_an", "takt_auto", "raster", "weiter", "echo_takt")
             self.rrect(sx, sy, sx + sw, sy + zh, 8, fill=P["card"], outline=P["gold_dim"] if takt_teil and im_takt else P["line"])
             cv.create_text(sx + 8, sy + 9, anchor="w", text=regler_name(was), font=self.f_tiny, fill=P["tx2"])
             cv.create_text(sx + 8, sy + 23, anchor="w", text=self._clip_text(kl.regler_text(was), sw - 90, self.f_small),

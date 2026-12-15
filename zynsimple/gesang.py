@@ -644,8 +644,13 @@ class Gesang:
             self._tonart_gesendet = t
             self._raus.append("R %d %d" % t)
         hp, hk = self.settings.get("handpan_geraet"), self.settings.get("handpan_kanal")
+        kl = getattr(self.b, "klang", None)
+        try:   # Echo im Takt ohne Clock: das aus der Handpan erkannte Tempo (ganze BPM, damit nicht dauernd gesendet wird)
+            bpm = float(round(kl.handpan_bpm())) if kl is not None and hasattr(kl, "handpan_bpm") else 0.0
+        except Exception:
+            bpm = 0.0
         rest = (f"K {int(hk) if hp and hk is not None else -1}",
-                "I %.1f" % (getattr(getattr(self.b, "klang", None), "tap_bpm", 0.0) or 0.0))
+                "I %.1f" % (bpm or getattr(kl, "tap_bpm", 0.0) or 0.0))
         for k, b in enumerate(rest):
             if self._gesendet.get(f"r{k}") != b:
                 self._gesendet[f"r{k}"] = b

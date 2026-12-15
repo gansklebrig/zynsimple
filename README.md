@@ -6,7 +6,7 @@ Einfache Mischer-Ansicht für den **Zynthian** (V5, ZynthianOS Oram & Vangelis) 
 - Effekt-Regler, Delay im Takt (TR-8S-Clock), Freeze, Fußschalter
 - Handpan-Vorlage per Knopfdruck, automatisches Speichern
 - 🎤 Gesang: Mikrofon live mit Autotune (0–100 %), Harmonie passend zur Tonart, Talk Box, Vocoder und 11 weiteren Effekten; die Tonart kommt von der Handpan oder wird fest gewählt; läuft gleichzeitig mit Klangteppich, Handpan und Synths
-- Klangteppich (ZS3 oder ≈ KLANG): Hintergrundklänge zur Handpan – 64 Instrumente (meist echte Aufnahmen), Vibes und Geräusche in 8 Richtungen, Würfel, Morph-Feld, das die Handpan lenkt, Steuerung nur mit Handpan-Gesten
+- Klangteppich (ZS3 oder ≈ KLANG): Hintergrundklänge zur Handpan – 64 Instrumente (meist echte Aufnahmen), Vibes und Geräusche in 8 Richtungen, Würfel, Morph-Feld, das die Handpan lenkt, Steuerung nur mit Handpan-Gesten; folgt dem Takt der TR-8S, dem getippten oder dem aus dem Handpan-Spiel erkannten Tempo (Raster bis 16 Takte)
 - Tasten-LEDs ohne Blau, Barden Beats direkt erreichbar
 - Hilfe auf Knopfdruck (?), leerer Start mit Vorschlägen, Auto-Gain, Stimmgerät, Looper, Set-Aufnahme, Sicherung
 - DJ-Pult: Mixxx im Vollbild mit dem DDJ-200 und den Zynthian-Reglern, TR-8S im Takt, Musik per WLAN („MUSIK gekauft“), alle Titel gleich laut (EBU R128) mit Pegel-Schutz

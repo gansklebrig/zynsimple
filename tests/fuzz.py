@@ -2188,9 +2188,19 @@ try:
     o.draw_klang()
     if "Atempause" not in o.canvas.svg():
         raise AssertionError("Rhythmus-Seite neu gezeichnet: Feinheiten fehlen")
+    if "Tempo aus der Handpan" not in o.canvas.svg():
+        raise AssertionError("Rhythmus-Seite: Schalter „Tempo aus der Handpan“ fehlt")
+    o.kl.kern_stat = dict(o.kl.kern_stat or {}, bpm=97.0)
+    o.kl.kern_zeit = time.monotonic()
+    _gl_r.vergessen(o, "klang")
+    o.canvas.delete("all")
+    o.draw_klang()
+    if "97 BPM aus deinem Handpan-Spiel" not in o.canvas.svg():
+        raise AssertionError("Rhythmus-Seite: erkanntes Handpan-Tempo wird nicht gezeigt")
+    o.kl.kern_stat = {}
     if os.environ.get("ZS_FUZZ_BILDER"):
         open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "klang-rhythmus.svg"), "w").write(o.canvas.svg())
-    for _k in ("muster_nr", "lebendig", "atem", "tupfer", "nur_neue", "takt_an", "raster", "weiter", "echo_takt"):
+    for _k in ("muster_nr", "lebendig", "atem", "tupfer", "nur_neue", "takt_an", "takt_auto", "raster", "weiter", "echo_takt"):
         o.kl.regler_grundwert(_k)
     o.open_klang("auswahl")
     o.kl.waehlen(0, 0)

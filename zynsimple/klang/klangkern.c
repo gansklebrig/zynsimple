@@ -21,10 +21,10 @@
  *   V lautstaerke   R grundton maske   K kanal (-1 = alle)   N note vel   O note
  *   H (Lebenszeichen)   X (Panik)   Z 0|1 (Halten)   S 0|1 (stumm)   Q (beenden)
  *   D x (jeder x-te)   G vel (ab Anschlag)   E m0..m7 (ausgenommene Töne)   Y n s0..sn-1 lebendig (Rhythmus)
- *   P atempause nur_neue tupfer   C takt_an raster weiter_takte echo_ticks (Takt)   T byte (Clock-Byte, Probe)
+ *   P atempause nur_neue tupfer   C takt_an raster weiter_takte echo_ticks (Takt; takt_an 2 = auch Tempo aus der Handpan)   T byte (Clock-Byte, Probe)
  *   I bpm [eins] (getippter Takt, 0 = aus; nur solange keine Clock von außen kommt)
  * MIDI: midi_in = Handpan (Töne), takt_in = Clock/Start/Stop der Drum-Machine.
- * Antwort alle 0,5 s an den Antwort-Socket:  STAT last stimmen spitzeL spitzeR noten grenze
+ * Antwort alle 0,5 s an den Antwort-Socket:  STAT last stimmen spitzeL spitzeR noten grenze handpanBPM sicherheit
  */
 #define _GNU_SOURCE
 #include <math.h>
@@ -456,12 +456,14 @@ static void takt_ereignis(int b);
 
 /* Getippter Takt (Befehl I): kommt keine MIDI-Clock von außen, erzeugt der Kern die Ticks selbst im getippten Tempo –
    Rhythmus, Weiterpulsen und Echo laufen dann genauso im Takt. Eine echte Clock hat immer Vorrang. */
-static float intern_bpm = 0.f;
+static float intern_bpm = 0.f, getippt_bpm = 0.f;
 static double intern_rest = 0, ext_letzt = -1e9;
 
 static void takt_von_aussen(int b) { ext_letzt = jetzt; takt_ereignis(b); }
 
+static void tempo_folgen(void);
 static void intern_takt(int n) {
+    tempo_folgen();
     if (intern_bpm <= 0.f || jetzt - ext_letzt < 1.0) return;
     double d = 60.0 / intern_bpm / 24.0;
     intern_rest -= n / SR;
@@ -472,6 +474,235 @@ static void intern_takt(int n) {
         tick_dauer = d;
         intern_rest += d;
     }
+}
+
+/* ----- Tempo aus der Handpan (15.12.: „BPM, die man mit der Handpan spielt, erkennen, damit schnelle Noten dazwischen
+   den Teppich nicht jedes Mal anstoßen“). Kommt keine MIDI-Clock, schätzt der Kern das Tempo aus den letzten Anschlägen:
+   für jedes Tempo 70–170 BPM, wie gut die Anschläge auf Viertel, Achtel und Sechzehntel fallen (kräftige Schläge zählen
+   auf der Viertel mehr). Erst bei einer klaren Antwort folgt der innere Takt – im Tempo und in der Lage der Schläge.
+   Ein getipptes Tempo (Befehl I) ist der Startwert und hält die Schätzung in seiner Oktave. Freies Spiel ohne Puls:
+   keine klare Antwort, der Teppich zählt wie bisher die Anschläge. */
+#define ON_MAX 64
+static double on_t[ON_MAX]; static float on_w[ON_MAX]; static int on_n = 0, on_i = 0;
+static int auto_an = 0;                       /* Ton-Faden: Erkennung eingeschaltet (Befehl C 2) */
+/* Ab hier gehört alles dem Rechen-Faden „tempo“: die Bewertung kostet bis zu 1–2 ms und hat im Ton-Faden nichts zu
+   suchen. Der Ton-Faden meldet Anschläge und Befehle über eine Schlange (tempo_melden) und liest das Ergebnis über
+   tempo_lesen. In der Probe (ohne JACK) rechnet die Probe selbst zwischen den Blöcken. */
+static double tj = 0.0;                       /* Zeit des gerade bearbeiteten Ereignisses */
+static int auto_an_w = 0, auto_neu = 0, auto_gleich = 0, auto_ref_fest = 0;
+static unsigned auto_neu_zaehler = 0;
+static float auto_bpm = 0.f, auto_sicher = 0.f, auto_vorschlag = 0.f;
+static double auto_phase_t = 0.0;             /* ein Zeitpunkt, an dem ein Schlag liegt */
+static float auto_ref = 110.f;                /* Mitte der Suche (zuletzt erkannt oder getippt) */
+static double auto_letzt = -1e9, auto_rechnung = -1e9, auto_schwach = -1.0, auto_seit = 0.0;
+static void tempo_los(void) {                         /* kein Puls mehr: zurück zum Zählen der Anschläge */
+    auto_bpm = 0.f; auto_vorschlag = 0.f; auto_gleich = 0; auto_schwach = -1.0;
+}
+
+#ifndef GEW_V
+#define GEW_V 0.45f
+#define GEW_A 0.35f
+#define GEW_S 0.2f
+#define SCHWELLE 0.36f
+#define HALB_SPIELRAUM 0.14f
+#endif
+#ifndef WIRBEL_S
+#define WIRBEL_S 0.11
+#endif
+static float tempo_bewerten(float bpm, int von, int n, double *phase) {
+    static const float teil[3] = {1.f, 2.f, 4.f}, gew[3] = {GEW_V, GEW_A, GEW_S};
+    float P = 60.f / bpm, score = 0.f;
+    for (int g = 0; g < 3; g++) {
+        float re = 0.f, im = 0.f, sw = 0.f, per = P / teil[g];
+        for (int k = 0; k < n; k++) {
+            int i = (von + k) % ON_MAX;
+            float w = on_w[i];
+            float ph = (float)fmod(on_t[i] / per, 1.0);
+            re += w * sinus(ph + 0.25f); im += w * sinus(ph); sw += w;
+        }
+        float R = sw > 0.f ? sqrtf(re * re + im * im) / sw : 0.f;
+        score += gew[g] * R;
+        if (g == 1 && phase) *phase = (double)per * (atan2f(im, re) / (2.f * (float)M_PI));   /* Achtel-Lage */
+    }
+    return score - 0.12f * fabsf(log2f(bpm / auto_ref));                       /* in der Nähe bleiben */
+}
+
+static void tempo_ton(int vel) {                   /* Rechen-Faden */
+    int letzt = (on_i + ON_MAX - 1) % ON_MAX;
+    float w = powf(klemme(vel / 127.f, 0.05f, 1.f), 1.5f);
+    if (on_n && tj - on_t[letzt] < 0.045) { if (w > on_w[letzt]) on_w[letzt] = w; return; }   /* Doppelschlag = einer */
+    if (on_n && tj - on_t[letzt] < WIRBEL_S) w *= 0.3f;        /* schneller Wirbel: zählt kaum fürs Tempo */
+    on_t[on_i] = tj; on_w[on_i] = w; on_i = (on_i + 1) % ON_MAX; if (on_n < ON_MAX) on_n++;
+    auto_letzt = tj;
+    if (!auto_an_w || tj - auto_rechnung < 0.25) return;      /* höchstens viermal je Sekunde rechnen */
+    auto_rechnung = tj;
+#ifdef TEMPO_PROTOKOLL
+    struct timespec t0_, t1_; clock_gettime(CLOCK_MONOTONIC, &t0_);
+#endif
+    int n = 0;                                                                     /* nur die letzten 12 s */
+    while (n < on_n && tj - on_t[(on_i + ON_MAX - 1 - n) % ON_MAX] < 12.0) n++;
+    int von = (on_i + ON_MAX - n) % ON_MAX;
+    if (n < 8 || tj - on_t[von] < 3.0) return;
+    float best = -1.f, bb = 0.f;
+    for (float b = 70.f; b <= 170.f; b += 0.5f) { float sc = tempo_bewerten(b, von, n, NULL); if (sc > best) { best = sc; bb = b; } }
+    for (float b = bb - 0.45f; b <= bb + 0.45f; b += 0.05f) { float sc = tempo_bewerten(b, von, n, NULL); if (sc > best) { best = sc; bb = b; } }
+    if (bb >= 140.f) {                    /* halbes Tempo, wenn es fast genauso gut passt (ruhiger Puls) – außer getippt/erkannt */
+        float h = bb * 0.5f, sh = tempo_bewerten(h, von, n, NULL);
+        if (sh >= best - (auto_ref_fest ? 0.f : HALB_SPIELRAUM)) bb = h;
+    }
+    if (!auto_ref_fest && bb * 0.5f >= 70.f) {
+        /* Doppelt so schnell erkannt? Liegen die kräftigen Schläge klar auf jedem zweiten Schlag (halbes Tempo), und die
+           dazwischen sind seltener und leiser, ist das halbe Tempo der Puls (Sechzehntel-Spiel sieht sonst aus wie Achtel). */
+        double P2 = 120.0 / bb, re = 0, im = 0;
+        for (int k = 0; k < n; k++) { int i = (von + k) % ON_MAX; double ph = 2 * M_PI * fmod(on_t[i] / P2, 1.0);
+            re += on_w[i] * cos(ph); im += on_w[i] * sin(ph); }
+        double ph0 = atan2(im, re) / (2 * M_PI), auf = 0, ab = 0;
+        for (int k = 0; k < n; k++) {
+            int i = (von + k) % ON_MAX;
+            double x = fmod(on_t[i] / P2 - ph0, 1.0); if (x < 0) x += 1.0;
+            if (x < 0.12 || x > 0.88) auf += on_w[i]; else if (fabs(x - 0.5) < 0.12) ab += on_w[i];
+        }
+#ifdef TEMPO_PROTOKOLL
+        fprintf(stderr, "H %.1f auf %.2f ab %.2f\n", bb, auf, ab);
+#endif
+        if (auf > 2.0 * ab + 1e-6) bb *= 0.5f;
+    }
+    double ph8, sw = 0, sw2 = 0;
+    float roh = tempo_bewerten(bb, von, n, &ph8) + 0.12f * fabsf(log2f(bb / auto_ref));
+    for (int k = 0; k < n; k++) { int i = (von + k) % ON_MAX; sw += on_w[i]; sw2 += on_w[i] * on_w[i]; }
+    double neff = sw2 > 0 ? sw * sw / sw2 : 0;                  /* wie viele gleich starke Anschläge das sind */
+    /* Wie gut die Anschläge im Raster liegen, abzüglich dessen, was auch Zufall bei so wenigen Anschlägen erreicht.
+       Gemessen (16 Grooves 72–165 BPM mit Wirbeln und Wackeln, 16-mal freies Spiel): Grooves 0,36–0,6, freies Spiel
+       höchstens 0,34. */
+    float sicher = roh - 0.6f / sqrtf((float)(neff > 1 ? neff : 1));
+    auto_sicher = sicher;
+#ifdef TEMPO_PROTOKOLL
+    clock_gettime(CLOCK_MONOTONIC, &t1_);
+    fprintf(stderr, "Z %.3f ms\n", (t1_.tv_sec - t0_.tv_sec) * 1e3 + (t1_.tv_nsec - t0_.tv_nsec) / 1e6);
+    fprintf(stderr, "T %.2f bb %.1f s %.2f auto %.1f n %d neff %.1f\n", tj, bb, sicher, auto_bpm, n, neff);
+#endif
+    if (auto_bpm > 0.f) {
+        /* eingerastet: ein Sprung aufs Doppelte, die Hälfte oder 3:2 ist dasselbe Spiel anders gezählt – beim erkannten
+           Tempo bleiben (nur dort fein nachführen). Echte Tempowechsel (z. B. 100 → 120) gehen weiter durch. */
+        float r = bb / auto_bpm;
+        if (fabsf(r - 2.f) < 0.08f || fabsf(r - 0.5f) < 0.03f || fabsf(r - 1.5f) < 0.06f || fabsf(r - 0.6667f) < 0.03f) {
+            float b2 = auto_bpm, s2 = -9.f;
+            for (float b = auto_bpm * 0.97f; b <= auto_bpm * 1.03f; b += 0.1f) {
+                float sc = tempo_bewerten(b, von, n, NULL); if (sc > s2) { s2 = sc; b2 = b; } }
+            bb = b2; tempo_bewerten(bb, von, n, &ph8);
+            if (fabsf(bb / auto_bpm - 1.f) >= 0.04f) bb = auto_bpm;
+        }
+    }
+    if (auto_bpm > 0.f) {                                 /* eingerastet: erst nach 6 s ohne erkennbaren Puls loslassen */
+        if (sicher < 0.15f) { if (auto_schwach < 0) auto_schwach = tj; else if (tj - auto_schwach > 6.0) tempo_los(); return; }
+        auto_schwach = -1.0;
+        if (sicher < 0.25f) return;                       /* unsicher: Tempo halten, nicht nachführen */
+    } else {
+        /* Einrasten: zweimal hintereinander dasselbe Tempo, klar im Raster, mit genug Anschlägen */
+        int gut = neff >= 14.0 && sicher >= SCHWELLE;
+        if (gut && auto_vorschlag > 0.f && fabsf(bb / auto_vorschlag - 1.f) < 0.015f) auto_gleich++; else auto_gleich = 0;
+        auto_vorschlag = gut ? bb : 0.f;
+        if (auto_gleich < 1) return;
+    }
+    if (auto_bpm <= 0.f) { auto_bpm = bb; auto_neu = 1; auto_vorschlag = 0.f; auto_gleich = 0; auto_seit = tj; }
+    else if (fabsf(bb / auto_bpm - 1.f) < 0.04f) auto_bpm += (bb - auto_bpm) * 0.3f;  /* kleine Schwankung: mitgehen */
+    else if (auto_vorschlag > 0.f && fabsf(bb / auto_vorschlag - 1.f) < 0.03f) { auto_bpm = bb; auto_vorschlag = 0.f; }
+    else { auto_vorschlag = bb; return; }                                          /* großer Sprung: erst beim zweiten Mal */
+    auto_ref = auto_bpm; auto_ref_fest = 1;
+    /* Lage der Schläge: Achtel-Lage, davon die Hälfte, auf der die kräftigeren Schläge liegen */
+    float P = 60.f / auto_bpm; double a = 0, c = 0;
+    for (int k = 0; k < n; k++) {
+        int i = (von + k) % ON_MAX;
+        double x = fmod(on_t[i] - ph8, (double)P) / P; if (x < 0) x += 1.0;
+        if (x < 0.25 || x >= 0.75) a += on_w[i]; else c += on_w[i];
+    }
+    auto_phase_t = ph8 + (c > a * 1.15 ? P * 0.5 : 0.0);
+    if (auto_neu) {                                   /* beim Einrasten: die Eins = der Schlag mit den kräftigsten Anschlägen */
+        double z[4] = {0, 0, 0, 0};
+        for (int k = 0; k < n; k++) {
+            int i = (von + k) % ON_MAX;
+            double x = (on_t[i] - auto_phase_t) / P;
+            long b = lround(x); if (fabs(x - b) > 0.2) continue;
+            z[((b % 4) + 4) % 4] += on_w[i];
+        }
+        int e = 0; for (int k = 1; k < 4; k++) if (z[k] > z[e] * 1.1) e = k;
+        auto_phase_t += e * P;
+        auto_neu = 0; auto_neu_zaehler++;             /* der Ton-Faden setzt die Eins beim nächsten Block */
+    }
+}
+
+/* Schlange Ton-Faden → Rechen-Faden (ein Schreiber, ein Leser, ohne Sperre) */
+typedef struct { double t; float w; int art; } TempoEreignis;   /* art 0 Anschlag (w = Anschlagstärke), 1 an/aus, 2 getippt */
+#define TQ 256
+static TempoEreignis tq[TQ];
+static atomic_uint tq_kopf, tq_schwanz;
+static void tempo_melden(int art, float w) {                     /* Ton-Faden */
+    unsigned k = atomic_load_explicit(&tq_kopf, memory_order_relaxed);
+    if (k - atomic_load_explicit(&tq_schwanz, memory_order_acquire) >= TQ) return;   /* voll: lieber verlieren */
+    tq[k % TQ].t = jetzt; tq[k % TQ].w = w; tq[k % TQ].art = art;
+    atomic_store_explicit(&tq_kopf, k + 1, memory_order_release);
+}
+/* Ergebnis Rechen-Faden → Ton-Faden (Sequenzzähler: ungerade = wird gerade geschrieben) */
+static atomic_uint pub_seq;
+static volatile float pub_bpm = 0.f;
+static volatile double pub_phase = 0.0;
+static volatile unsigned pub_neu = 0;
+static void tempo_veroeffentlichen(void) {
+    unsigned q = atomic_load_explicit(&pub_seq, memory_order_relaxed);
+    atomic_store_explicit(&pub_seq, q + 1, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    pub_bpm = auto_bpm; pub_phase = auto_phase_t; pub_neu = auto_neu_zaehler;
+    atomic_store_explicit(&pub_seq, q + 2, memory_order_release);
+}
+static int tempo_lesen(float *bpm, double *phase, unsigned *neu) {   /* Ton-Faden; 0 = gerade nicht lesbar */
+    unsigned a = atomic_load_explicit(&pub_seq, memory_order_acquire);
+    if (a & 1u) return 0;
+    *bpm = pub_bpm; *phase = pub_phase; *neu = pub_neu;
+    atomic_thread_fence(memory_order_acquire);
+    return atomic_load_explicit(&pub_seq, memory_order_relaxed) == a;
+}
+static void tempo_arbeit(void) {                                 /* Rechen-Faden: alles Gemeldete abarbeiten */
+    unsigned s = atomic_load_explicit(&tq_schwanz, memory_order_relaxed), k = atomic_load_explicit(&tq_kopf, memory_order_acquire);
+    if (s == k) return;
+    for (; s != k; s++) {
+        TempoEreignis e = tq[s % TQ];
+        tj = e.t;
+        if (e.art == 0) tempo_ton((int)e.w);
+        else if (e.art == 1) { auto_an_w = e.w > 0.5f; if (!auto_an_w) tempo_los(); }
+        else if (e.art == 2 && e.w > 0.f) {                       /* neu getippt: Startwert, gilt auch eingerastet */
+            float b = e.w; while (b < 70.f) b *= 2.f; while (b > 170.f) b /= 2.f;
+            auto_ref = b; auto_ref_fest = 1; if (auto_bpm > 0.f) auto_bpm = e.w;
+        }
+    }
+    atomic_store_explicit(&tq_schwanz, s, memory_order_release);
+    tempo_veroeffentlichen();
+}
+
+/* Den inneren Takt nach der Schätzung stellen (im Block, vor den Ticks): Tempo übernehmen, Lage sanft nachziehen.
+   Beim ersten Einrasten ist der nächste Schlag die Eins. */
+static float folge_bpm = 0.f;                 /* Ton-Faden: zuletzt übernommenes erkanntes Tempo */
+static unsigned folge_neu = 0;
+static void tempo_folgen(void) {
+    float bpm; double phase; unsigned neu;
+    if (!auto_an || jetzt - ext_letzt < 1.0 || !tempo_lesen(&bpm, &phase, &neu)) return;
+    if (bpm <= 0.f) {                                                              /* kein Puls (mehr) */
+        if (folge_bpm > 0.f) { folge_bpm = 0.f; intern_bpm = getippt_bpm; }       /* Getipptes läuft weiter, sonst Zählen */
+        folge_neu = neu;
+        return;
+    }
+    double P = 60.0 / bpm, d = P / 24.0;
+    folge_bpm = bpm; intern_bpm = bpm;
+    if (neu != folge_neu) {                                                        /* frisch eingerastet: nächste Eins */
+        folge_neu = neu;
+        double ne = phase + 4.0 * P * ceil((jetzt - phase) / (4.0 * P));
+        takt_tick = -1; takt_laeuft = 1; intern_rest = ne - jetzt;
+        return;
+    }
+    double nb = phase + P * ceil((jetzt - phase) / P);                            /* nächster erkannter Schlag */
+    long nk = takt_tick + 1, bt = ((nk + 23) / 24) * 24;                           /* nächster Schlag im inneren Takt */
+    double t_int = jetzt + intern_rest + (double)(bt - nk) * d;
+    double fehler = fmod(t_int - nb, P); if (fehler > P / 2) fehler -= P; if (fehler < -P / 2) fehler += P;
+    intern_rest -= klemme((float)(fehler * 0.02), (float)(-d), (float)d);         /* je Block ein kleines Stück */
 }
 
 static void takt_ereignis(int b) {
@@ -488,7 +719,9 @@ static void takt_ereignis(int b) {
     if (takt_tick % rs) return;
     long schritt = takt_tick / rs;
     int k = 0;                                                     /* zu alte Wartende (über einen Takt) verwerfen */
-    for (int i = 0; i < warte_n; i++) if (jetzt - warte[i].t < tick_dauer * 96.0 + 0.01) warte[k++] = warte[i];
+    /* ein Ton wartet bis zum nächsten Schritt, aber höchstens 4 Takte (bei „alle 16 Takte“ klingt sonst ein alter Ton) */
+    double frist = tick_dauer * (rs < 96 ? 96 : rs > 384 ? 384 : rs) + 0.01;
+    for (int i = 0; i < warte_n; i++) if (jetzt - warte[i].t < frist) warte[k++] = warte[i];
     warte_n = k;
     float f = art_faktor(muster[schritt % (muster_n > 0 ? muster_n : 1)]);
     if (f <= 0.f || jetzt < atem_bis) return;
@@ -530,6 +763,7 @@ static float muster_schritt(void) {
 }
 
 static void handpan_ton(int n, int vel) {
+    if (auto_an) tempo_melden(0, (float)vel);        /* jedes Spiel zählt fürs Tempo – auch leise und ausgenommene Töne */
     if (vel < mindest_vel) return;
     if (n >= 0 && n < 128 && (aus_maske[n >> 4] >> (n & 15) & 1u)) return;      /* ausgenommener Ton: zählt gar nicht */
     if (nur_neue && n == letzte_note) return;                                   /* derselbe Ton nochmal: Teppich ruht */
@@ -977,14 +1211,24 @@ static void befehl(const char *z) {
         }
         break;
     case 'C':                                                                       /* Takt: an, Raster, weiter, Echo */
-        if (nw >= 1) { takt_an = w[0] > 0.5f; if (!takt_an) warte_n = 0; }
-        if (nw >= 2) raster = (int)klemme(w[1], 1.f, 96.f);
+        if (nw >= 1) { takt_an = w[0] > 0.5f; if (!takt_an) warte_n = 0;
+            int a = w[0] > 1.5f; if (!a && auto_an && folge_bpm > 0.f) { folge_bpm = 0.f; intern_bpm = getippt_bpm; }
+            if (a != auto_an) tempo_melden(1, (float)a);
+            auto_an = a; }
+        if (nw >= 2) raster = (int)klemme(w[1], 1.f, 1536.f);
         if (nw >= 3) weiter_takte = (int)klemme(w[2], 0.f, 16.f);
         if (nw >= 4) echo_teil = (int)klemme(w[3], 0.f, 96.f);
         break;
     case 'T': if (nw >= 1) takt_von_aussen((int)w[0]); break;                      /* Clock-Byte (Probe/Tests) */
     case 'I':                                                                       /* getippter Takt: BPM, 1 = hier ist die Eins */
-        if (nw >= 1) intern_bpm = w[0] < 20.f ? 0.f : klemme(w[0], 20.f, 400.f);
+        if (nw >= 1) {
+            float g = w[0] < 20.f ? 0.f : klemme(w[0], 20.f, 400.f);
+            int neu = fabsf(g - getippt_bpm) > 0.05f;
+            getippt_bpm = g;
+            if (g > 0.f && neu) {                     /* neu getippt: gilt sofort und ist der Startwert der Erkennung */
+                intern_bpm = g; tempo_melden(2, g);
+            } else if (folge_bpm <= 0.f || !auto_an) intern_bpm = g;   /* (wiederholt gesendet: erkanntes Tempo bleibt) */
+        }
         if (nw >= 2 && w[1] > 0.5f && jetzt - ext_letzt >= 1.0) { takt_tick = -1; intern_rest = 0; takt_laeuft = 1; }
         break;
     case 'P':                                                                       /* Atempause, nur neue, Tupfer */
@@ -1125,12 +1369,15 @@ static int probe(const char *befehle, const char *wav, float sek) {
     for (long pos = 0; pos < frames; pos += 256) {
         int n = (int)(frames - pos < 256 ? frames - pos : 256);
         double t = pos / SR;
+        long vorher = noten_gesamt;
         while (naechste < nz && zeiten[naechste] <= t) {
             const char *bz = zeilen[naechste++];
             if (bz[0] == 'M' || bz[0] == 'B') satz_befehl(bz); else befehl(bz);
         }
+        tempo_arbeit();                                              /* im Gerät: eigener Faden */
         double d;
         block(n, l, r, &d);
+        if (noten_gesamt != vorher) printf("TON %.4f\n", t);           /* der Teppich setzt ein (für die Tests) */
         summe += d; if (d > maxd) maxd = d;
         int akt = 0; for (int i = 0; i < MAXV; i++) akt += stimmen[i].aktiv;
         if (akt > max_stimmen) max_stimmen = akt;
@@ -1145,6 +1392,7 @@ static int probe(const char *befehle, const char *wav, float sek) {
     fclose(w);
     printf("SPITZE %.4f RMS %.4f NAN %ld ANTEIL %.4f MAXBLOCK %.4f STIMMEN %d NOTEN %ld\n", pk, sqrt(quad / frames), nan,
            summe / (frames / SR), maxd / (256.0 / SR), max_stimmen, noten_gesamt);
+    printf("TEMPO %.2f %.3f %.2f\n", auto_bpm, auto_sicher, auto_seit);
     return 0;
 }
 
@@ -1193,6 +1441,12 @@ static int ton(jack_nframes_t n, void *arg) {
 }
 
 static void beenden(int sig) { (void)sig; atomic_store(&laeuft, 0); }
+
+static void *tempo_faden(void *arg) {           /* rechnet das Handpan-Tempo, außerhalb des Ton-Fadens */
+    (void)arg;
+    while (atomic_load(&laeuft)) { tempo_arbeit(); usleep(10000); }
+    return NULL;
+}
 
 static void *hoeren(void *arg) {
     int fd = *(int *)arg;
@@ -1250,13 +1504,15 @@ int main(int argc, char **argv) {
     snprintf(b.sun_path, sizeof b.sun_path, "%s", antwort);
     antwort_adr = b; antwort_fd = afd;
     pthread_t th; pthread_create(&th, NULL, hoeren, &fd);
+    pthread_t tth; pthread_create(&tth, NULL, tempo_faden, NULL);
     fprintf(stderr, "Klangkern läuft (%.0f Hz)\n", SR);
     int sterbe_takte = 0;
     while (atomic_load(&laeuft)) {
         usleep(500000);
         int akt = 0; for (int i = 0; i < MAXV; i++) akt += stimmen[i].aktiv;
         char z[160];
-        int n = snprintf(z, sizeof z, "STAT %.1f %d %.3f %.3f %ld %d", last_anzeige * 100.f, akt, spitze[0], spitze[1], noten_gesamt, grenze);
+        int n = snprintf(z, sizeof z, "STAT %.1f %d %.3f %.3f %ld %d %.1f %.2f", last_anzeige * 100.f, akt, spitze[0], spitze[1], noten_gesamt,
+                         grenze, auto_an && jetzt - ext_letzt >= 1.0 ? folge_bpm : 0.f, auto_sicher);
         spitze[0] = spitze[1] = 0.f;
         if (afd >= 0) sendto(afd, z, (size_t)n, MSG_DONTWAIT, (struct sockaddr *)&b, sizeof b);
         if (mono_s() - atomic_load(&lebenszeichen) > 30) atomic_store(&sterben, 1);
@@ -1266,6 +1522,7 @@ int main(int argc, char **argv) {
     jack_deactivate(jc);
     jack_client_close(jc);
     pthread_join(th, NULL);
+    pthread_join(tth, NULL);
     close(fd); if (afd >= 0) close(afd);
     unlink(sock);
     return 0;

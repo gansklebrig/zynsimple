@@ -120,12 +120,16 @@ EINSTELLUNGEN = {
     # Takt (08.12.: „dem Takt der TR-8S folgen, Delays/Echo im Verhältnis, Töne im Takt des Beats – die Handpan groovt
     # frei dazwischen“). Wirkt nur, solange MIDI-Clock kommt; sonst zählt der Rhythmus wie gehabt die Anschläge.
     "takt_an": _e("Im Takt", 1, 0, 1, 1, art="ganz", zeige="anaus", wirkt="kern"),
-    "raster": _e("Raster", 1, 0, 4, 1, art="ganz", zeige="raster", wirkt="kern"),
+    "raster": _e("Raster", 1, 0, 10, 1, art="ganz", zeige="raster", wirkt="kern"),
+    # 15.12.: „automatisch die BPM, die man mit der Handpan spielt, erkennen … alle 1, 2, 3, 4, 8, 16 Takte“ – ohne MIDI-Clock
+    # schätzt der Kern das Tempo aus den Anschlägen; schnelle Wirbel zählen dafür kaum.
+    "takt_auto": _e("Tempo aus der Handpan", 1, 0, 1, 1, art="ganz", zeige="anaus", wirkt="kern"),
     "weiter": _e("Weiterpulsen", 0, 0, 8, 1, art="ganz", zeige="takte", wirkt="kern"),
     "echo_takt": _e("Echo im Takt", 2, 0, 6, 1, art="ganz", zeige="echotakt", wirkt="kern"),
 }
 # Rasterschritte des Rhythmus im Takt (MIDI-Clock-Ticks, 24 je Viertel)
-RASTER = [("1/16", 6), ("1/8", 12), ("1/4", 24), ("1/8 Triole", 8), ("1/2", 48)]
+RASTER = [("1/16", 6), ("1/8", 12), ("1/4", 24), ("1/8 Triole", 8), ("1/2", 48),
+          ("1 Takt", 96), ("2 Takte", 192), ("3 Takte", 288), ("4 Takte", 384), ("8 Takte", 768), ("16 Takte", 1536)]
 # Echo-Zeit im Tempo (frei = wie der Klang es mitbringt)
 ECHO_TAKT = [("frei", 0), ("1/4", 24), ("1/8 punktiert", 18), ("1/8", 12), ("1/16", 6), ("1/4 Triole", 16), ("1/2", 48)]
 # Fertige Rhythmen. Zeichen je Schritt: ● voll · · leise · ? vielleicht · – Pause (der Kern bekommt 2/1/3/0).
@@ -183,7 +187,7 @@ REGLER_GRUND = {
 WAEHL_REGLER = {"auswahl": ["eintrag", "richtung"], "steuerung": ["zeile"]}
 # Reihenfolge beim Durchschalten (grobe vorn)
 REGLER_REIHE = ["lautstaerke", "hall", "echo", "jeder", "anschlag", "muster_nr", "lebendig", "atem", "tupfer", "nur_neue",
-                "takt_an", "raster", "weiter", "echo_takt", "hell", "oktave", "atmo", "ueberblenden", "wildheit", "traegheit", "drift",
+                "takt_an", "raster", "takt_auto", "weiter", "echo_takt", "hell", "oktave", "atmo", "ueberblenden", "wildheit", "traegheit", "drift",
                 "raum", "breite", "echozeit", "haltezeit"]
 
 
@@ -223,7 +227,8 @@ GRUNDSTAND = {
     "tupfer": 0.0,                       # > 0: Teppich-Töne nur kurz (s) statt gehalten – kleine Akzente
     "nur_neue": 0,                       # 1: derselbe Ton nochmal spielt den Teppich nicht an
     "takt_an": 1,                        # Rhythmus im Takt der Drum-Machine (nur, solange MIDI-Clock kommt)
-    "raster": 1,                         # Index in RASTER (1/8)
+    "raster": 1,                         # Index in RASTER (1/8 … 16 Takte)
+    "takt_auto": 1,                      # ohne MIDI-Clock: Tempo aus dem Handpan-Spiel erkennen
     "weiter": 0,                         # Takte weiterpulsen ohne neue Töne (0 = aus)
     "echo_takt": 2,                      # Index in ECHO_TAKT (1/8 punktiert)
     "verlauf": [],
@@ -1443,7 +1448,8 @@ class Klangteppich:
         self._senden("E " + " ".join(str(x) for x in m))
         self._senden(muster_befehl(self.st.get("muster"), self._wert("lebendig")))
         self._senden("P %.2f %d %.2f" % (self._wert("atem"), 1 if self._wert("nur_neue") else 0, self._wert("tupfer")))
-        self._senden("C %d %d %d %d" % (1 if self._wert("takt_an") else 0, RASTER[int(self._wert("raster")) % len(RASTER)][1],
+        takt = (2 if self._wert("takt_auto") else 1) if self._wert("takt_an") else 0
+        self._senden("C %d %d %d %d" % (takt, RASTER[int(self._wert("raster")) % len(RASTER)][1],
                                         int(self._wert("weiter")), ECHO_TAKT[int(self._wert("echo_takt")) % len(ECHO_TAKT)][1]))
 
         self._senden("I %.1f 0" % (getattr(self, "tap_bpm", 0.0) or 0.0))
@@ -1464,8 +1470,18 @@ class Klangteppich:
         name, bpm = self.takt_clock()
         if name:
             return name, bpm
+        hb = self.handpan_bpm()
+        if hb:
+            return "Handpan", hb
         tb = getattr(self, "tap_bpm", 0.0) or 0.0
         return ("getippt", tb) if tb else (None, 0.0)
+
+    def handpan_bpm(self):
+        """Das aus dem Handpan-Spiel erkannte Tempo (0 = keins erkannt / aus / Kern still)."""
+        st = self.kern_stat or {}
+        if not st.get("bpm") or time.monotonic() - (getattr(self, "kern_zeit", 0.0) or 0.0) > 3.0:
+            return 0.0
+        return float(st["bpm"])
 
     def takt_tippen(self, bpm, eins=True):
         """Getipptes Tempo als Takt für den Teppich (9.12.: „Takt soll auch tappbar sein“). Jeder Tipp ist die Eins.
@@ -1818,7 +1834,8 @@ class Klangteppich:
             if d and d[0] == "STAT" and len(d) >= 7:
                 try:
                     self.kern_stat = {"last": float(d[1]), "stimmen": int(d[2]), "spitze": max(float(d[3]), float(d[4])),
-                                      "noten": int(d[5]), "grenze": int(d[6])}
+                                      "noten": int(d[5]), "grenze": int(d[6]),
+                                      "bpm": float(d[7]) if len(d) >= 9 else 0.0, "puls": float(d[8]) if len(d) >= 9 else 0.0}
                     self.kern_zeit = time.monotonic()
                 except ValueError:
                     pass
