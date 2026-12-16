@@ -86,6 +86,13 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.73 – nur die Beschreibung richtiggestellt
+
+Kein neues Verhalten: In 11.72 stand, die fünf alten Fassungen von Barden Beats trügen je eine volle Kopie der
+Git-Verwaltung und damit „über 1 GB“. Das stimmt so nicht – `imres-modus` räumt die Git-Verwaltung der alten
+Fassungen schon gleich nach jedem Update weg. Die volle Kopie entsteht nur währenddessen (am 15.12. 620 MB auf
+einen Schlag, in der Spitze 1,6 GB weniger Platz auf der Karte).
+
 ## Neu in Version 11.72 – Nach jedem Update wird von selbst aufgeräumt (und Updates nehmen der Musik nicht mehr den Takt)
 
 Wunsch vom 16.12.: alte Installationsdateien sollen von selbst verschwinden, „abgesehen von den letzten beiden
@@ -96,7 +103,8 @@ Versionen“. Bisher gab es dafür nur den Menüpunkt „Aufräumen“, den man 
   Entpack-Reste in `/tmp` und auf der Karte, der apt-Zwischenspeicher und ältere Fassungen.
 - **Behalten wird die laufende und EINE vorige Fassung** (`.vorher` bzw. `seite.alt-…`) – „Vorherige Version
   wiederherstellen“ und „Zurück zu …“ in der Zentrale gehen weiter wie bisher. Barden Beats hob bisher fünf alte
-  Fassungen auf, jede mit einer vollen Kopie von `.git`; das waren schnell über 1 GB auf der Karte.
+  Fassungen auf (die Git-Verwaltung darin räumt `imres-modus` schon seit Längerem gleich nach dem Update weg, die
+  Seiten selbst blieben aber liegen).
 - **Vor dem Entpacken** wird geprüft, ob der Platz reicht, und notfalls erst aufgeräumt (auch wenn der Schalter aus
   ist – ein halbes Update ist schlimmer). Reicht es dann immer noch nicht, kommt eine klare Meldung statt eines
   abgebrochenen Updates.

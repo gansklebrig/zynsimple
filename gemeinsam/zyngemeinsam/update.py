@@ -767,8 +767,9 @@ class GitWeg:
             except OSError:
                 pass
             melden(5, 5, "Aufräumen")
-            # Mit automatischem Aufräumen bleibt nur EINE vorige Fassung (jede .alt- trägt eine volle Kopie von .git,
-            # das sind schnell Hunderte MB); ist der Schalter aus, bleibt es bei der bisherigen Zahl.
+            # Mit automatischem Aufräumen bleibt nur EINE vorige Fassung; ist der Schalter aus, bleibt es bei der
+            # bisherigen Zahl (Barden Beats: 5). Beim Update selbst entsteht ohnehin kurz eine volle Kopie von .git –
+            # am 15.12.2026 waren das 620 MB auf einen Schlag.
             behalten = ALT_BEHALTEN if auto_aufraeumen_an() else self.behalten
             frei = 0
             for p in self.alte_fassungen()[:-behalten or None]:
