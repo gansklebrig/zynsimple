@@ -73,7 +73,7 @@ class EinstellungenBaustein:
                            ("set", "dj_analyse", "♯"), ("set", "dj_auto_rec", "●"), ("act", "s_djhandy", "⌕")]),
         ("anzeige", "Anzeige", [("set", "idle_seconds", "◐"), ("set", "bild_aus_min", "☀"), ("act", "s_theme", "◑"), ("set", "splash", "✦"),
                                 ("set", "boot_gans", "🪿"), ("set", "mix_ansicht", "▦"), ("set", "klang_aufbau", "≈")]),
-        ("system", "System", [("act", "s_wlan", "📶"), ("act", "s_bluetooth", "🎧"), ("act", "s_imres", "♫"), ("act", "s_bardhero", "🎸"), ("set", "update_kanal", "⟳"), ("act", "s_vorher", "↶"), ("act", "s_sichern", "⇩"),
+        ("system", "System", [("act", "s_wlan", "📶"), ("act", "s_bluetooth", "🎧"), ("act", "s_imres", "♫"), ("act", "s_bardhero", "🎸"), ("set", "update_kanal", "⟳"), ("set", "aufraeumen_auto", "🧹"), ("act", "s_vorher", "↶"), ("act", "s_sichern", "⇩"),
                               ("act", "s_zurueck", "⇧"), ("act", "s_handy", "▤"), ("act", "s_strom", "⚡"), ("act", "s_dauertest", "∞")]),
         ("mehr", "Erweitert", [("set", "autosave", "↺"), ("act", "s_save", "✓"), ("set", "haenger_neustart", "⟲"), ("set", "haenger_auftritt_s", "🎤"), ("set", "master_limiter", "▣"),
                                ("set", "xy_spring", "✥"), ("set", "synth_midi_chan", "♪"), ("set", "strip_min_width", "▥"),

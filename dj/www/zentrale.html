@@ -1084,6 +1084,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
             ZynSimple selbst: am Zynthian unter Einstellungen → System.</p>
           <div class="reihe" id="upd-zurueck"></div>
           <h2 style="margin-top:14px">Aufräumen</h2>
+          <label class="klein" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="upd-auto-aufraeumen">
+            nach jedem Update automatisch aufräumen (gilt für alle Programme)</label>
+          <p class="klein" id="upd-aufgeraeumt"></p>
           <p class="klein" id="upd-reste"></p>
           <div class="reihe"><button id="upd-aufraeumen" hidden>Update-Reste aufräumen</button></div>
         </div>
@@ -1888,6 +1891,11 @@ async function systemLaden(frisch) {
     const r = u.reste || {};
     $("#upd-reste").textContent = r.anzahl ? `${r.anzahl === 1 ? "Es liegt 1 Rest" : `Es liegen ${r.anzahl} Reste`} herum (${gr(r.groesse)}): ${(r.liste || []).join(" · ")}` : "Es liegt nichts herum.";
     $("#upd-aufraeumen").hidden = !r.anzahl; $("#upd-aufraeumen").textContent = `Update-Reste aufräumen (${gr(r.groesse)})`;
+    const au = u.aufraeumen || {};
+    $("#upd-auto-aufraeumen").checked = !!au.an;
+    $("#upd-aufgeraeumt").textContent = au.zeit
+      ? `Zuletzt aufgeräumt: ${new Date(au.zeit * 1000).toLocaleString("de-DE")}${au.programm ? ` (${au.programm})` : ""} · ${gr(au.frei)} frei geworden. Es bleiben die laufende und die vorige Fassung.`
+      : "Noch nie automatisch aufgeräumt. Es bleiben immer die laufende und die vorige Fassung.";
     $$("[data-entfernen]").forEach(b => b.onclick = async () => {      // nochmal tippen statt Rückfrage-Fenster
       if (!b.classList.contains("frage")) { b.classList.add("frage"); b.textContent = "Nochmal tippen = entfernen (Daten bleiben)"; setTimeout(() => { b.classList.remove("frage"); b.textContent = b.dataset.text; }, 4000); return; }
       b.disabled = true; await tu("/api/update/entfernen", { was: b.dataset.entfernen }); setTimeout(() => systemLaden(false), 800);
@@ -2028,6 +2036,7 @@ $("#upd-zs").onclick = async () => { await tu("/api/update", { was: "zynsimple" 
 $("#upd-bb").onclick = async () => { await tu("/api/update", { was: "barden" }); setTimeout(() => systemLaden(false), 800); };
 $("#upd-alle").onclick = async () => { $("#upd-alle").disabled = true; await tu("/api/update", { was: "alle" }); setTimeout(() => systemLaden(false), 800); };
 $("#upd-aufraeumen").onclick = async () => { await tu("/api/update/aufraeumen", {}); systemLaden(false); };
+$("#upd-auto-aufraeumen").onchange = async (e) => { await tu("/api/update/auto-aufraeumen", { an: e.target.checked }); systemLaden(false); };
 
 // ---- Tags: Tonart-Auswahl (mit Camelot, wie im DJ-Pult)
 (function () {

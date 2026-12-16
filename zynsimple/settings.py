@@ -7,6 +7,7 @@ ZynSimple – Einstellungen: eine Liste, die Touchscreen und Handy gleich anzeig
 import logging
 import socket
 import threading
+import time
 
 from . import sicher
 
@@ -76,6 +77,10 @@ SPEC = [
     ("dj_handpan_fx", "Handpan-Eingang im DJ-Pult", "bool", None,
      "an: Zynthian-Eingänge 1+2 laufen mit in den Mix, mit Handpan-Reglern · aus: spart Rechenzeit, keine Handpan-Regler"),
     ("update_check", "Updates selbst suchen", "bool", None, "beim Start und alle 6 Stunden · braucht Internet"),
+    ("aufraeumen_auto", "Nach Updates aufräumen", "bool", None,
+     "alte Installationsdateien kommen nach jedem Update von selbst weg (ZIPs installierter und überholter Versionen, "
+     "abgebrochene Downloads, Entpack-Reste, Paket-Zwischenspeicher) · es bleiben die laufende und die vorige Fassung "
+     "(„Vorherige Version“ geht weiter) · gilt für alle Programme"),
     ("update_kanal", "Update-Kanal", "choice", [("stabil", "Stabil"), ("test", "Test")],
      "Stabil = nur geprüfte Versionen · Test = immer das Neueste (kann Fehler haben)"),
 ]
@@ -93,11 +98,60 @@ def _config_file():
     return CONFIG_FILE
 
 
+# Einstellungen, die NICHT in zynsimple.json liegen, sondern einmal für alle Programme in zyngemeinsam
+GEMEINSAME = {"aufraeumen_auto": "auto_aufraeumen"}
+
+
+def _zg_update():
+    try:
+        from . import zg
+        return zg.modul("update", 2)
+    except Exception:
+        return None
+
+
+def aufraeumen_hinweis():
+    """„zuletzt aufgeräumt: … · X MB frei geworden“ – oder "" """
+    m = _zg_update()
+    if m is None or not hasattr(m, "aufraeum_bericht"):
+        return ""
+    try:
+        b = m.aufraeum_bericht()
+        if not b.get("zeit"):
+            return ""
+        return (f" · zuletzt aufgeräumt: {time.strftime('%d.%m. %H:%M', time.localtime(b['zeit']))}"
+                f"{', ' + b['programm'] if b.get('programm') else ''}, {b.get('frei', 0) / 1e6:.0f} MB frei geworden")
+    except Exception:
+        return ""
+
+
+def gemeinsam_lesen(key, vorgabe=None):
+    """Wert einer gemeinsamen Einstellung (zyngemeinsam) – ohne Bibliothek die Vorgabe."""
+    m = _zg_update()
+    if key == "aufraeumen_auto":
+        if m is None or not hasattr(m, "auto_aufraeumen_an"):
+            return True if vorgabe is None else vorgabe
+        try:
+            return bool(m.auto_aufraeumen_an())
+        except Exception:
+            return True
+    return vorgabe
+
+
+def gemeinsam_schreiben(key, wert):
+    """Gemeinsame Einstellung speichern (Datei mit Sperre) – nur aus einem Hintergrund-Faden aufrufen."""
+    m = _zg_update()
+    if key == "aufraeumen_auto" and m is not None and hasattr(m, "auto_aufraeumen_setzen"):
+        m.auto_aufraeumen_setzen(bool(wert))
+
+
 def items(settings):
     out = []
     for key, title, kind, choices, hint in SPEC:
         choices = _choices(key, choices)
-        v = settings.get(key)
+        v = gemeinsam_lesen(key, settings.get(key)) if key in GEMEINSAME else settings.get(key)
+        if key == "aufraeumen_auto":
+            hint += aufraeumen_hinweis()
         if kind == "bool":
             text = "an" if v else "aus"
         else:
@@ -139,7 +193,14 @@ def save(settings, changes):
     for key, val in werte.items():
         if key != "start_modus_v2":
             settings[key] = val
-    _vormerken(werte)
+    # gemeinsame Einstellungen (gelten für alle Programme) gehen in die Bibliothek, nicht in zynsimple.json –
+    # das Schreiben läuft mit Sperre und darf darum nie im Oberflächen-Faden passieren
+    gemeinsam = {k: v for k, v in werte.items() if k in GEMEINSAME}
+    if gemeinsam:
+        from . import hintergrund
+        hintergrund.ausfuehren(lambda: [gemeinsam_schreiben(k, v) for k, v in gemeinsam.items()] and None,
+                               lambda ok, w: None, name="zs-gemeinsam")
+    _vormerken({k: v for k, v in werte.items() if k not in GEMEINSAME})
     log.info(f"ZynSimple: Einstellungen geändert: {changes}")
 
 

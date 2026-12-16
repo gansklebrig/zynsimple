@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = tempfile.mkdtemp(prefix="zg2-test-")
@@ -611,6 +612,39 @@ with open(os.path.join(SEITE + ".neu", ".zg-fertig"), "w") as f:
     f.write("x")
 pruef("Git-Weg: halber Tausch repariert sich", gw.reparieren() == "halben Tausch nachgeholt" and os.path.isdir(SEITE))
 pruef("Git-Weg: zurück zur vorigen Fassung", gw.zurueck() and open(os.path.join(SEITE, "a.txt")).read() == "eins\n")
+
+# Leise auf der Karte: Ein Update darf dem, was gerade spielt, nicht den Takt nehmen (15.12.2026: beim Laden von
+# Barden Beats stieg die Last von 1,6 auf 6,4 und die Wache kam 25 s nicht zum Messen). cp und git laufen deshalb
+# mit kleiner Priorität – kann das Gerät kein ionice, läuft der Befehl unverändert (lieber langsam als gar nicht).
+kann_leise = update.leise(["true"])[:1] == ["nice"]
+update._LEISE = False
+pruef("leise: ohne nice/ionice unverändert", update.leise(["git", "x"]) == ["git", "x"], update.leise(["git", "x"]))
+update._LEISE = True
+pruef("leise: kleine Priorität auf Rechenzeit und Karte",
+      update.leise(["git", "x"]) == ["nice", "-n", "10", "ionice", "-c", "3", "git", "x"], update.leise(["git", "x"]))
+update._LEISE = bool(kann_leise)
+aufrufe = []
+
+
+def _run_merker(befehl, *a, **k):
+    aufrufe.append(list(befehl))
+    return subprocess.run(befehl, *a, **k)
+
+
+update.subprocess = types.SimpleNamespace(run=_run_merker, Popen=subprocess.Popen, call=subprocess.call,
+                                          DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired)
+try:
+    r = gw.aktualisieren()
+finally:
+    update.subprocess = subprocess
+pruef("Git-Weg: läuft auch leise durch", r["ok"] and open(os.path.join(SEITE, "a.txt")).read() == "zwei\n", r)
+pruef("Git-Weg: .git wird mit cp -a kopiert (größter Schreibbatzen, nicht im eigenen Prozess)",
+      any(b[-3:-2] == ["-a"] or ("-a" in b and b[-1].endswith(".neu/.git")) for b in aufrufe), aufrufe)
+if kann_leise:
+    ohne = [b for b in aufrufe if b[:1] != ["nice"]]
+    pruef("Git-Weg: jeder Befehl mit kleiner Priorität (nice/ionice)", not ohne, ohne)
+else:
+    print("ok   (nice/ionice gibt es hier nicht – kleine Priorität nicht prüfbar)")
 
 # ---------------------------------------------------------------------------------------------------------
 # 9) zg_laden: immer die neuere Fassung

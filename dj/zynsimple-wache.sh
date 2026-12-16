@@ -102,6 +102,49 @@ top_jetzt() {
     END { for (i = 1; i <= n; i++) if (r[i] in zeile) print p[r[i]] zeile[r[i]] }'
 }
 
+# Prüfungen, die Python starten (Update-Rückfall, Rettung), laufen NEBENHER – nie in der Mess-Schleife. Am 15.12.2026
+# um 23:32 (Update 11.68 → 11.71) brauchte eine Runde 46 s und die nächste 51 s statt 10 s: beide Prüfungen starteten
+# nacheinander je einen Python, während die Karte vom Update ohnehin voll zu tun hatte. Genau dann – bei Last 9,99 –
+# fehlen die Messwerte, also das, was der nächste Fehlerbericht braucht. Darum: losgelöst, mit kleiner Priorität
+# (nice/ionice, wie beim Hochladen der Diagnose) und höchstens eine Prüfung derselben Art gleichzeitig (Sperrdatei).
+SPERREN="${ZS_SPERREN:-/run}"
+nebenher() {   # nebenher <name> <frist s> <präfix> <skript> [args…]
+  local name="$1" frist="$2" praefix="$3"; shift 3
+  local sperre="$SPERREN/zynsimple-wache-$name.laeuft" alt
+  if [ -e "$sperre" ]; then
+    alt=$(( $(date +%s) - $(stat -c %Y "$sperre" 2>/dev/null || echo 0) ))
+    [ "$alt" -lt "$((frist + 30))" ] && return 0      # läuft noch – nicht noch einmal starten
+    rm -f "$sperre" 2>/dev/null
+  fi
+  ( date '+%F %T' > "$sperre" 2>/dev/null
+    timeout "$frist" nice -n 10 ionice -c 3 /usr/bin/python3 "$@" 2>&1 | while IFS= read -r z; do
+      # Zeilen, die schon mit Datum und Uhrzeit anfangen (update_rueckfall.py notiert so), nicht doppelt stempeln
+      case "$z" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\ [0-9][0-9]:[0-9][0-9]:[0-9][0-9]\ *) z=${z#* }; z=${z#* } ;; esac
+      [ -n "$z" ] && echo "$(date '+%F %T') $praefix$z" >> "$LOG"
+    done
+    rm -f "$sperre" 2>/dev/null ) &
+}
+# Läuft gerade ein Update? (Installation: Merker von install.sh; Probe: die ersten Minuten nach einem Update werden
+# geprüft) – steht in jeder Messzeile als „update=…“, damit der nächste Bericht die Frage nicht offenlässt.
+update_lage() {
+  local t=""
+  merker_gilt "${ZS_INST_MERKER:-/run/zynsimple-installation}" && t="Installation"
+  [ -f "$PROBE" ] && t="${t:+$t+}Probe"
+  [ -n "$t" ] && echo " update=$t"
+}
+# Takt der Wache selbst: Zwischen zwei Messungen liegen normalerweise 10–11 s. Mehr heißt: das Gerät war überlastet
+# oder die Karte zu langsam (dann fehlen Messwerte, und das muss im Protokoll stehen). Ein Sprung von Stunden ist
+# keine Verzögerung, sondern die gestellte Uhr: der Zynthian hat keine Batterie-Uhr und holt die Zeit aus dem Netz –
+# am 15.12.2026 lief er ab 22:14 Uhr über eine Stunde mit dem Datum vom 13.12., bis das LAN-Kabel kam.
+takt_text() {   # takt_text <sekunden seit der letzten Messung> <last> <update-lage> → Hinweis oder nichts
+  local d="$1"
+  if [ "$d" -lt -60 ] || [ "$d" -gt 3600 ]; then
+    echo "ZEIT gestellt: die Uhr sprang um $d s (keine Batterie-Uhr, Zeit kommt aus dem Netz) – alle Zeiten davor in diesem Protokoll sind falsch"
+  elif [ "$d" -ge 20 ]; then
+    echo "WACHE spät: $d s statt 10 s bis zu dieser Messung (last=$2)${3:+ ·${3}} – überlastet oder Karte langsam; dazwischen fehlen Messwerte"
+  fi
+}
+
 strom_text() {
   local w=$(( ${1:-0} )) t=""
   (( w & 0x1 )) && t="$t JETZT Unterspannung (Netzteil zu schwach – Ton-Aussetzer und Abstürze möglich);"
@@ -228,6 +271,14 @@ while true; do
   frei=$(awk '/MemAvailable/{printf "%d", $2/1024}' /proc/meminfo)
   # Platz auf der SD-Karte (frei= ist der Arbeitsspeicher) – volle Karte = langsames Speichern, Stems halten an
   karte=$(df -Pm /zynthian/zynthian-my-data 2>/dev/null | awk 'NR==2{print $4}')
+  up=$(update_lage)
+  # Eigener Takt: zu spät (überlastet) oder Uhr gestellt? – beides gehört ins Protokoll, bevor gemessen wird
+  JETZT_S=$(date +%s)
+  if [ -n "$LETZT_S" ]; then
+    tx=$(takt_text "$((JETZT_S - LETZT_S))" "$last" "$up")
+    [ -n "$tx" ] && echo "$(date '+%F %T') $tx" >> "$LOG"
+  fi
+  LETZT_S=$JETZT_S
   if [ -n "$thr" ] && [ "$thr" != "$THR_VORHER" ]; then
     echo "$(date '+%F %T') STROM $thr:$(strom_text "$thr")" >> "$LOG"; THR_VORHER="$thr"
   fi
@@ -270,8 +321,7 @@ while true; do
   # (während eines Dauertests kann ohnehin nicht geurteilt werden – dann nur jede Minute, statt alle 10 s Python zu starten)
   dt=""; for f in /run/zynsimple-dauertest.laeuft; do [ -e "$f" ] && dt=1; done
   if [ -f "$PROBE" ] && [ -f "$HIER/update_rueckfall.py" ] && { [ -z "$dt" ] || [ $((N % 6)) -eq 2 ]; }; then
-    r=$(timeout 40 /usr/bin/python3 "$HIER/update_rueckfall.py" pruefen 2>&1 | tail -n 1)
-    [ -n "$r" ] && echo "$(date '+%F %T') UPDATE $r" >> "$LOG"
+    nebenher rueckfall 40 "UPDATE " "$HIER/update_rueckfall.py" pruefen
   fi
   dienste=$(for d in zynthian zynsimple-dj imres-buehne imres-hintergrund tekk-maschine bard-hero zynsimple-stems; do
       systemctl is-active --quiet "$d" 2>/dev/null && printf "%s " "$d"; done)
@@ -325,8 +375,7 @@ while true; do
   if [ -f "$HIER/rettung.py" ] && { [ -n "$KEINE_SEIT" ] || [ -e /run/zynsimple-installation ] || [ -e /run/zynsimple-rettung.json ] \
        || { [ $((N % 6)) -eq 4 ] && ls /run/zynsimple-wechsel /run/zynsimple-dauertest.* /run/zynsimple-start-aktion /run/*.ziel >/dev/null 2>&1; }; }; then
     seit="-"; [ -n "$KEINE_SEIT" ] && seit=$(( $(date +%s) - KEINE_SEIT ))
-    timeout 60 /usr/bin/python3 "$HIER/rettung.py" pruefen "$seit" $dienste 2>&1 | while IFS= read -r z; do
-      [ -n "$z" ] && echo "$(date '+%F %T') $z" >> "$LOG"; done
+    nebenher rettung 60 "" "$HIER/rettung.py" pruefen "$seit" $dienste
   fi
   # Neue Diagnose-Dateien hochladen (falls eingerichtet) – jede Minute, im Hintergrund
   if [ $((N % 6)) -eq 1 ] && [ -s "$KONF" ] && [ -f "$HIER/diagnose-hochladen.py" ] && [ ! -e "$AUFTRITT" ]; then
@@ -352,7 +401,7 @@ while true; do
     (timeout 60 nice -n 10 /usr/bin/python3 "$HIER/lan.py" einrichten 2>&1 | while IFS= read -r z; do
       [ -n "$z" ] && echo "$(date '+%F %T') $z" >> "$LOG"; done) &
   fi
-  echo "$(date '+%F %T') strom=$thr temp=$temp last=$last frei=${frei}MB karte=${karte:-?}MB swap=${swap}MB aussetzer=$aus aktiv=[${dienste% }] top: ${top% | }" >> "$LOG"
+  echo "$(date '+%F %T') strom=$thr temp=$temp last=$last frei=${frei}MB karte=${karte:-?}MB swap=${swap}MB aussetzer=$aus${up} aktiv=[${dienste% }] top: ${top% | }" >> "$LOG"
   if [ "$(wc -l < "$LOG")" -gt 6000 ]; then tail -n 4000 "$LOG" > "$LOG.k" && mv "$LOG.k" "$LOG"; fi
   sleep 10
 done

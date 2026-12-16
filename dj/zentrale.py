@@ -1641,6 +1641,8 @@ def barden_lauf(was):
         if p.wait(timeout=900) != 0:
             raise RuntimeError(letzte[-220:] or "Barden Beats meldet einen Fehler")
         _update["t"] = 0                                  # Stand beim nächsten Blick neu holen
+        if was == "update":
+            nach_update_aufraeumen("Barden Beats")
     except Exception as e:
         _app_lauf["barden/fehler"] = str(e)
     finally:
@@ -1686,6 +1688,7 @@ def _apps_stand(d):
     d["alle_laeuft"] = bool(_app_lauf.get("alle"))
     weg = update_reste()
     d["reste"] = {"anzahl": len(weg), "groesse": sum(g for _, g, _ in weg), "liste": [f"{os.path.basename(p)} – {grund}" for p, _, grund in weg][:12]}
+    d["aufraeumen"] = aufraeum_schalter()          # Schalter „nach Updates automatisch aufräumen“ + zuletzt aufgeräumt
     return d
 
 
@@ -1807,6 +1810,46 @@ def update_reste():
     return weg
 
 
+def aufraeum_schalter(an=None):
+    """„Nach Updates automatisch aufräumen“ – eine Einstellung für alle Programme (zyngemeinsam.update).
+    → {"an", "zeit", "frei", "programm"}; ohne Bibliothek: an, aber ohne gespeicherten Stand."""
+    bib = zg.modul("update", 2)
+    if bib is None or not hasattr(bib, "auto_aufraeumen_an"):
+        return {"an": True, "zeit": 0, "frei": 0, "programm": ""}
+    if an is not None:
+        bib.auto_aufraeumen_setzen(an)
+    b = bib.aufraeum_bericht()
+    return {"an": bib.auto_aufraeumen_an(), "zeit": b.get("zeit", 0), "frei": b.get("frei", 0),
+            "programm": b.get("programm", ""), "grund": b.get("grund", "")}
+
+
+def nach_update_aufraeumen(wer="", zwang=False):
+    """Nach JEDEM Update automatisch aufräumen (Standard an, abschaltbar) – in einem eigenen Faden, damit weder die
+    Zentrale noch die Oberfläche darauf wartet. Löschen auf der Karte kann Sekunden dauern.
+    Weg kommen dieselben Dinge wie beim Menüpunkt „Aufräumen“: ZIPs installierter und überholter Versionen,
+    abgebrochene Downloads, beschädigte ZIPs, Entpack-Reste, verworfene Fassungen, apt-Zwischenspeicher. Die laufende
+    und die vorige Fassung (`.vorher`, `seite.alt-…`) bleiben – „Zurück zur vorherigen Version“ geht weiter."""
+    bib = zg.modul("update", 2)
+    if bib is None or not hasattr(bib, "auto_aufraeumen_nebenher"):
+        return None
+    if not zwang and not bib.auto_aufraeumen_an():
+        return None
+
+    def tun():
+        try:
+            weg = update_reste()
+        except Exception:
+            return
+        try:
+            bib.auto_aufraeumen(wer or "ZynSimple", weg=weg, zwang=zwang,
+                                grund="vor dem Entpacken: zu wenig Platz" if zwang else "nach dem Update")
+        except Exception:
+            pass
+    f = threading.Thread(target=tun, name="zentrale-aufraeumen", daemon=True)
+    f.start()
+    return f
+
+
 def update_aufraeumen():
     if any(v for k, v in _app_lauf.items() if "/" not in k):
         raise ValueError("Gerade läuft ein Update – danach aufräumen")
@@ -1908,15 +1951,23 @@ def app_update(wer):
                     subprocess.call(["systemctl", "restart", "--no-block", a["dienst"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     time.sleep(3)
                 _app_lauf.pop(wer, None)
+                nach_update_aufraeumen(a["name"])
                 return
         except Exception:
             pass
         _app_lauf[wer] = "sparsames Update ging nicht – lade das ganze Paket …"
     tmp = tempfile.mkdtemp(prefix=f".{wer}-update-", dir=ort)
     try:
+        # erst aufräumen, dann messen: ein halbes Update wegen voller Karte ist das Schlimmste (16.12.)
         frei = shutil.disk_usage(ort).free
         if frei < 500_000_000:
-            raise RuntimeError(f"Zu wenig Platz auf der Karte ({ort}): {frei / 1e6:.0f} MB frei, 500 MB nötig")
+            f = nach_update_aufraeumen(a["name"], zwang=True)
+            if f is not None:
+                f.join(120)
+            frei = shutil.disk_usage(ort).free
+        if frei < 500_000_000:
+            raise RuntimeError(f"Zu wenig Platz auf der Karte ({ort}): {frei / 1e6:.0f} MB frei, 500 MB nötig. "
+                               f"Erst aufräumen (⋯ Mehr → Updates → Aufräumen) oder Musik/Stems auslagern.")
         _app_lauf.pop(wer + "/fehler", None)
         zp = os.path.join(tmp, "app.zip")
         ok = False
@@ -1950,6 +2001,7 @@ def app_update(wer):
             raise RuntimeError("In der ZIP fehlt install.sh")
         _app_lauf[wer] = "wird installiert …"
         _app_installieren(wer, src, tmp, protokoll)
+        nach_update_aufraeumen(a["name"])
     except Exception as e:
         _app_lauf[wer + "/fehler"] = str(e)
     finally:
@@ -3073,6 +3125,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.antwort(200, {"ok": True, "text": zurueck_starten(d.get("was", ""))})
             if p == "/api/update/aufraeumen":
                 return self.antwort(200, {"ok": True, "text": update_aufraeumen()})
+            if p == "/api/update/auto-aufraeumen":
+                r = aufraeum_schalter(bool(d.get("an")))
+                return self.antwort(200, {"ok": True, "an": r["an"],
+                                          "text": "Nach Updates wird automatisch aufgeräumt" if r["an"]
+                                                  else "Automatisches Aufräumen ist aus"})
             if p == "/api/diagnose/bericht":
                 return self.antwort(200, {"ok": True, "text": bericht_senden(d.get("notiz", ""))})
             if p == "/api/diagnose/alles":

@@ -24,9 +24,17 @@ Seit API 2 zusätzlich:
     (Unverändertes als Hardlink). Klappt das nicht, von selbst das ganze ZIP.
   • Git-Weg (Barden Beats): GitWeg(ordner, repo, zweig).aktualisieren() – neue Fassung in <ordner>.neu (Unverändertes
     als Hardlink, .git kopiert), erst wenn sie vollständig ist, wird getauscht; die alte bleibt als <ordner>.alt-<Datum>
-    (die letzten 5); ein halber Tausch repariert sich beim nächsten Aufruf; Sperrdatei gegen zwei Updates zugleich.
+    (mit automatischem Aufräumen nur die letzte, sonst die letzten 5); ein halber Tausch repariert sich beim nächsten
+    Aufruf; Sperrdatei gegen zwei Updates zugleich. cp und git laufen leise (nice/ionice).
   • Die Bibliothek zuerst: bibliothek_aktualisieren() holt nur gemeinsam/zyngemeinsam aus dem ZynSimple-Repo und legt
     es atomar nach /usr/local/lib/zyngemeinsam – die Zentrale ruft das vor „Alles aktualisieren“ der Apps auf.
+  • Nach JEDEM Update aufräumen (eine Einstellung für alle Programme, Standard an):
+        update.auto_aufraeumen_nebenher("Tekk-Maschine", app=app)     # nach „Fertig!“ – eigener Faden
+        update.platz_schaffen(app.entpack, noetig, "Tekk-Maschine", app=app)   # VOR dem Entpacken
+        update.auto_aufraeumen_an() / auto_aufraeumen_setzen(an) / aufraeum_bericht()
+    Weg kommen ZIPs installierter und überholter Versionen, .teil-Reste, beschädigte ZIPs, Entpack-Reste in /tmp, der
+    apt-Zwischenspeicher und ältere Fassungen – es bleiben die laufende und EINE vorige (für „Zurück zur vorherigen
+    Version“). Der Updater macht das von selbst; eigene Wege rufen auto_aufraeumen_nebenher() nach dem Update auf.
 """
 import glob
 import json
@@ -41,7 +49,51 @@ import urllib.error
 import urllib.request
 import zipfile
 
+from . import DATEN as _ZG_DATEN
+from . import einstellungen as _einst
+
 APT_CACHE = "/var/cache/apt/archives"
+
+# ---------------------------------------------------------------------------------------------------------
+# Nach JEDEM Update aufräumen – eine Einstellung für alle Programme
+# ---------------------------------------------------------------------------------------------------------
+# Wunsch vom 16.12.2026: alte Installationsdateien sollen von selbst verschwinden, „abgesehen von den letzten beiden
+# Versionen“. Bisher gab es dafür nur den Menüpunkt „Aufräumen“, den man antippen musste. Jetzt räumt jedes Programm
+# nach jedem Update selbst auf (ZIPs installierter und überholter Versionen, .teil-Reste, beschädigte ZIPs,
+# Entpack-Reste, apt-Zwischenspeicher, ältere Fassungen) – es bleiben die laufende und EINE vorige Fassung
+# (.vorher bzw. seite.alt-…, damit „Zurück zur vorherigen Version“ weiter geht).
+# Die Einstellung liegt einmal für alle in zyngemeinsam (nicht je App); aus = genau das Verhalten von vorher.
+AUFRAEUM_EINST = os.environ.get("ZG_AUFRAEUM_EINST", os.path.join(_ZG_DATEN, "update.json"))
+AUFRAEUM_BERICHT = os.environ.get("ZG_AUFRAEUM_BERICHT", os.path.join(_ZG_DATEN, "aufgeraeumt.json"))
+ALT_BEHALTEN = 1                      # so viele vorige Fassungen bleiben, wenn automatisch aufgeräumt wird
+
+
+def auto_aufraeumen_an():
+    """Ist „Nach Updates automatisch aufräumen“ an? (Standard: ja)"""
+    d = _einst.lesen(AUFRAEUM_EINST, {}) or {}
+    return bool(d.get("auto_aufraeumen", True)) if isinstance(d, dict) else True
+
+
+def auto_aufraeumen_setzen(an):
+    """Schalter für alle Programme. → der neue Stand"""
+    an = bool(an)
+    _einst.aendern(AUFRAEUM_EINST, lambda d: {**(d if isinstance(d, dict) else {}), "auto_aufraeumen": an})
+    return an
+
+
+def aufraeum_bericht():
+    """Was zuletzt aufgeräumt wurde: {"zeit", "frei", "stuecke", "programm", "grund"} – für die Anzeige
+    „zuletzt aufgeräumt: … · X MB frei geworden“ (Zentrale und Update-Abschnitt)."""
+    d = _einst.lesen(AUFRAEUM_BERICHT, {}) or {}
+    return d if isinstance(d, dict) else {}
+
+
+def _bericht_schreiben(programm, frei, stuecke, grund):
+    try:
+        _einst.schreiben(AUFRAEUM_BERICHT, {"zeit": time.time(), "frei": int(frei), "stuecke": int(stuecke),
+                                            "programm": str(programm), "grund": str(grund)})
+    except Exception:
+        pass
 
 
 class App:
@@ -310,6 +362,87 @@ def aufraeumen(weg):
     return frei
 
 
+_LEISE = None                       # kann dieses Gerät nice/ionice? (einmal geprüft)
+
+
+def leise(befehl):
+    """<befehl> mit kleiner Priorität auf Rechenzeit UND Karte – sonst unverändert.
+
+    Ein Update darf dem, was gerade spielt, nie den Takt nehmen. install.sh macht das seit dem 04.12.2026 für die
+    ganze Installation (ionice/renice; davor brauchte die Tekk-Maschine 27 s für eine kleine Datei). Der Git-Weg
+    schreibt genauso viel auf die Karte, lief aber mit voller Priorität: am 15.12.2026 um 23:30 stieg die Last beim
+    Laden von Barden Beats von 1,6 auf 6,4, die Karte verlor kurz 1,6 GB (Kopie von .git, fetch, alte Fassungen) und
+    die Wache kam 25 s lang nicht mehr zum Messen – noch bevor die ZynSimple-Installation überhaupt anfing.
+
+    Vorsicht mit ionice: Kann es die Klasse nicht setzen, bricht es ab, OHNE den Befehl zu starten. Darum einmal mit
+    „true“ ausprobieren und bei Fehlschlag ganz weglassen (ein Update ohne kleine Priorität ist besser als keins)."""
+    global _LEISE
+    vorne = ["nice", "-n", "10", "ionice", "-c", "3"]
+    if _LEISE is None:
+        try:
+            _LEISE = subprocess.run(vorne + ["true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    timeout=30).returncode == 0
+        except Exception:
+            _LEISE = False
+    return (vorne if _LEISE else []) + list(befehl)
+
+
+def reste_suchen(programm, app=None, neueste=None, ordner=(), muster=(), apt=True, alter_s=3600):
+    """→ [(pfad, groesse, grund)]: was nach einem Update sicher weg kann.
+
+    Mit `app` zusätzlich dessen Update-Ordner (ZIPs installierter/überholter Versionen, .teil, beschädigte, Entpack-
+    Reste) über bestand(). `ordner` × `muster` sind die programmeigenen Reste (z. B. „seite.verworfen-*“); davon zählt
+    nur, was älter als `alter_s` ist – alles Jüngere könnte zu einem laufenden Update gehören."""
+    weg = []
+    if app is not None:
+        weg += bestand(app, neueste, apt=False)["weg"]
+    for o in ordner or ():
+        for m in muster or ():
+            for p in sorted(glob.glob(os.path.join(o, m))):
+                try:
+                    if time.time() - os.path.getmtime(p) <= alter_s:
+                        continue
+                except OSError:
+                    continue
+                if not any(p == q for q, _, _ in weg):
+                    weg.append((p, _groesse(p), "Rest eines früheren Updates"))
+    name = re.sub(r"[^\w.-]", "-", str(programm)).lower()
+    for p in glob.glob(os.path.join(tempfile.gettempdir(), f"{name}-update-*")):
+        try:
+            if not p.endswith(".log") and time.time() - os.path.getmtime(p) > alter_s:
+                weg.append((p, _groesse(p), "Entpack-Rest eines früheren Updates"))
+        except OSError:
+            pass
+    if apt:
+        debs = glob.glob(os.path.join(APT_CACHE, "*.deb"))
+        if debs and not any(q == APT_CACHE for q, _, _ in weg):
+            weg.append((APT_CACHE, sum(_groesse(d) for d in debs), f"Paket-Zwischenspeicher ({len(debs)} Pakete)"))
+    return weg
+
+
+def auto_aufraeumen(programm, weg=None, app=None, neueste=None, ordner=(), muster=(), apt=True,
+                    grund="nach dem Update", zwang=False):
+    """Nach einem Update aufräumen, wenn der gemeinsame Schalter an ist (oder `zwang`). Räumt nichts an der laufenden
+    und der vorigen Fassung weg. → {"an", "frei", "stuecke", "text"}"""
+    if not zwang and not auto_aufraeumen_an():
+        return {"an": False, "frei": 0, "stuecke": 0, "text": "Automatisches Aufräumen ist aus"}
+    if weg is None:
+        weg = reste_suchen(programm, app=app, neueste=neueste, ordner=ordner, muster=muster, apt=apt)
+    frei = aufraeumen(weg)
+    if weg:
+        _bericht_schreiben(programm, frei, len(weg), grund)
+    text = f"✓ Aufgeräumt: {groesse_text(frei)} frei geworden" if weg else "Es lag nichts herum"
+    return {"an": True, "frei": frei, "stuecke": len(weg), "text": text}
+
+
+def auto_aufraeumen_nebenher(programm, **k):
+    """Wie auto_aufraeumen, aber in einem eigenen Faden: Aufräumen darf die Oberfläche nie aufhalten (Löschen auf der
+    Karte kann Sekunden dauern). → der Faden (für Tests)"""
+    f = threading.Thread(target=lambda: auto_aufraeumen(programm, **k), name="zg-aufraeumen", daemon=True)
+    f.start()
+    return f
+
+
 def platz_pruefen(ordner, noetig):
     try:
         frei = shutil.disk_usage(ordner).free
@@ -317,6 +450,21 @@ def platz_pruefen(ordner, noetig):
         return
     if frei < noetig:
         raise RuntimeError(f"Zu wenig Platz in {ordner}: {groesse_text(frei)} frei, {groesse_text(noetig)} nötig")
+
+
+def platz_schaffen(ordner, noetig, programm, **k):
+    """Vor dem Entpacken: Reicht der Platz? Sonst erst aufräumen (auch wenn der Schalter aus ist – ein halbes Update
+    ist schlimmer) und noch einmal nachsehen; reicht es dann immer noch nicht, wirft platz_pruefen mit klarem Text.
+    → wie viel frei geworden ist"""
+    try:
+        if shutil.disk_usage(ordner).free >= noetig:
+            return 0
+    except OSError:
+        return 0
+    k.setdefault("grund", "vor dem Entpacken: zu wenig Platz")
+    frei = auto_aufraeumen(programm, zwang=True, **k)["frei"]
+    platz_pruefen(ordner, noetig)
+    return frei
 
 
 class Updater:
@@ -446,7 +594,8 @@ class Updater:
             for n in z.namelist():
                 if n.startswith("/") or ".." in n.split("/"):
                     raise RuntimeError("Ungültige ZIP-Datei")
-            platz_pruefen(app.entpack, 2 * sum(i.file_size for i in z.infolist()) + 20_000_000)
+            # vor dem Entpacken: reicht der Platz? – sonst erst aufräumen, statt mitten im Entpacken zu scheitern
+            platz_schaffen(app.entpack, 2 * sum(i.file_size for i in z.infolist()) + 20_000_000, app.name, app=app)
             tmp = tempfile.mkdtemp(prefix=f"{app.name}-update-", dir=app.entpack)
             z.extractall(tmp)
         src = next((w for w, _, fs in os.walk(tmp) if "install.sh" in fs and app.hauptdatei in fs), None)
@@ -492,6 +641,8 @@ class Updater:
                         os.remove(pfad)
                     except OSError:
                         pass
+                # nach JEDEM Update aufräumen (gemeinsame Einstellung, Standard an) – nebenher, hält nichts auf
+                auto_aufraeumen_nebenher(app.name, app=app)
                 self._setzen(aktiv=False, fertig=True, anteil=1.0, text="Installiert – startet neu")
                 return
         raise RuntimeError("Installation hat zu lange gedauert")
@@ -517,17 +668,30 @@ class GitWeg:
     git fetch --depth 1 + reset --hard · tauschen (<ordner> → <ordner>.alt-<Datum>, .neu → <ordner>) · alte Fassungen
     bis auf behalten (5) wegräumen. Strom/Netz weg mittendrin: die alte Fassung bleibt heil."""
 
-    def __init__(self, ordner, repo, zweig="main", behalten=5, git="git", platz_mb=300):
+    def __init__(self, ordner, repo, zweig="main", behalten=5, git="git", platz_mb=300, name=""):
         self.ordner = ordner.rstrip("/")
+        self.name = name or os.path.basename(self.ordner)
         self.repo, self.zweig, self.behalten, self.git, self.platz = repo, zweig, behalten, git, platz_mb * 1_000_000
         self.neu = self.ordner + ".neu"
         self.sperre = self.ordner + ".update-sperre"
 
     def _git(self, *args, ordner=None, zeit=600):
-        r = subprocess.run([self.git, "-C", ordner or self.ordner] + list(args), capture_output=True, text=True, timeout=zeit)
+        r = subprocess.run(leise([self.git, "-C", ordner or self.ordner] + list(args)), capture_output=True, text=True, timeout=zeit)
         if r.returncode != 0:
             raise RuntimeError(f"git {args[0]}: {(r.stderr or r.stdout).strip()[:160]}")
         return r.stdout.strip()
+
+    def alte_fassungen(self):
+        """Die aufgehobenen Fassungen, älteste zuerst – nach Änderungszeit, NICHT nach Namen: Zwei Updates in
+        derselben Sekunde bekommen fast denselben Namen (…-2), und nachdem die älteste weg ist, ist der Name ohne
+        Anhängsel wieder frei. Nach Namen sortiert landete dann die ältere hinten – „Zurück zur vorherigen Version“
+        holte die falsche Fassung zurück und das Aufräumen warf die neueste weg (gefunden am 16.12.2026)."""
+        def alter(p):
+            try:
+                return (os.path.getmtime(p), p)
+            except OSError:
+                return (0.0, p)
+        return sorted(glob.glob(self.ordner + ".alt-*"), key=alter)
 
     def reparieren(self):
         """Ein halber Tausch (Strom weg zwischen den beiden Umbenennungen): ordner fehlt, .neu ist fertig → nachholen;
@@ -537,7 +701,7 @@ class GitWeg:
         if os.path.isdir(self.neu) and os.path.exists(os.path.join(self.neu, ".zg-fertig")):
             os.rename(self.neu, self.ordner)
             return "halben Tausch nachgeholt"
-        alte = sorted(glob.glob(self.ordner + ".alt-*"))
+        alte = self.alte_fassungen()
         if alte:
             os.rename(alte[-1], self.ordner)
             return "vorige Fassung zurückgeholt"
@@ -570,11 +734,18 @@ class GitWeg:
             vorher = self.version()
             shutil.rmtree(self.neu, ignore_errors=True)
             melden(2, 5, "Neue Fassung daneben anlegen")
-            r = subprocess.run(["cp", "-al", self.ordner, self.neu], capture_output=True, timeout=600)
+            r = subprocess.run(leise(["cp", "-al", self.ordner, self.neu]), capture_output=True, timeout=600)
             if r.returncode != 0:
                 shutil.copytree(self.ordner, self.neu, symlinks=True, ignore=shutil.ignore_patterns(".git"))
             shutil.rmtree(os.path.join(self.neu, ".git"), ignore_errors=True)
-            shutil.copytree(os.path.join(self.ordner, ".git"), os.path.join(self.neu, ".git"), symlinks=True)
+            # .git wird wirklich kopiert (keine Hardlinks: git hängt an Dateien wie logs/HEAD hinten an und würde
+            # sonst in die alte Fassung schreiben). Das ist der größte Schreibbatzen des ganzen Updates – darum über
+            # „cp -a“ mit kleiner Priorität statt im eigenen Prozess (shutil bleibt der Rückfall).
+            q, z = os.path.join(self.ordner, ".git"), os.path.join(self.neu, ".git")
+            r = subprocess.run(leise(["cp", "-a", q, z]), capture_output=True, timeout=900)
+            if r.returncode != 0 or not os.path.isdir(z):
+                shutil.rmtree(z, ignore_errors=True)
+                shutil.copytree(q, z, symlinks=True)
             melden(3, 5, "Laden (nur Geändertes)")
             # git ersetzt geänderte Dateien (neue Datei + umbenennen) – die Hardlinks der alten Fassung bleiben heil
             self._git("fetch", "--depth", "1", "origin", self.zweig, ordner=self.neu)
@@ -587,6 +758,8 @@ class GitWeg:
                 return {"ok": True, "text": "schon aktuell" + (f" ({rep})" if rep else ""), "vorher": vorher, "nachher": nachher}
             melden(4, 5, "Tauschen")
             alt = self.ordner + ".alt-" + time.strftime("%Y%m%d-%H%M%S")
+            if os.path.exists(alt):          # zwei Updates in derselben Sekunde: sonst „Directory not empty“
+                alt += "-%d" % (len(glob.glob(alt + "*")) + 1)
             os.rename(self.ordner, alt)
             os.rename(self.neu, self.ordner)
             try:
@@ -594,8 +767,18 @@ class GitWeg:
             except OSError:
                 pass
             melden(5, 5, "Aufräumen")
-            for p in sorted(glob.glob(self.ordner + ".alt-*"))[:-self.behalten]:
+            # Mit automatischem Aufräumen bleibt nur EINE vorige Fassung (jede .alt- trägt eine volle Kopie von .git,
+            # das sind schnell Hunderte MB); ist der Schalter aus, bleibt es bei der bisherigen Zahl.
+            behalten = ALT_BEHALTEN if auto_aufraeumen_an() else self.behalten
+            frei = 0
+            for p in self.alte_fassungen()[:-behalten or None]:
+                frei += _groesse(p)
                 shutil.rmtree(p, ignore_errors=True)
+            if frei:
+                _bericht_schreiben(self.name, frei, 1, "nach dem Update")
+            # und die übrigen Reste (verworfene Fassungen, Entpack-Reste, apt) – nebenher, hält das Update nicht auf
+            auto_aufraeumen_nebenher(self.name, ordner=[os.path.dirname(self.ordner) or "."],
+                                     muster=[os.path.basename(self.ordner) + ".verworfen-*"])
             return {"ok": True, "text": f"aktualisiert {vorher} → {nachher}", "vorher": vorher, "nachher": nachher}
         except Exception as e:
             shutil.rmtree(self.neu, ignore_errors=True)
@@ -605,7 +788,7 @@ class GitWeg:
 
     def zurueck(self):
         """Die vorige Fassung (jüngste .alt-*) zurückholen; die jetzige wird zur .alt."""
-        alte = sorted(glob.glob(self.ordner + ".alt-*"))
+        alte = self.alte_fassungen()
         if not alte:
             return False
         jetzt = self.ordner + ".alt-" + time.strftime("%Y%m%d-%H%M%S") + "-zurueck"

@@ -88,6 +88,37 @@ DROSSEL_BITS = ((0x1, "Unterspannung JETZT"), (0x2, "Takt begrenzt JETZT"), (0x4
                 (0x20000, "seit Start Takt begrenzt gewesen"), (0x40000, "seit Start gedrosselt gewesen"),
                 (0x80000, "seit Start Temperaturgrenze gewesen"))
 WECHSEL_MERKER = os.environ.get("ZS_WECHSEL_MERKER", "/run/zynsimple-wechsel")   # dj/merker.py: „<bis> <wer>“
+# Lief gerade ein Update? Nach dem 15.12.2026 kam die Frage im Bericht nicht mehr weiter: in der Wache stand Last 9,99
+# während der Installation (11.68 → 11.71), im haenger.log stand davon nichts. Darum liest der Wächter bei jedem Hänger
+# auch diese drei Dateien (nur Dateien lesen, kein Prozessstart, kein Warten) und schreibt eine Zeile „Lage“ dazu.
+INST_MERKER = os.environ.get("ZS_INST_MERKER", "/run/zynsimple-installation")    # install.sh: „<bis> <pid> <wer>“
+PROBE_DATEI = os.environ.get("ZS_UPDATE_PROBE", os.path.join(DATEN, "update-probe.json"))
+INSTALL_LOG = os.environ.get("ZS_UPDATE_INSTALL_LOG", os.path.join(DATEN, "update-install.log"))
+LASTDATEI = os.environ.get("ZS_LOADAVG", "/proc/loadavg")
+SPEICHERDATEI = os.environ.get("ZS_MEMINFO", "/proc/meminfo")
+
+
+def update_laeuft(jetzt=None):
+    """Läuft gerade ein Update? → kurzer Text („Installation (SCHRITT 5/6 …)“, „Probe“) oder ""."""
+    teile = []
+    try:
+        with open(INST_MERKER, encoding="utf-8") as f:
+            bis = f.read().split(" ", 1)[0]
+        if float(bis) > (time.time() if jetzt is None else jetzt):
+            schritt = ""
+            try:
+                with open(INSTALL_LOG, encoding="utf-8", errors="replace") as f:
+                    for zeile in f.read().splitlines():
+                        if zeile.startswith("SCHRITT "):
+                            schritt = zeile.strip()
+            except OSError:
+                pass
+            teile.append("Installation" + (f" ({schritt})" if schritt else ""))
+    except (OSError, ValueError, IndexError):
+        pass
+    if os.path.exists(PROBE_DATEI):
+        teile.append("Probe (die ersten Minuten nach einem Update)")
+    return " + ".join(teile)
 # Daran erkennt man im Stapel des Tk-Fadens, dass sich Python gerade beendet (wartet auf die übrigen Fäden)
 ENDE_FUNKTIONEN = (("threading.py", "_shutdown"),)
 
@@ -458,6 +489,28 @@ class Waechter:
         return ("  --- Strom/Takt: " + " · ".join(teile) + " ---\n") if teile else ""
 
     @staticmethod
+    def lage():
+        """Last, freier Speicher und ob gerade ein Update läuft – damit der nächste Bericht nicht wieder raten muss,
+        ob der Hänger zu einer Installation gehört (15.12.2026: Last 9,99 während 11.68 → 11.71)."""
+        teile = []
+        try:
+            with open(LASTDATEI) as f:
+                teile.append("Last " + " ".join(f.read().split()[:3]))
+        except (OSError, IndexError):
+            pass
+        try:
+            with open(SPEICHERDATEI) as f:
+                for zeile in f:
+                    if zeile.startswith("MemAvailable:"):
+                        teile.append(f"frei {int(zeile.split()[1]) // 1024} MB")
+                        break
+        except (OSError, IndexError, ValueError):
+            pass
+        u = update_laeuft()
+        teile.append(f"Update: {u}" if u else "kein Update")
+        return "  --- Lage: " + " · ".join(teile) + " ---\n"
+
+    @staticmethod
     def kernel_meldungen(sek=30.0, hoechstens=15):
         """Kernel-Meldungen der letzten `sek` Sekunden, die zu einem stockenden Bild passen (Grafiktreiber, Strom,
         Karte, USB). Liest /dev/kmsg ohne zu warten; nie mehr als `hoechstens` Zeilen."""
@@ -516,7 +569,7 @@ class Waechter:
                     continue
         except OSError:
             pass
-        for teil in (self.drossel_jetzt, self.kernel_meldungen):
+        for teil in (self.lage, self.drossel_jetzt, self.kernel_meldungen):
             try:
                 teile.append(teil())
             except Exception:
@@ -540,7 +593,13 @@ class Waechter:
             text += self.zusatz()
         except Exception:
             pass
-        kopf = (f"{_zeit(self.haenger['wand'])} HÄNGER {self.name}: Oberfläche steht seit {_sek(ruhe)} s · in {wo}\n")
+        # Läuft gerade ein Update, steht das schon in der Kopfzeile: danach wird als Erstes gesucht (15.12.2026)
+        try:
+            u = update_laeuft()
+        except Exception:
+            u = ""
+        kopf = (f"{_zeit(self.haenger['wand'])} HÄNGER {self.name}: Oberfläche steht seit {_sek(ruhe)} s · in {wo}"
+                + (f" · Update läuft: {u.split(' (')[0]}" if u else "") + "\n")
         HAENGER_ZEITEN.append(time.monotonic())
         del HAENGER_ZEITEN[:-20]
         log.warning(f"ZynSimple: {kopf.strip()}")

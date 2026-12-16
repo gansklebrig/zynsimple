@@ -280,6 +280,26 @@ def haenger_neustarts(seit):
 # ---------------------------------------------------------------------------------------------------------
 # Prüfen (die Wache, alle 10 s)
 # ---------------------------------------------------------------------------------------------------------
+def aufraeumen_nach_update():
+    """Ist ein Update gesund, kommen die alten Installationsdateien weg (gemeinsame Einstellung „Nach Updates
+    automatisch aufräumen“, Standard an). Das passiert hier, weil die Installation die Zentrale und die Oberfläche
+    neu startet – erst der gesunde Zustand danach ist der richtige Zeitpunkt. Die Kopie `.vorher` bleibt, sonst ginge
+    „Zurück zur vorherigen Version“ nicht mehr. Läuft in der Wache, nie in der Oberfläche; Fehler sind nie schlimm.
+    Rückgabe: Text für das Protokoll (leer, wenn nichts geschah)."""
+    try:
+        import zg
+        bib = zg.modul("update", 2)
+        if bib is None or not hasattr(bib, "auto_aufraeumen"):
+            return ""
+        r = bib.auto_aufraeumen("ZynSimple", ordner=[os.path.dirname(DEST) or "."],
+                                muster=[".zynsimple-update-*", ".zynsimple-zurueck-*", "zynsimple-*.zip.teil"])
+        if r.get("frei"):
+            notiz(f"AUFGERÄUMT nach dem Update: {r['text']}")
+        return r.get("text", "")
+    except Exception:
+        return ""
+
+
 def pruefen(jetzt=None):
     """Ein Prüfschritt. Rückgabe: "keine" · "wartet" · "gesund" · "aufgegeben" · "rueckfall:<grund>"."""
     jetzt = time.time() if jetzt is None else jetzt
@@ -378,6 +398,7 @@ def pruefen(jetzt=None):
         notiz(f"GESUND Update {p['alt']} → {p['neu']}: Oberfläche schlägt seit {int(jetzt - float(p['herz_erst']))} s, "
               f"Zentrale antwortet, {neustarts} Neustart(s)")
         _loeschen(PROBE)
+        aufraeumen_nach_update()
         return "gesund"
     if jetzt - start > WARTE_MAX_S:
         notiz(f"AUFGEGEBEN Update {p['alt']} → {p['neu']}: nach {int((jetzt - start) / 60)} min kein Urteil "

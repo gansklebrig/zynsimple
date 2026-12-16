@@ -86,6 +86,58 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.72 – Nach jedem Update wird von selbst aufgeräumt (und Updates nehmen der Musik nicht mehr den Takt)
+
+Wunsch vom 16.12.: alte Installationsdateien sollen von selbst verschwinden, „abgesehen von den letzten beiden
+Versionen“. Bisher gab es dafür nur den Menüpunkt „Aufräumen“, den man antippen musste.
+
+- **Nach JEDEM Update wird aufgeräumt**, in jedem Programm (Mischpult, DJ-Pult, Zentrale, Barden Beats, Tekk-Maschine
+  und jede neue App): ZIPs installierter und überholter Versionen, abgebrochene Downloads (`.teil`), beschädigte ZIPs,
+  Entpack-Reste in `/tmp` und auf der Karte, der apt-Zwischenspeicher und ältere Fassungen.
+- **Behalten wird die laufende und EINE vorige Fassung** (`.vorher` bzw. `seite.alt-…`) – „Vorherige Version
+  wiederherstellen“ und „Zurück zu …“ in der Zentrale gehen weiter wie bisher. Barden Beats hob bisher fünf alte
+  Fassungen auf, jede mit einer vollen Kopie von `.git`; das waren schnell über 1 GB auf der Karte.
+- **Vor dem Entpacken** wird geprüft, ob der Platz reicht, und notfalls erst aufgeräumt (auch wenn der Schalter aus
+  ist – ein halbes Update ist schlimmer). Reicht es dann immer noch nicht, kommt eine klare Meldung statt eines
+  abgebrochenen Updates.
+- **Ein Schalter für alles:** Einstellungen → System → „Nach Updates aufräumen“ (Grundwert an) bzw. in der Zentrale
+  unter Updates → Aufräumen. Die Einstellung liegt einmal in der gemeinsamen Bibliothek und gilt für alle Programme;
+  „aus“ ist genau das Verhalten von vorher.
+- **Anzeige „zuletzt aufgeräumt: … · X MB frei geworden“** in der Zentrale und in der Einstellungs-Zeile.
+- **Aufräumen läuft nie in der Oberfläche**, sondern in einem eigenen Faden (Löschen auf der Karte kann Sekunden
+  dauern). Bei ZynSimple selbst passiert es erst, wenn das Update als gesund gilt (in der Wache) – die Installation
+  startet ja Zentrale und Oberfläche neu.
+- **Nebenbei gefunden und behoben:** Zwei Updates in derselben Sekunde bekamen fast denselben Namen für die alte
+  Fassung. Danach entschied die Namensreihenfolge falsch – „Zurück zur vorherigen Version“ hätte die vorletzte
+  Fassung zurückgeholt und das Aufräumen die neueste weggeworfen. Jetzt zählt die Änderungszeit.
+
+### Dazu in 11.72: Updates nehmen der Musik nicht mehr den Takt, und die Wache misst auch währenddessen weiter
+
+Aus dem Fehlerbericht vom 16.12. („es hat sich ein paar Mal aufgehangen“). Am Abend des 15.12. liefen um 23:29 Uhr alle
+Updates hintereinander (Tekk-Maschine 1.47, Barden Beats, ZynSimple 11.68 → 11.71). Dabei stieg die Last von 1,0 auf
+**9,99**, und ausgerechnet in diesen Minuten maß die Wache nicht mehr alle 10 s, sondern mit Lücken von 46 und 51 s –
+also fehlte hinterher genau das, was die Frage beantwortet hätte. Ein echter Hänger der Oberfläche (Herzschlag länger
+als 2 s weg) steht für den 15.12. in keinem Protokoll; was man sah, waren die beiden Neustarts der Oberfläche
+(23:34:41 gehört zum Update, 23:49:21 war die JACK-Reparatur der Wache).
+
+- **Update leise auf der Karte.** Der Git-Weg (Barden Beats und die gemeinsame Bibliothek) kopiert `.git`, lädt und
+  tauscht jetzt mit kleiner Priorität auf Rechenzeit *und* Karte (`nice`/`ionice`, wie `install.sh` das seit dem 04.12. für
+  die ganze Installation macht) und kopiert `.git` nicht mehr im eigenen Prozess, sondern mit `cp -a`. Vorher stieg die
+  Last allein durch dieses Update von 1,6 auf 6,4, und die Karte verlor kurz 1,6 GB. Kann ein Gerät kein `ionice`,
+  läuft das Update unverändert weiter – lieber langsam als gar nicht.
+- **Die Wache misst auch während eines Updates weiter.** Prüfungen, die einen Python starten (Update-Rückfall,
+  „Nie ohne Oberfläche“), laufen nicht mehr mitten in der Mess-Schleife, sondern nebenher, mit kleiner Priorität und
+  höchstens einmal gleichzeitig. Vorher hielten sie die Messung bis zu 41 s auf – während einer Installation jedes Mal.
+- **Jede Messzeile sagt, ob ein Update läuft:** `update=Installation`, `update=Probe` oder beides.
+- **„WACHE spät“:** Liegen zwischen zwei Messungen 20 s oder mehr, steht das als eigene Zeile im Protokoll, mit Last und
+  Update-Lage. So ist später zu sehen, wann das Gerät überlastet war – und nicht nur, dass Messwerte fehlen.
+- **„ZEIT gestellt“:** Der Zynthian hat keine Batterie-Uhr. Am 15.12. lief er ab 22:14 Uhr über eine Stunde mit dem
+  Datum vom 13.12., bis das LAN-Kabel kam – die ersten 34 Zeilen des Protokolls tragen deshalb ein falsches Datum.
+  Springt die Uhr, schreibt die Wache das jetzt hin, mit dem Hinweis, dass alle Zeiten davor falsch sind.
+- **haenger.log beantwortet die Update-Frage selbst:** Bei jedem Hänger stehen jetzt Last, freier Speicher und, ob
+  gerade eine Installation oder eine Update-Probe läuft (mit dem Schritt, bei dem sie ist) im Eintrag; läuft ein
+  Update, steht das schon in der Kopfzeile.
+
 ## Neu in Version 11.71 – Klangteppich hört dein Tempo: Takt aus der Handpan, Raster bis 16 Takte
 
 Wunsch vom 15.12.: schnelle Tipper auf der Handpan (viermal mit einem Finger) sollen den Teppich nicht jedes Mal
@@ -1492,7 +1544,7 @@ darunter **je laufendem Deck ein Fortschrittsbalken** mit Titel (kurz) und Restz
   - Jeder Schritt steht in `/tmp/zynsimple-dj-start.log`, und der Dauertest-Bericht zeigt diese Zeilen.
   - Ruft eine App den Start auf, läuft er losgelöst von ihr, damit er beim Beenden der App nicht mitstirbt.
 - **Mischpult hängt nicht mehr in der Start-Schleife.** Nimmt JACK die Oberfläche nicht an („Failed to initialise
-  zynmidirouter“, die Oberfläche startet dann alle 10 s neu), startet die Wache nach 3 solchen Meldungen JACK und das
+  zynmidirouter“, die Oberfläche startet dann alle 10 s neu), startet die Wache nach 2 solchen Meldungen JACK und das
   Mischpult neu. Das passiert höchstens alle 3 min und steht im Wache-Protokoll.
 - **Im Dauertest rechnet der Zynthian keine Stems.** Demucs brauchte während des Tests ständig fast zwei Kerne. Das
   verfälschte die Messung und bremste die Wechsel. Nach dem Test geht es von selbst weiter, der PC darf im Test weiterrechnen.

@@ -48,6 +48,7 @@ jobs:
           python3 tests/gemeinsam_test.py
           python3 tests/gemeinsam_midi_test.py
           python3 tests/gemeinsam2_test.py
+          python3 tests/aufraeumen_test.py
           python3 tests/probe_test.py
           python3 tests/dj_rec_test.py
           python3 tests/menue_weiche_test.py
@@ -74,6 +75,7 @@ jobs:
           bash tests/dj_start_test.sh
           bash tests/dj_startzeit_test.sh
           bash tests/wache_top_test.sh
+          bash tests/wache_takt_test.sh
           bash tests/bild_wache_test.sh
           bash tests/din_uebernahme_test.sh
           bash tests/altlasten_test.sh
@@ -125,6 +127,7 @@ jobs:
           python3 tests/sicher_schreiben_test.py
           python3 tests/selbstheilung_test.py
           python3 tests/haenger_mischpult_test.py
+          python3 tests/haenger_update_test.py
           python3 tests/mischpult_hart_test.py
           python3 tests/jack_sicher_test.py
           python3 tests/haenger_upload_test.py
