@@ -220,5 +220,42 @@ pruef("kein Blau im Teich (alle Farben warm/grün)",
       all(not (int(c[5:7], 16) > int(c[1:3], 16) + 20 and int(c[5:7], 16) > int(c[3:5], 16) + 20)
           for _, _, o in cv.fig.values() for c in (o.get("fill"), o.get("outline")) if isinstance(c, str) and len(c) == 7))
 
+# ---------------- 5. Ruhig = Stille, Bewegung = Musik (11.74) ----------------
+def strecke(musik, kinds=("reverb", "delay", "mod", "grain"), n=250):
+    cv_ = Leinwand(800, 480)
+    tb_ = teich.Teich(800, 480)
+    j = 50.0
+    tb_.bild(cv_, j, musik=musik, kinds=kinds, lvl=0.5 if musik else 0.0, tempo=120)
+    xs = []
+    for _ in range(n):
+        j += teich.BILD_S
+        tb_.bild(cv_, j, musik=musik, kinds=kinds, lvl=0.5 if musik else 0.0, tempo=120)
+        xs.append(tb_.ente_x)
+    sichtbar = sum(1 for k, i in tb_.ids.items() if k.startswith(("ring", "puls", "mod", "funke")) and cv_.fig[i][2].get("state") != "hidden")
+    return sum(abs(b - a) for a, b in zip(xs, xs[1:])), sichtbar, tb_
+
+
+weg_still, eff_still, _ = strecke(False)
+weg_musik, eff_musik, _ = strecke(True)
+pruef(f"Stille: die Ente treibt nur sacht ({weg_still:.0f} px in 10 s, mit Musik {weg_musik:.0f} px)",
+      weg_still < weg_musik * 0.25 and weg_still > 0, (weg_still, weg_musik))
+pruef(f"Stille: keine Effekt-Bilder (Ringe, Pulse, Modulation, Funken: {eff_still} sichtbar, mit Musik {eff_musik})",
+      eff_still == 0 and eff_musik > 0, (eff_still, eff_musik))
+cv = Leinwand(800, 480)
+tb = teich.Teich(800, 480)
+j = 10.0
+tb.bild(cv, j, musik=False)
+for _ in range(40):
+    j += teich.BILD_S
+    tb.bild(cv, j, musik=False)
+x_vor = []
+for _ in range(120):                                          # Musik setzt ein: in gut einer Sekunde wieder lebendig, ohne Sprung
+    j += teich.BILD_S_TON
+    tb.bild(cv, j, musik=True)
+    x_vor.append(tb.ente_x)
+spr = max(abs(b - a) for a, b in zip(x_vor, x_vor[1:]))
+pruef(f"Musik setzt ein: die Szene wird weich schneller (Tempo {tb.lauf:.2f}, größter Schritt der Ente {spr:.2f} px)",
+      tb.lauf > 0.95 and spr <= 4.0, (tb.lauf, spr))
+
 print("Ruhebild-Test:", "alles gut" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

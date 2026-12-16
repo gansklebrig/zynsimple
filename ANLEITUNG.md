@@ -86,6 +86,15 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.74 – Ruhebild „Teich“: ruhig = Stille, Bewegung = Musik
+
+- **Ohne Musik** steht der Teich fast still: die Ente treibt nur ganz sacht, das Schilf wiegt sich kaum, Seerosen und
+  Wellen ruhen. Effekt-Bilder (Hall-Ringe, Delay-Pulse, Modulations-Linien, Funken) erscheinen nur, wenn wirklich etwas
+  klingt – ein eingeschalteter Effekt ohne Ton zeigt nichts.
+- **Läuft Musik** (oder klingt ein Eingang), wird die Szene in gut einer Sekunde wieder lebendig, ganz ohne Sprung. So sieht
+  man auf einen Blick, ob gerade Ton läuft – wie im Ruhebild der Tekk-Maschine (ab 1.50) und den Klangwelten von Barden Beats.
+- Nebenbei sparsamer: in der Stille rücken die langsamen Teile seltener nach, der Schirm hat weniger zu tun.
+
 ## Neu in Version 11.73 – nur die Beschreibung richtiggestellt
 
 Kein neues Verhalten: In 11.72 stand, die fünf alten Fassungen von Barden Beats trügen je eine volle Kopie der

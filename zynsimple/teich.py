@@ -14,6 +14,9 @@ Flüssig und sparsam (seit 11.02):
   Bild neu gezeichnet wird. Bis 11.01 wurde jedes Bild der ganze Schirm neu gezeichnet; am Gerät kam der X-Server
   (Xorg, wartet in dma_fence_default_wait) dabei immer wieder 2 s nicht nach – die Ente sprang zentimeterweit.
 - Läuft Musik, hat der Ton Vorrang: dann nur 15 statt 25 Bilder pro Sekunde (die Geschwindigkeit bleibt gleich).
+- Ruhig = Stille, Bewegung = Musik (seit 11.74): Ohne Musik läuft die Szene nur mit RUHE_TEMPO (die Ente treibt kaum
+  merklich, das Schilf steht fast), Effekt-Bilder (Hall-Ringe, Delay-Pulse, Modulation, Funken) gibt es nur, wenn
+  etwas klingt. Kommt Musik, wird alles in gut einer Sekunde wieder lebendig – so sieht man auf einen Blick, ob Ton läuft.
 
 Reine Rechnung (ohne Tk) für Tests: Uhr, ente().
 """
@@ -28,6 +31,8 @@ SCHRITT_MAX = 0.08        # so viel Animationszeit darf ein Bild höchstens vorr
 NACHHOL = 1.5             # verpasste Zeit wird mit höchstens dieser Geschwindigkeit nachgeholt
 NACHHOL_MAX = 4.0         # mehr Rückstand wird nicht nachgeholt (Bild war weg, langer Hänger)
 
+RUHE_TEMPO = 0.15         # so schnell läuft die Szene ohne Musik (1 = mit Musik)
+TEMPO_WEICH = 1.2         # Zeitkonstante (s) für den Übergang still ↔ Musik
 WASSER = "#122019"
 
 
@@ -80,6 +85,8 @@ class Teich:
         self.letzter_ring = self.letzter_puls = self.letzte_welle = -99.0
         self.puls_n = 0
         self.ente_x = W / 2
+        self.lauf = RUHE_TEMPO                        # wie schnell die Szene gerade läuft (RUHE_TEMPO … 1)
+        self.ts = 0.0                                 # Szenen-Zeit: läuft ohne Musik langsamer (aus der Animationszeit)
         self.ops = 0                                  # Tk-Aufrufe (für Messungen und Tests)
         self.zufall = random.Random()
         rnd = random.Random(saat)
@@ -147,8 +154,9 @@ class Teich:
 
     # ---------------- ein Bild ----------------
 
-    def bild(self, cv, jetzt, lvl=0.0, kinds=(), names=(), frozen=False, tiefe=0.0, info="", fonts=None, tempo=None):
-        """Ein Bild: rückt die Zeit vor und führt nur nach, was sich bewegt. Gibt die Animationszeit zurück."""
+    def bild(self, cv, jetzt, lvl=0.0, kinds=(), names=(), frozen=False, tiefe=0.0, info="", fonts=None, tempo=None, musik=None):
+        """Ein Bild: rückt die Zeit vor und führt nur nach, was sich bewegt. Gibt die Animationszeit zurück.
+        musik: läuft gerade Musik? (None = aus der Lautstärke lvl) – ohne Musik bewegt sich die Szene nur ganz sacht."""
         if not self.gueltig(cv):
             self.ids, self.stand, self.gruppen = {}, {}, {}
         if self.uhr is None:
@@ -162,6 +170,15 @@ class Teich:
         if self.glow < 0.004:
             self.glow = 0.0
         neu = not self.ids
+        if musik is None:
+            musik = lvl > 0.03
+        ziel_lauf = 1.0 if musik else RUHE_TEMPO
+        self.lauf += (ziel_lauf - self.lauf) * (1 - math.exp(-dt / TEMPO_WEICH)) if dt > 0 else 0.0
+        if neu and not self.ts:
+            self.lauf = ziel_lauf
+        self.ts += dt * self.lauf
+        ts = self.ts
+        klingt = bool(musik) or self.glow > 0.02            # Effekt-Bilder nur, wenn etwas klingt
 
         # Glut im Hintergrund – atmet mit der Lautstärke (in Stufen, 2× pro Sekunde: sie füllt fast den ganzen Schirm)
         if self._dran("glut", ta) is not None or neu:
@@ -178,11 +195,11 @@ class Teich:
                         fill=_mix(P["bg"], "#5a2a0c", (1 - f) * (0.4 + 0.6 * g)), outline="")
         if neu:
             self._landschaft(cv, W, H, tx, ty, trx, try_)
-        self._teich(cv, ta, W, H, tx, ty, trx, try_, neu)
-        self._ringe(cv, ta, "reverb" in kinds, tiefe, ty, trx)
-        self._pulse(cv, ta, "delay" in kinds, tempo, cx, cy)
-        self._mod(cv, ta, "mod" in kinds, W, H, cy, neu)
-        self._funken(cv, ta, dt, ("grain" in kinds or "other" in kinds), W, H, ty, neu)
+        self._teich(cv, ts, W, H, tx, ty, trx, try_, neu)
+        self._ringe(cv, ts, klingt and "reverb" in kinds, tiefe, ty, trx)
+        self._pulse(cv, ts, klingt and "delay" in kinds, tempo, cx, cy)
+        self._mod(cv, ts, klingt and "mod" in kinds, W, H, cy, neu)
+        self._funken(cv, ts, dt * self.lauf, klingt and ("grain" in kinds or "other" in kinds), W, H, ty, neu)
         self._kristalle(cv, ta, dt, frozen, W, H, cx, cy, neu)
         # Schrift
         f = fonts or {}

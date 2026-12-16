@@ -429,7 +429,7 @@ class RuhebildBaustein:
         info = "   ·   ".join(v for v in (f"Szene {sc}" if sc else "", f"{bpm:g} BPM" if bpm else "",
                                           "FREEZE" if frozen else "") if v)
         tb.bild(self.canvas, jetzt, lvl=lvl, kinds=kinds, names=names, frozen=frozen, tiefe=tiefe, info=info,
-                fonts={"small": self.f_small, "tiny": self.f_tiny}, tempo=bpm)
+                fonts={"small": self.f_small, "tiny": self.f_tiny}, tempo=bpm, musik=bool(a.get("_spielt")) or lvl > 0.03)
         a["glow"] = tb.glow
         a["ente_x"] = tb.ente_x
         # Läuft Musik, hat der Ton Vorrang: weniger Bilder pro Sekunde (die Bewegung bleibt gleich schnell)
