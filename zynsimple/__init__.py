@@ -846,6 +846,61 @@ def _notbremse(code, nach=7.0):
     threading.Thread(target=los, daemon=True, name="zs-notbremse").start()
 
 
+# Wie lange Zynthian beim Beenden auf seine LV2-Klangerzeuger (jalv) warten darf, bevor ZynSimple sie selbst beendet.
+# Zynthian beendet sie nacheinander und wartet je bis zu 5 s (zynthian_engine_jalv.stop → communicate(timeout=5)):
+# Dauertest 15./16.12.2026 – 9 Notbremsen, 6 davon hingen genau dort; ein Wechsel ins DJ-Pult dauerte so bis zu 25 s.
+JALV_GNADE_S = float(os.environ.get("ZS_JALV_GNADE_S", "1.0"))
+
+
+def _jalv_prozesse(zyngui):
+    """Die noch laufenden Prozesse der LV2-Klangerzeuger (jalv) – nur Namen und Prozesse, nichts von Zynthian ändern."""
+    procs = []
+    for cm in (getattr(zyngui, "chain_manager", None), getattr(getattr(zyngui, "state_manager", None), "chain_manager", None)):
+        try:
+            for eng in list(getattr(cm, "zyngines", {}).values()):
+                p = getattr(eng, "proc", None)
+                befehl = " ".join(map(str, getattr(eng, "command", None) or getattr(p, "args", None) or []))
+                if p is not None and "jalv" in befehl and p.poll() is None and p not in procs:
+                    procs.append(p)
+        except Exception:
+            pass
+    return procs
+
+
+def _jalv_abraeumen(zyngui, gnade=None):
+    """Nach kurzer Gnadenfrist alle noch laufenden jalv-Prozesse gemeinsam beenden (TERM, dann KILL). Zynthians eigenes
+    Beenden findet sie dann schon beendet und muss nicht je 5 s warten. Läuft im eigenen Dämon-Faden, blockiert nichts."""
+    gnade = JALV_GNADE_S if gnade is None else gnade
+    import threading
+    import time
+
+    def los():
+        time.sleep(gnade)
+        procs = [p for p in _jalv_prozesse(zyngui) if p.poll() is None]
+        if not procs:
+            return
+        for p in procs:
+            try:
+                p.terminate()
+            except Exception:
+                pass
+        ende = time.monotonic() + 0.4
+        while time.monotonic() < ende and any(p.poll() is None for p in procs):
+            time.sleep(0.05)
+        hart = [p for p in procs if p.poll() is None]
+        for p in hart:
+            try:
+                p.kill()
+            except Exception:
+                pass
+        try:
+            log.info(f"ZynSimple: beim Beenden {len(procs)} Klangerzeuger (jalv) selbst beendet, {len(hart)} davon hart")
+        except Exception:
+            pass
+
+    threading.Thread(target=los, daemon=True, name="zs-jalv-ende").start()
+
+
 def _hook_exit(zyngui, extras):
     """Vor dem Beenden/Herunterfahren noch einmal alles speichern – und dafür sorgen, dass das Beenden nie hängt."""
     orig = getattr(zyngui, "exit", None)
@@ -883,6 +938,10 @@ def _hook_exit(zyngui, extras):
             log.debug(f"ZynSimple: Gesang beim Beenden: {e}")
         code = args[0] if args else kwargs.get("code", 0)
         _notbremse(code)
+        try:
+            _jalv_abraeumen(zyngui)                 # Zynthian wartet sonst je Klangerzeuger bis zu 5 s
+        except Exception as e:
+            log.debug(f"ZynSimple: Klangerzeuger beim Beenden: {e}")
         return orig(*args, **kwargs)
 
     def exit_ui(params=None):

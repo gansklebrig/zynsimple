@@ -86,6 +86,16 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.75 – Programmwechsel aus dem Mischpult wieder flott
+
+- **Der Dauertest der Nacht (15./16.12.) zeigte:** Beim Wechsel aus dem Mischpult (z. B. ins DJ-Pult) hing das Beenden
+  in 9 von 28 Fällen, bis die Notbremse zog – 6-mal, weil Zynthian seine LV2-Klangerzeuger (jalv) nacheinander beendet und
+  auf jeden bis zu 5 s wartet. Ein Wechsel dauerte so bis zu 25 s, und einmal lief ein alter Klangerzeuger noch mit 91 %
+  Rechenzeit, als die Tekk-Maschine schon startete – das gab dort einen hörbaren Aussetzer.
+- **Jetzt:** Eine Sekunde nach dem Beenden-Befehl (der Stand ist dann schon gesichert) beendet ZynSimple alle noch
+  laufenden jalv-Klangerzeuger selbst und gleichzeitig (erst höflich, nach 0,4 s hart). Andere Klangerzeuger und
+  Zynthians eigener Code bleiben unberührt. Im Test: drei trödelnde Klangerzeuger in 0,7 s statt bis zu 15 s.
+
 ## Neu in Version 11.74 – Ruhebild „Teich“: ruhig = Stille, Bewegung = Musik
 
 - **Ohne Musik** steht der Teich fast still: die Ente treibt nur ganz sacht, das Schilf wiegt sich kaum, Seerosen und

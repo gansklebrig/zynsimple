@@ -170,5 +170,49 @@ z = r.stdout.strip().splitlines()
 soll(len(z) == 2 and z[0] == "['aus', 'zu'] False None {}" and z[1] == "True",
      "MIDI-Mithören: Anschluss wird geschlossen; antwortet JACK nicht, geht es nach 1,5 s trotzdem weiter", r.stdout + r.stderr)
 
+# 5: LV2-Klangerzeuger (jalv), die beim Beenden trödeln, hält ZynSimple nicht mehr auf. Zynthian beendet sie nacheinander
+# und wartet je bis zu 5 s – Dauertest 15./16.12.2026: 6 von 9 Notbremsen hingen genau dort.
+r = lauf("""
+    import os, subprocess, sys, time, types, zynsimple
+    zynsimple.JALV_GNADE_S = 0.3
+    zaeh = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('bereit', flush=True); time.sleep(60)"
+    class Jalv:                                   # wie zynthian_engine_jalv: Prozess, stop() wartet bis zu 5 s
+        def __init__(self):
+            self.command = ["/usr/bin/jalv", "-n", "x"]
+            self.proc = subprocess.Popen([sys.executable, "-c", zaeh], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            self.proc.stdout.readline()
+        def stop(self):
+            try:
+                self.proc.stdin.write("\\n"); self.proc.stdin.flush()
+            except Exception:
+                pass
+            try:
+                self.proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+    class Fremd:                                  # kein jalv: bleibt unangetastet
+        def __init__(self):
+            self.command = ["/usr/bin/fluidsynth"]
+            self.proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    engs = {"a": Jalv(), "b": Jalv(), "c": Jalv(), "f": Fremd()}
+    z = types.SimpleNamespace(screens={}, _zs_bridge=None, chain_manager=types.SimpleNamespace(zyngines=engs))
+    def orig_exit(code=0):
+        for k in ("a", "b", "c"):
+            engs[k].stop()
+    z.exit = orig_exit
+    class Extras:
+        def save_now(self, grund=""): pass
+    zynsimple._notbremse = lambda code, nach=7.0: None
+    zynsimple._hook_exit(z, Extras())
+    t = time.monotonic(); z.exit(101); dauer = time.monotonic() - t
+    fremd_lebt = engs["f"].proc.poll() is None
+    engs["f"].proc.kill()
+    print(f"{dauer:.2f}", fremd_lebt, all(engs[k].proc.poll() is not None for k in "abc"))
+""", timeout=40)
+teile = (r.stdout.strip().split() + ["99", "?", "?"])[:3]
+soll(float(teile[0]) < 2.5 and teile[1] == "True" and teile[2] == "True",
+     f"trödelnde LV2-Klangerzeuger (jalv) halten das Beenden nicht auf: 3 Stück in {teile[0]} s statt bis zu 15 s, andere Klangerzeuger bleiben unberührt",
+     r.stdout + r.stderr[-800:])
+
 print("\nalles gut" if not fehler else f"\n{fehler} Problem(e)")
 sys.exit(1 if fehler else 0)
