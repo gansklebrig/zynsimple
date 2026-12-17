@@ -934,5 +934,30 @@ pruef("Aussetzer: stehen in der Kurzfassung oben", "118 Ton-Aussetzer" in _k, _k
 with open(os.path.join(HIER, "dj", "dauertest.py"), encoding="utf-8") as _f:
     pruef("Aussetzer: der Abschnitt nutzt die gemeinsame Zählung", 'aussetzer_gesamt(e["aussetzer"], e.get("ruckler_arten"))' in _f.read())
 
+# ---- 11.76: nicht gemessen ist nicht null. Brach der Test ab, bevor gemessen werden konnte, stand in der letzten
+# Zeile des Verlaufs „Last 0.00/0.00  0.0 °C  frei 0 MB“ – als wäre das Gerät kalt und leer (Bericht
+# alles-2026-12-16_104748). Jetzt steht dort „–“.
+_e_leer = {"name": "Mischpult", "beginn": 1_800_000_000.0, "ende": 1_800_000_060.0, "wechsel": 4.1, "aussetzer": 1,
+           "last": None, "last_mittel": None, "temp": None, "frei": None, "aktion": "kein MIDI-Anschluss für Töne"}
+_e_voll = dict(_e_leer, name="DJ-Pult", last=0.84, last_mittel=0.42, temp=47.3, frei=5120, aktion="")
+_b = dt.bericht([_e_voll, _e_leer], _e_leer["beginn"], _e_leer["ende"], "BACK gehalten")
+_verlauf = _b.split("Verlauf:")[1].splitlines()
+_zeile_leer = next(x for x in _verlauf if "Mischpult" in x)
+_zeile_voll = next(x for x in _verlauf if "DJ-Pult" in x)
+pruef("Bericht: nicht gemessene Werte stehen als „–“, nicht als 0 (Spalten bleiben bündig)",
+      "Last    –/   –" in _zeile_leer and "– °C" in _zeile_leer and "frei – MB" in _zeile_leer
+      and "0.00" not in _zeile_leer, _zeile_leer)
+pruef("Bericht: gemessene Werte stehen weiter als Zahlen", "0.42/0.84" in _zeile_voll and "47.3 °C" in _zeile_voll
+      and "frei 5120 MB" in _zeile_voll, _zeile_voll)
+_je = next(x for x in _b.splitlines() if x.startswith("  Mischpult") and "wärmste" in x)
+pruef("Bericht: auch „Je Programm“ zeigt „–“ statt 0 und rechnet ohne None", "Last max     –" in _je
+      and "wärmste    – °C" in _je and "Speicher – MB" in _je, _je)
+pruef("messwert(): Zahlen bleiben bündig, None wird „–“", dt.messwert(1.5) == "1.50" and dt.messwert(None) == "   –"
+      and dt.messwert(None, "{:d}", 1) == "–" and dt.messwert(True) == "   –", dt.messwert(None))
+# gemessen wird nur, was wirklich gemessen wurde: ein Fehlschlag von messen() zieht den Schnitt nicht auf 0
+pruef("Abschnitt sammelt keine Nullen, wenn messen() nichts liefert",
+      'if isinstance(m.get(schluessel), (int, float))' in open(os.path.join(HIER, "dj", "dauertest.py"),
+                                                               encoding="utf-8").read())
+
 print("Dauertest-Test: alles in Ordnung" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

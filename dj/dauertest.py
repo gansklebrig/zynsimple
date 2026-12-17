@@ -1719,9 +1719,9 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
             if bp:
                 bruecke.append(bp)
         m = messen()
-        lasten.append(m.get("last", 0))
-        temps.append(m.get("temp", 0))
-        freie.append(m.get("frei", 0))
+        for schluessel, sammlung in (("last", lasten), ("temp", temps), ("frei", freie)):
+            if isinstance(m.get(schluessel), (int, float)):   # nicht gemessen ist nicht null → gar nicht erst sammeln
+                sammlung.append(m[schluessel])
         if ziel == "zynthian":
             try:
                 ton = ton or uhr() - os.path.getmtime(SPIELT) < 30
@@ -1820,10 +1820,13 @@ def abschnitt(prog, sekunden, schlaf=time.sleep, uhr=time.time):
         elif isinstance(j.get("arten"), dict):
             e["ruckler_arten"] = {str(k): v for k, v in j["arten"].items() if isinstance(v, int) and v > 0}
             e["ruckler_arten_alt"] = True
-    e["last"] = round(max(lasten), 2) if lasten else 0
-    e["last_mittel"] = round(sum(lasten) / len(lasten), 2) if lasten else 0
-    e["temp"] = round(max(temps), 1) if temps else 0
-    e["frei"] = min(freie) if freie else 0
+    # Wurde in diesem Abschnitt gar nicht gemessen (z. B. weil der Test gleich zu Beginn abbrach), steht None statt 0 –
+    # im Bericht wird daraus „–“. Vorher las sich die letzte Zeile wie ein kaltes, leeres Gerät: „Last 0.00/0.00
+    # 0.0 °C  frei 0 MB“ (Dauertest-Bericht alles-2026-12-16_104748, letzte Zeile).
+    e["last"] = round(max(lasten), 2) if lasten else None
+    e["last_mittel"] = round(sum(lasten) / len(lasten), 2) if lasten else None
+    e["temp"] = round(max(temps), 1) if temps else None
+    e["frei"] = min(freie) if freie else None
     e["aussetzer"], e["kernel"] = wache_auswerten(e["beginn"], e["ende"] + TAKT)
     e["aussetzer"] = aussetzer_gesamt(e["aussetzer"], e.get("ruckler_arten"))
     if ziel == "dj":                          # wo die Zeit beim Start hinging (Zeitmarken, seit 11.36)
@@ -1950,6 +1953,20 @@ def _pc_nebenher(beginn):
     return z + ([""] if z else [])
 
 
+def messwert(wert, form="{:4.2f}", breite=4):
+    """Ein Messwert fürs Protokoll. Nicht gemessen ist nicht null: statt „0.00“ steht dann „–“ (rechtsbündig, damit
+    die Spalten stehen bleiben)."""
+    if not isinstance(wert, (int, float)) or isinstance(wert, bool):
+        return "–".rjust(breite)
+    return form.format(wert)
+
+
+def _messwerte(teil, schluessel):
+    """Alle wirklich gemessenen Werte eines Programms (None und Fehlendes fallen weg)."""
+    return [x[schluessel] for x in teil
+            if isinstance(x.get(schluessel), (int, float)) and not isinstance(x.get(schluessel), bool)]
+
+
 def bericht(liste, beginn, ende, grund, nur=None):
     v = versionen()
     z = [f"ZynSimple Dauertest{' · nur ' + ', '.join(nur) if nur else ''} · {time.strftime('%F %H:%M', time.localtime(beginn))} bis "
@@ -1962,11 +1979,15 @@ def bericht(liste, beginn, ende, grund, nur=None):
         if not teil:
             continue
         w = [x["wechsel"] for x in teil if "wechsel" in x]
+        if not w:
+            z.append(f"  {name:14s} {len(teil):3d}×  nie gestartet")
+            continue
+        lasten, temps, freie = _messwerte(teil, "last"), _messwerte(teil, "temp"), _messwerte(teil, "frei")
         z.append(f"  {name:14s} {len(teil):3d}×  Wechsel ⌀ {sum(w) / len(w):5.1f} s (max {max(w):5.1f})  "
-                 f"Aussetzer {sum(x.get('aussetzer', 0) for x in teil):4d}  Last max {max(x.get('last', 0) for x in teil):5.2f}  "
-                 f"wärmste {max(x.get('temp', 0) for x in teil):4.1f} °C  wenigster Speicher "
-                 f"{min((x.get('frei') or 0) for x in teil)} MB  Fehler {sum(1 for x in teil if x.get('fehler'))}" if w else
-                 f"  {name:14s} {len(teil):3d}×  nie gestartet")
+                 f"Aussetzer {sum(x.get('aussetzer', 0) for x in teil):4d}  "
+                 f"Last max {messwert(max(lasten) if lasten else None, '{:5.2f}', 5)}  "
+                 f"wärmste {messwert(max(temps) if temps else None, '{:4.1f}')} °C  wenigster Speicher "
+                 f"{messwert(min(freie) if freie else None, '{:d}', 1)} MB  Fehler {sum(1 for x in teil if x.get('fehler'))}")
     dj = [x["dj_start"] for x in liste if x.get("dj_start")]
     if dj:
         schnitt = {}
@@ -1978,8 +1999,8 @@ def bericht(liste, beginn, ende, grund, nur=None):
     z += ["", "Verlauf:"]
     for x in liste:
         z.append(f"  {time.strftime('%H:%M:%S', time.localtime(x['beginn']))}  {x['name']:14s} Wechsel {x.get('wechsel', 0):5.1f} s  "
-                 f"Aussetzer {x.get('aussetzer', 0):3d}  Last {x.get('last_mittel', 0):4.2f}/{x.get('last', 0):4.2f}  "
-                 f"{x.get('temp', 0):4.1f} °C  frei {x.get('frei', 0)} MB  {x.get('aktion', '')}"
+                 f"Aussetzer {x.get('aussetzer', 0):3d}  Last {messwert(x.get('last_mittel'))}/{messwert(x.get('last'))}  "
+                 f"{messwert(x.get('temp'), '{:4.1f}')} °C  frei {messwert(x.get('frei'), '{:d}', 1)} MB  {x.get('aktion', '')}"
                  + (f" · {x['tasten']} Zufalls-Eingaben" if x.get("tasten") else "")
                  + (f" · {x['ruckler']} Ruckler (von der Bühne gemeldet)" if x.get("ruckler") else "")
                  + ((" (im Bühnen-Protokoll" + (", letzte 120 Einträge" if x.get("ruckler_arten_alt") else " in diesem Abschnitt")

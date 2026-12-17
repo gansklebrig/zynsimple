@@ -86,6 +86,25 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.76 – Wechsel ins DJ-Pult 3–7 s schneller: das Beenden hängt nicht mehr
+
+- **Der Dauertest der Nacht (15./16.12., 2,3 h, 44 Wechsel) zeigte:** Bei jedem zweiten Wechsel aus dem Mischpult hing
+  das Beenden, bis die Notbremse nach 3,1–6,5 s zog – 6-mal in dieser Nacht, 6-mal in der Nacht davor. Jeder Wechsel ins
+  DJ-Pult dauerte dadurch 3–7 s länger („vorige App beenden 7,3 s“). Die Stapel im Protokoll nannten zwei Ursachen.
+- **Zynthians Titel-Zeitgeber schrieb in ein totes Fenster** (3 von 6): Zynthian stellt den Seitentitel mit einem
+  Zeitgeber zurück; lief der ab, nachdem die Oberfläche schon zu war, wartete er für immer – und Python wartete beim
+  Programmende auf ihn. Jetzt tut dieser Zeitgeber nichts mehr, sobald das Beenden angefangen hat, und alle noch
+  wartenden Zeitgeber werden beim Beenden abbestellt. Zynthians Code bleibt dabei unverändert.
+- **Zynthians Mischer-Baustein kam nicht zurück** (3 von 6, `removeStrip` in dessen C-Bibliothek): Daran lässt sich
+  nichts ändern. Darum kostet es jetzt nichts mehr: Nach dem Sichern wartet das Mischpult nur noch 2 s auf Zynthians
+  eigenen Abbau (vorher galten 6,5 s fürs Ganze) und geht dann. Gespeichert ist zu dem Zeitpunkt schon alles. Beim
+  Ausschalten und Neustarten bleiben es 7 s, damit Zynthian dort sauber fertig wird.
+- **Kein Klangerzeuger bleibt zurück:** Beim Beenden räumt das Mischpult jetzt *alle* Klangerzeuger-Prozesse ab (vorher
+  nur die LV2-Klangerzeuger „jalv“) – erst höflich, nach 0,4 s hart. Wird Zynthians Abbau unterwegs abgeschnitten, hält
+  so kein vergessener Synth mehr JACK-Anschlüsse oder die Tonkarte fest.
+- **Im Dauertest-Bericht** steht in der letzten Zeile jetzt „–“ statt „Last 0.00/0.00 0.0 °C frei 0 MB“, wenn beim
+  Abbruch gar nicht mehr gemessen wurde – nicht gemessen ist nicht dasselbe wie null.
+
 ## Neu in Version 11.75 – Programmwechsel aus dem Mischpult wieder flott
 
 - **Der Dauertest der Nacht (15./16.12.) zeigte:** Beim Wechsel aus dem Mischpult (z. B. ins DJ-Pult) hing das Beenden

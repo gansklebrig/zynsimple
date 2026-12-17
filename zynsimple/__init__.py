@@ -127,6 +127,7 @@ def setup(zyngui):
     zyngui._zs_bridge = bridge
     zyngui._zs_settings = settings
     bridge.settings = settings
+    _titel_zeitgeber_zaehmen()                     # muss beim START geschehen (siehe dort), nicht erst beim Beenden
     try:
         from . import updater
         updater.start_background_check(settings)
@@ -731,7 +732,71 @@ def _start_aktion(zyngui):
         pass
 
 
-_NOTBREMSE = {"an": False}
+_NOTBREMSE = {"an": False, "ende": None, "ui": False}
+
+# Merker „das Beenden hat angefangen“ – wird ganz am Anfang von exit_and_save und exit_ui gesetzt, also noch bevor die
+# Tk-Schleife endet. Daran erkennen Zeitgeber, dass sie nichts mehr in Tk schreiben dürfen (siehe _titel_zeitgeber_zaehmen).
+_BEENDEN = {"laeuft": False}
+
+
+def beenden_laeuft():
+    """True, sobald das Beenden der Oberfläche angefangen hat (für alles, was dann nichts mehr in Tk schreiben darf)."""
+    return _BEENDEN["laeuft"]
+
+
+def _titel_zeitgeber_zaehmen():
+    """Zynthian stellt den Seitentitel mit einem threading.Timer zurück (zynthian_gui_base.on_title_timeout →
+    set_title → select_path.set → Tk). Läuft der ab, NACHDEM die Tk-Schleife schon beendet ist, blockiert der
+    Tk-Aufruf für immer – und weil ein threading.Timer kein Dämon ist, wartet Python beim Programmende ewig auf ihn.
+    Dauertest 15./16.12.2026 (alles-2026-12-16_104748): 3 von 6 Notbremsen standen genau so da (Hauptfaden in
+    threading._shutdown, „Thread-152/157/160“ in on_title_timeout).
+    Darum bekommt die Methode hier einen Mantel, der nach dem Beginn des Beendens nichts mehr tut. Zynthians Code
+    bleibt unverändert, er wird nur zur Laufzeit übergangen – genau wie bei zyngui.exit.
+    Wichtig: Das muss beim START geschehen, nicht erst beim Beenden – ein threading.Timer merkt sich die gebundene
+    Methode schon bei seiner Erzeugung, ein späteres Umhängen der Klasse erreicht ihn nicht mehr."""
+    try:
+        from zyngui import zynthian_gui_base as basis
+    except Exception as e:
+        log.debug(f"ZynSimple: Titel-Zeitgeber nicht gezähmt ({e})")
+        return
+    klasse = getattr(basis, "zynthian_gui_base", None)
+    orig = getattr(klasse, "on_title_timeout", None)
+    if klasse is None or not callable(orig) or getattr(klasse, "_zs_titel_gezaehmt", False):
+        return
+
+    def on_title_timeout(self, *args, **kwargs):
+        if _BEENDEN["laeuft"]:
+            return                                 # Tk ist gleich weg oder schon weg – ein Schreiben käme nie zurück
+        return orig(self, *args, **kwargs)
+
+    klasse.on_title_timeout = on_title_timeout
+    klasse._zs_titel_gezaehmt = True
+
+
+def _zeitgeber_abbestellen():
+    """Beim Beenden alle noch wartenden threading.Timer abbestellen – sie sind keine Dämonen, auf einen abgelaufenen
+    wartet Python beim Programmende. → Anzahl der abbestellten Zeitgeber"""
+    wie_viele = 0
+    for t in list(threading.enumerate()):
+        if isinstance(t, threading.Timer):
+            try:
+                if t.is_alive():
+                    t.cancel()
+                    wie_viele += 1
+            except Exception:
+                pass
+    return wie_viele
+
+
+def _beenden_beginnt():
+    """Ganz am Anfang jedes Beendens: Merker setzen und wartende Zeitgeber abbestellen."""
+    _BEENDEN["laeuft"] = True
+    try:
+        n = _zeitgeber_abbestellen()
+        if n:
+            log.info(f"ZynSimple: beim Beenden {n} wartende Zeitgeber abbestellt")
+    except Exception as e:
+        log.debug(f"ZynSimple: Zeitgeber abbestellen: {e}")
 
 
 # Wohin die Notbremse schreibt, wo das Beenden hing (Datenordner, geht mit „Alle Meldungen senden“ mit) und die Zeile für
@@ -739,11 +804,16 @@ _NOTBREMSE = {"an": False}
 NOTBREMSE_LOG = os.environ.get("ZS_NOTBREMSE_LOG", os.path.join(os.environ.get("ZS_DATEN", "/zynthian/zynthian-my-data/zynsimple"),
                                                                 "beenden-haenger.log"))
 STOPP_LOG = os.environ.get("ZS_STOPP_LOG", "/run/zynsimple-stopp.log")
-# Beim Programmwechsel (EXIT_UI) wird die Notbremse gleich zu Beginn gespannt: das ganze Beenden – Stand sichern,
-# ZynSimple sichern, Zynthians eigenes Beenden – darf so lange dauern. Dauertest 8./9.12.2026: „Mischpult ging selbst nach
-# 7,3 s“ war fast immer diese Notbremse (0,3 s bis zum Aufruf + 7 s), die Fälle mit 8–10 s dieselbe nach dem Sichern, und
-# 5× in 5½ h „abgeschossen nach 13 s“, weil die Notbremse erst NACH dem Sichern gespannt wurde und der Stopp vorher aufgab.
-NOTBREMSE_UI_S = float(os.environ.get("ZS_NOTBREMSE_S", "6.5"))
+# Beim Programmwechsel (EXIT_UI) wird die Notbremse gleich zu Beginn gespannt: auch das Sichern selbst darf hängen.
+# Dauertest 8./9.12.2026: 5× in 5½ h „abgeschossen nach 13 s“, weil die Notbremse erst NACH dem Sichern gespannt wurde
+# und der Stopp vorher aufgab. So lange darf das Sichern (letzter Stand + ZynSimple) höchstens dauern:
+NOTBREMSE_SICHERN_S = float(os.environ.get("ZS_NOTBREMSE_SICHERN_S", "6.5"))
+# Und so lange danach noch Zynthians eigener Abbau. Gesichert ist zu dem Zeitpunkt schon alles (extras.save_now +
+# schreiber_warten(3.0) laufen davor), die Notbremse schützt nur noch vor Zynthians Abbau – und der kommt beim Wechsel
+# oft gar nicht zurück (Dauertest 15./16.12.2026: removeStrip in der Mischer-C-Bibliothek, 3 von 6 Notbremsen). Früher
+# galten 6,5 s fürs Ganze, dadurch war jeder zweite Wechsel ins DJ-Pult 3–7 s länger („vorige App beenden 7,3 s“).
+# Der Weg über das echte exit() (Ausschalten, Neustart) behält seine 7,0 s, damit Zynthian dort sauber fertig wird.
+NOTBREMSE_UI_S = float(os.environ.get("ZS_NOTBREMSE_S", "2.0"))
 
 
 def _notbremse_protokoll(nach, pfad=None, stopp_log=None):
@@ -815,6 +885,7 @@ def _notbremse(code, nach=7.0):
     _NOTBREMSE["an"] = True
     import threading
     import time
+    _NOTBREMSE["ende"] = time.monotonic() + nach
 
     def los():
         nonlocal nach
@@ -822,7 +893,8 @@ def _notbremse(code, nach=7.0):
         seit = None
         while True:
             jetzt = time.monotonic()
-            if jetzt - anfang >= nach:
+            if jetzt >= _NOTBREMSE["ende"]:           # Frist kann unterwegs kürzer werden (siehe _notbremse_kuerzen)
+                nach = _NOTBREMSE["ende"] - anfang
                 break
             # Python ist schon fertig und wartet nur noch auf Nebenfäden (threading._shutdown)? Dann gibt es nichts mehr
             # zu sichern – nach kurzer Gnadenfrist sofort gehen statt die volle Notbremse abzuwarten. Dauertest
@@ -846,59 +918,94 @@ def _notbremse(code, nach=7.0):
     threading.Thread(target=los, daemon=True, name="zs-notbremse").start()
 
 
-# Wie lange Zynthian beim Beenden auf seine LV2-Klangerzeuger (jalv) warten darf, bevor ZynSimple sie selbst beendet.
+def _notbremse_kuerzen(rest):
+    """Die schon gespannte Notbremse früher ziehen lassen: ab jetzt nur noch <rest> Sekunden (nie später als bisher).
+    Beim Programmwechsel ist nach dem Sichern alles Wichtige geschrieben – ab da wartet die Bremse nur noch auf
+    Zynthians eigenen Abbau, und der braucht keine 6,5 s mehr (Kommentar bei NOTBREMSE_UI_S)."""
+    import time
+    if not _NOTBREMSE["an"] or _NOTBREMSE["ende"] is None:
+        return
+    neu = time.monotonic() + max(0.0, float(rest))
+    if neu < _NOTBREMSE["ende"]:
+        _NOTBREMSE["ende"] = neu
+
+
+# Wie lange Zynthian beim Beenden auf seine Klangerzeuger warten darf, bevor ZynSimple sie selbst beendet.
 # Zynthian beendet sie nacheinander und wartet je bis zu 5 s (zynthian_engine_jalv.stop → communicate(timeout=5)):
 # Dauertest 15./16.12.2026 – 9 Notbremsen, 6 davon hingen genau dort; ein Wechsel ins DJ-Pult dauerte so bis zu 25 s.
-JALV_GNADE_S = float(os.environ.get("ZS_JALV_GNADE_S", "1.0"))
+KLANGERZEUGER_GNADE_S = float(os.environ.get("ZS_KLANGERZEUGER_GNADE_S", os.environ.get("ZS_JALV_GNADE_S", "1.0")))
 
 
-def _jalv_prozesse(zyngui):
-    """Die noch laufenden Prozesse der LV2-Klangerzeuger (jalv) – nur Namen und Prozesse, nichts von Zynthian ändern."""
+def _klangerzeuger_prozesse(zyngui):
+    """Die noch laufenden Kindprozesse ALLER Klangerzeuger (jalv, fluidsynth, sfizz, Pianoteq …) – nur gelesen,
+    an Zynthian wird nichts geändert."""
     procs = []
     for cm in (getattr(zyngui, "chain_manager", None), getattr(getattr(zyngui, "state_manager", None), "chain_manager", None)):
         try:
             for eng in list(getattr(cm, "zyngines", {}).values()):
                 p = getattr(eng, "proc", None)
-                befehl = " ".join(map(str, getattr(eng, "command", None) or getattr(p, "args", None) or []))
-                if p is not None and "jalv" in befehl and p.poll() is None and p not in procs:
+                if p is not None and _prozess_laeuft(p) and p not in procs:
                     procs.append(p)
         except Exception:
             pass
     return procs
 
 
-def _jalv_abraeumen(zyngui, gnade=None):
-    """Nach kurzer Gnadenfrist alle noch laufenden jalv-Prozesse gemeinsam beenden (TERM, dann KILL). Zynthians eigenes
-    Beenden findet sie dann schon beendet und muss nicht je 5 s warten. Läuft im eigenen Dämon-Faden, blockiert nichts."""
-    gnade = JALV_GNADE_S if gnade is None else gnade
+def _prozess_laeuft(p):
+    """Läuft dieser Kindprozess noch? (subprocess.Popen oder pexpect-Prozess, wie Zynthian beides benutzt)"""
+    try:
+        if hasattr(p, "poll"):
+            return p.poll() is None
+        if hasattr(p, "isalive"):
+            return bool(p.isalive())
+    except Exception:
+        return False
+    return False
+
+
+def _prozess_beenden(p, hart=False):
+    """TERM (oder KILL) an einen Kindprozess schicken – gleich welcher Art, Fehler sind egal."""
+    try:
+        if hart:
+            try:
+                p.kill()                            # subprocess.Popen
+            except TypeError:
+                p.kill(9)                           # pexpect: kill(sig)
+        else:
+            p.terminate()
+    except Exception:
+        pass
+
+
+def _klangerzeuger_abraeumen(zyngui, gnade=None):
+    """Nach kurzer Gnadenfrist alle noch laufenden Klangerzeuger-Prozesse gemeinsam beenden (TERM, dann KILL).
+    Zynthians eigenes Beenden findet sie dann schon beendet und muss nicht je 5 s warten – und wird sein Abbau
+    unterwegs abgeschnitten (Notbremse, weil removeStrip in der Mischer-C-Bibliothek hängt, Dauertest 15./16.12.2026),
+    bleibt trotzdem kein verwaister Synth übrig, der JACK-Anschlüsse und die Tonkarte festhält.
+    Läuft im eigenen Dämon-Faden, blockiert nichts."""
+    gnade = KLANGERZEUGER_GNADE_S if gnade is None else gnade
     import threading
     import time
 
     def los():
         time.sleep(gnade)
-        procs = [p for p in _jalv_prozesse(zyngui) if p.poll() is None]
+        procs = _klangerzeuger_prozesse(zyngui)
         if not procs:
             return
         for p in procs:
-            try:
-                p.terminate()
-            except Exception:
-                pass
+            _prozess_beenden(p)
         ende = time.monotonic() + 0.4
-        while time.monotonic() < ende and any(p.poll() is None for p in procs):
+        while time.monotonic() < ende and any(_prozess_laeuft(p) for p in procs):
             time.sleep(0.05)
-        hart = [p for p in procs if p.poll() is None]
+        hart = [p for p in procs if _prozess_laeuft(p)]
         for p in hart:
-            try:
-                p.kill()
-            except Exception:
-                pass
+            _prozess_beenden(p, hart=True)
         try:
-            log.info(f"ZynSimple: beim Beenden {len(procs)} Klangerzeuger (jalv) selbst beendet, {len(hart)} davon hart")
+            log.info(f"ZynSimple: beim Beenden {len(procs)} Klangerzeuger selbst beendet, {len(hart)} davon hart")
         except Exception:
             pass
 
-    threading.Thread(target=los, daemon=True, name="zs-jalv-ende").start()
+    threading.Thread(target=los, daemon=True, name="zs-klang-ende").start()
 
 
 def _hook_exit(zyngui, extras):
@@ -908,6 +1015,7 @@ def _hook_exit(zyngui, extras):
         return
 
     def exit_and_save(*args, **kwargs):
+        _beenden_beginnt()                          # ab hier schreibt kein Titel-Zeitgeber mehr in Tk
         try:
             if not getattr(zyngui, "_zs_saved_on_exit", False):
                 zyngui._zs_saved_on_exit = True
@@ -938,8 +1046,12 @@ def _hook_exit(zyngui, extras):
             log.debug(f"ZynSimple: Gesang beim Beenden: {e}")
         code = args[0] if args else kwargs.get("code", 0)
         _notbremse(code)
+        if _NOTBREMSE["ui"]:
+            # Programmwechsel: gesichert ist jetzt alles, es fehlt nur noch Zynthians eigener Abbau – dafür reichen
+            # 2 s (siehe NOTBREMSE_UI_S). Das Ausschalten/Neustarten über das echte exit() behält seine 7,0 s.
+            _notbremse_kuerzen(NOTBREMSE_UI_S)
         try:
-            _jalv_abraeumen(zyngui)                 # Zynthian wartet sonst je Klangerzeuger bis zu 5 s
+            _klangerzeuger_abraeumen(zyngui)        # Zynthian wartet sonst je Klangerzeuger bis zu 5 s
         except Exception as e:
             log.debug(f"ZynSimple: Klangerzeuger beim Beenden: {e}")
         return orig(*args, **kwargs)
@@ -947,8 +1059,11 @@ def _hook_exit(zyngui, extras):
     def exit_ui(params=None):
         """EXIT_UI (damit beendet systemd die Oberfläche bei jedem Programmwechsel) ohne Zynthians „Exiting“-Bild:
         das nahm aus einem Nebenfaden die Bildschirm-Sperre und zeichnete – verklemmte sich das mit der Oberfläche,
-        hing das Beenden. Hier nur: Stand sichern (wie das Original) und gehen. Die Notbremse ist ab hier gespannt."""
-        _notbremse(101, nach=NOTBREMSE_UI_S)
+        hing das Beenden. Hier nur: Stand sichern (wie das Original) und gehen. Die Notbremse ist ab hier gespannt:
+        erst NOTBREMSE_SICHERN_S fürs Sichern, danach nur noch NOTBREMSE_UI_S für Zynthians Abbau."""
+        _beenden_beginnt()                          # ab hier schreibt kein Titel-Zeitgeber mehr in Tk
+        _NOTBREMSE["ui"] = True
+        _notbremse(101, nach=NOTBREMSE_SICHERN_S)
         try:
             zyngui.screens["admin"].last_state_action()
         except Exception as e:

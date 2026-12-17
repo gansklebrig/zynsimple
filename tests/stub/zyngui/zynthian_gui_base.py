@@ -8,4 +8,6 @@ class zynthian_gui_base:
 
     def show(self): self.shown = True
     def hide(self): pass
-    def set_title(self, *a, **k): pass
+    def set_title(self, *a, **k): self.titel_gesetzt = getattr(self, 'titel_gesetzt', 0) + 1
+    def on_title_timeout(self):          # wie im Original: ein threading.Timer ruft das auf und schreibt dabei in Tk
+        self.set_title(getattr(self, 'title', ''))

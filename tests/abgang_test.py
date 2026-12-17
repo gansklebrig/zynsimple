@@ -61,7 +61,7 @@ import tempfile, time as _t
 tmp = tempfile.mkdtemp()
 r = lauf(f"""
     import types, threading, zynsimple
-    zynsimple.NOTBREMSE_UI_S = 0.8
+    zynsimple.NOTBREMSE_SICHERN_S = 0.8                 # so lange darf das Sichern selbst höchstens hängen
     zynsimple.NOTBREMSE_LOG = {os.path.join(tmp, "beenden-haenger.log")!r}
     zynsimple.STOPP_LOG = {os.path.join(tmp, "stopp.log")!r}
     class Adm:
@@ -170,11 +170,13 @@ z = r.stdout.strip().splitlines()
 soll(len(z) == 2 and z[0] == "['aus', 'zu'] False None {}" and z[1] == "True",
      "MIDI-Mithören: Anschluss wird geschlossen; antwortet JACK nicht, geht es nach 1,5 s trotzdem weiter", r.stdout + r.stderr)
 
-# 5: LV2-Klangerzeuger (jalv), die beim Beenden trödeln, hält ZynSimple nicht mehr auf. Zynthian beendet sie nacheinander
-# und wartet je bis zu 5 s – Dauertest 15./16.12.2026: 6 von 9 Notbremsen hingen genau dort.
+# 5: Klangerzeuger, die beim Beenden trödeln, hält ZynSimple nicht mehr auf. Zynthian beendet sie nacheinander und
+# wartet je bis zu 5 s – Dauertest 15./16.12.2026: 6 von 9 Notbremsen hingen genau dort. Seit 11.76 werden ALLE
+# Kindprozesse der Klangerzeuger abgeräumt, nicht nur die mit „jalv“ im Befehl: wird Zynthians eigener Abbau von der
+# Notbremse abgeschnitten (removeStrip kommt nicht zurück), hält sonst ein verwaister Synth JACK und die Tonkarte fest.
 r = lauf("""
     import os, subprocess, sys, time, types, zynsimple
-    zynsimple.JALV_GNADE_S = 0.3
+    zynsimple.KLANGERZEUGER_GNADE_S = 0.3
     zaeh = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('bereit', flush=True); time.sleep(60)"
     class Jalv:                                   # wie zynthian_engine_jalv: Prozess, stop() wartet bis zu 5 s
         def __init__(self):
@@ -190,7 +192,7 @@ r = lauf("""
                 self.proc.communicate(timeout=5)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
-    class Fremd:                                  # kein jalv: bleibt unangetastet
+    class Fremd:                                  # kein jalv (z. B. fluidsynth): wird seit 11.76 ebenfalls abgeräumt
         def __init__(self):
             self.command = ["/usr/bin/fluidsynth"]
             self.proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
@@ -205,14 +207,73 @@ r = lauf("""
     zynsimple._notbremse = lambda code, nach=7.0: None
     zynsimple._hook_exit(z, Extras())
     t = time.monotonic(); z.exit(101); dauer = time.monotonic() - t
-    fremd_lebt = engs["f"].proc.poll() is None
+    ende = time.monotonic() + 3                   # der Schein-Synth (kein jalv) wird im eigenen Faden mit abgeräumt
+    while time.monotonic() < ende and engs["f"].proc.poll() is None:
+        time.sleep(0.05)
+    fremd_weg = engs["f"].proc.poll() is not None
     engs["f"].proc.kill()
-    print(f"{dauer:.2f}", fremd_lebt, all(engs[k].proc.poll() is not None for k in "abc"))
+    print(f"{dauer:.2f}", fremd_weg, all(engs[k].proc.poll() is not None for k in "abc"))
 """, timeout=40)
 teile = (r.stdout.strip().split() + ["99", "?", "?"])[:3]
-soll(float(teile[0]) < 2.5 and teile[1] == "True" and teile[2] == "True",
-     f"trödelnde LV2-Klangerzeuger (jalv) halten das Beenden nicht auf: 3 Stück in {teile[0]} s statt bis zu 15 s, andere Klangerzeuger bleiben unberührt",
+soll(float(teile[0]) < 2.5 and teile[2] == "True",
+     f"trödelnde LV2-Klangerzeuger (jalv) halten das Beenden nicht auf: 3 Stück in {teile[0]} s statt bis zu 15 s",
      r.stdout + r.stderr[-800:])
+soll(teile[1] == "True", "auch Klangerzeuger ohne „jalv“ im Befehl (Schein-Synth) werden abgeräumt – kein verwaister "
+     "Prozess hält JACK und die Tonkarte fest", r.stdout + r.stderr[-800:])
+
+# 6: Zynthians Titel-Zeitgeber (threading.Timer → on_title_timeout → set_title → Tk) darf nach dem Beginn des Beendens
+# nichts mehr tun: die Tk-Schleife ist dann schon beendet, ein Schreiben darauf kommt nie zurück – und weil ein
+# threading.Timer kein Dämon ist, wartet Python beim Programmende ewig auf ihn. Dauertest 15./16.12.2026
+# (alles-2026-12-16_104748): 3 von 6 Notbremsen standen genau so da. Wartende Zeitgeber werden außerdem abbestellt.
+r = lauf("""
+    import threading, time, zynsimple
+    from zyngui import zynthian_gui_base as basis
+    zynsimple._titel_zeitgeber_zaehmen()                 # beim START umhüllen, nicht erst beim Beenden
+    seite = basis.zynthian_gui_base()
+    seite.title = "Mischpult"
+    seite.on_title_timeout()                             # vor dem Beenden: tut ganz normal seine Arbeit
+    vorher = getattr(seite, "titel_gesetzt", 0)
+    lang = threading.Timer(30, seite.on_title_timeout)   # merkt sich die gebundene Methode schon jetzt
+    lang.start()
+    zynsimple._beenden_beginnt()                         # Merker „Beenden läuft“ + wartende Zeitgeber abbestellen
+    gleich = threading.Timer(0.2, seite.on_title_timeout)  # erst nach dem Merker erzeugt: nur der Mantel hilft noch
+    gleich.start()
+    time.sleep(0.6)
+    print(vorher, getattr(seite, "titel_gesetzt", 0), lang.is_alive(), gleich.is_alive())
+""", timeout=20)
+t6 = r.stdout.strip().split()
+soll(t6[:2] == ["1", "1"], "Titel-Zeitgeber nach dem Beenden-Merker: schreibt nicht mehr in Tk (vorher sehr wohl)",
+     r.stdout + r.stderr[-500:])
+soll(t6[2:] == ["False", "False"], "wartende threading.Timer werden beim Beenden abbestellt (keiner hält das Ende auf)",
+     r.stdout + r.stderr[-500:])
+
+# 7: Zynthians eigener Abbau kommt nicht zurück (removeStrip in der Mischer-C-Bibliothek – Dauertest 15./16.12.2026,
+# 3 von 6 Notbremsen). Gesichert ist zu dem Zeitpunkt schon alles, darum endet der Programmwechsel nach
+# NOTBREMSE_UI_S (2 s) statt nach 6,5 s – das waren 3–7 s Wartezeit bei jedem zweiten Wechsel ins DJ-Pult.
+tmp7 = tempfile.mkdtemp()
+t0 = _t.monotonic()
+r = lauf(f"""
+    import types, threading, zynsimple
+    zynsimple.NOTBREMSE_LOG = {os.path.join(tmp7, "beenden-haenger.log")!r}
+    zynsimple.STOPP_LOG = {os.path.join(tmp7, "stopp.log")!r}
+    class Adm:
+        def last_state_action(self): pass
+    class Extras:
+        def save_now(self, grund=""): pass
+    z = types.SimpleNamespace(screens={{"admin": Adm()}}, _zs_bridge=None)
+    def haengt(code=0):
+        l = threading.Lock(); l.acquire(); l.acquire()   # wie removeStrip: kommt nie zurück
+    z.exit = haengt
+    zynsimple._hook_exit(z, Extras())
+    z.cuia_exit_ui()
+""", timeout=20)
+dauer7 = _t.monotonic() - t0
+hl7 = open(os.path.join(tmp7, "beenden-haenger.log"), encoding="utf-8").read() \
+    if os.path.exists(os.path.join(tmp7, "beenden-haenger.log")) else ""
+soll(r.returncode == 101 and 1.5 < dauer7 < 4.5,
+     f"hängt Zynthians Abbau beim Programmwechsel: Prozess endet nach {dauer7:.1f} s (2 s nach dem Sichern) statt nach 6,5 s",
+     f"{r.returncode} {r.stderr[-300:]}")
+soll("NOTBREMSE nach 2.0 s" in hl7, "die Notbremse protokolliert die verkürzte Frist", hl7[:200])
 
 print("\nalles gut" if not fehler else f"\n{fehler} Problem(e)")
 sys.exit(1 if fehler else 0)
