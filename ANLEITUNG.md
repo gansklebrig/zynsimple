@@ -86,6 +86,16 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.77 – Musik für den Taschen-DJ (Anbernic-Handheld)
+
+- **Die Zentrale gibt Musik an den Taschen-DJ** (eigene Android-App für den Anbernic RG353V, Auflegen nur mit dem Handheld):
+  Im Menü der App „Zynthian“ wählen – sie findet den Zynthian im selben WLAN (auch im eigenen WLAN des Zynthian, 10.42.0.1)
+  und zeigt die Playlists und Alben aus der Mixxx-Bibliothek. Gewählte Titel lädt sie samt BPM und Tonart herunter.
+- Neue Adressen `/api/handheld/…` (hallo, listen, titel, datei mit Fortsetzen, bericht). **Nur aus dem Heimnetz** und nie über den
+  Eingang für draußen; nur lesend. Ohne PIN, weil das Handheld keine Texteingabe hat.
+- Fehlerberichte der App landen im Diagnose-Ordner unter `handheld/` und gehen mit den anderen Meldungen an GitHub.
+- Test: `tests/handheld_test.py`.
+
 ## Neu in Version 11.76 – Wechsel ins DJ-Pult 3–7 s schneller: das Beenden hängt nicht mehr
 
 - **Der Dauertest der Nacht (15./16.12., 2,3 h, 44 Wechsel) zeigte:** Bei jedem zweiten Wechsel aus dem Mischpult hing

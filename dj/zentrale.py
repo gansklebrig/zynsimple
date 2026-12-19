@@ -44,6 +44,7 @@ import handy_update as hu  # noqa: E402       📲 Update übers Handy (die Zent
 import wlan_ap  # noqa: E402                 📡 eigenes WLAN des Zynthian (Zugangspunkt, feste Adresse 10.42.0.1)
 import stems_pc  # noqa: E402                Stems am PC rechnen lassen (dj/pc/zynstems.py)
 import analyse_pc  # noqa: E402              Tempo/Tonart/Lautheit am PC rechnen lassen (dj/pc/zynanalyse.py)
+import handheld  # noqa: E402                Taschen-DJ (Anbernic RG353V): Musik holen, Fehlerberichte annehmen (nur Heimnetz)
 import stems_liste  # noqa: E402             eingereihte Titel für die Stems (Liste statt Verknüpfungen)
 import stems_ordner  # noqa: E402            Stems im gleichen Unterordner wie ihr Original, flache sortieren
 import usbspeicher  # noqa: E402             USB-Stick/Festplatte als Speicher-Erweiterung
@@ -3625,6 +3626,7 @@ def fern_befehl(d, aussen=False, token=""):
 
 extra.einhaengen(Handler)         # /api/gesundheit („🩺 Alles prüfen“) und weitere Zusatz-Endpunkte aus zentrale_extra.py
 analyse_pc.einhaengen(Handler)    # Analyse am PC: /api/analyse/pc/…, /pc/zynanalyse.py, /pc/zs-analyse.exe (nur Heimnetz)
+handheld.einhaengen(Handler)      # 🎧 Taschen-DJ: /api/handheld/… (nur Heimnetz, nur lesend)
 notfall.einhaengen(Handler)       # 🛟 Notfall: /api/notfall… (Knöpfe; Terminal nur Heimnetz + PIN, unterwegs nur mit Einstellung + frisch)
 
 # GET, die etwas ändern (Sicherung anlegen, Stem-Auftrag abholen) – bekommen denselben Schutz wie POST/PUT
