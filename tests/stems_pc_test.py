@@ -95,7 +95,7 @@ pruef("link.ps1 räumt alte Einrichter-Kopien im Download-Ordner weg", 'Zynthian
 lauf = cmd.decode()
 pruef("lauf.cmd: alter Einrichter → fester Starter wird nachgerüstet; Autostart ohne Pause/Einrichtung",
       "call starten.cmd einrichten" in lauf and "if defined ZS_HINTERGRUND exit /b 1" in lauf and "--hintergrund" in lauf)
-pruef("PC-Version wird gemeldet", sp.version() == "10")
+pruef("PC-Version wird gemeldet", sp.version() == "11")
 pruef("noch kein PC-Programm bekannt", sp.stand()["bekannt"] == {})
 sp.naechster("Studio-PC", True, "2")
 b = sp.stand()["bekannt"]
