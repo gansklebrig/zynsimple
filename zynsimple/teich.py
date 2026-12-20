@@ -25,7 +25,10 @@ import random
 
 from .zeichen import P, _mix
 
-BILD_S = 0.040            # 25 Bilder/s, solange nichts spielt
+BILD_S = 0.040            # 25 Bilder/s im Übergang (Musik kommt oder geht, die Glut klingt aus)
+BILD_S_STILL = 0.083      # 12 Bilder/s, wenn es ganz still ist und die Szene nur sacht treibt (läuft auf 0,15facher
+                          # Geschwindigkeit – 12 Bilder davon sind so fein wie 80 mit Musik). Die Wache maß im Leerlauf
+                          # ~18 % eines Kerns fürs Mischpult, fast alles Ruhebild bei 25 Bildern/s (Dez. 2026)
 BILD_S_TON = 0.066        # 15 Bilder/s, wenn Musik läuft – der Ton hat Vorrang
 SCHRITT_MAX = 0.08        # so viel Animationszeit darf ein Bild höchstens vorrücken (s)
 NACHHOL = 1.5             # verpasste Zeit wird mit höchstens dieser Geschwindigkeit nachgeholt
@@ -217,7 +220,12 @@ class Teich:
         return ta
 
     def takt_s(self, spielt):
-        return BILD_S_TON if spielt else BILD_S
+        if spielt:
+            return BILD_S_TON
+        # ganz still: Tempo hat sich auf die Ruhe eingependelt und die Glut ist aus → seltener zeichnen
+        if self.glow == 0.0 and abs(self.lauf - RUHE_TEMPO) < 0.01:
+            return BILD_S_STILL
+        return BILD_S
 
     # ---------------- Teile ----------------
 

@@ -257,5 +257,13 @@ spr = max(abs(b - a) for a, b in zip(x_vor, x_vor[1:]))
 pruef(f"Musik setzt ein: die Szene wird weich schneller (Tempo {tb.lauf:.2f}, größter Schritt der Ente {spr:.2f} px)",
       tb.lauf > 0.95 and spr <= 4.0, (tb.lauf, spr))
 
+# ---------------- 6. Ganz still = seltener zeichnen (Leerlauf-Last, Dez. 2026) ----------------
+_, _, tb_still = strecke(False)
+_, _, tb_ton = strecke(True)
+tb_ton.lauf = 0.6                                   # gerade im Übergang: Musik hörte eben auf, Szene wird langsamer
+pruef(f"Stille eingependelt: {1 / tb_still.takt_s(False):.0f} Bilder/s (Übergang {1 / tb_ton.takt_s(False):.0f}, Musik {1 / tb_still.takt_s(True):.0f})",
+      abs(tb_still.takt_s(False) - teich.BILD_S_STILL) < 1e-9 and tb_ton.takt_s(False) == teich.BILD_S
+      and tb_still.takt_s(True) == teich.BILD_S_TON and 10 <= 1 / teich.BILD_S_STILL <= 13)
+
 print("Ruhebild-Test:", "alles gut" if not fehler else f"{fehler} Fehler")
 sys.exit(1 if fehler else 0)

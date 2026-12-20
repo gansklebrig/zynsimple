@@ -86,6 +86,17 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.79 – Ruhebild spart im Leerlauf · Absturz-Stapel wird sicher mitgeschrieben
+
+- **Weniger Last im Leerlauf:** Ist es ganz still und treibt das Ruhebild „Teich“ nur noch sacht, zeichnet es 12 statt
+  25 Bilder pro Sekunde (bei 0,15facher Geschwindigkeit sind das immer noch unter ½ Pixel Bewegung je Bild). Sobald Musik
+  kommt oder die Glut nachklingt, sind es wie bisher 25 (Übergang) bzw. 15 (Musik). Die Wache maß fürs Mischpult im
+  Leerlauf rund 18 % eines Kerns, fast alles Ruhebild.
+- **Absturz-Stapel:** Beim Absturz im Dauertest vom 19.12. (JACK: „jack_port_flags called an incorrect port“) stand kein
+  Stapel in `absturz-stapel.log` – vermutlich hatte etwas, das beim Start nach ZynSimple geladen wird, den Abfänger ersetzt.
+  20 s nach dem Start schaltet ZynSimple ihn jetzt noch einmal ein. Kommt der Fehler wieder, steht im Bericht, welcher
+  Faden die JACK-Abfrage machte.
+
 ## Neu in Version 11.78 – Zynthian-Stems rechnet auch für den Taschen-DJ
 
 - Läuft am PC **Zynthian-Stems** mit „Titel analysieren“, sucht es alle 2 Minuten im WLAN nach dem **Taschen-DJ**

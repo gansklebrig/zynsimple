@@ -139,6 +139,22 @@ r = lauf(f"""
 inhalt = open(ab, encoding="utf-8").read() if os.path.exists(ab) else ""
 soll(r.returncode != 0 and "Oberfläche gestartet" in inhalt and "Fatal Python error" in inhalt and "jack_abfrage" in inhalt,
      "harter Abbruch: Stapel aller Fäden in absturz-stapel.log (mit Kopfzeile je Start)", inhalt[:300] + r.stderr[-200:])
+ab2 = os.path.join(tmp, "absturz-stapel-2.log")
+r = lauf(f"""
+    import os, signal, threading, time
+    os.environ["ZS_ABSTURZ_NOCHMAL_S"] = "0.3"
+    import zynsimple
+    zynsimple.absturz_stapel_einrichten({ab2!r})
+    signal.signal(signal.SIGABRT, signal.SIG_DFL)     # wie eine später geladene Bibliothek: Abfänger ersetzt
+    def jack_abfrage2():
+        time.sleep(5)
+    threading.Thread(target=jack_abfrage2, daemon=True).start()
+    time.sleep(0.8)
+    os.abort()
+""", timeout=15)
+inhalt2 = open(ab2, encoding="utf-8").read() if os.path.exists(ab2) else ""
+soll("Fatal Python error" in inhalt2 and "jack_abfrage2" in inhalt2,
+     "Abfänger ersetzt (19.12.): nach dem zweiten Einschalten steht der Stapel trotzdem in der Datei", inhalt2[:300])
 sys.path.insert(0, os.path.join(WURZEL, "dj"))
 import importlib.util as _iu
 _sp = _iu.spec_from_file_location("dauertest_dj", os.path.join(WURZEL, "dj", "dauertest.py"))

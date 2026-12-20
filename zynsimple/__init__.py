@@ -415,6 +415,22 @@ def absturz_stapel_einrichten(pfad=None):
         f.flush()
         faulthandler.enable(file=f, all_threads=True)
         _ABSTURZ["datei"] = f
+
+        def nochmal():
+            # Dauertest 19.12.2026 13:55: wieder „jack_port_flags called an incorrect port“ + Assertion – aber kein Stapel in der
+            # Datei. Was beim Start der Oberfläche danach geladen wird (Zynthian-Kern, Treiber), kann den SIGABRT-Abfänger
+            # ersetzt haben. Darum, wenn alles läuft, noch einmal einschalten (gleiche Datei, kostet nichts).
+            try:
+                if _ABSTURZ["datei"] is f and not f.closed:
+                    faulthandler.disable()                     # (enable() allein setzt den Abfänger nicht neu, solange
+                    faulthandler.enable(file=f, all_threads=True)   #  Python ihn noch für eingeschaltet hält)
+            except Exception:
+                pass
+
+        import threading
+        t = threading.Timer(float(os.environ.get("ZS_ABSTURZ_NOCHMAL_S", "20")), nochmal)
+        t.daemon = True
+        t.start()
         return pfad
     except Exception as e:
         log.debug(f"ZynSimple: Absturz-Stapel nicht eingerichtet: {e}")
