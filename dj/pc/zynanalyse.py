@@ -41,7 +41,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "3"
+VERSION = "4"
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 ARBEIT = os.environ.get("ZS_ANALYSE_ARBEIT", os.path.join(ORDNER, "analyse-arbeit"))
 ENDUNGEN = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".mp4", ".aac", ".aif", ".aiff", ".opus", ".wv", ".wma")
@@ -165,8 +165,16 @@ class Analyse:
         if os.environ.get("ZS_ANALYSE_EXE"):            # Tests: eigenes Programm (Linux-Bau oder wine-Hülle)
             self._exe = os.environ["ZS_ANALYSE_EXE"]
             return self._exe
-        if not info:
-            raise Fehler("Der Zynthian hat kein Analyse-Programm für Windows")
+        if not info:                                    # Taschen-DJ: bringt kein Programm mit → das vom Zynthian nehmen
+            if self._exe and os.path.exists(self._exe):
+                return self._exe
+            vorhanden = sorted((p for p in (os.path.join(ORDNER, n) for n in os.listdir(ORDNER))
+                                if os.path.basename(p).startswith("zs-analyse-") and not p.endswith(".teil")),
+                               key=os.path.getmtime, reverse=True)
+            if not vorhanden:
+                raise Fehler("Das Analyse-Programm fehlt noch – einmal mit dem Zynthian verbinden, dann kommt es")
+            self._exe = vorhanden[0]
+            return self._exe
         ziel = os.path.join(ORDNER, f"zs-analyse-{info['verfahren']}.exe" if os.name == "nt" else f"zs-analyse-{info['verfahren']}")
         if self._exe == ziel and os.path.exists(ziel):
             return ziel
@@ -512,6 +520,108 @@ class Analyse:
         if self.meldung and not self.laufend:
             teile.append(self.meldung)
         return " · ".join(teile)
+
+
+# =============================================================================================================
+# Taschen-DJ (Anbernic-Handheld): bietet im WLAN dieselbe Schnittstelle wie der Zynthian (Port 8093).
+# Zynthian-Stems sucht ihn alle 2 Minuten und rechnet seine Titel mit demselben Programm.
+HANDHELD_PORT = 8093
+
+
+def eigene_adressen():
+    """Eigene IPv4-Adressen im Heimnetz (für die Suche im selben /24-Netz)."""
+    import ipaddress
+    import socket
+    gef = set()
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))               # schickt nichts, wählt nur die Netzwerkkarte
+        gef.add(s.getsockname()[0])
+        s.close()
+    except OSError:
+        pass
+    try:
+        gef.update(socket.gethostbyname_ex(socket.gethostname())[2])
+    except OSError:
+        pass
+    return sorted(a for a in gef if ipaddress.ip_address(a).is_private and not a.startswith("127."))
+
+
+def _hallo(adresse, zeit=0.6):
+    try:
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with op.open(f"http://{adresse}/api/analyse/pc/hallo", timeout=zeit) as r:
+            return bool(json.loads(r.read(4096)).get("taschendj"))
+    except Exception:
+        return False
+
+
+def handheld_finden(kandidaten=None, port=HANDHELD_PORT):
+    """→ Liste „ip:port“ aller Taschen-DJs. Ohne Kandidaten: das ganze /24-Netz jeder eigenen Adresse."""
+    if kandidaten is None:
+        kandidaten = []
+        for a in eigene_adressen():
+            netz = a.rsplit(".", 1)[0]
+            kandidaten += [f"{netz}.{i}:{port}" for i in range(1, 255) if f"{netz}.{i}" != a]
+    if not kandidaten:
+        return []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=64) as pool:
+        treffer = list(pool.map(_hallo, kandidaten))
+    return [k for k, ok in zip(kandidaten, treffer) if ok]
+
+
+class Handheld:
+    """Findet den Taschen-DJ und rechnet seine Titel, solange er erreichbar ist. lauf() blockiert bis ende."""
+
+    def __init__(self, wer=None, musik=None, sag=_sag_standard, finden=handheld_finden, takt=120, weg_s=180):
+        self.wer, self.musik, self.sag = wer, musik, sag
+        self.finden, self.takt, self.weg_s = finden, takt, weg_s
+        self.halt = threading.Event()
+        self.ende = threading.Event()
+        self.analyse = None
+        self.adresse = None
+        self.gesucht = False
+
+    def _melde(self, text):
+        self.sag("Taschen-DJ: " + text)
+
+    def lauf(self):
+        weg_seit = None
+        while not self.ende.is_set():
+            a = self.analyse
+            if a is None:
+                if not self.halt.is_set():
+                    gef = self.finden()
+                    self.gesucht = True
+                    if gef:
+                        self.adresse = gef[0]
+                        a = Analyse(_Zynthian(self.adresse), self.wer, musik=self.musik, sag=self._melde)
+                        self.analyse = a
+                        threading.Thread(target=a.lauf, daemon=True).start()
+                        self._melde(f"gefunden ({self.adresse}) – rechne mit")
+                        weg_seit = None
+                        continue
+                self.ende.wait(self.takt)
+                continue
+            (a.halt.set if self.halt.is_set() else a.halt.clear)()
+            if a.erreichbar:
+                weg_seit = None
+            else:
+                weg_seit = weg_seit or time.time()
+            if a.ende.is_set() or (weg_seit and time.time() - weg_seit > self.weg_s):
+                a.ende.set()
+                self.analyse = None
+                self._melde("nicht mehr erreichbar – ich suche weiter")
+                continue
+            self.ende.wait(1)
+        if self.analyse is not None:
+            self.analyse.ende.set()
+
+    def stand_text(self):
+        a = self.analyse
+        if a is None:
+            return "Taschen-DJ: " + ("nicht im WLAN gefunden – ich suche alle 2 Minuten" if self.gesucht else "suche …")
+        return f"Taschen-DJ ({self.adresse.split(':')[0]}): " + a.stand_text()
 
 
 def _sha256(pfad):

@@ -49,7 +49,7 @@ import urllib.request
 
 import stemdatei          # liegt daneben (kommt mit diesem Skript vom Zynthian): Bau der Stem-Datei, sichere Ordnernamen
 
-VERSION = "10"
+VERSION = "11"
 VORAUS = 3              # so viele Titel liegen höchstens fertig geladen bereit
 ORDNER = os.path.dirname(os.path.abspath(__file__))
 EINSTELLUNG = os.path.join(ORDNER, "einstellung.json")
@@ -1057,6 +1057,8 @@ def fenster(adresse="", hintergrund=False):
     an_balken.pack(fill="x", pady=(8, 2))
     an_lbl = ttk.Label(k5, text="startet nach dem Verbinden", style="Klein.TLabel")
     an_lbl.pack(anchor="w")
+    hh_lbl = ttk.Label(k5, text="", style="Klein.TLabel")      # Taschen-DJ (Handheld) im WLAN
+    hh_lbl.pack(anchor="w")
 
     # ---- Eigene Musik
     k2 = karte("Eigene Musik in Stems umwandeln", "Dateien oder einen ganzen Ordner (mit Unterordnern) von der Festplatte "
@@ -1255,12 +1257,31 @@ def fenster(adresse="", hintergrund=False):
         def lauf():
             post.put(("analyse_ende", a.lauf()))
         threading.Thread(target=lauf, daemon=True).start()
+        handheld_starten()
+
+    def handheld_starten():
+        """Taschen-DJ (Anbernic) im WLAN suchen und seine Titel mitrechnen – läuft einmal, neben dem Zynthian."""
+        if zustand.get("handheld") is not None:
+            return
+        try:
+            import zynanalyse
+            h = zynanalyse.Handheld(platform.node() or "PC", e["musik_pc"], sag=sag)
+        except Exception as f:                       # alte zynanalyse.py: ohne Taschen-DJ weiter
+            sag(f"(Taschen-DJ geht noch nicht: {f})")
+            return
+        if not v_analyse.get():
+            h.halt.set()
+        zustand["handheld"] = h
+        threading.Thread(target=h.lauf, daemon=True).start()
 
     def analyse_umschalten(*_):
         merken_alles()
         a = zustand["analyse"]
         if a is not None:
             (a.halt.clear if v_analyse.get() else a.halt.set)()
+        h = zustand.get("handheld")
+        if h is not None:
+            (h.halt.clear if v_analyse.get() else h.halt.set)()
 
     def musik_aendern():
         d = filedialog.askdirectory(title="Wo liegt deine Musik am PC?", initialdir=e["musik_pc"])
@@ -1473,6 +1494,9 @@ def fenster(adresse="", hintergrund=False):
             gesamt = an.fertig + len(an.laufend) + (an.offen or 0)
             an_balken.configure(value=100 * an.fertig / gesamt if gesamt else 0)
             an_lbl.configure(text=("aus – " if an.halt.is_set() and not an.laufend else "") + an.stand_text()[:140])
+        hh = zustand.get("handheld")
+        if hh is not None:
+            hh_lbl.configure(text=("aus – " if hh.halt.is_set() else "") + hh.stand_text()[:140])
         laeuft = zustand["aufgabe"] is not None and zustand["aufgabe"].is_alive()
         # einmal am Tag von selbst sichern – nicht im Auftritt, nicht während gespielt wird, nicht neben anderer Arbeit
         if (v_auto.get() and not laeuft and w is not None and w.erreichbar and zustand["z"] is not None
@@ -1493,6 +1517,8 @@ def fenster(adresse="", hintergrund=False):
         if zustand["werk"] is not None:
             zustand["werk"].halt.set()
             zustand["werk"].ende.set()
+        if zustand.get("handheld") is not None:
+            zustand["handheld"].ende.set()
         if zustand["analyse"] is not None:
             zustand["analyse"].ende.set()            # halb Geladenes bleibt liegen und wird beim nächsten Start weitergeladen
         zustand["stop"].set()

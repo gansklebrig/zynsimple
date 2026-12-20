@@ -415,6 +415,75 @@ soll(open(p, "rb").read() == open(quelle, "rb").read(), "halb geladene Datei wir
 os.remove(p)
 analyse_pc.abgeben(t["kennung"])
 
+# --- Taschen-DJ (Handheld): gleiche Schnittstelle auf Port 8093, PC findet ihn und rechnet seine Titel
+import http.server  # noqa: E402
+import socketserver  # noqa: E402
+hh = {"ergebnis": [], "abgegeben": [], "vergeben": False}
+hh_datei = os.path.join(MUSIK, "b.flac")
+
+
+class HhHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def _json(self, d, code=200):
+        b = json.dumps(d).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        if self.path.startswith("/api/analyse/pc/hallo"):
+            return self._json({"taschendj": True})
+        if self.path.startswith("/api/analyse/pc/liste"):
+            titel = []
+            if not hh["vergeben"]:
+                hh["vergeben"] = True
+                titel = [{"kennung": "hh1", "sig": "s1", "name": "b.flac", "endung": ".flac",
+                          "groesse": os.path.getsize(hh_datei), "abdruck": "x", "rate": 44100,
+                          "bpm": True, "tonart": True, "lautheit": True, "b_spuren": None, "k_spuren": None}]
+            return self._json({"titel": titel, "pause": "", "offen": 0 if hh["ergebnis"] else 1, "werkzeug": None, "verfahren": ""})
+        if self.path.startswith("/api/analyse/pc/datei"):
+            daten = open(hh_datei, "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(daten)))
+            self.end_headers()
+            self.wfile.write(daten)
+            return
+        self._json({"fehler": "?"}, 404)
+
+    def do_POST(self):
+        d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        if self.path.startswith("/api/analyse/pc/ergebnis"):
+            hh["ergebnis"].append(d)
+        else:
+            hh["abgegeben"].append(d)
+        self._json({"ok": True})
+
+
+hh_srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), HhHandler)
+threading.Thread(target=hh_srv.serve_forever, daemon=True).start()
+hh_adr = f"127.0.0.1:{hh_srv.server_address[1]}"
+soll(zynanalyse.handheld_finden([hh_adr, "127.0.0.1:1"]) == [hh_adr], "Taschen-DJ wird im Netz gefunden (andere Adressen nicht)")
+# ohne mitgeliefertes Programm: das vorhandene vom Zynthian nehmen
+exe_env = os.environ.pop("ZS_ANALYSE_EXE")
+an5 = zynanalyse.Analyse(zynanalyse._Zynthian(hh_adr), "Test-PC", musik="", parallel=1, sag=lambda t_: None)
+soll(an5.werkzeug(None) == geholt, "Taschen-DJ: nimmt das schon geholte Analyse-Programm")
+os.environ["ZS_ANALYSE_EXE"] = exe_env
+h = zynanalyse.Handheld("Test-PC", "", sag=lambda t_: print("   HH:", t_), finden=lambda: [hh_adr], takt=1)
+threading.Thread(target=h.lauf, daemon=True).start()
+bis = time.time() + 180
+while not hh["ergebnis"] and time.time() < bis:
+    time.sleep(0.5)
+h.ende.set()
+e_hh = hh["ergebnis"][0] if hh["ergebnis"] else {}
+soll(abs(e_hh.get("bpm", 0) - 174) < 1 and e_hh.get("frames", 0) > 0 and e_hh.get("tonart"),
+     f"Taschen-DJ: Titel am PC gerechnet und zurückgeliefert ({e_hh.get('bpm')} BPM, Tonart {e_hh.get('tonart')})")
+soll("Taschen-DJ" in h.stand_text(), "Stand zeigt den Taschen-DJ")
+hh_srv.shutdown()
+
 srv.shutdown()
 aussen.shutdown()
 shutil.rmtree(T, ignore_errors=True)

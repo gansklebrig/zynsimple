@@ -86,6 +86,15 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.78 – Zynthian-Stems rechnet auch für den Taschen-DJ
+
+- Läuft am PC **Zynthian-Stems** mit „Titel analysieren“, sucht es alle 2 Minuten im WLAN nach dem **Taschen-DJ**
+  (Anbernic, ab Taschen-DJ 0.3). Findet es ihn, rechnet es seine Titel mit – Tempo, erster Schlag, Tonart, Lautheit –
+  mit demselben Programm wie für den Zynthian. Der Handheld spart sich dabei die eigene, langsame Analyse.
+- Unter „Titel analysieren“ steht eine eigene Zeile „Taschen-DJ …“ mit dem Stand. Der Haken „Titel analysieren“
+  schaltet beides an und aus.
+- Zynthian-Stems holt sich die neue Fassung beim nächsten Start von selbst.
+
 ## Neu in Version 11.77 – Musik für den Taschen-DJ (Anbernic-Handheld)
 
 - **Die Zentrale gibt Musik an den Taschen-DJ** (eigene Android-App für den Anbernic RG353V, Auflegen nur mit dem Handheld):
