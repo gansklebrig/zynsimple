@@ -808,5 +808,10 @@ th2.stop()
 os.close(m_fd)
 
 shutil.rmtree(T, ignore_errors=True)
+# 2.15: Tasten-Helfer fragt beim Bedienen alle 4 ms ab, in Ruhe alle 10 ms
+from zyngemeinsam import tasten as _zt  # noqa: E402
+pruef("Tasten-Helfer: 4 ms beim Bedienen, ½ s danach 10 ms", _zt.abfrage_s(0.0) == 0.004 and _zt.abfrage_s(0.49) == 0.004
+      and _zt.abfrage_s(0.5) == 0.010 and _zt.abfrage_s(99) == 0.010)
+
 print("zyngemeinsam-2-Test: " + ("alles in Ordnung" if not fehler else f"{fehler} FEHLER"))
 sys.exit(1 if fehler else 0)

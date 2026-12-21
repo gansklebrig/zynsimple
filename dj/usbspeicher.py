@@ -460,14 +460,36 @@ def wieder_verbinden():
     return "Verbunden" if os.path.ismount(ZIEL) else "Nicht gefunden – steckt er?"
 
 
+VOLL_PRUEFEN_S = 60.0
+
+
+def _lage():
+    """Billiger Fingerabdruck (nur /sys und ein stat): welche Blockgeräte gibt es, ist der Speicher eingehängt?"""
+    try:
+        geraete = tuple(sorted(os.listdir(os.environ.get("ZS_SYS_BLOCK", "/sys/block"))))
+    except OSError:
+        geraete = ()
+    return geraete, os.path.ismount(ZIEL), _arbeit.get("laeuft"), _zustand.get("getrennt")
+
+
 def waechter_starten(abstand=5.0):
     """Hintergrund (in der Zentrale): eingesteckt → verbinden, abgezogen → lösen."""
     def lauf():
+        vorher, zuletzt, nachlauf = None, 0.0, 0
         while True:
-            try:
-                verbinden()
-            except Exception as e:
-                print("USB-Speicher:", e, flush=True)
+            # Nur wenn sich etwas tut (Laufwerk gesteckt/gezogen, Einhängung weg) oder einmal je Minute richtig nachsehen –
+            # verbinden() startet jedes Mal lsblk (eigener Prozess); vorher alle 5 s, auch wenn sich nie etwas ändert.
+            jetzt = time.monotonic()
+            sig = _lage()
+            if sig != vorher:
+                nachlauf = 4                              # gesteckt: die Partition erscheint oft erst Sekunden später
+            if nachlauf > 0 or jetzt - zuletzt >= VOLL_PRUEFEN_S:
+                nachlauf = max(0, nachlauf - 1)
+                try:
+                    verbinden()
+                except Exception as e:
+                    print("USB-Speicher:", e, flush=True)
+                vorher, zuletzt = _lage(), jetzt
             time.sleep(abstand)
     t = threading.Thread(target=lauf, name="usbspeicher", daemon=True)
     t.start()

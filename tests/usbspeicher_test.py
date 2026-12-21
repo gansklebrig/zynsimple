@@ -412,6 +412,26 @@ pruef("Weitermachen kopiert nur, was noch fehlte", 0 < len(gezaehlt) < 7)
 pruef("nach dem Wechsel liegt alles auf dem Stick", os.path.getsize(os.path.join(
     geraet_inhalt[voll["teile"][0]["pfad"]], "Zynthian", "dj", "MUSIK gekauft", "Stems", "Gross [Stems].stem.mp4")) == 300000)
 
+# --- Wächter: lsblk nur, wenn sich an den Laufwerken etwas tut (Dez. 2026: vorher alle 5 s ein lsblk-Prozess) ---
+import select as _select  # noqa: E402
+import time as _time  # noqa: E402
+_time.sleep = lambda t: _select.select([], [], [], t)   # oben für schnelle Tests abgeschaltet – hier zählt echte Zeit
+_sysb = tempfile.mkdtemp()
+os.environ["ZS_SYS_BLOCK"] = _sysb
+os.makedirs(os.path.join(_sysb, "mmcblk0"))
+_aufrufe = []
+_orig_verb = U.verbinden
+U.verbinden = lambda: _aufrufe.append(_time.monotonic())
+U.waechter_starten(abstand=0.02)
+_time.sleep(0.6)
+_ruhig = len(_aufrufe)
+os.makedirs(os.path.join(_sysb, "sda"))           # Stick gesteckt
+_time.sleep(0.4)
+_gesteckt = len(_aufrufe) - _ruhig
+pruef(f"Wächter ruhig: nur am Anfang nachgesehen ({_ruhig}×, vorher wären es ~30 gewesen), nach dem Einstecken sofort und "
+      f"noch ein paar Mal ({_gesteckt}×)", 1 <= _ruhig <= 5 and 4 <= _gesteckt <= 6)
+U.verbinden = _orig_verb
+
 print()
 if fehler:
     print(f"{fehler} Fehler")

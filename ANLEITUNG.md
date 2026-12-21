@@ -86,6 +86,18 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.80 – Hintergrund-Helfer rechnen weniger, ohne dass man etwas merkt
+
+- **Tasten-Helfer** (gemeinsame Bibliothek, gilt für Tekk-Maschine und alle Programme, die ihn nutzen): fragt Tasten und
+  Regler nur noch alle 4 ms ab, solange bedient wird (und ½ s danach), sonst alle 10 ms. Vorher immer 4 ms – die Wache maß
+  dafür ~4–5 % eines Kerns, auch wenn niemand etwas anfasst. Ein erster Tastendruck kommt höchstens 6 ms später an;
+  Reglerschritte zählt der Zynthian-Kern selbst mit, es geht keiner verloren. Das Tastenlicht bleibt bei ~60 Bildern/s.
+- **DJ-Pult, Tasten:** dasselbe Prinzip (8 ms beim Bedienen, sonst 12 ms).
+- **DJ-Pult, MIDI-Clock an TR-8S/DIN:** schläft bis zum nächsten Tick statt alle 2 ms nachzusehen – ein Drittel der
+  Rechenzeit und sogar gleichmäßiger (gemessen: Streuung 0,12 statt 0,27 ms, größte Abweichung 0,9 statt 2,6 ms).
+- **USB-Speicher-Wächter (Zentrale):** startet `lsblk` nur noch, wenn ein Laufwerk gesteckt/gezogen wird (dann 20 s lang
+  bei jedem Blick) und sonst einmal je Minute – vorher alle 5 s ein eigener Prozess.
+
 ## Neu in Version 11.79 – Ruhebild spart im Leerlauf · Absturz-Stapel wird sicher mitgeschrieben
 
 - **Weniger Last im Leerlauf:** Ist es ganz still und treibt das Ruhebild „Teich“ nur noch sacht, zeichnet es 12 statt

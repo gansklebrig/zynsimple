@@ -104,6 +104,20 @@ REC_PARTNER_NAME = "ADMIN"     # so heißt sie im Bild
 _GRUND = {}
 
 
+# Abfragetakt der Tasten-Helfer: alle 4 ms, solange bedient wird (und eine halbe Sekunde danach), sonst alle 10 ms.
+# Vorher immer 4 ms – die Wache maß dafür ~4–5 % eines Kerns je Programm, auch wenn niemand etwas anfasst (Dez. 2026).
+# Ein erster Tastendruck kommt so höchstens 6 ms später an (weniger als ein Bild); Reglerschritte zählt libzyncore
+# selbst mit, es geht keiner verloren. Gehaltene Tasten (BACK 3 s, Notausgang) messen mit derselben Uhr.
+ABFRAGE_AKTIV_S = 0.004
+ABFRAGE_RUHE_S = 0.010
+NACHLAUF_S = 0.5
+LED_ABSTAND_S = 0.016
+
+
+def abfrage_s(seit_eingabe_s):
+    return ABFRAGE_AKTIV_S if seit_eingabe_s < NACHLAUF_S else ABFRAGE_RUHE_S
+
+
 def grund_laden():
     """Die Grund-Karte aus tasten-grund.json (einmal gelesen) → dict"""
     if not _GRUND:
@@ -761,9 +775,15 @@ def laufen(app_sock, led_sock, name="app", dienst="", lib_pfad=None):
         letzter = lib.get_last_zynswitch_index()
     except Exception:
         letzter = 27
-    aw = Auswerter(senden, name, dienst)
+    zuletzt = [0.0]
+
+    def senden_merken(text):
+        zuletzt[0] = time.monotonic()
+        senden(text)
+
+    aw = Auswerter(senden_merken, name, dienst)
     _log("bereit:", letzter + 1, "Schalter,", npots, "Drehregler")
-    n = 0
+    led_t = 0.0
     while True:
         jetzt = time.monotonic()
         for idx in range(4, letzter + 1):
@@ -771,11 +791,11 @@ def laufen(app_sock, led_sock, name="app", dienst="", lib_pfad=None):
         for i in range(npots):
             d = lib.get_value_zynpot(i)
             if d:
-                senden(f"D {i} {int(d)}")
-        n += 1
-        if n % 4 == 0:
+                senden_merken(f"D {i} {int(d)}")
+        if jetzt - led_t >= LED_ABSTAND_S:                # Licht ≈ 60 × je Sekunde, unabhängig vom Abfragetakt
+            led_t = jetzt
             leds.zeigen()
-        time.sleep(0.004)
+        time.sleep(abfrage_s(jetzt - zuletzt[0]))
 
 
 def main(argv=None):

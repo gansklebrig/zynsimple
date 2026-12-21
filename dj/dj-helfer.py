@@ -205,7 +205,9 @@ class Clock:
                 if jetzt - naechster > 0.05:
                     naechster = jetzt + iv
             else:
-                time.sleep(min(0.002, naechster - jetzt))
+                # bis zum nächsten Tick schlafen (bei 150 BPM 16,7 ms) statt alle 2 ms nachzusehen: ~60 statt ~500
+                # Weckrufe je Sekunde. Höchstens 20 ms am Stück, damit Takt/Stopp von Mixxx schnell ankommen.
+                time.sleep(min(0.020, naechster - jetzt))
 
 
 class ClockEin:
@@ -1088,6 +1090,7 @@ def main():
                     elif name != "BACK":
                         ausgeben(erk.druck(name, True, jetzt))
             elif d > 0:
+                rec_led["bedient"] = jetzt
                 t0_ = seit.pop(idx, None)
                 kurz = t0_ is not None and idx not in erledigt
                 erledigt.discard(idx)
@@ -1165,8 +1168,8 @@ def main():
                 if mz["karte_an"]:
                     mz["karte_an"] = False
                     an_menue("KARTE:")
-        rec_led["n"] += 1
-        if rec_led["n"] % 4 == 0:                   # REC-Licht ≈ 30 × je Sekunde: Fortschritt, Blinken, Puls bei Aufnahme
+        if jetzt - rec_led.get("z", 0.0) >= 0.032:   # REC-Licht ≈ 30 × je Sekunde: Fortschritt, Blinken, Puls bei Aufnahme
+            rec_led["z"] = jetzt
             if jetzt - rec_led["t"] > 2.0:
                 rec_led["t"] = jetzt
                 try:
@@ -1178,6 +1181,7 @@ def main():
         for i in range(npots):
             d = lib.get_value_zynpot(i)
             if d:
+                rec_led["bedient"] = jetzt
                 rec.andere(None, jetzt)             # Regler während REC gehalten wird: abbrechen
                 benutzt.update(seit)                # gedreht, während eine Taste gehalten wird
                 if menue_offen() and os.path.exists(kombis.LERNEN):
@@ -1188,7 +1192,11 @@ def main():
                     an_menue(f"DREH:{int(d)}")
                 else:
                     ausgeben(erk.drehen(i + 1, int(d), jetzt))
-        time.sleep(0.008)
+        # Abfragetakt: 8 ms, solange bedient wird (gehaltene Taste, Regler, Menü-Weiche wartet, REC-Halten) und ½ s
+        # danach – sonst 12 ms. Der Helfer lief immer mit 8 ms (~5 % eines Kerns, Wache Dez. 2026).
+        if seit or erk.wartet() or (weiche is not None and weiche.wartend) or rec.laeuft:
+            rec_led["bedient"] = jetzt
+        time.sleep(0.008 if jetzt - rec_led.get("bedient", 0.0) < 0.5 else 0.012)
 
 
 if __name__ == "__main__":

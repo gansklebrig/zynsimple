@@ -8,7 +8,7 @@ Einstellungen. Ein Fix hier wirkt sofort in jeder App. **Nur Logik und Daten –
 Installiert wird sie von ZynSimple (`install.sh`) nach `/usr/local/lib/zyngemeinsam`; je eine `zyngemeinsam.pth` in
 System-Python und Zynthian-venv macht `import zyngemeinsam` überall möglich. Version: `zyngemeinsam/VERSION`
 (= ZynSimple-Version). Schnittstelle: `zyngemeinsam.API_VERSION` = **2** (abwärtskompatibel zu 1: alles aus 1 gibt es
-unverändert weiter), `API_UNTERVERSION` = **13** (2.13: `probe` – je weiterem Programm eine Zeile im Bericht, `probe.HAT_PROGRAMM_ZEILEN`; 2.12: `probe` – „Probe mitschreiben“, prüfen mit `getattr(zyngemeinsam, "HAT_PROBE", False)`; 2.1: `tasten.HalteTaste` für „REC 5 s halten“ – rein ergänzend; prüfen mit
+unverändert weiter), `API_UNTERVERSION` = **15** (2.15: `tasten` – Helfer fragt nur beim Bedienen alle 4 ms ab, sonst alle 10 ms (`tasten.abfrage_s`); 2.13: `probe` – je weiterem Programm eine Zeile im Bericht, `probe.HAT_PROGRAMM_ZEILEN`; 2.12: `probe` – „Probe mitschreiben“, prüfen mit `getattr(zyngemeinsam, "HAT_PROBE", False)`; 2.1: `tasten.HalteTaste` für „REC 5 s halten“ – rein ergänzend; prüfen mit
 `getattr(tasten, "HAT_HALTETASTE", False)`; 2.2: `tasten.MenueWeiche` / `menue_durchreichen` / `menue_karte` – „Hotkeys
 gelten auch in Menüs“, prüfen mit `getattr(tasten, "HAT_MENUE_DURCHREICHEN", False)`; 2.3: Thru nur vom Nutzer aus;
 2.4: MIDI-Weg-Auswahlblatt, Entschlacken, Zuordnung Handpan/Keytar, Takt-Schalter – prüfen mit
