@@ -86,6 +86,14 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.81 – Zentrale: App fürs Handy mit einem Tipp laden
+
+- **Zentrale → Übersicht → 📱 Am Handy → „📲 App laden (APK)“:** Am Android-Handy startet der Download sofort, darunter stehen
+  die drei Schritte zum Installieren. Am PC erscheint ein QR-Code – mit dem Handy scannen, fertig.
+- Die App kommt direkt vom Zynthian: er lädt die neueste Fassung (rund 50 KB) vor, sobald er Internet hat, und prüft sie.
+  So geht das Installieren auch im eigenen WLAN „Zynthian“ ohne Internet. Er behält zwei Fassungen, ältere löscht er.
+- Direkt aufrufen: `http://<Adresse des Zynthian>:8091/app`. Im Auftritts-Modus wird nichts nachgeladen.
+
 ## Neu in Version 11.80 – Hintergrund-Helfer rechnen weniger, ohne dass man etwas merkt
 
 - **Tasten-Helfer** (gemeinsame Bibliothek, gilt für Tekk-Maschine und alle Programme, die ihn nutzen): fragt Tasten und
@@ -2892,7 +2900,7 @@ Netz) und zeigt dann seine Zentrale – handytauglich, mit allem: Musik, Hochlad
 Speicher, Hotkeys, Sichern, Stabilität, Updates. Heruntergeladenes (Sicherungen, Aufnahmen, Berichte) landet im Ordner
 „Download“. Rechts unten ⇄ = zurück zur Suche (z. B. neu verbinden).
 
-- **Installieren:** auf GitHub unter gansklebrig/zynsimple → Releases → „Zynthian-Zentrale (Android)“ → `Zynthian-Zentrale.apk`,
+- **Installieren (seit 11.81 am einfachsten):** Zentrale → Übersicht → „📲 App laden (APK)“. Oder auf GitHub unter gansklebrig/zynsimple → Releases → „Zynthian-Zentrale (Android)“ → `Zynthian-Zentrale.apk`,
   oder in **Obtainium** das Repository `gansklebrig/zynsimple` eintragen.
 - **Updates:** sucht die App selbst alle 6 Stunden, lädt im WLAN vor; „⬇ App-Update“ unten links = ein Tipp.
   Abgebrochene Downloads gehen an derselben Stelle weiter, alte Installationsdateien räumt sie selbst weg.

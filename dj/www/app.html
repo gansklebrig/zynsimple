@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0908">
+<link rel="icon" href="/zentrale-icon.svg" type="image/svg+xml">
+<title>Zynthian-Zentrale – App fürs Handy</title>
+<script src="/qr.js"></script>
+<style>
+  :root { --bg: #0b0908; --panel: #16120f; --line: #3a2e22; --tx: #f3e9d8; --tx2: #a69a8a; --gold: #e8b04a; --gold2: #ffd98a; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--tx);
+               font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 460px; margin: 0 auto; padding: 32px 20px 40px; }
+  h1 { color: var(--gold); font-size: 22px; line-height: 1.25; margin: 0 0 6px; }
+  p { color: var(--tx2); margin: 0 0 18px; }
+  a.knopf { display: block; text-align: center; text-decoration: none; padding: 16px 14px; border-radius: 10px; background: var(--gold);
+            color: #000; font-weight: 700; font-size: 18px; }
+  a.knopf:focus-visible, a.zurueck:focus-visible { outline: 3px solid var(--gold2); outline-offset: 2px; }
+  #qr { background: #f3e9d8; border-radius: 12px; padding: 14px; width: 232px; margin: 0 auto 14px; }
+  #qr svg { display: block; width: 100%; height: auto; }
+  #adr { text-align: center; overflow-wrap: anywhere; }
+  ol { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 14px 38px; margin: 20px 0; }
+  li + li { margin-top: 8px; }
+  li b { color: var(--gold2); }
+  a { color: var(--gold2); }
+  a.zurueck { display: inline-block; padding: 10px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>📲 Zentrale als App (Android)</h1>
+  <p id="stand">…</p>
+  <div id="pc" hidden>
+    <div id="qr"></div>
+    <p id="adr"></p>
+  </div>
+  <a class="knopf" id="laden" href="/app/Zynthian-Zentrale.apk">⬇ App herunterladen</a>
+  <p id="ios" hidden>Die App gibt es nur für Android. Am iPhone geht die Zentrale im Browser: Teilen → „Zum Home-Bildschirm“.</p>
+  <ol id="schritte">
+    <li><b>Herunterladen.</b> Warnt der Browser vor der Datei: „Behalten“ bzw. „Trotzdem herunterladen“.</li>
+    <li><b>Öffnen.</b> Beim ersten Mal fragt Android: „Aus dieser Quelle zulassen“ einschalten, dann zurück.</li>
+    <li><b>Installieren.</b> Die App findet den Zynthian von selbst und holt ihre Updates künftig allein.</li>
+  </ol>
+  <a class="zurueck" href="/">← zur Zentrale</a>
+</main>
+<script>
+// Vom Knopf in der Zentrale (#jetzt) kommend: am Handy startet der Download sofort, darunter stehen die Schritte.
+const $ = i => document.getElementById(i), ua = navigator.userAgent;
+const android = /Android/i.test(ua), ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+if (ios) { $("ios").hidden = false; $("laden").hidden = $("schritte").hidden = true; }
+fetch("/api/handy-app").then(r => r.json()).then(d => { $("stand").textContent = d.text || ""; }).catch(() => { $("stand").textContent = ""; });
+if (!android && !ios) {
+  $("pc").hidden = false; $("laden").textContent = "⬇ Datei hier herunterladen";
+  // „zynthian.local“ löst am Handy oft nicht auf: im QR-Code steht die Adresse im Netz
+  const zeigen = url => {
+    const q = qrcode(0, "M"); q.addData(url); q.make(); $("qr").innerHTML = q.createSvgTag(4, 0);
+    $("adr").textContent = "Mit dem Handy scannen (gleiches WLAN) oder eintippen: " + url.replace(/^https?:\/\//, "");
+  };
+  zeigen(location.origin + "/app");
+  if (location.protocol === "http:")
+    fetch("/api/ping").then(r => r.json()).then(d => {
+      if (d.beste && !(d.adressen || []).includes(location.hostname)) zeigen(`http://${d.beste}:${location.port || 80}/app`);
+    }).catch(() => {});
+} else if (android && location.hash === "#jetzt") {
+  history.replaceState(null, "", "/app");              // „zurück“ und neu laden starten ihn nicht noch einmal
+  $("laden").textContent = "⬇ Nochmal herunterladen";
+  setTimeout(() => { location.href = $("laden").getAttribute("href"); }, 300);
+}
+</script>
+</body>
+</html>
