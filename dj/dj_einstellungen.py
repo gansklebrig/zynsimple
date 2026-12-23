@@ -68,6 +68,8 @@ ZEILEN = [
     # --- Mischen
     ("dj_uebergang", "Mischen", "Übergang auf MIXER", "so viele Takte blendet MIXER zum anderen Deck über",
      [(4, "4 Takte"), (8, "8 Takte"), (16, "16 Takte"), (32, "32 Takte")], "sofort", ("datei", UEBERGANG, "takte")),
+    ("dj_ueb_start", "Mischen", "Übergang beginnt …", "Eins = Takt liegt auf Takt · Phrase = immer nach 4 Takten (bis zu 8 s warten)",
+     [("sofort", "sofort"), ("eins", "auf der Eins"), ("phrase", "auf der Phrase")], "sofort", None),
     ("dj_mx_autodj_art", "Mischen", "Auto-DJ blendet …", "wie Auto-DJ von Titel zu Titel wechselt",
      [("0", "über Intro/Outro"), ("2", "ganze Titel"), ("3", "ohne Stille")], "neustart",
      ("mixxx", "[Auto DJ]", "TransitionMode")),
@@ -109,7 +111,7 @@ ZEILEN = [
 # Standardwerte, wenn noch nichts eingestellt ist (Mixxx-Werte: was Mixxx ohne Eintrag nimmt)
 STANDARD = {"dj_ansicht": "pult", "dj_ende_warnung": 30, "dj_keylock": False, "dj_quantize": False, "dj_lautstaerke": 100, "dj_schutz": True,
             "dj_handpan_fx": False, "dj_lautheit": "1", "dj_zielpegel": str(ZIELPEGEL_NORMAL),
-            "dj_limiter": True, "dj_auto_rec": False, "dj_analyse": True, "dj_stems": True, "dj_uebergang": 8,
+            "dj_limiter": True, "dj_auto_rec": False, "dj_analyse": True, "dj_stems": True, "dj_uebergang": 8, "dj_ueb_start": "eins",
             "dj_mx_tonart": "Traditional", "dj_mx_zeit": "1", "dj_mx_tempo": "8", "dj_mx_keylock_art": "0",
             "dj_mx_ladestelle": "0", "dj_mx_laden_laufend": "0", "dj_mx_autodj_art": "0", "dj_mx_autodj_zeit": "10"}
 
@@ -260,12 +262,18 @@ def lautheit_grundwerte(data, einst):
 
 def fuer_mixxx(einst):
     """Was das Mapping beim Start setzt (ZynV5Config)."""
-    return {k: bool(einst[s]) for k, s in (("keylock", "dj_keylock"), ("quantize", "dj_quantize")) if s in einst}
+    d = {k: bool(einst[s]) for k, s in (("keylock", "dj_keylock"), ("quantize", "dj_quantize")) if s in einst}
+    d["uebergangStart"] = str(einst.get("dj_ueb_start") or STANDARD["dj_ueb_start"])
+    try:
+        d["ladenLaufend"] = str(wert("dj_mx_laden_laufend"))     # „nie“: dann hält das Mapping das Deck vorher selbst an
+    except Exception:
+        pass
+    return d
 
 
 def live_befehl(schluessel, neu):
     """CC 124 an Mixxx für Einstellungen, die sofort wirken: 0/1 Keylock, 2/3 Quantize, 4–7 Übergang 4/8/16/32 Takte,
-    8/9 Lautstärke angleichen aus/an, 16–40 Zielpegel (ReplayGain-Anhebung = Wert − 28 dB)."""
+    8/9 Lautstärke angleichen aus/an, 10–12 Übergang beginnt sofort/auf der Eins/auf der Phrase, 16–40 Zielpegel (ReplayGain-Anhebung = Wert − 28 dB)."""
     if schluessel == "dj_lautheit":
         return 9 if str(neu) == "1" else 8
     if schluessel == "dj_zielpegel":
@@ -280,4 +288,6 @@ def live_befehl(schluessel, neu):
         return 3 if neu else 2
     if schluessel == "dj_uebergang" and neu in (4, 8, 16, 32):
         return 4 + (4, 8, 16, 32).index(neu)
+    if schluessel == "dj_ueb_start" and neu in ("sofort", "eins", "phrase"):
+        return 10 + ("sofort", "eins", "phrase").index(neu)
     return None

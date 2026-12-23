@@ -5,30 +5,20 @@ ZynSimple DJ-Pult: der Knopf oben rechts über Mixxx – immer sichtbar: 📁 ö
 Erscheint, sobald Mixxx bereit ist. Ist noch keine Musik in der Bibliothek, öffnet er das Menü einmal von selbst.
 """
 import os
-import re
 import sqlite3
 import subprocess
+import sys
 import tkinter
 
 HIER = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HIER)
+import mixxx_fenster  # noqa: E402
+
 DB = "/zynthian/zynthian-my-data/dj/.mixxx/mixxxdb.sqlite"
 GOLD, BG, KARTE = "#e8b04a", "#0b0908", "#2a2014"
 BREITE, HOEHE = 92, 36
+MENUE_SOCK = "/tmp/zynsimple-dj-menue.sock"      # gibt es nur, solange das Menü offen ist
 ORDNER_B = 44                 # linker Teil des Knopfs: 📁
-
-
-def mixxx_da():
-    try:
-        ids = subprocess.run(["xdotool", "search", "--onlyvisible", "--class", "mixxx"], capture_output=True,
-                             text=True, timeout=2).stdout.split()
-        for wid in ids:
-            g = subprocess.run(["xdotool", "getwindowgeometry", wid], capture_output=True, text=True, timeout=2).stdout
-            m = re.search(r"Geometry:\s*(\d+)x(\d+)", g)
-            if m and int(m.group(1)) >= 600:
-                return True
-    except Exception:
-        pass
-    return False
 
 
 def titel():
@@ -57,6 +47,8 @@ class Knopf:
         cv.create_text((ORDNER_B + BREITE) / 2, HOEHE / 2, text="☰", font=("DejaVu Sans", 14, "bold"), fill=GOLD)
         cv.bind("<ButtonPress-1>", lambda e: self.menue("ordner" if e.x < ORDNER_B else ""))
         self.proc = None
+        self.wache = mixxx_fenster.MixxxWache()
+        self.wache.start()
         self.root.withdraw()
         self.root.after(1500, self.warten)
 
@@ -68,8 +60,8 @@ class Knopf:
 
     def warten(self):
         """Erst zeigen, wenn Mixxx da ist (sonst läge er über dem Startbildschirm)."""
-        if not mixxx_da():
-            self.root.after(1500, self.warten)
+        if not self.wache.da:
+            self.root.after(500, self.warten)
             return
         self.root.deiconify()
         self.vorne()
@@ -78,14 +70,14 @@ class Knopf:
             self.root.after(2500, lambda: self.menue())
 
     def vorne(self):
-        self.n = getattr(self, "n", 0) + 1
         # Mixxx weg (z. B. „USB-Stick neu einlesen“)? Dann verstecken, bis es wieder da ist
-        if self.n % 5 == 0 and not mixxx_da():
+        if not self.wache.da:
             self.root.withdraw()
-            self.root.after(1500, self.warten)
+            self.root.after(500, self.warten)
             return
         try:
-            if self.proc is None or self.proc.poll() is not None:
+            # nie über das offene Menü – auch nicht, wenn es per Taste aufging (sonst flackerten 📁 ☰ rechts oben hinein)
+            if (self.proc is None or self.proc.poll() is not None) and not os.path.exists(MENUE_SOCK):
                 self.root.lift()
                 self.root.attributes("-topmost", True)
         except Exception:

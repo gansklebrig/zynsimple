@@ -50,10 +50,10 @@ SCHRIFT = "DejaVu Sans"
 EBENEN = [
     ("MISCHEN", "gold", False, [("Titel wählen", "laden", "Titel schnell"), ("Überblenden A⇄B¹", "Mitte", "Gesamtlautstärke"),
                                 ("Filter A", "aus", "Tempo A"), ("Filter B", "aus", "Tempo B")],
-     "Pad-Effekte halten (ALT: 4 weitere) · Pad halten + Regler = umbelegen"),
-    ("DECK A / B", "gelb", True, [("Tiefen", "Bass weg", "Tempo"), ("Mitten", "normal", "Vorverstärkung"),
-                                  ("Höhen", "normal", "Filter"), ("Lautstärke", "100 %", "Takt anschieben")],
-     "Spuren dieses Decks"),
+     "Pad-Effekte halten (ALT: 4 weitere) · einstellen: PAD halten + Pad halten, Regler 1 = Effekt, 2 = Spur"),
+    ("DECK A / B", "gelb", False, [("Tiefen", "Bass weg", "Tempo"), ("Mitten", "normal", "Vorverstärkung"),
+                                  ("Höhen", "normal", "Filter"), ("Lautstärke³", "100 %", "Takt anschieben")],
+     "Spuren dieses Decks (Stem-Titel: auch die Regler sind dann Spuren)"),
     ("HANDPAN", "rot", False, [("Handpan laut", "normal", ""), ("Handpan-Effekt", "an/aus", "Charakter"),
                                ("Gesamtlautstärke", "normal", ""), ("Effekt wählen²", "an/aus", "")],
      "Handpan an/aus · Effekt · nächster · Durchsage"),
@@ -61,7 +61,7 @@ EBENEN = [
                                                ("Effekt 2 Stärke", "an/aus", "Charakter"), ("Effekt 2 wählen", "wirkt auf", "")],
      "Loop 4 · 8 · 16 · aus"),
 ]
-FUSS = ("¹ mit DDJ: Gesamtlautstärke (der DDJ hat Fader und Crossfader)   ² mit Kopfhörer am DDJ: Kopfhörer\n"
+FUSS = ("¹ mit DDJ: Gesamtlautstärke (der DDJ hat Fader und Crossfader)   ² mit Kopfhörer am DDJ: Kopfhörer   ³ mit DDJ: Filter\n"
         "Regler HALTEN + drehen = anderen Inhalt für diesen Regler wählen (bleibt gespeichert, „Standard“ = zurück)")
 TON_DATEI = "/run/zynsimple-dj-ton.txt"
 BEFEHL_SOCK = "/tmp/zynsimple-dj-befehl.sock"
@@ -202,6 +202,17 @@ def musik_laeuft():
         return False
 
 
+def einlesen_live():
+    """Neue Musik ohne Mixxx-Neustart einlesen? (bibliothek.live_moeglich; 3 s gemerkt – die Startseite fragt bei jedem Zeichnen)"""
+    if time.monotonic() - _live["t"] > 3:
+        import bibliothek
+        _live.update(t=time.monotonic(), ja=bibliothek.live_moeglich())
+    return _live["ja"]
+
+
+_live = {"t": -9.0, "ja": False}
+
+
 def ausfuehren(aktion):
     cmd = [BEFEHL, aktion]
     if subprocess.call(["which", "systemd-run"], stdout=subprocess.DEVNULL) == 0:
@@ -292,8 +303,8 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         self.cv.pack(fill="both", expand=True)
         self.cv.bind("<ButtonPress-1>", self.druck)
         self.t0 = time.monotonic()
-        self.grund = "" if grund == "ordner" else grund
-        self.seite = "ordner" if grund == "ordner" else "start"
+        self.grund = "" if grund in ("ordner", "naechster") else grund
+        self.seite = grund if grund in ("ordner", "naechster") else "start"
         self.scharf = {}
         self.hits = []
         self.import_laeuft = False
@@ -590,7 +601,7 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         bw, bh = x1 - x0 - 16, y1 - y0 - 10
         sf = (SCHRIFT, 8 if schmal else 9)
         platz_t = bh - (textpassen.zeilenhoehe(cv, sf) + 2 if sub else 0)     # die Unterzeile bekommt mindestens eine Zeile
-        titel = "Wirklich? Nochmal tippen" if scharf else titel
+        titel = getattr(self, "scharf_text", "") or "Wirklich? Nochmal tippen" if scharf else titel
         tfont = (SCHRIFT, (13 if schmal else 15) if haupt else (11 if schmal else 13), "bold")
         tf_, tt, th = textpassen.einpassen(cv, titel, bw, platz_t, tfont, kleinste=8, max_zeilen=2)
         vorn = titel.split(" ", 1)
@@ -614,6 +625,8 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
     def zeichnen(self):
         self._zeichnen()
         if self.seite == "wlanpw":                      # die Tastatur zeigt ihre gewählte Taste selbst
+            return
+        if self.seite == "naechster" and (self.n_daten().get("titel") or []):    # Auswahl und Fußzeile zeichnet die Liste selbst
             return
         if self.seite == "ordner":
             self.cv.create_text(self.W / 2, self.H - 4, anchor="s", font=(SCHRIFT, 8), fill=TX2,
@@ -721,7 +734,8 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         reihen = [
             ("MUSIK", [("auflegen", "▶  Auflegen", "Menü schließen, zurück zu Mixxx", GOLD, True),
                        ("naechster", "🎯  Passt als Nächstes", "Tonart und Tempo passen zum laufenden Titel", GOLD, False),
-                       ("einlesen", "⟳  USB-Stick neu einlesen", "nach dem Einstecken – Mixxx startet kurz neu", GRUEN, False),
+                       ("einlesen", "⟳  USB-Stick neu einlesen", "Musik läuft dabei weiter" if einlesen_live() else "Mixxx startet kurz neu",
+                        GRUEN, False),
                        ("importieren", "⇩  Musik kopieren", "vom Stick auf den Zynthian · nur Neues", None, False),
                        ("playlists", "♫  Playlist wählen", "als Titelliste (Set-Auswahl) oder Auto-DJ", None, False),
                        ("nacht", "🌙  Nacht-Analyse", self.nacht_sub(), None, False)]),
@@ -808,9 +822,12 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
                        text="So sitzen die Tasten am Gerät · unten am Bildschirm steht immer, was die Regler gerade tun")
 
     def zeichnen_regler(self):
-        """Die 4 Drehregler je Ebene – MIXER schaltet die Ebene weiter, CTRL halten = Effekte."""
+        """Die 4 Drehregler je Ebene – ALT + MIXER schaltet die Ebene weiter, CTRL halten = Effekte."""
         cv, W, H = self.cv, self.W, self.H
         cv.create_text(18, 24, anchor="w", text="◎ Drehregler je Ebene", font=(SCHRIFT, 16, "bold"), fill=GOLD)
+        hx = 18 + textpassen.breite(cv, "◎ Drehregler je Ebene", (SCHRIFT, 16, "bold")) + 16
+        cv.create_text(hx, 25, anchor="w", font=(SCHRIFT, 9), fill=TX2,
+                       text=textpassen.knapp(cv, "ALT + MIXER = nächste Ebene", W - 312 - hx, (SCHRIFT, 9)))
         self.kachel(W - 150, 6, W - 10, 42, "zurueck", "← Zurück", None, GOLD)
         self.kachel(W - 300, 6, W - 158, 42, "hilfe", "? Tasten", None, GOLD)
         farben = {"gold": GOLD, "gelb": "#e8d24a", "rot": ROT, "gruen": GRUEN}
@@ -1107,11 +1124,11 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
         „Auto-DJ“ – Mixxx startet kurz neu und spielt sie selbst."""
         cv, W, H = self.cv, self.W, self.H
         liste_modus = getattr(self, "pl_modus", "liste") == "liste"
-        cv.create_text(18, 26, anchor="w", text="♫ Playlist wählen", font=(SCHRIFT, 18, "bold"), fill=GOLD)
+        cv.create_text(18, 26, anchor="w", text="♫ Playlist wählen" if liste_modus else "♫ Playlist", font=(SCHRIFT, 18, "bold"), fill=GOLD)
         self.kachel(W - 170, 8, W - 12, 46, "zurueck", "← Zurück", None, GOLD)
         self.kachel(W - 400, 8, W - 178, 46, "pl-modus", "als Titelliste" if liste_modus else "Auto-DJ spielt", None, GOLD)
         if not liste_modus:
-            self.kachel(W - 560, 8, W - 408, 46, "pl-zufall", "🔀 " + ("zufällig" if getattr(self, "pl_zufall", False) else "der Reihe"),
+            self.kachel(W - 560, 8, W - 408, 46, "pl-zufall", "🔀 zufällig" if getattr(self, "pl_zufall", False) else "↧ der Reihe nach",
                         None, GOLD if getattr(self, "pl_zufall", False) else None)
         try:
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1128,9 +1145,16 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             return
         eintraege = ([{"id": "alle", "name": "Alle Titel", "anzahl": None}] if liste_modus else []) + list(liste)
         cols = 2 if len(eintraege) > 4 else 1
-        rows = max(1, min(5, (len(eintraege) + cols - 1) // cols))
-        kw, kh = (W - 24) / cols, (H - 80) / rows
-        for j, e in enumerate(eintraege[:cols * rows]):
+        pro = 10                                         # bis 11.81 waren alle weiteren Playlists einfach nicht zu sehen
+        seiten = max(1, (len(eintraege) + pro - 1) // pro)
+        self.pl_seite = getattr(self, "pl_seite", 0) % seiten
+        teil = eintraege[self.pl_seite * pro:(self.pl_seite + 1) * pro]
+        rows = 5 if seiten > 1 else max(1, min(5, (len(teil) + cols - 1) // cols))
+        fuss = 40 if seiten > 1 else 0
+        kw, kh = (W - 24) / cols, (H - 80 - fuss) / rows
+        if seiten > 1:
+            self.kachel(16, H - 22 - fuss, W - 16, H - 24, "plweiter", f"Seite {self.pl_seite + 1}/{seiten} · weiter →", None, GOLD)
+        for j, e in enumerate(teil):
             x0, y0 = 12 + (j % cols) * kw, 58 + (j // cols) * kh
             if e["id"] == "alle":
                 self.kachel(x0 + 4, y0 + 4, x0 + kw - 4, y0 + kh - 6, "pl-alle", "☰  Alle Titel", "Titelliste ohne Beschränkung", GOLD)
@@ -1467,21 +1491,19 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             ym = (y0 + y1) / 2
             if z[0] == "k":
                 n_t = sum(len(a["titel"]) for a in k["alben"])
-                cv.create_text(26, ym, anchor="w", text=("▾  " if self.o_ist_offen(z) else "▸  ") + k["name"],
-                               font=(SCHRIFT, 12, "bold"), fill=GOLD if gew else CHAMP, width=rechts - 220)
+                self.o_text(26, ym, ("▾  " if self.o_ist_offen(z) else "▸  ") + k["name"], rechts - 220, (SCHRIFT, 12, "bold"), gew)
                 cv.create_text(rechts - 18, ym, anchor="e", font=(SCHRIFT, 9), fill=TX2,
                                text=(f"{len(k['alben'])} Alben · " if len(k["alben"]) > 1 else "") + f"{n_t} Titel")
             elif z[0] == "a":
                 a = k["alben"][z[2]]
-                cv.create_text(26 + einzug, ym, anchor="w", text=("▾  " if self.o_ist_offen(z) else "▸  ") + a["name"],
-                               font=(SCHRIFT, 11, "bold"), fill=GOLD if gew else CHAMP, width=rechts - 220 - einzug)
+                self.o_text(26 + einzug, ym, ("▾  " if self.o_ist_offen(z) else "▸  ") + a["name"], rechts - 160 - einzug,
+                            (SCHRIFT, 11, "bold"), gew)
                 cv.create_text(rechts - 18, ym, anchor="e", font=(SCHRIFT, 9), fill=TX2, text=f"{len(a['titel'])} Titel")
             else:
                 t = k["alben"][z[2]]["titel"][z[3]]
                 bpm = f"{t['bpm']:.0f}" if t["bpm"] else "–"
                 ton = ordner.tonart(t["key_id"], self.o_schreibweise) or "–"
-                cv.create_text(26 + einzug, ym, anchor="w", text=t["titel"], font=(SCHRIFT, 10, "bold" if gew else "normal"),
-                               fill=GOLD if gew else CHAMP, width=rechts - 330 - einzug)
+                self.o_text(26 + einzug, ym, t["titel"], rechts - 270 - einzug, (SCHRIFT, 10, "bold" if gew else "normal"), gew)
                 cv.create_text(rechts - 196, ym, anchor="e", text=bpm, font=(SCHRIFT, 10, "bold"), fill=CHAMP)
                 cv.create_text(rechts - 140, ym, anchor="e", text=ton, font=(SCHRIFT, 10, "bold"), fill=GRUEN)
                 for j, (d, txt) in enumerate(((1, "◀ A"), (2, "B ▶"))):
@@ -1501,6 +1523,11 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             yy = oben + j * h
             cv.create_text(W - 24, yy + h / 2, text=b, font=(SCHRIFT, 9 if h < 16 else 11, "bold"), fill=GOLD)
             self.hits.append((W - 44, int(yy), W - 4, int(yy + h), "o-bst:" + b))
+
+    def o_text(self, x, ym, text, br, font, gew):
+        """Name in einer Zeile der Ordner-Liste: lange Namen kleiner, dann zweizeilig, dann mit … – nie über den Rand der Zeile."""
+        f, t, _ = textpassen.einpassen(self.cv, text, br, self.O_ZEILE - 7, font, kleinste=8, max_zeilen=2)
+        self.cv.create_text(x, ym, anchor="w", text=t, font=f, fill=GOLD if gew else CHAMP)
 
     def o_bewegen(self, schritt):
         zeilen = self.o_zeilen() if getattr(self, "o_daten", None) is not None else []
@@ -1787,6 +1814,22 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             return f"Übernehme Musik … {int(t[3]) * 100 // max(1, int(t[4]))} % · Datei {t[1]} von {t[2]}"
         return "Übernehme Musik …"
 
+    def musik_schutz(self, key):
+        """Mixxx neu starten oder das Programm wechseln bricht die Musik ab: läuft gerade welche, erst beim zweiten Tipp
+        (innerhalb von 3 s) – am Display rutscht man auf der Bühne leicht auf die Nachbar-Kachel. True = jetzt ausführen."""
+        if not musik_laeuft() or self.scharf.get(key, 0) > time.monotonic():
+            self.scharf, self.scharf_text = {}, ""
+            return True
+        self.scharf, self.scharf_text = {key: time.monotonic() + 3}, "♪ Musik läuft! Nochmal tippen = abbrechen"
+        self.zeichnen()
+        self.root.after(3100, self.scharf_vorbei)
+        return False
+
+    def scharf_vorbei(self):
+        if not any(t > time.monotonic() for t in self.scharf.values()):
+            self.scharf_text = ""
+        self.zeichnen()
+
     # ------------------------------------------------------------------
     def druck(self, ev):
         self.t0 = time.monotonic()
@@ -1942,7 +1985,13 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             except Exception as e:
                 print("DJ-Menü: Titelliste:", e, file=sys.stderr)
             return
+        elif key == "plweiter":
+            self.pl_seite = getattr(self, "pl_seite", 0) + 1
+            self.fokus = 0
+            self.zeichnen()
         elif key.startswith("pl:"):
+            if not self.musik_schutz(key):
+                return
             try:
                 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
                 import zentrale
@@ -2131,13 +2180,19 @@ class Menue(wlan_dj.WlanSeite, bluetooth_dj.BluetoothSeite):
             self.import_laeuft = True
             self.zeichnen()
         elif key == "einlesen":
+            live = einlesen_live()                      # dann ohne Neustart: Mixxx liest nebenbei ein, nichts bricht ab
+            if not live and not self.musik_schutz(key):
+                return
             self.cv.delete("all")
-            self.cv.create_text(self.W / 2, self.H / 2, text="⟳ USB-Stick wird eingelesen …\nMixxx startet gleich neu",
-                                font=(SCHRIFT, 16, "bold"), fill=GOLD, justify="center")
+            self.cv.create_text(self.W / 2, self.H / 2, text="⟳ USB-Stick wird eingelesen …\n"
+                                + ("Musik läuft weiter, die neuen Titel\nkommen von selbst in die Liste" if live else "Mixxx startet gleich neu"),
+                                font=(SCHRIFT, 16, "bold"), fill=GOLD, justify="center", width=self.W - 40)
             self.root.update()
-            ausfuehren("neu-einlesen")
+            ausfuehren("einlesen-live" if live else "neu-einlesen")
             self.root.after(1500, self.schliessen)
         else:
+            if key not in ("aus", "neustart") and not self.musik_schutz(key):
+                return
             ausfuehren(key)
             self.schliessen()
 

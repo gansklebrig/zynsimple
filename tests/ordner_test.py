@@ -75,15 +75,77 @@ pruef("Tonart: Camelot, Open Key, Noten", ordner.tonart(22) == "8A" and ordner.t
 pruef("Album-Suche für Mixxx", ordner.album_suche([3, 4, 5]) == "id:3 | id:4 | id:5")
 
 # --- Laden über Mixxx' Suche (ohne echtes xdotool)
+import bibliothek  # noqa: E402
+bibliothek.FOKUS = bibliothek.DECKS = "/gibt/es/nicht"
+bibliothek._x_fokus = lambda: None
 befehle, getippt = [], []
 ordner.laden(42, 2, [41, 42, 43], senden=lambda cc, w: befehle.append((cc, w)), schlaf=lambda s: None,
              xdo=lambda *a: getippt.append(a) or 0)
 pruef("Laden: Suchfeld → „id:42“ → Deck B (sicher, CC 113 12) → Album als Liste → zurück in die Liste",
-      befehle[:2] == [(112, 1), (113, 12)] and ("type", "--delay", "8", "id:42") in getippt
-      and ("type", "--delay", "8", "id:41 | id:42 | id:43") in getippt and befehle[-1] == (112, 3))
+      [b for b in befehle if b != (112, 3)][:2] == [(112, 1), (113, 12)] and ("type", "--delay", "4", "id:42") in getippt
+      and ("type", "--delay", "4", "id:41 | id:42 | id:43") in getippt and befehle[-1] == (112, 3))
+t_ = [a[-1] for a in getippt]
+pruef("nach dem Tippen: Ergänzung aus dem Verlauf löschen, dann das Suchfeld verlassen (rechnet die Suche)",
+      t_[t_.index("id:42"):][:3] == ["id:42", "Delete", "Escape"])
+# Meldet Mixxx zurück, wer die Tastatur hat, wird genau darauf gewartet
+import tempfile as _t0, time as _z0  # noqa: E401,E402
+bibliothek.FOKUS = os.path.join(_t0.mkdtemp(), "fokus")
+open(bibliothek.FOKUS, "w").write("3 0")
+ablauf = []
+def _melden(cc, wv):
+    ablauf.append(f"CC{cc}={wv}")
+    if cc == 112:
+        n_ = [0]
+        def spaeter():
+            n_[0] += 1
+            if n_[0] == 5:
+                open(bibliothek.FOKUS, "w").write(f"{wv} {_z0.time() + 1}")
+        _melden.spaeter = spaeter
+def _schlaf(s):
+    if s == 0.01:
+        ablauf.append("wartet")
+        _melden.spaeter()
+def _xdo_t(*a):
+    ablauf.append(a[-1])
+    if a[-1] == "Escape":
+        open(bibliothek.FOKUS, "w").write(f"3 {_z0.time() + 1}")
+    return 0
+bibliothek.suchen("id:7", _melden, _schlaf, _xdo_t)
+pruef(f"getippt wird erst, wenn das Suchfeld die Tastatur hat: {ablauf}",
+      ablauf == ["CC112=1"] + ["wartet"] * 5 + ["ctrl+a", "id:7", "Delete", "Escape"])
+bibliothek.FOKUS = bibliothek.DECKS = "/gibt/es/nicht"
 befehle.clear()
 ordner.laden(7, 3, [], senden=lambda cc, w: befehle.append((cc, w)), schlaf=lambda s: None, xdo=lambda *a: 0)
 pruef("freies Deck = CC 113 13", (113, 13) in befehle)
+# Nachsehen, ob wirklich der richtige Titel im Deck liegt – sonst ein zweites Mal
+import json as _j, tempfile as _t, time as _z  # noqa: E401,E402
+bibliothek.DECKS = os.path.join(_t.mkdtemp(), "decks.json")
+bibliothek.DB = db
+lang = sqlite3.connect(db).execute("SELECT duration FROM library WHERE id = 3").fetchone()[0]
+def decks(d2):
+    with open(bibliothek.DECKS, "w") as f:
+        _j.dump({"zeit": _z.time() + 5, "d1": {"dauer": 11.0, "play": True}, "d2": {"dauer": d2, "play": False}}, f)
+decks(1.0)
+if lang:
+    n = []
+    def senden(cc, w):
+        if cc == 113:
+            n.append(w)
+            decks(1.0 if len(n) == 1 else lang)
+    pruef("falscher Titel im Deck: wird bemerkt und noch einmal geladen",
+          bibliothek.titel_laden(3, 12, senden, lambda s: None, lambda *a: 0) is True and n == [12, 12])
+# USB-Stick neu einlesen: liegt ein Titel im Deck, ohne Mixxx-Neustart – außer ein DDJ kam neu dazu (den sieht Mixxx nur beim Start)
+bibliothek.DECKS = os.path.join(_t.mkdtemp(), "decks.json")
+echt_ddj, bibliothek.ddj_neu = bibliothek.ddj_neu, lambda: False
+with open(bibliothek.DECKS, "w") as f:
+    _j.dump({"zeit": _z.time()}, f)
+pruef("Decks leer: einlesen mit Neustart", not bibliothek.live_moeglich())
+with open(bibliothek.DECKS, "w") as f:
+    _j.dump({"zeit": _z.time(), "d2": {"dauer": 200.0, "play": False}}, f)
+pruef("Titel im Deck: einlesen, ohne dass etwas abbricht", bibliothek.live_moeglich())
+bibliothek.ddj_neu = lambda: True
+pruef("DDJ neu eingesteckt: Neustart, damit er steuert", not bibliothek.live_moeglich())
+bibliothek.ddj_neu = echt_ddj
 js = open(os.path.join(HIER, "dj", "mixxx", "Zynthian-V5-ZynSimple.js"), encoding="utf-8").read()
 pruef("Mapping: 113 mit 11/12/13 lädt nie in ein laufendes Deck, ALT + ZS3 und Hotkey öffnen die Ordner",
       "var sicher = value >= 11" in js and 'if (ZynV5.alt) { ZynV5.sage("O", "")' in js and 'case "ordner": ZynV5.sage("O", "")' in js)

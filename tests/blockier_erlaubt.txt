@@ -2,10 +2,7 @@
 # Format: Datei | Funktion | Aufruf | Anzahl – ohne Zeilennummern, damit Verschieben nichts ändert.
 # Ziel: diese Liste wird kleiner. Behobene Stellen streichen; neue Stellen gehören in einen Faden
 # (oder bekommen „# darf-warten: Grund“). Neu erzeugen: python3 tests/blockier_pruefung.py --erzeugen
-dj/dj-hud.py | mixxx_da | subprocess.run | 2
-dj/dj-knopf.py | mixxx_da | subprocess.run | 2
 dj/dj-menue.py | ausfuehren | subprocess.call | 1
-dj/dj-splash.py | mixxx_fenster_da | subprocess.run | 2
 zynsimple/__init__.py | _programm_laeuft | subprocess.run | 1
 zynsimple/auftritt.py | _aus | subprocess.run | 1
 zynsimple/auftritt.py | _ton | subprocess.call | 1

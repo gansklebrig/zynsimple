@@ -121,6 +121,21 @@ def kuerzen(cv, text, br, font):
     return passend(cv, text, br, font, 1)
 
 
+def knapp(cv, text, br, font):
+    """Eine Zeile, Zeichen für Zeichen gekürzt („ALT: Vorverstär…“ statt nur „ALT:…“) – für kurze Beschriftungen."""
+    text = str(text or "")
+    font = _schluessel(font)
+    k = ("knapp", text, int(br), font)
+    if k not in _cache:
+        t = text
+        if breite(cv, t, font) > br:
+            while t and breite(cv, t.rstrip(" ,;:–-·") + "…", font) > br:
+                t = t[:-1]
+            t = t.rstrip(" ,;:–-·") + "…" if t else ""
+        _cache[k] = t
+    return _cache[k]
+
+
 def einpassen(cv, text, br, hoehe, font, kleinste=7, max_zeilen=3):
     """Größte Schrift (bis `kleinste` Punkt) suchen, mit der der Text in br × hoehe passt.
     Gibt (font, text, hoehe_in_px) zurück; passt er auch klein nicht, wird er gekürzt."""

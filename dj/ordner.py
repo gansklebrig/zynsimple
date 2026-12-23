@@ -124,22 +124,6 @@ def an_mixxx(cc, wert):
         return False
 
 
-def suchen(text, senden=an_mixxx, schlaf=time.sleep, xdo=None):
-    """Text in Mixxx' Suchfeld tippen – derselbe Weg wie die Handy-Suche (bibliothek.py): Mixxx-Fenster bekommt den
-    Tastatur-Fokus, CC 112 1 = Suchfeld, dann tippen."""
-    import bibliothek
-    xdo = xdo or bibliothek._xdo
-    for w in bibliothek._x_fenster():
-        xdo("windowfocus", w)
-    schlaf(0.2)
-    senden(112, 1)
-    schlaf(0.25)
-    xdo("key", "--clearmodifiers", "ctrl+a")
-    ok = xdo("type", "--delay", "8", text) == 0
-    schlaf(1.0)                                  # Mixxx filtert mit kurzer Verzögerung
-    return ok
-
-
 def album_suche(ids, max_anzahl=60):
     return " | ".join(f"id:{int(i)}" for i in list(ids)[:max_anzahl])
 
@@ -147,29 +131,21 @@ def album_suche(ids, max_anzahl=60):
 def laden(tid, deck, album_ids=(), senden=an_mixxx, schlaf=time.sleep, xdo=None):
     """Titel tid ins Deck laden (1 A, 2 B, 3 freies Deck) – nie in ein Deck, das gerade spielt –, danach das Album
     als Liste zeigen (Suche „id:1 | id:2 | …“; ✕ im Suchfeld oder 📁 → „Ganze Liste“ zeigt wieder alles)."""
+    import bibliothek
     schlaf(0.3)                                  # das Ordner-Bild ist dann sicher zu
-    if not suchen(f"id:{int(tid)}", senden, schlaf, xdo):
-        return False
-    senden(113, {1: 11, 2: 12}.get(int(deck), 13))   # 11/12 = Deck A/B, 13 = freies – spielt es, lädt Mixxx nicht
-    schlaf(0.8)
-    if album_ids:
-        suchen(album_suche(album_ids), senden, schlaf, xdo)
-    senden(112, 3)                               # zurück in die Liste: ▲ ▼ wählen darin
-    return True
+    with bibliothek.Sperre():
+        ok = bibliothek.titel_laden(tid, {1: 11, 2: 12}.get(int(deck), 13), senden, schlaf, xdo)   # 13 = freies Deck
+        bibliothek.suchen(album_suche(album_ids) if ok and album_ids else "", senden, schlaf, xdo)   # sonst: wieder alle
+        senden(112, 3)                           # zurück in die Liste: ▲ ▼ wählen darin
+    return ok
 
 
 def ganze_liste(senden=an_mixxx, schlaf=time.sleep, xdo=None):
     """Suchfeld leeren – wieder alle Titel."""
     import bibliothek
-    xdo = xdo or bibliothek._xdo
-    for w in bibliothek._x_fenster():
-        xdo("windowfocus", w)
-    schlaf(0.3)
-    senden(112, 1)
-    schlaf(0.2)
-    xdo("key", "--clearmodifiers", "ctrl+a", "BackSpace")
-    schlaf(0.3)
-    senden(112, 3)
+    with bibliothek.Sperre():
+        bibliothek.suchen("", senden, schlaf, xdo)
+        senden(112, 3)
 
 
 if __name__ == "__main__":

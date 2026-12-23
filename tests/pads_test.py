@@ -45,7 +45,8 @@ m = pads.fuer_mixxx()
 pruef("für Mixxx: Belegung und Liste (Kennung, Name)", m["pads"] == pads.laden() and m["padListe"][0] == ["stotter", "Stotter"])
 xml = open(os.path.join(HIER, "dj", "mixxx", "Zynthian-V5-ZynSimple.midi.xml"), encoding="utf-8").read()
 pruef("Menü-Befehle CC 116/117 in der Belegung verdrahtet", "<midino>0x74</midino>" in xml and "<midino>0x75</midino>" in xml)
-pruef("Pad-Effekte nutzen nicht den Effekt-Platz der DDJ-PAD-FX", "EffectUnit4_Effect2" in js)
+pruef("Pad-Effekte nutzen nicht den Effekt-Platz der DDJ-PAD-FX (Platz 1)", "padPlaetze" in js
+      and "EffectUnit4_Effect1]" not in js)
 # Ablauf in der Belegung mit einer nachgebauten Mixxx-Umgebung (node)
 probe = r"""
 var werte = {}, gesendet = [], timer = [];
@@ -61,17 +62,19 @@ var ZynV5Config = { pads: ["stotter", "hall", "", "bremse", "wirbel", "tauchen",
 werte["[Channel1]play"] = 1;
 var F1 = ZynV5.N.F1, F2 = ZynV5.N.F2, F3 = ZynV5.N.F3, F4 = ZynV5.N.F4;
 ZynV5._taste(F1, true);
-var r = [werte["[Channel1]beatlooproll_0.125_activate"] === 1, !werte["[Channel2]beatlooproll_0.125_activate"]];
+var r = [werte["[Channel1]beatlooproll_0.5_activate"] === 1, !werte["[Channel2]beatlooproll_0.5_activate"]];
 ZynV5._taste(F1, false);
-r.push(werte["[Channel1]beatlooproll_0.125_activate"] === 0);
-ZynV5._taste(F2, true);
-r.push(werte["[EffectRack1_EffectUnit4_Effect2]loaded_effect"] === 3 && werte["[EffectRack1_EffectUnit4_Effect2]enabled"] === 1);
+r.push(werte["[Channel1]beatlooproll_0.5_activate"] === 0);
+var laufen = function() { for (var n = 0; n < 6; n++) { var l = timer.slice(); timer.length = 0; l.forEach(function(f) { try { f(); } catch (e) {} }); } };
+laufen(); ZynV5._taste(F2, true); laufen();   // der Hall hat einen festen Platz (3) und liegt dort schon bereit
+r.push(werte["[EffectRack1_EffectUnit4_Effect3]loaded_effect"] === 3 && werte["[EffectRack1_EffectUnit4_Effect3]enabled"] === 1
+       && werte["[EffectRack1_EffectUnit4_Effect3]parameter4"] > 0);
 ZynV5._taste(F2, false);
 ZynV5._taste(ZynV5.N.PAD, true); ZynV5._taste(F2, true);
 ZynV5._regler(1, 1);                          // PAD halten + Pad halten + Regler 1 → nächster Effekt (Kennung nach „hall“)
 var neu = ZynV5.padBelegung[1];
 ZynV5._taste(F2, false); ZynV5._taste(ZynV5.N.PAD, false);
-r.push(neu !== "hall" && werte["[EffectRack1_EffectUnit4_Effect2]parameter4"] === 0);   // Hall klingt aus, nimmt nichts Neues mehr auf
+r.push(neu !== "hall" && werte["[EffectRack1_EffectUnit4_Effect3]parameter4"] === 0);   // Hall klingt aus, nimmt nichts Neues mehr auf
 r.push(gesendet.some(function(s) { return s.indexOf("P|") === 0 && JSON.parse(s.slice(2))[1] === neu; }));
 ZynV5._taste(F4, true); r.push(werte["brake1"] === 1); ZynV5._taste(F4, false); r.push(werte["brake1"] === 0);
 ZynV5._taste(ZynV5.N.ALT, true); ZynV5._taste(F4, true); r.push(werte["[EqualizerRack1_[Channel1]_Effect1]button_parameter1"] === 1);
@@ -79,7 +82,7 @@ ZynV5._taste(ZynV5.N.ALT, false); ZynV5._taste(F4, false);  // ALT vor dem Pad l
 r.push(werte["[EqualizerRack1_[Channel1]_Effect1]button_parameter1"] === 0);
 ZynV5._taste(F3, true); ZynV5._taste(F3, false); r.push(true);   // freies Pad: nichts passiert, kein Fehler
 ZynV5._befehl(116, 2); ZynV5._befehl(117, 0); r.push(ZynV5.padBelegung[2] === "stotter");
-ZynV5._taste(ZynV5.N.CTRL, true); ZynV5._taste(F1, true); r.push(!werte["[Channel1]beatlooproll_0.125_activate"]); ZynV5._taste(F1, false); ZynV5._taste(ZynV5.N.CTRL, false);
+ZynV5._taste(ZynV5.N.CTRL, true); ZynV5._taste(F1, true); r.push(!werte["[Channel1]beatlooproll_0.5_activate"]); ZynV5._taste(F1, false); ZynV5._taste(ZynV5.N.CTRL, false);
 console.log(JSON.stringify(r));
 """
 d = tempfile.mkdtemp()

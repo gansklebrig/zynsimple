@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MixxxControllerPreset mixxxVersion="2.4+" schemaVersion="1">
+    <info><name>ZSTEST</name><author>ZynSimple</author><description>nur für den Echt-Test</description></info>
+    <controller id="ZSTEST">
+        <scriptfiles><file filename="zstest.js" functionprefix="ZSTEST"/></scriptfiles>
+        <controls>
+            <!-- SysEx kommt nur an, wenn es eine Zuordnung für 0xF0 gibt -->
+            <control><group>[Master]</group><key>ZSTEST.incomingData</key><status>0xF0</status><midino>0xFF</midino><options><script-binding/></options></control>
+        </controls><outputs/>
+    </controller>
+</MixxxControllerPreset>

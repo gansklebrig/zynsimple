@@ -246,6 +246,7 @@ def ton_einrichten(s):
     if haupt is None:
         log("keine Soundkarte gefunden")
         return False, None
+    s["_eingang"] = haupt[5]                 # hat die Karte Eingänge? (Handpan)
     log(f"Master: {haupt[2]} ({haupt[1]})" + (f" · Kopfhörer: {kh[2]} ({kh[1]})" if kh else " · keine Kopfhörer-Soundkarte"))
     zeilen = [
         "# Von ZynSimple erzeugt (DJ-Pult) – wird bei jedem Start neu geschrieben",
@@ -303,6 +304,7 @@ def ton_einrichten(s):
             f.write("\n".join(mit) + "\n")
         if ton_probe(4 if kh else 2):
             log("Bluetooth/WLAN: Mixxx spielt zusätzlich in die Ton-Schleife (für Bluetooth bzw. den Netz-Lautsprecher)")
+            s["_spiegel"] = True
         else:
             log("Bluetooth/WLAN: Ton-Schleife ließ sich nicht mit öffnen – DJ-Pult spielt ohne")
             with open(os.path.join(DATEN, ".asoundrc"), "w", encoding="utf-8") as f:
@@ -389,6 +391,88 @@ def soundconfig_rate_pruefen(pfad, log_pfad=None):
     return SICHERE_RATE
 
 
+SPIEGEL_VORHER = ".soundconfig.vor-bluetooth.xml"       # eigene Ton-Einstellung, solange Bluetooth/Netz-Lautsprecher mitspielt
+AUX_MERK = ".soundconfig.handpan"                       # wir haben den Handpan-Eingang in eine eigene Einstellung ergänzt
+
+
+def ton_inhalt(xml):
+    """Was in einer soundconfig.xml wirklich eingestellt ist – unabhängig davon, wie Mixxx sie schreibt (es schreibt die
+    Datei nach jedem Start selbst neu: andere Reihenfolge, zusätzliche Angaben). None = nicht lesbar."""
+    import xml.etree.ElementTree as ET
+    try:
+        w = ET.fromstring(re.sub(r"<!DOCTYPE[^>]*>", "", xml))
+    except ET.ParseError:
+        return None
+    wege = []
+    for d in w.iter("SoundDevice"):
+        for art in ("output", "input"):
+            for e in d.iter(art):
+                wege.append([d.get("name") or "", art, e.get("type") or "", e.get("index") or "0", e.get("channel") or "0",
+                             e.get("channel_count") or "2"])
+    return {"api": w.get("api") or "", "rate": w.get("samplerate") or "", "puffer": w.get("latency") or "", "wege": sorted(wege)}
+
+
+def _xml_schreiben(pfad, wurzel):
+    import xml.etree.ElementTree as ET
+    with open(pfad + ".neu", "w", encoding="utf-8") as f:
+        f.write("<!DOCTYPE SoundManagerConfig>\n" + ET.tostring(wurzel, encoding="unicode") + "\n")
+    os.replace(pfad + ".neu", pfad)
+
+
+def eigene_ergaenzen(pfad, s):
+    """In Mixxx selbst gewählte Ton-Einstellungen bleiben – nur was am Zynthian eingeschaltet ist, kommt dazu:
+      Handpan-Eingang an  → Eingang 1+2 derselben Soundkarte als „Aux“ (aus → wieder heraus)
+      Bluetooth/Netz-Lautsprecher an → Ausgang über „default“ (Kabel + Ton-Schleife, siehe ton_einrichten); danach kommt
+      die eigene Einstellung unverändert zurück.
+    Bis 11.81 taten beide Schalter mit eigenen Ton-Einstellungen im DJ-Pult einfach nichts."""
+    import xml.etree.ElementTree as ET
+    vorher, merk = os.path.join(MIXXX, SPIEGEL_VORHER), os.path.join(MIXXX, AUX_MERK)
+    if not s.get("_spiegel") and os.path.exists(vorher):
+        os.replace(vorher, pfad)
+        log("Ton: wieder deine eigene Einstellung (Bluetooth/WLAN ist aus)")
+    with open(pfad, encoding="utf-8", errors="replace") as f:
+        xml = f.read()
+    try:
+        w = ET.fromstring(re.sub(r"<!DOCTYPE[^>]*>", "", xml))
+    except ET.ParseError:
+        return
+    haupt = next((d for d in w.iter("SoundDevice") if any((o.get("type") or "").lower() == "master" for o in d.iter("output"))), None)
+    if haupt is None:
+        return
+    neu = []
+    if s.get("_spiegel") and haupt.get("name") != "default":
+        shutil.copyfile(pfad, vorher)
+        haupt.set("name", "default")
+        haupt.set("alsaHwDevice", "")
+        haupt.set("portAudioIndex", "-1")
+        neu.append("Ausgang auch an Bluetooth/WLAN")
+    aux = [(d, i) for d in w.iter("SoundDevice") for i in d.findall("input") if (i.get("type") or "") == "Auxiliary"]
+    if s.get("dj_handpan_fx") and not aux and s.get("_eingang", True):
+        ET.SubElement(haupt, "input", {"type": "Auxiliary", "index": "0", "channel": "0", "channel_count": "2"})
+        with open(merk, "w", encoding="utf-8") as f:
+            f.write("vom Handpan-Schalter ergänzt\n")
+        neu.append("Handpan-Eingang (Eingänge 1+2)")
+    elif not s.get("dj_handpan_fx") and os.path.exists(merk):
+        for d, i in aux:
+            d.remove(i)
+        os.remove(merk)
+        neu.append("Handpan-Eingang wieder aus")
+    if neu:
+        _xml_schreiben(pfad, w)
+        log("eigene Ton-Einstellungen ergänzt:", " · ".join(neu))
+
+
+def kopfhoerer_da():
+    """Gibt es in der Ton-Einstellung wirklich einen Kopfhörer-Ausgang? (sonst verspräche das Pult ein Vorhören, das man
+    nicht hört)"""
+    try:
+        with open(os.path.join(MIXXX, "soundconfig.xml"), encoding="utf-8", errors="replace") as f:
+            i = ton_inhalt(f.read())
+        return bool(i) and any(w[1] == "output" and w[2] == "Headphones" for w in i["wege"])
+    except OSError:
+        return False
+
+
 def soundconfig(s, kh, ver):
     """soundconfig.xml – nur verwaltet, solange der Nutzer sie nicht selbst geändert hat."""
     pfad = os.path.join(MIXXX, "soundconfig.xml")
@@ -406,19 +490,24 @@ def soundconfig(s, kh, ver):
     except OSError:
         pass
     if os.path.exists(pfad):
+        with open(pfad, encoding="utf-8", errors="replace") as f:
+            roh = f.read()
+        ist = ton_inhalt(roh)
         try:
-            with open(pfad, "rb") as f:
-                ist = hashlib.sha1(f.read()).hexdigest()
             with open(merker, encoding="utf-8") as f:
                 war = f.read().strip()
-            if ist != war:
-                log("Ton-Einstellungen wurden in Mixxx geändert – bleiben so")
-                return
         except OSError:
-            log("eigene Ton-Einstellungen gefunden – bleiben so")
+            war = ""
+        unsere = war == hashlib.sha1(roh.encode()).hexdigest() or (war.startswith("{") and json.loads(war) == ist)
+        # Ganz ohne Ausgang (Mixxx fragt dann bei jedem Start „ohne Tonausgabe-Geräte konfiguriert“): das hat niemand so gewollt
+        stumm = not ist or not any(w[1] == "output" for w in ist["wege"])
+        if not unsere and not stumm:
+            log("eigene Ton-Einstellungen gefunden – bleiben so" if not war else "Ton-Einstellungen wurden in Mixxx geändert – bleiben so")
+            eigene_ergaenzen(pfad, s)
             return
-    main = "Main" if ver >= (2, 4) else "Master"
-    teile = [f'  <output type="{main}" index="0" channel="0" channel_count="2"/>']
+    # „Master“, nicht „Main“: Mixxx nennt den Ausgang in der Datei bis heute so (soundmanagerutil.cpp). Bis 11.81 stand hier
+    # für Mixxx ab 2.4 „Main“ – das kennt es nicht, warf den Ausgang weg und fragte beim Start nach dem Ausgabegerät.
+    teile = ['  <output type="Master" index="0" channel="0" channel_count="2"/>']
     if kh:
         teile.append('  <output type="Headphones" index="0" channel="2" channel_count="2"/>')
     if s.get("dj_handpan_fx", False):
@@ -431,7 +520,7 @@ def soundconfig(s, kh, ver):
     with open(pfad, "w", encoding="utf-8") as f:
         f.write(xml)
     with open(merker, "w", encoding="utf-8") as f:
-        f.write(hashlib.sha1(xml.encode()).hexdigest())
+        f.write(json.dumps(ton_inhalt(xml)))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -945,6 +1034,18 @@ def regler_belegung():
     return d if isinstance(d, dict) else {}
 
 
+def handpan_tonarten(s):
+    """Mixxx-Nummern (1–12 Dur ab C, 13–24 Moll ab C) der Tonarten, die zur eingestellten Handpan passen – [] = keine."""
+    try:
+        if "/zynthian/zynthian-my-data/zynsimple" not in sys.path:
+            sys.path.insert(0, "/zynthian/zynthian-my-data/zynsimple")
+        from zynsimple.helfer import passende_tonarten
+        return [t + 1 if art == "dur" else t + 13 for t, art in passende_tonarten(s.get("tonart") or "")]
+    except Exception as e:
+        log("Handpan-Tonart:", e)
+        return []
+
+
 def config_js(s):
     ziel = os.path.join(MIXXX, "controllers", "Zynthian-V5-ZynSimple-config.js")
     with open(ziel, "w", encoding="utf-8") as f:
@@ -962,6 +1063,7 @@ def config_js(s):
             "schutz": bool(s.get("dj_schutz", True)),
             **pad_belegung(),
             "uebergangTakte": uebergang_takte(),
+            "handpanTon": handpan_tonarten(s) or None,
             "kombiIds": kombi_ids(),
             **dj_einstellungen.fuer_mixxx(s),
         }) + ";\n")
@@ -1114,6 +1216,7 @@ def _main():
             s["_kopfhoerer"] = bool(kh)
             if ok:
                 soundconfig(s, kh, ver)
+                s["_kopfhoerer"] = kopfhoerer_da()
     except Exception as e:
         log("Ton-Einrichtung:", e)
     pfad = os.path.join(MIXXX, "mixxx.cfg")
@@ -1135,6 +1238,10 @@ def _main():
     # Start nicht die ganze Sammlung neu ein. „USB-Stick neu einlesen“ im Menü erzwingt es (ZS_NEU_EINLESEN).
     with schritt_zeit("musik-stand"):
         lib["RescanOnStartup"] = "1" if (neu_einlesen_noetig(ordner) or os.environ.get("ZS_NEU_EINLESEN")) else "0"
+    # Mixxx 2.6 legt nach jedem Einlesen mit neuen Titeln ein Fenster „Scan took … – 12 new tracks found“ über das Pult
+    lib["show_library_scan_summary"] = "0"
+    # Suchfeld nie selbst ergänzen lassen: aus „id:12“ wurde sonst „id:12 | id:4“ aus dem Verlauf – und der falsche Titel geladen
+    lib["EnableSearchCompletions"] = "0"
     # Seitenleiste aufräumen: nur, was man hier braucht (keine iTunes/Rekordbox/Serato/Traktor …)
     for k in ("ShowITunesLibrary", "ShowRekordboxLibrary", "ShowSeratoLibrary", "ShowTraktorLibrary",
               "ShowRhythmboxLibrary", "ShowBansheeLibrary"):
@@ -1149,6 +1256,11 @@ def _main():
     data["[Config]"]["show_menubar_hint"] = "0"
     # Zeit wie am CDJ: Restzeit (passt groß in die Pult-Ansicht)
     data.setdefault("[Controls]", {}).setdefault("PositionDisplay", "1")
+    # Tastenkürzel von Mixxx aus: am Zynthian hängt keine Tastatur, und ein Suchtext, den wir tippen, darf nie als Kürzel
+    # landen (bis 11.81 verstellte „id:42“ so das Tempo von Deck B und schaltete die Liste groß)
+    data.setdefault("[Keyboard]", {})["Enabled"] = "0"
+    # Tonart-Farben aus: die Farbstreifen in der Titelliste sind zum Teil blau
+    data["[Config]"]["key_colors_enabled"] = "0"
     # Mixxx auf Deutsch
     if not data.setdefault("[Config]", {}).get("Locale", "").strip():
         data["[Config]"]["Locale"] = "de_DE"
@@ -1213,12 +1325,12 @@ def _main():
 # Mixxx speichert das als „header_state_pb“ (Protobuf, base64) in der Tabelle settings, mit Spaltennamen.
 # Danach gilt, was man in Mixxx selbst umstellt (wir fassen eine Ansicht nur einmal an).
 # ---------------------------------------------------------------------------------------------
-SPALTEN = [("title", 224), ("artist", 146), ("key", 46), ("bpm", 66), ("duration", 54), ("rating", 64)]
+SPALTEN = [("title", 232), ("artist", 148), ("key", 68), ("bpm", 72), ("duration", 66), ("rating", 100)]     # zusammen 686, Platz sind 694
 # 7.1: BPM war mit 54 px zu schmal („128.…“), die Tonart zu breit – einmalig nachziehen, ohne die Spalten neu zu ordnen
-BREITEN_NEU = {"bpm": 66, "key": 46}
+BREITEN_NEU = {"bpm": 72, "key": 68}
 BREITEN_ERLEDIGT = os.path.join(DATEN, ".spalten-breiten-71")
 SPALTEN_VORNE_LASSEN = ("position",)          # Playlists/Auto-DJ: die Reihenfolge-Nummer bleibt vorne sichtbar
-SPALTEN_ERLEDIGT = os.path.join(DATEN, ".spalten-eingerichtet.json")
+SPALTEN_ERLEDIGT = os.path.join(DATEN, ".spalten-eingerichtet-82.json")   # 11.82: noch einmal, jetzt in der richtigen Reihenfolge
 
 
 def _varint(b, i):
@@ -1272,46 +1384,43 @@ def _pb_schreiben(felder):
 
 
 def spalten_umbauen(wert):
-    """header_state_pb (base64) → neu geordnet/ausgeblendet (base64), oder None, wenn die Ansicht nicht passt."""
+    """header_state_pb (base64) → neu geordnet/ausgeblendet (base64), oder None, wenn die Ansicht nicht passt.
+    Mixxx geht beim Laden die Einträge der Reihe nach durch und schiebt den n-ten an die n-te Stelle – die Nummer in
+    Feld 4 beachtet es nicht. Bis 11.81 blieb die Reihenfolge der Einträge stehen, die Spalten kamen darum in Mixxx'
+    eigener Reihenfolge. Einträge ohne Namen (innere Spalten) fallen weg: ihre alte Nummer träfe die falsche Spalte;
+    Mixxx blendet sie selbst aus. Spalten, die im Zustand fehlen, zeigt Mixxx immer – darum kommen sie versteckt dazu."""
     import base64
     oben = _pb_lesen(base64.b64decode(wert))
-    spalten = []
+    spalten = {}
     for f, t, v in oben:
         if f == 1 and t == 2:
             d = {ff: vv for ff, tt, vv in _pb_lesen(v)}
-            d["name"] = d.get(5, b"").decode("utf-8", "replace") if isinstance(d.get(5), bytes) else ""
-            spalten.append(d)
-    namen = [c["name"] for c in spalten]
-    if not any(n == "title" for n in namen):
+            name = d.get(5, b"").decode("utf-8", "replace") if isinstance(d.get(5), bytes) else ""
+            if name:
+                spalten[name] = d
+    if "title" not in spalten:
         return None
-    vorne = [n for n in SPALTEN_VORNE_LASSEN if n in namen] + [n for n, _ in SPALTEN if n in namen]
+    vorne = [n for n in SPALTEN_VORNE_LASSEN if n in spalten] + [n for n, _ in SPALTEN]
     breite = dict(SPALTEN)
-    rest = sorted((c for c in spalten if c["name"] not in vorne), key=lambda c: c.get(4, 0))
-    reihe = sorted((c for c in spalten if c["name"] in vorne), key=lambda c: vorne.index(c["name"])) + rest
-    for pos, c in enumerate(reihe):
-        c[4] = pos
-        if c["name"] in vorne:
-            c[1] = 0
-            c[2] = breite.get(c["name"], 40)
-        else:
-            c[1] = 1
+    rest = [n for n in spalten if n not in vorne]
+    rest += [n for n in SPALTEN_VORLAGE if n and n not in spalten and n not in vorne]
     neu = []
-    for c in spalten:                        # Reihenfolge der Einträge (= logische Spalten) bleibt
-        felder = [(1, 0, c.get(1, 0)), (2, 0, c.get(2, 0)), (3, 0, c.get(3, 0)), (4, 0, c.get(4, 0))]
-        if c["name"]:
-            felder.append((5, 2, c["name"].encode("utf-8")))
-        neu.append((1, 2, _pb_schreiben(felder)))
+    for pos, n in enumerate(vorne + rest):
+        d = spalten.get(n, {})
+        zeigen = n in vorne
+        neu.append((1, 2, _pb_schreiben([(1, 0, 0 if zeigen else 1), (2, 0, breite.get(n, 40) if zeigen else d.get(2, 80)),
+                                         (3, 0, d.get(3, 0)), (4, 0, pos), (5, 2, n.encode("utf-8"))])))
     neu += [(f, t, v) for f, t, v in oben if f != 1]
     return base64.b64encode(_pb_schreiben(neu)).decode("ascii")
 
 
-# Spalten, wie Mixxx 2.4 sie in der Bibliothek führt (Namen sind das, worauf es ankommt: Mixxx ordnet beim Laden
+# Spalten, wie Mixxx (2.4–2.6) sie in der Bibliothek führt (Namen sind das, worauf es ankommt: Mixxx ordnet beim Laden
 # nach Namen zu). Damit legen wir den Zustand für Ansichten an, die noch keinen gespeicherten haben – Mixxx
 # speichert ihn erst, wenn jemand selbst Spalten umstellt.
 SPALTEN_VORLAGE = ["", "preview", "coverart", "", "timesplayed", "last_played_at", "album_artist", "album", "artist",
                    "title", "year", "rating", "genre", "composer", "grouping", "tracknumber", "key", "", "bpm", "",
                    "duration", "bitrate", "replaygain", "filetype", "datetime_added", "location", "", "comment", "",
-                   "color", "", "", "", "", "", ""]
+                   "color", "", "", "", "", "", "", "wavesummaryhex"]
 SPALTEN_ANSICHTEN = {"mixxx.db.model.library": [], "mixxx.db.model.crate": [],
                      "mixxx.db.model.playlist": ["position", "pl_datetime_added"],
                      "mixxx.db.model.autodj": ["position", "pl_datetime_added"]}
@@ -1414,7 +1523,10 @@ def spalten_einrichten():
 
 if __name__ == "__main__":
     try:
-        if "--nur-sticks" in sys.argv:
+        if "--nur-ordner" in sys.argv:     # „USB-Stick neu einlesen“, während Musik läuft: nur die Ordner eintragen, Mixxx liest dann selbst
+            bibliothek([MUSIK] + usb_musik())
+            stick_status()
+        elif "--nur-sticks" in sys.argv:
             stick_status()                 # Kurzinfo fürs DJ-Menü, im Hintergrund nach dem Einrichten
         else:
             main()

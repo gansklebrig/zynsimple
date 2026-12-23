@@ -1,3 +1,8 @@
 __pycache__/
 *.pyc
 midi-thru.log
+selbstheilung.json
+selbstheilung.log
+wache.log
+beenden-haenger.log
+.selbstheilung-meldung

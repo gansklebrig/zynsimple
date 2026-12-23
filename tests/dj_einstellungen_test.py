@@ -80,7 +80,10 @@ pruef("Übernehmen: Tempo-Bereich in [Controls]", data["[Controls"
 pruef("Übernehmen: unsinnige Werte bleiben draußen", "[Key]" not in data)
 pruef("Übernehmen: nicht Eingestelltes bleibt, wie Mixxx es hat", "CueRecall" not in data["[Controls]"])
 pruef("Übernehmen: „wartet“ ist danach weg", dje.offen() == [])
-pruef("Mapping: Keylock nur, wenn eingestellt", dje.fuer_mixxx(einst) == {"keylock": True} and dje.fuer_mixxx({}) == {})
+fm, fl = dje.fuer_mixxx(einst), dje.fuer_mixxx({})
+pruef("Mapping: Keylock nur, wenn eingestellt", fm.get("keylock") is True and "keylock" not in fl and "quantize" not in fl)
+pruef("Mapping: Übergang beginnt auf der Eins (Vorgabe), Laden in laufende Decks bekannt", fl["uebergangStart"] == "eins"
+      and str(fl.get("ladenLaufend")) in ("0", "1", "2") and dje.live_befehl("dj_ueb_start", "phrase") == 12)
 
 # --- dj-einrichten nimmt beides mit (statisch geprüft, ohne Mixxx)
 quelle = open(os.path.join(HIER, "dj", "dj-einrichten.py"), encoding="utf-8").read()

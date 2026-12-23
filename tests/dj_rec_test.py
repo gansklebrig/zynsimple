@@ -120,6 +120,8 @@ q = open(os.path.join(WURZEL, "dj", "dj-helfer.py"), encoding="utf-8").read()
 pruef("dj-helfer: REC und Hotkey „aufnahme“ gehen durch RecHalten",
       'if n == "REC":' in q and "rec.druck(" in q and 'if e[1] == "aufnahme":' in q and "rec.andere(" in q
       and "leds.ueber_setzen(" in q)
+pruef("dj-helfer: nach ADMIN + REC öffnet das Loslassen von ADMIN kein Menü",
+      '{"MENU", "REC"} <= {TASTEN.get(i_ - 3) for i_ in seit}' in q and 'kombi_benutzt.add("MENU")' in q)
 js = open(os.path.join(WURZEL, "dj", "mixxx", "Zynthian-V5-ZynSimple.js"), encoding="utf-8").read()
 teil = js.split("case N.REC:", 1)[1].split("return;", 1)[0]
 pruef("Mixxx: REC-Note allein schaltet keine Aufnahme mehr", "toggle_recording" not in teil, teil)

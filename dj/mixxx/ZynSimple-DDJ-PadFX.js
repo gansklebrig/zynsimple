@@ -21,6 +21,11 @@ ZSPadFx.FX2 = [
     { filter: 0.85 }, { filter: 0.15 }, { rueck: true }, { spin: true },
 ];
 
+// Mixxx lädt jeden Effekt fast unhörbar (Echo und Hall mit „Send“ 0) – so stark soll er hier sein; plus = Titel bleibt voll
+ZSPadFx.STARK = { echo: 0.7, flanger: 0.8, reverb: 0.7, phaser: 0.8, bitcrusher: 0.4, tremolo: 0.8, autopan: 0.9, distortion: 0.5 };
+ZSPadFx.PLUS = { echo: true, reverb: true };
+ZSPadFx.lauf = 0;
+
 ZSPadFx.UNIT = "[EffectRack1_EffectUnit4]";
 ZSPadFx.SLOT = "[EffectRack1_EffectUnit4_Effect1]";
 ZSPadFx.aktiv = {};          // "status:note" → Eintrag, solange gedrückt
@@ -38,6 +43,19 @@ ZSPadFx.init = function() {
     engine.setValue(ZSPadFx.SLOT, "enabled", 0);
 };
 
+// Effekt laden, auf ihn warten (Mixxx lädt ihn erst danach und setzt dabei alle Regler zurück), dann stark stellen und an
+ZSPadFx.starten = function(name, lauf, versuch) {
+    if (ZSPadFx.lauf !== lauf) { return; }                 // Pad ist schon wieder los
+    var da = engine.getValue(ZSPadFx.SLOT, "loaded_effect") === ZSPadFx.NR[name];
+    if (da && versuch !== 1) {
+        engine.setValue(ZSPadFx.SLOT, "meta", ZSPadFx.STARK[name]);
+        engine.setValue(ZSPadFx.SLOT, "enabled", 1);
+        return;
+    }
+    if (!da && versuch === 0) { engine.setValue(ZSPadFx.SLOT, "enabled", 0); engine.setValue(ZSPadFx.SLOT, "loaded_effect", ZSPadFx.NR[name]); }
+    if (versuch < 60) { engine.beginTimer(20, function() { ZSPadFx.starten(name, lauf, versuch + 1); }, true); }
+};
+
 ZSPadFx.pad = function(channel, control, value, status, group) {
     var liste = (control & 0xF0) === 0x10 ? ZSPadFx.FX1 : ZSPadFx.FX2;
     var e = liste[control & 0x07];
@@ -50,12 +68,14 @@ ZSPadFx.pad = function(channel, control, value, status, group) {
         if (e.fx) {
             if (!ZSPadFx.reiheOk()) { return; }
             if (an) {
-                engine.setValue(ZSPadFx.SLOT, "loaded_effect", ZSPadFx.NR[e.fx]);
                 engine.setValue(ZSPadFx.UNIT, "group_[Channel1]_enable", deck === 1 ? 1 : 0);
                 engine.setValue(ZSPadFx.UNIT, "group_[Channel2]_enable", deck === 2 ? 1 : 0);
                 engine.setValue(ZSPadFx.UNIT, "enabled", 1);
-                engine.setValue(ZSPadFx.SLOT, "enabled", 1);
+                engine.setValue(ZSPadFx.UNIT, "mix", 0.7);
+                engine.setValue(ZSPadFx.UNIT, "mix_mode", ZSPadFx.PLUS[e.fx] ? 1 : 0);
+                ZSPadFx.starten(e.fx, ++ZSPadFx.lauf, 0);
             } else {
+                ZSPadFx.lauf++;
                 engine.setValue(ZSPadFx.SLOT, "enabled", 0);
             }
         } else if (e.roll) {

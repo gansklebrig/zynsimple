@@ -75,7 +75,7 @@ class BluetoothSeite:
         st = v.stand or {}
         f = FARBEN
         cv.create_text(18, 26, anchor="w", text="🎧 Bluetooth", font=("DejaVu Sans", 18, "bold"), fill=f["gold"])
-        cv.create_text(190, 26, anchor="w", text="Mixxx spielt weiter · der Kabelausgang auch", font=("DejaVu Sans", 9), fill=f["tx2"])
+        cv.create_text(208, 26, anchor="w", text="Mixxx spielt weiter · der Kabelausgang auch", font=("DejaVu Sans", 9), fill=f["tx2"])
         self.kachel(W - 170, 8, W - 12, 46, "bt-zurueck", "← Zurück", None, f["gold"])
         farben = {"gut": f["gruen"], "warn": f["gold"], "schlecht": f["rot"], "still": f["tx2"]}
         zeilen = btv.stand_zeilen(v)

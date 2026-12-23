@@ -84,13 +84,15 @@ def _x_env():
     return env
 
 
-def _x_fenster():
-    try:
-        out = subprocess.run(["xdotool", "search", "--class", "mixxx"], env=_x_env(), capture_output=True,
-                             text=True, timeout=4).stdout.split()
-    except Exception:
-        out = []
-    return out[-1:]          # das Hauptfenster ist das zuletzt angelegte
+def _x_fokus():
+    """Mixxx' Hauptfenster bekommt die Tastatur. Mixxx öffnet daneben winzige eigene Fenster (Pegelanzeigen, 6 × 110 Pixel) – bis
+    11.81 nahmen wir „das zuletzt angelegte“, also so eins: dann landete der Suchtext nicht im Suchfeld, sondern als
+    Tastenkürzel in Mixxx, und es wurde ein falscher Titel geladen. Darum: das größte (x11.haupt_aus)."""
+    import x11
+    f = x11.mixxx_haupt()
+    if f:
+        x11.x11().fokus_setzen(f["id"])
+    return f
 
 
 def _xdo(*args):
@@ -101,22 +103,149 @@ def _xdo(*args):
         return 1
 
 
+# ---------------------------------------------------------------------------------------------
+# Laden über Mixxx' Suchfeld – EIN Weg für 📁 Ordner, 🎯 Passt als Nächstes, Playlists und das Handy
+# ---------------------------------------------------------------------------------------------
+DECKS = "/run/zynsimple-decks.json"            # schreibt der DJ-Helfer: was in den Decks liegt (Länge, Stelle, Play)
+SUCH_SPERRE = "/run/zynsimple-dj-suche.lock"   # nie zwei zugleich tippen (Handy und Menü)
+FOKUS = "/run/zynsimple-dj-fokus"              # schreibt der DJ-Helfer: „1 <Zeit>“ Suchfeld, „3 <Zeit>“ Titelliste hat die Tastatur
+
+
+class Sperre:
+    def __enter__(self):
+        self.f = None
+        try:
+            import fcntl
+            self.f = open(SUCH_SPERRE, "w")
+            for _ in range(80):
+                try:
+                    fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    time.sleep(0.1)
+        except OSError:
+            pass
+        return self
+
+    def __exit__(self, *_):
+        if self.f:
+            self.f.close()
+        return False
+
+
+def _fokus_warten(wert, ab, sek, schlaf, notfalls):
+    """Warten, bis Mixxx meldet, dass Bereich `wert` die Tastatur hat (seit `ab`). Meldet es gar nichts, reicht `notfalls`."""
+    if not os.path.exists(FOKUS):
+        schlaf(notfalls)
+        return False
+    ende = time.monotonic() + sek
+    while time.monotonic() < ende:
+        try:
+            with open(FOKUS) as f:
+                w, t = f.read().split()
+            if int(float(w)) == wert and float(t) >= ab - 0.002:
+                return True
+        except (OSError, ValueError):
+            pass
+        schlaf(0.01)
+    return False
+
+
+def suchen(text, senden, schlaf=time.sleep, xdo=None):
+    """Text in Mixxx' Suchfeld tippen ("" = leeren), danach hat die Titelliste die Tastatur – und die Suche ist gerechnet.
+    Kein festes Warten: Mixxx meldet selbst, wann das Suchfeld bereit ist und wann die Liste. Bis 11.81 warteten wir geschätzte
+    Zeiten; war Mixxx gerade beschäftigt (große Bibliothek, Titel lädt), fehlte der Anfang des Suchtexts."""
+    xdo = xdo or _xdo
+    _x_fokus()
+    schlaf(0.03)
+    t0 = time.time()
+    senden(112, 1)
+    _fokus_warten(1, t0, 3.0, schlaf, 0.3)
+    if text:
+        xdo("key", "--clearmodifiers", "ctrl+a")
+        ok = xdo("type", "--delay", "4", text) == 0
+        xdo("key", "--clearmodifiers", "Delete")     # Mixxx ergänzt aus dem Suchverlauf („id:12“ → „id:12 | id:4“): weg damit
+    else:
+        ok = xdo("key", "--clearmodifiers", "ctrl+a", "BackSpace") == 0
+    t0 = time.time()
+    xdo("key", "--clearmodifiers", "Escape")     # verlässt das Suchfeld – Mixxx rechnet die Suche dabei sofort (sonst erst nach 0,3 s)
+    if not _fokus_warten(3, t0, 8.0, schlaf, 0.6):
+        senden(112, 3)
+    return ok
+
+
+def _decks():
+    try:
+        import json
+        with open(DECKS, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def titel_laden(tid, code, senden, schlaf=time.sleep, xdo=None):
+    """Titel tid laden. code wie CC 113: 1/2 = Deck A/B, 11/12/13 = A/B/freies Deck, aber nie in ein laufendes. Danach wird
+    nachgesehen, ob wirklich dieser Titel im Deck liegt (Länge) – wenn nicht, ein zweites Mal. → True/False"""
+    soll = None
+    try:
+        con = _db()
+        try:
+            r = con.execute("SELECT duration FROM library WHERE id = ?", (int(tid),)).fetchone()
+            soll = float(r[0]) if r and r[0] else None
+        finally:
+            con.close()
+    except Exception:
+        pass
+    ziele = {1: ("d1",), 2: ("d2",)}.get(int(code) % 10, ("d1", "d2"))
+    vorher = _decks()
+    spielt = [z for z in ziele if (vorher.get(z) or {}).get("play")]
+    pruefen = soll is not None and vorher and len(spielt) < len(ziele)
+    for _ in range(2):
+        if not suchen(f"id:{int(tid)}", senden, schlaf, xdo):
+            return False
+        t0 = time.time()
+        senden(113, int(code))
+        if not pruefen:
+            schlaf(0.8)
+            return True
+        for _ in range(28):
+            schlaf(0.1)
+            d = _decks()
+            if d.get("zeit", 0) > t0 + 0.25 and any(abs((d.get(z) or {}).get("dauer", -9) - soll) < 0.3 for z in ziele):
+                return True
+    return False
+
+
+def ddj_neu():
+    """Hängt ein DDJ dran, den Mixxx beim Start noch nicht gesehen hat? Den erkennt es nur mit einem Neustart."""
+    try:
+        with open("/run/zynsimple-dj-ddj-start", encoding="utf-8") as f:
+            if f.read().strip() == "1":
+                return False
+        return "DDJ" in subprocess.run(["amidi", "-l"], capture_output=True, text=True, timeout=4).stdout.upper()
+    except Exception:
+        return False
+
+
+def live_moeglich():
+    """„USB-Stick neu einlesen“ ohne Mixxx-Neustart? Ja, sobald in einem Deck ein Titel liegt – dann darf nichts abbrechen."""
+    d = _decks()
+    return time.time() - d.get("zeit", 0) < 30 and any((d.get(k) or {}).get("dauer") for k in ("d1", "d2")) and not ddj_neu()
+
+
+def neu_einlesen():
+    """Mixxx liest seine Musik-Ordner neu ein, ohne Neustart – was läuft, läuft weiter (Kürzel des Mixxx-Menüs)."""
+    with Sperre():
+        return bool(_x_fokus()) and _xdo("key", "--clearmodifiers", "ctrl+shift+l") == 0
+
+
 def quelle_zeigen(kiste, senden):
     """Titelliste auf eine Kiste beschränken (z. B. „♫ Abend“ = Playlist aus Bandcamp) – über das Suchfeld von Mixxx:
     crate:"Name". kiste = "" zeigt wieder alle Titel."""
     if subprocess.call(["which", "xdotool"], stdout=subprocess.DEVNULL) != 0:
         raise RuntimeError("xdotool fehlt – DJ-Pult einmal über die Einstellungen neu einrichten")
-    for w in _x_fenster():
-        _xdo("windowmap", w)
-        _xdo("windowraise", w)
-        _xdo("windowfocus", w)
-    time.sleep(0.2)
-    senden(112, 1)                     # Suchfeld
-    time.sleep(0.25)
-    _xdo("key", "--clearmodifiers", "ctrl+a", "BackSpace")
-    if kiste:
-        _xdo("type", "--delay", "8", 'crate:"' + kiste.replace('"', "") + '"')
-    time.sleep(0.9)                    # Mixxx filtert mit kurzer Verzögerung
+    with Sperre():
+        suchen('crate:"' + kiste.replace('"', "") + '"' if kiste else "", senden)
     senden(112, 3)                     # zurück in die Liste: ▲ ▼ wählen darin
     return f"Titelliste: {kiste}" if kiste else "Titelliste: alle Titel"
 
@@ -133,29 +262,13 @@ def laden(track_id, deck, senden, fenster_zeigen=True):
     if not r:
         raise RuntimeError("Titel nicht (mehr) in der Bibliothek")
     artist, title, datei = r
-    such = " ".join(woerter(f"{artist or ''} {title or ''}") or woerter(os.path.splitext(datei or "")[0]))
-    if not such:
-        raise RuntimeError("Titel hat keinen Namen, nach dem Mixxx suchen kann")
     if subprocess.call(["which", "xdotool"], stdout=subprocess.DEVNULL) != 0:
         raise RuntimeError("xdotool fehlt – DJ-Pult einmal über die Einstellungen neu einrichten")
-    # Ohne Fenstermanager gibt es kein „aktivieren“ – Mixxx-Fenster nach vorne holen und Tastatur-Fokus geben
-    for w in _x_fenster():
-        if fenster_zeigen:                 # False = Fenster nicht nach vorne holen
-            _xdo("windowmap", w)
-            _xdo("windowraise", w)
-        _xdo("windowfocus", w)
-    time.sleep(0.2)
-    senden(112, 1)                     # Suchfeld
-    time.sleep(0.25)
-    _xdo("key", "--clearmodifiers", "ctrl+a")
-    _xdo("type", "--delay", "8", such)
-    time.sleep(1.0)                    # Mixxx filtert mit kurzer Verzögerung
-    senden(113, deck)                  # erster Treffer → Deck
-    time.sleep(0.8)
-    # Suche wieder leeren, damit die Bibliothek wie vorher aussieht
-    senden(112, 1)
-    time.sleep(0.2)
-    _xdo("key", "--clearmodifiers", "ctrl+a", "BackSpace")
-    senden(112, 3)
+    with Sperre():                         # über die Nummer des Titels – mit „Interpret Titel“ kam bei Dubletten der falsche
+        ok = titel_laden(track_id, deck, senden)
+        suchen("", senden)                 # Suche wieder leeren, damit die Bibliothek wie vorher aussieht
+        senden(112, 3)
+    if not ok:
+        raise RuntimeError("Mixxx hat den Titel nicht geladen – bitte noch einmal")
     name = f"{artist} – {title}" if artist else (title or datei)
     return f"„{name}“ → Deck {'A' if deck == 1 else 'B'}"

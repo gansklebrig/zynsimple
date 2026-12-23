@@ -66,21 +66,27 @@ def decks_lesen(pfad=None):
 
 
 def bezug_deck(decks, jetzt=None):
-    """das Deck, auf das der nächste Titel passen soll → {"dauer", "bpm", "deck"} oder None"""
+    """das Deck, auf das der nächste Titel passen soll → {"dauer", "bpm" (des Titels), "tempo" (gerade gespielt), "deck"} oder None.
+    Läuft gerade nichts, zählt das geladene Deck, das schon am weitesten gespielt ist."""
     if not isinstance(decks, dict):
         return None
     jetzt = time.time() if jetzt is None else jetzt
     if jetzt - float(decks.get("zeit", 0) or 0) > 30:
         return None
-    laeuft = []
+    laeuft, steht = [], []
     for nr in (1, 2):
         x = decks.get(f"d{nr}")
-        if isinstance(x, dict) and x.get("play") and float(x.get("dauer", 0) or 0) > 0:
-            laeuft.append((float(x["dauer"]) * (1.0 - float(x.get("pos", 0) or 0)), nr, x))
-    if not laeuft:
+        if isinstance(x, dict) and float(x.get("dauer", 0) or 0) > 0:
+            pos = float(x.get("pos", 0) or 0)
+            if x.get("play"):
+                laeuft.append((float(x["dauer"]) * (1.0 - pos), nr, x))
+            else:
+                steht.append((pos, nr, x))
+    if not laeuft and not steht:
         return None
-    _, nr, x = max(laeuft)
-    return {"deck": nr, "dauer": float(x["dauer"]), "bpm": float(x.get("bpm", 0) or 0)}
+    _, nr, x = max(laeuft or steht)
+    bpm = float(x.get("bpm", 0) or 0)
+    return {"deck": nr, "dauer": float(x["dauer"]), "bpm": bpm, "tempo": float(x.get("tempo", 0) or 0) or bpm}
 
 
 def _spalten(con):
@@ -96,12 +102,12 @@ def _abfrage(db, bezug):
         bewertung = "IFNULL(l.rating, 0)" if "rating" in sp else "0"
         rows = con.execute("SELECT l.id, l.artist, l.title, l.bpm, l.key_id FROM library l JOIN track_locations t "
                            "ON l.location = t.id WHERE l.mixxx_deleted = 0 AND IFNULL(t.fs_deleted, 0) = 0 "
-                           "AND ABS(l.duration - ?) < 0.3", (bezug["dauer"],)).fetchall()
+                           "AND ABS(l.duration - ?) < 0.3 ORDER BY ABS(l.duration - ?)", (bezug["dauer"], bezug["dauer"])).fetchall()
         if not rows:
             return None, []
-        rows.sort(key=lambda r: abs((r[3] or 0) - bezug["bpm"]))
+        rows.sort(key=lambda r: round(abs((r[3] or 0) - bezug["bpm"]), 1))      # gleich gut: der mit der genaueren Länge
         b = rows[0]
-        bpm_b = bezug["bpm"] or (b[3] or 0)
+        bpm_b = bezug.get("tempo") or bezug["bpm"] or (b[3] or 0)                # so schnell läuft er gerade (nach Sync anders)
         tonarten = passende_tonarten(b[4] or 0)
         if not tonarten or not bpm_b:
             return {"id": b[0], "artist": b[1] or "", "titel": b[2] or "", "bpm": b[3] or 0, "key_id": b[4] or 0}, None
@@ -127,8 +133,8 @@ def liste(decks=None, jetzt=None, db=None):
     decks = decks_lesen() if decks is None else decks
     bz = bezug_deck(decks, jetzt)
     if bz is None:
-        return {"bezug": None, "titel": [], "grund": "Erst einen Titel spielen – dann steht hier, was gut dazu passt."}
-    schluessel = (db or DB, round(bz["dauer"], 1), round(bz["bpm"], 1))
+        return {"bezug": None, "titel": [], "grund": "Erst einen Titel laden – dann steht hier, was gut dazu passt."}
+    schluessel = (db or DB, round(bz["dauer"], 1), round(bz["bpm"], 1), round(bz["tempo"]))
     alt = _speicher.get(schluessel)
     if alt and jetzt - alt[0] < HALTBAR_S:
         return alt[1]
@@ -142,7 +148,7 @@ def liste(decks=None, jetzt=None, db=None):
         erg = {"bezug": bezug, "titel": [], "grund": "Für den laufenden Titel fehlen Tonart oder Tempo (☰ → 🌙 Nacht-Analyse)."}
     else:
         tonarten = passende_tonarten(bezug["key_id"])
-        bpm_b = bz["bpm"] or bezug["bpm"]
+        bpm_b = bz["tempo"] or bz["bpm"] or bezug["bpm"]
         titel = []
         for tid, artist, name, bpm, key_id, gespielt, bewertung in kandidaten:
             abst, f = tempo_abstand(bpm or 0, bpm_b)

@@ -24,7 +24,7 @@ JS = os.path.join(MIXXX, "controllers", "ZynSimple-Wiederauf.js")
 def pfad(dauer, bpm):
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=3)
     try:
-        rows = con.execute("SELECT t.location, l.bpm FROM library l JOIN track_locations t ON l.location = t.id "
+        rows = con.execute("SELECT t.location, l.bpm, l.duration FROM library l JOIN track_locations t ON l.location = t.id "
                            "WHERE l.mixxx_deleted = 0 AND IFNULL(t.fs_deleted, 0) = 0 AND ABS(l.duration - ?) < 0.3",
                            (float(dauer),)).fetchall()
     finally:
@@ -32,7 +32,7 @@ def pfad(dauer, bpm):
     rows = [r for r in rows if r[0] and os.path.exists(r[0])]
     if not rows:
         return None
-    rows.sort(key=lambda r: abs((r[1] or 0) - (bpm or 0)))
+    rows.sort(key=lambda r: (round(abs((r[1] or 0) - (bpm or 0)), 1), abs((r[2] or 0) - float(dauer))))
     return rows[0][0]
 
 
@@ -57,6 +57,8 @@ def main():
         if p:
             dateien.append(p)
             w[f"d{nr}"] = {"pos": z["pos"], "play": bool(z["play"])}
+            if z.get("tempo") and abs(z["tempo"] - (z.get("bpm") or 0)) > 0.01:       # verstellt oder angeglichen: wieder so schnell
+                w[f"d{nr}"]["tempo"] = round(float(z["tempo"]), 2)
     if not dateien:
         return
     if "d1" not in w:                                   # nur Deck B hatte einen Titel: erst A, dann nach B klonen

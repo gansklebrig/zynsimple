@@ -11,10 +11,12 @@ läuft der Balken voll und der Startbildschirm blendet sich aus. Farben: Gold, G
 import math
 import os
 import re
-import subprocess
 import sys
 import time
 import tkinter
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mixxx_fenster import dialog_name, mixxx_da  # noqa: E402
 
 DATEN = os.environ.get("HOME", "/zynthian/zynthian-my-data/dj")
 PHASE = "/tmp/zynsimple-dj-phase"
@@ -50,21 +52,6 @@ def mix(c1, c2, f):
 
 def ease(x):
     return 1 - (1 - max(0.0, min(1.0, x))) ** 3
-
-
-def mixxx_fenster_da():
-    """Hauptfenster von Mixxx sichtbar und groß (nicht nur Mixxx' eigener kleiner Startbildschirm)?"""
-    try:
-        ids = subprocess.run(["xdotool", "search", "--onlyvisible", "--class", "mixxx"], capture_output=True,
-                             text=True, timeout=2).stdout.split()
-        for wid in ids:
-            g = subprocess.run(["xdotool", "getwindowgeometry", wid], capture_output=True, text=True, timeout=2).stdout
-            m = re.search(r"Geometry:\s*(\d+)x(\d+)", g)
-            if m and int(m.group(1)) >= 600 and int(m.group(2)) >= 350:
-                return True
-    except Exception:
-        pass
-    return False
 
 
 class Start:
@@ -162,7 +149,11 @@ class Start:
                     self.ziel, self.text = a, t
         except OSError:
             pass
-        if self.fertig_seit is None and mixxx_fenster_da():
+        frage = dialog_name() if self.fertig_seit is None else ""
+        if frage:                                    # Mixxx wartet auf eine Antwort (der DJ-Helfer gibt sie, siehe DIALOG_SELBST)
+            self.text = ("Soundkarte belegt oder nicht eingesteckt – neuer Versuch …" if re.search("Audio|Sound", frage) else
+                         "Keine Soundkarte gefunden …" if re.search("Ausgabe|Output", frage) else f"Mixxx fragt: „{frage}“ – SEL drücken")
+        elif self.fertig_seit is None and mixxx_da():
             self.fertig_seit = time.monotonic()
             self.ziel, self.text = 1.0, "Los geht's!"
             try:

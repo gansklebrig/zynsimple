@@ -22,7 +22,7 @@ Einfache Mischer-Ansicht für den **Zynthian** (V5, ZynthianOS Oram & Vangelis) 
 - 📲 Updates übers Handy: die Zentrale-App lädt vor (WLAN oder Mobilfunk) und bringt sie übers eigene WLAN aufs Gerät – der Zynthian braucht kein Internet
 - 📡 Eigenes WLAN „Zynthian“ (10.42.0.1) für Orte ohne WLAN/Internet: aus · automatisch · immer an · + Internet teilen, USB-WLAN-Stick für beides zugleich, QR-Codes und Adressen im Mischpult, Zentrale sucht den Zynthian am Handy selbst
 - Gemeinsame Bibliothek „zyngemeinsam“ (API 2) für alle eigenen Zynthian-Apps: ein MIDI-Weg (`midi-weg.json`), Leiste, Auftritts-Modus, Bühnen-Check, Grund-Karte der Tasten, Updates (ZIP, sparsam, Git), WLAN/LAN, Bluetooth, MIDI-Verteiler – siehe [gemeinsam/LIESMICH.md](gemeinsam/LIESMICH.md)
-- REC = Aufnahme nur nach **5 s Halten** (Mischpult, DJ-Pult, Handy-Seite; Antippen im Mischpult = Freeze) – gemeinsame Regel aller Apps (`tasten.HalteTaste`, Bibliothek 2.1)
+- **ADMIN + REC** = Aufnahme nur nach **5 s Halten** (Mischpult, DJ-Pult, Handy-Seite; Antippen im Mischpult = Freeze) – gemeinsame Regel aller Apps (`tasten.HalteTaste`, Bibliothek 2.1)
 - Der Beat bleibt in der Hand: ist ein Menü offen, wirken alle Hotkeys und Regler 2–4 wie auf der letzten Seite – nur Pfeile, SEL, BACK, MENU und Regler 1 bedienen das Menü (Mischpult und DJ-Pult; `tasten.MenueWeiche`, Bibliothek 2.2). Im DJ-Menü oben die „Was spielt gerade“-Leiste und je laufendem Deck ein Balken mit Restzeit, der kurz vor dem Ende rot blinkt
 - Updates mit einem Tipp – direkt von hier
 

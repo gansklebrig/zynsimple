@@ -86,6 +86,52 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.82 – DJ-Pult: große Prüfung im echten Mixxx, viele Fehler weg
+
+Das DJ-Pult lief dafür komplett mit dem echten Mixxx 2.6: jede Taste, jeder Regler, der Ton mitgeschnitten und nachgemessen.
+
+**Was vorher nicht ging und jetzt geht**
+- **Pad-Effekte sind zu hören.** Echo, Hall, Eis, Weltraum, Wolke und Dub-Echo waren stumm (Mixxx stellt einen frisch
+  geladenen Effekt auf null, wir drehten zu früh auf). Jetzt wirken alle 24 Pads deutlich, und zwei Klang-Pads gehen zugleich.
+  „Gate“ hackt jetzt in Achteln, „Gate hart“ in Sechzehnteln, der Stotter läuft in Achteln, „Stotter schnell“ in
+  Sechzehnteln, der Wirbel wird von Achteln an schneller.
+- **Auto-DJ und Überblenden:** Nach einem Tipp auf „Kein Ton?“ tat Regler 2 „Überblenden A ⇄ B“ für immer nichts mehr, und der
+  Auto-DJ spielte auf unsichtbaren Decks – man hörte Musik, sah sie nicht und konnte sie nicht anhalten. Behoben, auch für
+  bestehende Einstellungen.
+- **📁 Ordner, 🎯 Passt als Nächstes, Handy:** Es kommt immer der gewählte Titel ins Deck, auch bei einer riesigen Bibliothek und
+  während Musik läuft – und das in 1–2 statt 4 Sekunden. Vorher ergänzte Mixxx das Suchfeld manchmal selbst (falscher Titel)
+  oder nahm den Suchtext als Tastenkürzel (Deck B änderte sein Tempo, die Liste sprang auf „groß“).
+- **Tempo tippen** ändert nur noch, wie schnell das Deck gerade läuft. Vorher überschrieb es das Tempo des Titels in der Bibliothek
+  dauerhaft. Es zählt mit: „3 von 4“.
+- **Eigene Ton-Einstellungen:** Handpan-Eingang und Bluetooth-Schalter wirken jetzt auch, wenn du in Mixxx schon einmal selbst die
+  Soundkarte eingestellt hattest (vorher taten beide Schalter im DJ-Pult dann nichts).
+- **Beenden, Neustart, Update:** Lief noch Musik, blieb Mixxx an einer unsichtbaren Rückfrage hängen und wurde nach 6 s hart
+  beendet – Einstellungen und eine laufende Aufnahme gingen verloren. Jetzt endet es sauber in unter 1 s, die Aufnahme ist ganz.
+- **ADMIN + REC:** Beim Loslassen geht kein Menü mehr auf.
+- **STOP** beendet auch Pads, die über einen Hotkey gehalten werden. Effekte starten beim Einschalten immer aus.
+
+**Neu**
+- **USB-Stick neu einlesen, während Musik läuft:** Liegt in einem Deck ein Titel, liest Mixxx die neue Musik nebenbei ein, nichts
+  bricht ab (geprüft mit 30 000 Titeln: keine Lücke im Ton). Nur wenn die Decks leer sind oder ein DDJ neu eingesteckt
+  wurde, startet Mixxx dafür neu. Gilt auch am Handy und in der Zentrale.
+- **Übergang auf der Eins:** MIXER wartet kurz, damit Takt auf Takt liegt. ⚙ Einstellungen → Mischen → „Übergang beginnt …“:
+  sofort · auf der Eins · auf der Phrase. Endet der Titel bald, wird der Übergang kürzer.
+- **Tonart zur Handpan:** Hotkeys „Deck A/B: Tonart zur Handpan ⇄ original“ und Regler-Belegung „Tonart A/B“ (Halbtöne).
+- **● REC mit Zeit** steht links unten, solange aufgenommen wird.
+- **Fenster von Mixxx** („Titel konnte nicht geladen werden“, „Soundkarte belegt“ …) sperren das Pult nicht mehr: Die Leiste sagt,
+  was los ist, nach 3 s schließen sie sich selbst. Echte Fragen: ◀ ▶ wählen, SEL drücken, BACK = weg.
+- **In ein laufendes Deck laden:** ◀ bzw. ▶ zweimal drücken.
+- **Nach einem Absturz** läuft es auch mit dem verstellten Tempo weiter – zwei angeglichene Decks bleiben im Takt.
+- **ALT + SEL** = 🎯 Passt als Nächstes. Die Liste rechnet mit dem Tempo, das gerade läuft, und geht auch bei stehendem Deck.
+
+**Lesbarkeit und Tempo**
+- Titelliste: Titel · Interpret · Tonart · BPM · Dauer · Bewertung – wirklich in dieser Reihenfolge, alles ohne Schieben sichtbar,
+  Überschriften nicht mehr abgeschnitten, gespielte Titel gedämpft statt fast unsichtbar, keine blauen Tonart-Streifen.
+- Hinweisleiste, 📁 Ordner, Bluetooth, Playlist: kein Text mehr über Text oder über dem Rand.
+- 📁 ☰ flackern nicht mehr ins offene Menü. Beim Drehen bewegen sich nur die Balken.
+- Das Pult fragt den Bildschirm direkt ab statt ständig kleine Programme zu starten – weniger Last, während Musik läuft.
+- „Kein Ton?“ warnt nur noch, wenn wirklich nichts zu hören ist – nicht mehr mitten im Übergang.
+
 ## Neu in Version 11.81 – Zentrale: App fürs Handy mit einem Tipp laden
 
 - **Zentrale → Übersicht → 📱 Am Handy → „📲 App laden (APK)“:** Am Android-Handy startet der Download sofort, darunter stehen
@@ -3017,7 +3063,7 @@ gibt es nicht mehr – die Liste ist immer zu sehen.
 **Titelliste:** Das DJ-Pult stellt die Spalten einmal ein: **Interpret · Titel · Bewertung · Tonart · BPM · Dauer**
 (vorher lagen Titel und Tonart rechts außerhalb des Bildes). Was du danach in Mixxx selbst umstellst, bleibt.
 
-**MIXER = Übergang.** Antippen: Das andere Deck startet genau auf dem Schlag und im Tempo des laufenden (Sync), kommt
+**MIXER = Übergang.** Antippen: Das andere Deck startet auf der nächsten Eins (einstellbar, siehe 11.82) und im Tempo des laufenden (Sync), kommt
 über **8 Takte** herein, in der Mitte werden die **Bässe getauscht** (nie zwei Bassläufe übereinander), das alte Deck wird
 in der zweiten Hälfte leicht ausgedünnt und hält am Ende an – Bass, Filter und Lautstärke stehen dann wieder auf normal
 für den nächsten Titel. Läuft der Überblender gerade auf der Seite des alten Decks, fährt er hinüber; steht er in der

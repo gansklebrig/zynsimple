@@ -30,11 +30,16 @@ WTrackTableView, QTableView {
   background: #110e0c; alternate-background-color: #241d17; color: #fff4e2; gridline-color: #110e0c;
   selection-background-color: #7a5a26; selection-color: #ffffff; border: none; outline: none;
 }
+/* schon gespielte Titel: deutlich gedämpft, aber lesbar (Mixxx nimmt sonst #555 auf Schwarz) */
+WTrackTableView { qproperty-trackPlayedColor: #9a8468; qproperty-trackMissingColor: #e0445e; qproperty-dropIndicatorColor: #e8b04a; }
 WTrackTableView::item, QTableView::item { padding: 0px 8px; border: none; }
 QTableView::item:selected { background: #7a5a26; color: #ffffff; border-left: 4px solid #e8b04a; }
-QHeaderView, QHeaderView::section {
-  background: #1f1915; color: #e8b04a; font-weight: bold; border: none;
-  border-right: 1px solid #2e261f; border-bottom: 2px solid #5a4524; padding: 3px 8px;
+/* Mixxx legt die Höhe der Kopfzeile selbst fest (Schrift + 4 px): kein Rand oben/unten, sonst ist die Schrift unten abgeschnitten.
+   Der Kopf selbst bekommt keinen Innenabstand – sonst stehen die Überschriften neben ihren Spalten. */
+QHeaderView { background: #1f1915; border: none; padding: 0; margin: 0; }
+QHeaderView::section {
+  background: #1f1915; color: #e8b04a; font-size: 13px; font-weight: bold; border: none;
+  border-right: 1px solid #2e261f; border-bottom: 2px solid #5a4524; padding: 0px 6px;
 }
 QScrollBar:vertical, QScrollBar:horizontal { background: #100e0d; border: none; width: 18px; height: 18px; }
 QScrollBar::handle { background: #5a4524; border-radius: 6px; min-height: 30px; min-width: 30px; }

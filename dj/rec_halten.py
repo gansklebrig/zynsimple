@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-DJ-Pult – REC 5 s halten = Set-Aufnahme an/aus (globale Regel aller Apps).
+DJ-Pult – ADMIN + REC 5 s halten = Set-Aufnahme an/aus (globale Regel aller Apps).
 
 Der DJ-Helfer gibt REC nicht mehr an Mixxx weiter, sondern wertet es hier aus (zyngemeinsam.tasten.HalteTaste):
-  - REC 5 s am Stück halten → Mixxx schaltet die Aufnahme um (dieselbe Aktion wie der Hotkey „Set aufnehmen“),
+  - ADMIN + REC 5 s am Stück halten → Mixxx schaltet die Aufnahme um (dieselbe Aktion wie der Hotkey „Set aufnehmen“),
   - währenddessen zeigt die Hinweisleiste „▰▰▰▱▱ weiter halten → Aufnahme starten (3 s)“, das REC-Licht füllt sich von
     matt zu hellem Rot und blinkt beim Auslösen; läuft die Aufnahme, pulsiert REC rot,
   - früher loslassen oder eine andere Taste/einen Regler benutzen = abbrechen, es passiert nichts.
@@ -87,7 +87,7 @@ class RecHalten:
     def satz(self):
         if self.ht is not None and hasattr(self.ht, "hinweis"):
             return self.ht.hinweis(self.laeuft)
-        return "REC 5 s gedrückt halten = Aufnahme " + ("beenden" if self.laeuft else "starten")
+        return "ADMIN + REC 5 s halten = Aufnahme " + ("beenden" if self.laeuft else "starten")
 
     def andere(self, idx=None, jetzt=None):
         """Andere Taste oder Regler: Halten abbrechen."""

@@ -107,6 +107,7 @@ KATALOG = {
         _a("cueA", "Deck A an den Anfang (Cue)", "Decks"), _a("cueB", "Deck B an den Anfang (Cue)", "Decks"),
         _a("syncA", "Deck A Sync", "Decks"), _a("syncB", "Deck B Sync", "Decks"),
         _a("tap", "Tempo tippen", "Decks"),
+        _a("tonA", "Deck A: Tonart zur Handpan ⇄ original", "Decks"), _a("tonB", "Deck B: Tonart zur Handpan ⇄ original", "Decks"),
         _a("ladenA", "Titel in Deck A", "Titel"), _a("ladenB", "Titel in Deck B", "Titel"),
         _a("laden", "Titel ins freie Deck", "Titel"),
         _a("hoch", "Titel hoch", "Titel"), _a("runter", "Titel runter", "Titel"),
@@ -114,6 +115,7 @@ KATALOG = {
         _a("sterne_plus", "★ +1", "Titel"), _a("sterne_minus", "★ −1", "Titel"),
         _a("liste", "Titelliste groß / klein", "Titel"),
         _a("ordner", "📁 Ordner: Interpret ▸ Album ▸ Titel", "Titel"),
+        _a("naechster", "🎯 Passt als Nächstes", "Titel"),
         _a("uebergang", "Übergang zum anderen Deck", "Mischen"),
         _a("autodj", "Auto-DJ an/aus", "Mischen"),
         _a("vorhoeren", "Vorhören (Kopfhörer) umschalten", "Mischen"),
@@ -137,6 +139,8 @@ KATALOG = {
         _a("d_filterB", "Filter Deck B", "Drehregler", "drehen"),
         _a("d_tempoA", "Tempo Deck A", "Drehregler", "drehen"),
         _a("d_tempoB", "Tempo Deck B", "Drehregler", "drehen"),
+        _a("d_tonA", "Tonart Deck A (Halbtöne)", "Drehregler", "drehen"),
+        _a("d_tonB", "Tonart Deck B (Halbtöne)", "Drehregler", "drehen"),
         _a("d_ueber", "Überblenden (Crossfader)", "Drehregler", "drehen"),
         _a("d_summe", "Gesamtlautstärke", "Drehregler", "drehen"),
         _a("d_kopf", "Kopfhörer-Lautstärke", "Drehregler", "drehen"),
@@ -529,14 +533,14 @@ SYMBOL = {"Allgemein": "⚑", "Kanal": "▤", "Effekte": "✦", "Szenen": "▣",
 # Was ohne eigene Belegung schon auf den Tasten liegt (nur zur Anzeige „Standard: …“)
 STANDARD = {
     "mischer": {"panik": "STOP", "tap": "METRONOM", "kanal_links": "◀", "kanal_rechts": "▶", "fx1": "F1", "fx2": "F2",
-                "fx3": "F3", "fx4": "F4", "freeze_um": "REC antippen", "aufnahme": "REC 5 s halten", "echowurf": "PLAY",
+                "fx3": "F3", "fx4": "F4", "freeze_um": "REC antippen", "aufnahme": "ADMIN + REC 5 s halten", "echowurf": "PLAY",
                 "tiefe_hoch": "▲", "tiefe_runter": "▼", "szene1": "ALT + F1", "szene2": "ALT + F2", "szene3": "ALT + F3",
                 "szene4": "ALT + F4", "effekte": "MIXER", "apps": "CTRL", "menue": "MENU",
                 "klangteppich": "ZS3"},
     "dj": {"playA": "PLAY", "playB": "ALT + PLAY", "tap": "METRONOM", "syncA": "ALT + METRONOM", "ladenA": "◀",
            "ladenB": "▶", "laden": "SEL", "hoch": "▲", "runter": "▼", "sterne_plus": "ALT + ▲", "sterne_minus": "ALT + ▼",
-           "liste": "ZS3", "ordner": "ALT + ZS3", "uebergang": "MIXER", "autodj": "ALT + PAD kurz", "vorhoeren": "CTRL kurz", "padseite": "PAD kurz",
-           "ebene_vor": "ALT + MIXER", "aufnahme": "REC 5 s halten", "panik": "STOP"},
+           "liste": "ZS3", "ordner": "ALT + ZS3", "naechster": "ALT + SEL", "uebergang": "MIXER", "autodj": "ALT + PAD kurz", "vorhoeren": "CTRL kurz", "padseite": "PAD kurz",
+           "ebene_vor": "ALT + MIXER", "aufnahme": "ADMIN + REC 5 s halten", "panik": "STOP"},
 }
 
 

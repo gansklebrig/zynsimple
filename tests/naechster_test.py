@@ -81,8 +81,10 @@ N._speicher.clear()
 pruef("zwei Decks: Bezug ist das neuere (mehr Restzeit)", (N.liste(d2, jetzt=jetzt).get("bezug") or {}).get("id") == 3)
 
 # nichts läuft / Mixxx meldet nichts mehr
-pruef("nichts läuft: Hinweis statt Liste", N.liste({"zeit": jetzt, "d1": {"dauer": 301.0, "pos": 0, "play": False, "bpm": 124}}, jetzt=jetzt)["titel"] == []
-      and N.liste({"zeit": jetzt}, jetzt=jetzt)["grund"])
+pruef("nichts läuft: der geladene Titel zählt", N.liste({"zeit": jetzt, "d1": {"dauer": 301.0, "pos": 0, "play": False, "bpm": 124}}, jetzt=jetzt)["bezug"] is not None)
+pruef("nichts geladen: Hinweis statt Liste", N.liste({"zeit": jetzt}, jetzt=jetzt)["titel"] == [] and "laden" in N.liste({"zeit": jetzt}, jetzt=jetzt)["grund"])
+b_ = N.bezug_deck({"zeit": jetzt, "d2": {"dauer": 301.0, "pos": 0.1, "play": True, "bpm": 124.0, "tempo": 128.0}}, jetzt)
+pruef("verglichen wird mit dem Tempo, das gerade läuft (nach Sync)", b_["tempo"] == 128.0 and b_["bpm"] == 124.0)
 pruef("alte Meldung (Mixxx weg): keine Liste", N.liste(dict(decks, zeit=jetzt - 120), jetzt=jetzt)["titel"] == [])
 pruef("Bibliothek fehlt: Hinweis, kein Absturz", N.liste(decks, jetzt=jetzt, db=os.path.join(T, "fehlt.sqlite"))["grund"] != "")
 

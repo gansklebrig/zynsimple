@@ -111,9 +111,12 @@ class Handler(BaseHTTPRequestHandler):
                 aktion = body.get("aktion")
                 if aktion not in ("zynthian", "neu-einlesen"):
                     raise ValueError("Unbekannte Aktion")
+                live = aktion == "neu-einlesen" and bibliothek.live_moeglich()     # liegt ein Titel im Deck: ohne Mixxx-Neustart
+                aktion = "einlesen-live" if live else aktion
                 subprocess.Popen(["systemd-run", "--no-block", "--collect", "--quiet", "/usr/local/bin/zynsimple-dj", aktion],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-                return self.antwort(200, {"text": "Mischpult startet …" if aktion == "zynthian" else "USB-Sticks werden neu eingelesen …"})
+                return self.antwort(200, {"text": "Mischpult startet …" if aktion == "zynthian" else "USB-Sticks werden neu eingelesen – "
+                                          + ("die Musik läuft weiter …" if live else "Mixxx startet kurz neu …")})
         except Exception as e:
             return self.antwort(200, {"fehler": str(e)})
         return self.antwort(404, {"fehler": "gibt es nicht"})

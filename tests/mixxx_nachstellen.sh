@@ -66,7 +66,7 @@ cat > "$EINST/soundconfig.xml" <<'EOF'
 <!DOCTYPE SoundManagerConfig>
 <SoundManagerConfig api="JACK Audio Connection Kit" samplerate="44100" latency="5" sync_buffers="2" deck_count="4" force_network_clock="0">
  <SoundDevice name="system" alias="system" portAudioIndex="-1">
-  <output type="Main" index="0" channel="0" channel_count="2"/>
+  <output type="Master" index="0" channel="0" channel_count="2"/>
  </SoundDevice>
 </SoundManagerConfig>
 EOF

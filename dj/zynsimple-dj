@@ -104,17 +104,35 @@ vorab_abwarten() {
 }
 dj_aktiv() { systemctl is-active -q zynsimple-dj.service; }
 
-# Mixxx sauber beenden (speichert Einstellungen), sonst nach kurzer Zeit hart.
+# Mixxx sauber beenden (speichert Einstellungen, schließt eine laufende Aufnahme ab), sonst nach kurzer Zeit hart.
 # Ohne Fenstermanager geht „windowactivate“ nicht – darum „windowfocus“.
+# Spielt noch ein Deck, fragt Mixxx „Beenden bestätigen“ – vorgewählt ist dort „Nein“. Bis 11.81 drückten wir nur Return: Mixxx
+# blieb also offen, nach 6 s kam das harte Ende, und Einstellungen und Aufnahme gingen verloren. Darum: erst die Decks
+# anhalten (CC 115 3), dann beenden; kommt die Frage trotzdem, „Ja“ wählen (links davon).
 mixxx_quit() {
+  pgrep -x mixxx >/dev/null || return 0
   if command -v xdotool >/dev/null; then
-    W=$(DISPLAY=:0 XAUTHORITY="$DATEN/.Xauthority" xdotool search --onlyvisible --class mixxx 2>/dev/null | tail -n1)
-    if [ -n "$W" ]; then
-      DISPLAY=:0 XAUTHORITY="$DATEN/.Xauthority" xdotool windowfocus "$W" key --clearmodifiers ctrl+q 2>/dev/null
-      sleep 1
-      # Rückfrage „Es läuft noch ein Deck – wirklich beenden?“ bestätigen
-      DISPLAY=:0 XAUTHORITY="$DATEN/.Xauthority" xdotool key --clearmodifiers Return 2>/dev/null
-    fi
+    local XD="env DISPLAY=:0 XAUTHORITY=$DATEN/.Xauthority xdotool" W V B F G R
+    for V in 1 2 3; do
+      python3 -c "import socket; socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM).sendto(b'CC 115 3', '/tmp/zynsimple-dj-befehl.sock')" 2>/dev/null
+      sleep 0.3
+      # das größte Fenster von Mixxx – daneben gibt es winzige (Pegelanzeigen), die mit Strg+Q nichts anfangen
+      W=""; B=0
+      for F in $($XD search --onlyvisible --class mixxx 2>/dev/null); do
+        G=$($XD getwindowgeometry --shell "$F" 2>/dev/null | awk -F= '/^WIDTH/{w=$2} /^HEIGHT/{h=$2} END{print w*h+0}')
+        [ "${G:-0}" -gt "$B" ] && { B=$G; W=$F; }
+      done
+      [ -n "$W" ] || break
+      $XD windowfocus "$W" 2>/dev/null; sleep 0.05; $XD key --clearmodifiers ctrl+q 2>/dev/null
+      for R in $(seq 1 15); do
+        pgrep -x mixxx >/dev/null || return 0
+        W=$($XD search --onlyvisible --name '^(Beenden bestätigen|Confirm Exit)$' 2>/dev/null | tail -n1)
+        if [ -n "$W" ]; then $XD windowfocus "$W" 2>/dev/null; sleep 0.05; $XD key --clearmodifiers Left Return 2>/dev/null; sleep 0.5; fi
+        sleep 0.1
+      done
+      # Fenster schon weg, Mixxx räumt noch auf (Bibliothek schreiben)? Dann nur noch warten
+      [ -n "$($XD search --onlyvisible --class mixxx 2>/dev/null)" ] || break
+    done
   fi
   for i in $(seq 1 12); do pgrep -x mixxx >/dev/null || return 0; sleep 0.5; done
   pkill -TERM -x mixxx
@@ -264,6 +282,12 @@ case "$1" in
     # USB-Sticks neu einlesen: Mixxx sauber beenden – die DJ-Sitzung richtet ein und startet Mixxx neu
     touch /run/zynsimple-dj-neu
     mixxx_quit
+    ;;
+  einlesen-live)
+    # dasselbe, während Musik läuft: Stick einhängen, Ordner eintragen, Mixxx im laufenden Betrieb neu einlesen lassen
+    H="$(dirname "$(readlink -f "$0")")"; [ -f "$H/bibliothek.py" ] || H=/zynthian/zynthian-my-data/zynsimple/dj
+    HOME=$DATEN nice -n 15 ionice -c 3 python3 "$H/dj-einrichten.py" --nur-ordner
+    cd "$H" && DISPLAY=:0 python3 -c "import bibliothek, sys; sys.exit(0 if bibliothek.neu_einlesen() else 1)"
     ;;
   neustart)
     echo aus > "$ZIEL"
@@ -481,5 +505,5 @@ case "$1" in
     echo "== Stems =="; echo "Dienst: $(systemctl is-active zynsimple-stems 2>/dev/null)"; cat /tmp/zynsimple-stems.json 2>/dev/null; echo
     ;;
   *)
-    echo "Benutzung: zynsimple-dj neu-einlesen|stems-einrichten|mixxx26|dj|zynthian|imres|aus|neustart|update-zynsimple|update-zynthian|update-barden|importieren|installieren|einrichten|samba|status|pruefen"; exit 1 ;;
+    echo "Benutzung: zynsimple-dj neu-einlesen|einlesen-live|stems-einrichten|mixxx26|dj|zynthian|imres|aus|neustart|update-zynsimple|update-zynthian|update-barden|importieren|installieren|einrichten|samba|status|pruefen"; exit 1 ;;
 esac

@@ -1572,6 +1572,10 @@ def dj_laden(track_id, deck):
 def einlesen():
     if modus() != "dj":
         return "Neue Titel erscheinen beim nächsten Start des DJ-Pults von selbst"
+    import bibliothek
+    if bibliothek.live_moeglich():
+        _befehl("einlesen-live")
+        return "Mixxx liest die neue Musik ein – was läuft, läuft weiter"
     _befehl("neu-einlesen")
     return "Mixxx startet kurz neu und liest die Musik ein …"
 

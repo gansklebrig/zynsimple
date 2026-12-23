@@ -334,48 +334,6 @@ def befehle_empfangen(v):
             log("Befehl:", e)
 
 
-def _xdo(*args, timeout=3):
-    try:
-        r = subprocess.run(["xdotool"] + list(args), capture_output=True, text=True, timeout=timeout,
-                           env=dict(os.environ, DISPLAY=os.environ.get("DISPLAY", ":0")))
-        return r.returncode, r.stdout.strip()
-    except Exception:
-        return 1, ""
-
-
-def fenster_einpassen(xdo=None):
-    """Mixxx-Hauptfenster auf den ganzen Bildschirm ziehen. Ohne Fenstermanager öffnet Mixxx sein Fenster in der
-    zuletzt gespeicherten oder einer Standardgröße (z. B. 667 × 440) – dann bleibt rechts und unten ein leerer Rand.
-    Nur das Hauptfenster (Name beginnt mit „Mixxx“, größtes Fenster), nie ein Dialog. Gibt True zurück, wenn es
-    verschoben/vergrößert wurde."""
-    xdo = xdo or _xdo
-    rc, dg = xdo("getdisplaygeometry")
-    try:
-        sw, sh = (int(v) for v in dg.split())
-    except (ValueError, AttributeError):
-        return False
-    beste, flaeche, geo = None, 0, None
-    for w in xdo("search", "--onlyvisible", "--name", "^Mixxx")[1].split():
-        g = xdo("getwindowgeometry", w)[1]
-        m = re.search(r"Position:\s*(-?\d+),(-?\d+).*?Geometry:\s*(\d+)x(\d+)", g, re.S)
-        if m and int(m.group(3)) * int(m.group(4)) > flaeche:
-            beste, flaeche, geo = w, int(m.group(3)) * int(m.group(4)), tuple(int(v) for v in m.groups())
-    if not beste or flaeche < 300 * 200:
-        return False
-    x, y, w, h = geo
-    if (x, y, w, h) == (0, 0, sw, sh):
-        return False
-    xdo("windowmove", beste, "0", "0")
-    xdo("windowsize", beste, str(sw), str(sh))
-    return True
-
-
-def mixxx_fenster_sichtbar(xdo=None):
-    """Zeigt X schon ein Mixxx-Hauptfenster?"""
-    xdo = xdo or _xdo
-    return bool(xdo("search", "--onlyvisible", "--name", "^Mixxx")[1].split())
-
-
 def fenster_marke(pfad=None, jetzt=None):
     """Zeitmarke „Mixxx-Fenster ist da“ ins Start-Protokoll – Ende des DJ-Starts im Dauertest-Bericht."""
     pfad = pfad or os.environ.get("ZS_DJ_START_LOG", "/tmp/zynsimple-dj-start.log")
@@ -387,68 +345,104 @@ def fenster_marke(pfad=None, jetzt=None):
         pass
 
 
+DIALOG_WEG_S = 3.0                    # diese Dialoge beantworten sich nach so viel Sekunden selbst (Return = der vorgewählte Knopf)
+_KAPUTT = "⚠ Mixxx kann diesen Titel nicht laden – Datei beschädigt oder nicht da"
+_BELEGUNG = "⚠ Kleiner Fehler in der Tastenbelegung – läuft weiter, steht im Protokoll"
+_SOUND = "⚠ Soundkarte belegt oder nicht eingesteckt – ich versuche es weiter …"
+_OHNE = "⚠ Keine Soundkarte gefunden – einstecken, dann ☰ → „USB-Stick neu einlesen“"
+# Sie sperren sonst Mixxx, bis jemand sie wegtippt – mitten im Set. Vorgewählt ist OK, „Ignorieren“, „Wiederholen“ bzw. „Weiter“.
+DIALOG_SELBST = {"Track konnte nicht geladen werden.": _KAPUTT, "Couldn't load track.": _KAPUTT,
+                 "Fehler im Controller-Mapping": _BELEGUNG, "Controller Mapping Error": _BELEGUNG,
+                 "Audiogerät beschäftigt": _SOUND, "Sound Device Busy": _SOUND,
+                 "Audiogeräte-Fehler": _SOUND, "Sound Device Error": _SOUND,
+                 "Keine Ausgabegeräte": _OHNE, "No Output Devices": _OHNE}
+_dialog = {"da": None, "seit": 0.0, "danach": None}      # danach: (ab wann, Text) – noch einmal sagen, wenn das Startbild weg ist
+
+
+def fenster_schritt(x, zustand, jetzt, taste=None):
+    """Ein Blick auf die Fenster von Mixxx (alle 0,25 s): Größe, Tastatur-Fokus, Dialoge. → Meldung für die Hinweisleiste oder None.
+    zustand: {„fokus_ab“, „einpassen_ab“}; taste(name) drückt eine Taste im Fenster mit dem Fokus."""
+    import x11
+    liste = x.fenster("mixxx")
+    haupt, dialog = x11.haupt_aus(liste), x11.dialog_aus(liste)
+    popup = any(f["popup"] for f in liste)
+    # Mixxx liest Musik ein: sein weißes Fortschritts-Fenster stünde mitten über den Decks – weg damit, die Leiste sagt Bescheid
+    scanner, meldung = x11.scanner_aus(liste), None
+    if scanner:
+        if scanner["x"] > -2000:
+            x.beiseite(scanner["id"], scanner["b"], scanner["h"])
+        if not zustand.get("scan"):
+            zustand["scan"], meldung = True, "⟳ Mixxx liest neue Musik ein – du kannst weiterspielen"
+    elif zustand.pop("scan", False):
+        meldung = "✓ Musik eingelesen – neue Titel stehen in der Liste"
+    if dialog:
+        neu = _dialog["da"] is None or _dialog["da"]["id"] != dialog["id"]
+        if neu:
+            _dialog.update(da=dialog, seit=jetzt)
+        if x.fokus() != dialog["id"] and not popup:
+            x.fokus_setzen(dialog["id"])
+        if dialog["name"] in DIALOG_SELBST and jetzt - _dialog["seit"] >= DIALOG_WEG_S:
+            (taste or dialog_taste)("Return")
+            _dialog["seit"] = jetzt
+            if DIALOG_SELBST[dialog["name"]] is _OHNE:
+                _dialog["danach"] = (jetzt + 6.0, _OHNE)
+        if neu:
+            return DIALOG_SELBST.get(dialog["name"]) or f"Mixxx fragt: „{dialog['name']}“ – ◀ ▶ wählen, SEL drücken, BACK = weg"
+        return None
+    _dialog["da"] = None
+    if not haupt:
+        return meldung
+    if _dialog["danach"] and jetzt >= _dialog["danach"][0]:
+        text, _dialog["danach"] = _dialog["danach"][1], None
+        return text
+    b, h = x.groesse()
+    # Ohne Fenstermanager öffnet Mixxx sein Fenster in der zuletzt gespeicherten oder einer Standardgröße (z. B. 667 × 440) –
+    # dann bliebe rechts und unten ein leerer Rand. Nur das Hauptfenster, nie ein Dialog.
+    if (haupt["x"], haupt["y"], haupt["b"], haupt["h"]) != (0, 0, b, h) and jetzt >= zustand.get("einpassen_ab", 0):
+        zustand["einpassen_ab"] = jetzt + 2.0
+        x.einpassen(haupt["id"], b, h)
+        log("Mixxx-Fenster auf ganzen Bildschirm gezogen")
+    # Ohne Fenstermanager folgt die Tastatur dem Mauszeiger. Liegt er nach einem Tipp auf dem ☰-Knopf, der Leiste oder dem Menü,
+    # verliert Mixxx den Fokus – dann scrollt der BROWSE-Knopf am DDJ nicht mehr durch die Titel. Darum: zurück auf Mixxx.
+    if jetzt >= zustand.get("fokus_ab", 0):
+        zustand["fokus_ab"] = jetzt + 0.9
+        f = x.fokus()
+        if f != haupt["id"] and (not any(w["id"] == f for w in liste) or (scanner and f == scanner["id"])):
+            x.fokus_setzen(haupt["id"])
+    return meldung
+
+
+def dialog_taste(name):
+    """Taste in den Mixxx-Dialog, der gerade den Fokus hat (Return, Escape, Left, Right)."""
+    subprocess.Popen(["xdotool", "key", "--clearmodifiers", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     env=dict(os.environ, DISPLAY=os.environ.get("DISPLAY", ":0")))
+
+
+DIALOG_TASTEN = {"SEL": "Return", "DREH1": "Return", "DREH2": "Return", "DREH3": "Return", "DREH4": "Return",
+                 "LEFT": "Left", "RIGHT": "Right", "UP": "Left", "DOWN": "Right", "BACK": "Escape"}
+
+
 def fenster_waechter():
-    if subprocess.call(["which", "xdotool"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
-        return
-    # Bis das erste Mixxx-Fenster da ist, alle 0,5 s nachsehen (höchstens 2 min; ein xdotool-Aufruf kostet wenige ms),
-    # danach wie bisher alle 2 s
-    ende = time.monotonic() + 120
-    while time.monotonic() < ende:
-        time.sleep(0.5)
-        try:
-            if mixxx_fenster_sichtbar():
-                fenster_marke()
-                break
-        except Exception:
-            pass
+    import x11
+    marke, zustand = False, {}
     while True:
-        time.sleep(2.0)
+        time.sleep(0.25)
         try:
-            if fenster_einpassen():
-                log("Mixxx-Fenster auf ganzen Bildschirm gezogen")
+            x = x11.x11()
+            if x is None:
+                time.sleep(1.0)
+                continue
+            if not marke and x11.haupt_aus(x.fenster("mixxx")):
+                marke = True
+                fenster_marke()
+            text = fenster_schritt(x, zustand, time.monotonic())
+            if text:
+                if _dialog["da"]:
+                    log("Mixxx-Dialog:", _dialog["da"]["name"])
+                an_hud("T|" + text)
         except Exception as e:
             log("Fenster-Wächter:", e)
             time.sleep(10)
-
-
-def fokus_waechter():
-    """Ohne Fenstermanager folgt die Tastatur-/Bibliotheks-Eingabe dem Mauszeiger. Liegt er nach einem Tipp
-    auf dem ☰-Knopf, der Leiste oder dem Menü, verliert Mixxx den Fokus – dann scrollt der BROWSE-Knopf am DDJ
-    nicht mehr durch die Titel. Darum: Fokus immer zurück auf Mixxx (Dialoge von Mixxx selbst bleiben unberührt)."""
-    if subprocess.call(["which", "xdotool"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
-        log("xdotool fehlt – Fokus-Wächter aus")
-        return
-    haupt = {"wid": None}
-    while True:
-        time.sleep(1.0)
-        try:
-            pids = subprocess.run(["pgrep", "-x", "mixxx"], capture_output=True, text=True, timeout=2).stdout.split()
-            if not pids:
-                haupt["wid"] = None
-                continue
-            rc, fpid = _xdo("getwindowfocus", "getwindowpid")
-            if rc == 0 and fpid in pids:
-                continue                          # Mixxx (oder ein Mixxx-Dialog) hat den Fokus – gut so
-            rc, fw = _xdo("getwindowfocus")
-            if rc == 0 and fw and fw == haupt["wid"]:
-                continue
-            wid = haupt["wid"]
-            if wid is None or _xdo("getwindowname", wid)[0] != 0:
-                beste, flaeche = None, 0
-                kandidaten = set(_xdo("search", "--onlyvisible", "--class", "mixxx")[1].split())
-                for pid in pids:
-                    kandidaten.update(_xdo("search", "--onlyvisible", "--pid", pid)[1].split())
-                for w in kandidaten:
-                    g = _xdo("getwindowgeometry", w)[1]
-                    m = re.search(r"Geometry:\s*(\d+)x(\d+)", g)
-                    if m and int(m.group(1)) * int(m.group(2)) > flaeche:
-                        beste, flaeche = w, int(m.group(1)) * int(m.group(2))
-                haupt["wid"] = wid = beste
-            if wid:
-                _xdo("windowfocus", wid)
-        except Exception as e:
-            log("Fokus-Wächter:", e)
-            time.sleep(5)
 
 
 def ddj_da():
@@ -484,7 +478,7 @@ def ddj_waechter(clock):
             # Mixxx nur neu starten, wenn in dieser Sitzung noch nie Musik lief – nie mitten im Set
             if getattr(clock, "musik", False) or getattr(clock, "je_musik", False):
                 if not gemeldet:
-                    an_hud("T|🎛 DDJ erkannt – damit er steuert: ☰ → „USB neu einlesen“ (startet Mixxx neu, Musik stoppt)")
+                    an_hud("T|🎛 DDJ erkannt – damit er steuert: ☰ → „USB-Stick neu einlesen“ (startet Mixxx neu, Musik stoppt)")
                     gemeldet = True
                 vorher = jetzt
                 continue
@@ -558,7 +552,7 @@ class Leds:
         return k
 
     def ueber_setzen(self, name, rgb):
-        """REC 5 s halten: eigene Farbe (oder None = wieder die von Mixxx). Nur Änderungen gehen an die LEDs."""
+        """ADMIN + REC 5 s halten: eigene Farbe (oder None = wieder die von Mixxx). Nur Änderungen gehen an die LEDs."""
         rgb = tuple(rgb) if rgb else None
         if self.ueber.get(name) != rgb:
             if rgb is None:
@@ -591,6 +585,17 @@ class Leds:
 
 
 # ---------------------------------------------------------------------------------------------------------
+def menue_python():
+    """Ein Python mit Tk. Einmal gesucht, dann gemerkt – die Probe dauert auf dem Pi 0,2 s, und so lange stünde bei jedem
+    Öffnen des Menüs die Tastenabfrage."""
+    if not _menue.get("python"):
+        for py in ("/zynthian/venv/bin/python3", "/usr/bin/python3"):
+            if os.path.exists(py) and subprocess.call([py, "-c", "import tkinter"], stderr=subprocess.DEVNULL) == 0:
+                _menue["python"] = py
+                break
+    return _menue.get("python")
+
+
 def menue_zeigen(seite=""):
     """System-Menü über Mixxx legen (BACK 3 s) – mit seite="ordner" gleich die 📁 Ordner."""
     p = _menue["proc"]
@@ -598,11 +603,11 @@ def menue_zeigen(seite=""):
         if seite:
             an_menue("SEITE:" + seite)
         return
-    for py in ("/zynthian/venv/bin/python3", "/usr/bin/python3"):
-        if os.path.exists(py) and subprocess.call([py, "-c", "import tkinter"], stderr=subprocess.DEVNULL) == 0:
-            _menue["proc"] = subprocess.Popen([py, os.path.join(HIER, "dj-menue.py")] + ([seite] if seite else []),
-                                              env=dict(os.environ, DISPLAY=":0"))
-            return
+    py = menue_python()
+    if py:
+        _menue["proc"] = subprocess.Popen([py, os.path.join(HIER, "dj-menue.py")] + ([seite] if seite else []),
+                                          env=dict(os.environ, DISPLAY=":0"))
+        return
     umschalten("zynthian")      # ohne Tk: wie früher direkt zurück zum Zynthian
 
 
@@ -651,14 +656,28 @@ _hud = {"s": None}
 DECKS = "/run/zynsimple-decks.json"
 
 
+FOKUS = "/run/zynsimple-dj-fokus"
+
+
+def fokus_merken(text):
+    """Welcher Bereich von Mixxx die Tastatur hat (1 Suchfeld, 3 Titelliste) – darauf wartet bibliothek.py beim Tippen."""
+    try:
+        with open(FOKUS + ".neu", "w") as f:
+            f.write(f"{text} {time.time():.3f}")
+        os.replace(FOKUS + ".neu", FOKUS)
+    except OSError:
+        pass
+
+
 def decks_merken(text):
-    """„1|dauer|stelle|play|bpm;2|…“ von Mixxx → Datei für die Wiederaufnahme nach einem Absturz."""
+    """„1|dauer|stelle|play|bpm|tempo;2|…“ von Mixxx (bpm = des Titels, tempo = gerade gespielt) → Datei für die Wiederaufnahme nach einem Absturz."""
     try:
         d = {"zeit": time.time()}
         for teil in text.split(";"):
-            nr, dauer, pos, play, bpm = teil.split("|")
+            nr, dauer, pos, play, bpm, *mehr = teil.split("|")
             if float(dauer) > 0:
-                d["d" + nr] = {"dauer": float(dauer), "pos": float(pos), "play": play == "1", "bpm": float(bpm)}
+                d["d" + nr] = {"dauer": float(dauer), "pos": float(pos), "play": play == "1", "bpm": float(bpm),
+                               "tempo": float(mehr[0]) if mehr else float(bpm)}
         with open(DECKS + ".neu", "w") as f:
             json.dump(d, f)
         os.replace(DECKS + ".neu", DECKS)
@@ -750,14 +769,16 @@ def mixxx_lesen(v, clock, leds):
                         text = "".join(chr((roh[i] << 7) | roh[i + 1]) for i in range(0, len(roh) - 1, 2))
                         if text.startswith("S|"):
                             decks_merken(text[2:])
+                        elif text.startswith("F|"):
+                            fokus_merken(text[2:])
                         elif text.startswith("K|"):
                             regler_merken(text[2:])
                         elif text.startswith("P|"):
                             pads_merken(text[2:])
                         elif text.startswith("U|"):
                             uebergang_merken(text[2:])
-                        elif text.startswith("O|"):          # ALT + ZS3 (oder Hotkey): 📁 Ordner öffnen
-                            menue_zeigen("ordner")
+                        elif text.startswith("O|"):          # ALT + ZS3: 📁 Ordner · ALT + SEL: 🎯 Passt als Nächstes
+                            menue_zeigen(text[2:] if text[2:] in ("ordner", "naechster") else "ordner")
                         else:
                             if text.startswith("W|"):
                                 ton_merken(text[2:])
@@ -948,8 +969,8 @@ def main():
     threading.Thread(target=mixxx_lesen, args=(v, clock, leds), daemon=True).start()
     threading.Thread(target=befehle_empfangen, args=(v,), daemon=True).start()
     threading.Thread(target=strom_waechter, daemon=True).start()
-    threading.Thread(target=fokus_waechter, daemon=True).start()
     threading.Thread(target=fenster_waechter, daemon=True).start()
+    threading.Thread(target=menue_python, daemon=True).start()
     threading.Thread(target=ddj_waechter, args=(clock,), daemon=True).start()
     try:
         lib = ctypes.cdll.LoadLibrary(LIB)
@@ -985,7 +1006,7 @@ def main():
     erk = kombis.Erkenner("dj")
     ids = kombis.dj_ids()
     kombi_benutzt = set()           # Tasten, die Teil einer ausgelösten Kombination waren
-    import rec_halten               # REC 5 s halten = Set-Aufnahme an/aus (globale Regel, nie ein versehentlicher Druck)
+    import rec_halten               # ADMIN + REC 5 s halten = Set-Aufnahme an/aus (globale Regel, nie ein versehentlicher Druck)
 
     def rec_an_mixxx():
         if "aufnahme" in ids:
@@ -1070,9 +1091,14 @@ def main():
                         rec.andere(name, jetzt)     # andere Taste, während REC gehalten wird: Aufnahme-Halten bricht ab
                     benutzt.update(seit)            # andere Taste gedrückt → gehaltene Tasten sind „benutzt“
                     seit[idx] = jetzt
+                    if name in ("MENU", "REC") and {"MENU", "REC"} <= {TASTEN.get(i_ - 3) for i_ in seit}:
+                        kombi_benutzt.add("MENU")   # ADMIN + REC = aufnehmen: beim Loslassen von ADMIN geht kein Menü auf
                     # Menü offen? Dann steuern die Tasten das Menü, nicht Mixxx
                     if menue_offen() and name != "BACK" and os.path.exists(kombis.LERNEN):
                         an_menue(f"K:{name}:1")         # Hotkey belegen: rohe Tasten ans Menü
+                        gesperrt.add(idx)
+                    elif _dialog["da"] is not None and name in DIALOG_TASTEN and not menue_offen():
+                        dialog_taste(DIALOG_TASTEN[name])   # Mixxx fragt etwas: ◀ ▶, SEL und BACK gehören der Frage
                         gesperrt.add(idx)
                     elif weg is not None and name not in SELBST and menue_offen():
                         weiche_idx.add(idx)

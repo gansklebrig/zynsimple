@@ -3,9 +3,9 @@
 """
 ZynSimple DJ-Pult: Hinweisleiste unten am Bildschirm – zeigt immer, was die 4 Zynthian-Regler und F1–F4 gerade tun.
 
-  - links die Ebene (MIXER schaltet weiter): MISCHEN gold · DECK A/B gelb · HANDPAN rot · EFFEKTE grün (CTRL gehalten)
+  - links die Ebene (ALT + MIXER schaltet weiter): MISCHEN gold · DECK A/B gelb · HANDPAN rot · EFFEKTE grün (CTRL gehalten)
   - daneben die 4 Regler wie am Gerät: Name, Wert-Balken (mit Mitte-Strich), was Drücken tut, was ALT daraus macht
-  - darunter F1–F4 und was gerade gehalten wird (ALT, CTRL mit Fortschritt „→ Mischpult“)
+  - darunter, was F1–F4 gerade tun (Pads, Spuren, bei gehaltenem CTRL Loops)
   - bei jeder Bedienung eine kurze Einblendung darüber („Filter A: dumpf 30 %“ …)
   - steht etwas dem Ton im Weg (alles stumm, Filter zu …), bleibt eine rote Warnung darüber stehen
 
@@ -17,9 +17,13 @@ Farben: Gold, Glut, Rot, Grün, Gelb – kein Blau.
 import os
 import re
 import socket
-import subprocess
 import time
+import sys
 import tkinter
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mixxx_fenster  # noqa: E402
+import textpassen  # noqa: E402   Texte messen und kürzen – nie Text über Text
 
 SOCK = "/tmp/zynsimple-dj-hud.sock"
 MENUE_SOCK = "/tmp/zynsimple-dj-menue.sock"
@@ -36,26 +40,14 @@ START = ["Titel wählen~laden~0~ALT: Titel schnell (10er)", "Überblenden A ⇄ 
          "Filter A~aus~1~ALT: Tempo A", "Filter B~aus~1~ALT: Tempo B"]
 
 
-def mixxx_da():
-    try:
-        ids = subprocess.run(["xdotool", "search", "--onlyvisible", "--class", "mixxx"], capture_output=True,
-                             text=True, timeout=2).stdout.split()
-        for wid in ids:
-            g = subprocess.run(["xdotool", "getwindowgeometry", wid], capture_output=True, text=True, timeout=2).stdout
-            m = re.search(r"Geometry:\s*(\d+)x(\d+)", g)
-            if m and int(m.group(1)) >= 600:
-                return True
-    except Exception:
-        pass
-    return False
-
-
 def regler_lesen(teil):
     t = (teil.split("~") + ["", "", "0", ""])[:4]
     return {"name": t[0], "druck": t[1], "mitte": t[2] == "1", "alt": t[3]}
 
 
 class Leiste:
+    aufnahme, rec_id = 0.0, None              # seit wann eine Aufnahme läuft (0 = keine) und ihr Text
+
     def __init__(self, root=None, test=False):
         self.test = test
         self.root = root or tkinter.Tk()
@@ -72,7 +64,6 @@ class Leiste:
         self.ww, self.wcv = self._fenster(self.W, 26)
         self.toast_bis = 0
         self.ansicht, self.alt, self.ctrl = "MISCHEN", False, 0
-        self.ctrl_seit = 0.0
         self.regler = [regler_lesen(t) for t in START]
         self.werte = [None] * 4
         self.f_text = "F1–F4 Pad-Effekte (halten) · ALT: 4 weitere"
@@ -88,6 +79,8 @@ class Leiste:
                 pass
             self.sock.bind(SOCK)
             self.sock.setblocking(False)
+            self.wache = mixxx_fenster.MixxxWache()
+            self.wache.start()
         self.zeichnen()
         if not test:
             self.root.withdraw()
@@ -105,6 +98,9 @@ class Leiste:
         return w, c
 
     # ------------------------------------------------------------------
+    # Alle Texte werden gemessen (textpassen.py): nie Text über Text, nie über den Rand. Beim Drehen ändern sich nur die
+    # Balken – die Leiste wird dafür nicht neu aufgebaut.
+    # ------------------------------------------------------------------
     def zeichnen(self):
         cv, W = self.cv, self.W
         cv.delete("all")
@@ -120,53 +116,95 @@ class Leiste:
         elif self.alt:
             unter = "ALT gehalten"
         else:
-            unter = "MIXER ▸ weiter"
+            unter = "ALT+MIXER ▸"                 # MIXER allein ist der Übergang (seit 7.8)
         cv.create_text(lb / 2 + 1, 32, text=unter, font=(SCHRIFT, 7, "bold" if (self.ctrl or self.alt) else ""),
                        fill=GOLD2 if (self.ctrl or self.alt) else TX2)
         # 4 Regler, angeordnet wie am Gerät
         x0, breite = lb + 4, (W - lb - 7) / 4
+        fn, fk = (SCHRIFT, 9, "bold"), (SCHRIFT, 7)
+        self.balken_ids = []
         for i, r in enumerate(self.regler):
             x = x0 + i * breite
             a, c = x + 2, x + breite - 2
             cv.create_rectangle(a, 3, c, 42, fill=KARTE, outline=LINIE)
             cv.create_text(a + 6, 12, anchor="w", text=f"R{i + 1}", font=(SCHRIFT, 8, "bold"), fill=farbe)
-            cv.create_text(a + 24, 12, anchor="w", text=self._kuerzen(r["name"], breite - 30, 9), font=(SCHRIFT, 9, "bold"), fill=CHAMP)
-            # Balken
-            w = self.werte[i] if i < len(self.werte) else None
+            cv.create_text(a + 26, 12, anchor="w", text=textpassen.knapp(cv, r["name"], c - a - 30, fn), font=fn, fill=CHAMP)
+            # Balken (Lage setzt balken()) – ohne Wert steht dort „drehen“
             ba, bc, by = a + 6, c - 6, 24
-            if w is not None:
-                cv.create_rectangle(ba, by - 3, bc, by + 3, fill="#2a2119", outline="")
-                if r["mitte"]:
-                    m = (ba + bc) / 2
-                    xw = ba + (bc - ba) * w
-                    cv.create_rectangle(min(m, xw), by - 3, max(m, xw), by + 3, fill=farbe if abs(w - 0.5) > 0.004 else TX2, outline="")
-                    cv.create_line(m, by - 6, m, by + 6, fill=TX2, width=2)
-                else:
-                    cv.create_rectangle(ba, by - 3, ba + (bc - ba) * w, by + 3, fill=farbe, outline="")
-            else:
-                cv.create_text((ba + bc) / 2, by, text="◂ drehen ▸", font=(SCHRIFT, 7), fill=TX2)
+            ids = {"von": ba, "bis": bc, "y": by, "mitte": r["mitte"], "farbe": farbe}
+            ids["bahn"] = cv.create_rectangle(ba, by - 3, bc, by + 3, fill="#2a2119", outline="")
+            ids["wert"] = cv.create_rectangle(ba, by - 3, ba, by + 3, fill=farbe, outline="")
+            ids["strich"] = cv.create_line((ba + bc) / 2, by - 5, (ba + bc) / 2, by + 5, fill=TX2, width=2) if r["mitte"] else None
+            ids["ohne"] = cv.create_text((ba + bc) / 2, by, text="◂ drehen ▸", font=fk, fill=TX2)
+            self.balken_ids.append(ids)
+            # unten: links was Drücken tut, rechts was ALT daraus macht – der Druck-Text bekommt, was er braucht (bis zur Hälfte)
+            platz = c - a - 11
             unten = "⏎ " + r["druck"] if r["druck"] else ""
-            anteil = 0.42 if r["alt"] else 0.95
-            cv.create_text(a + 6, 35, anchor="w", text=self._kuerzen(unten, breite * anteil, 7), font=(SCHRIFT, 7), fill=TX2)
+            tu = textpassen.knapp(cv, unten, platz * (0.45 if r["alt"] else 1.0), fk) if unten else ""
+            cv.create_text(a + 6, 35, anchor="w", text=tu, font=fk, fill=TX2)
             if r["alt"]:
-                cv.create_text(c - 5, 35, anchor="e", text=self._kuerzen(r["alt"], breite * 0.52, 7), font=(SCHRIFT, 7),
+                rest = platz - (textpassen.breite(cv, tu, fk) + 8 if tu else 0)
+                cv.create_text(c - 5, 35, anchor="e", text=textpassen.knapp(cv, r["alt"], rest, fk), font=fk,
                                fill=GOLD2 if not self.alt else TX2)
-        # untere Zeile: F1–F4 bzw. CTRL-Hinweis
-        if self.ctrl == 1:
-            text = "CTRL gehalten: Regler = Effekte  ·  loslassen = zurück zur Ebene"
-            cv.create_text(x0 + 4, 52, anchor="w", text=text, font=(SCHRIFT, 8), fill=CHAMP)
-        else:
-            cv.create_text(x0 + 4, 52, anchor="w", text=self.f_text, font=(SCHRIFT, 9), fill=CHAMP)
-            cv.create_text(W - 8, 52, anchor="e", text="Regler halten + drehen = umbelegen · ☰ Hilfe",
-                           font=(SCHRIFT, 7), fill=TX2)
-        if self.auftritt:                      # Auftritts-Modus: keine Updates, nichts im Hintergrund
+        self.balken()
+        # untere Zeile: was F1–F4 gerade tun (auch bei gehaltenem CTRL: Loops); rechts der Hinweis, wenn noch Platz ist
+        ende = self.f_zeile(x0 + 4, W - 8)
+        for hinweis in ("Regler halten + drehen = umbelegen · ☰ Hilfe", "Regler halten + drehen = umbelegen", "☰ Hilfe"):
+            if ende + 18 + textpassen.breite(cv, hinweis, fk) <= W - 8:
+                cv.create_text(W - 8, 52, anchor="e", text=hinweis, font=fk, fill=TX2)
+                break
+        self.rec_id = None
+        if self.aufnahme:                      # läuft eine Aufnahme, steht das immer da – mit der Zeit seit dem Start
+            self.rec_id = cv.create_text(lb / 2 + 1, 52, text=self.rec_text(), font=(SCHRIFT, 8, "bold"), fill=ROT)
+        elif self.auftritt:                    # Auftritts-Modus: keine Updates, nichts im Hintergrund
             cv.create_text(lb / 2 + 1, 52, text="🎤 Auftritt", font=(SCHRIFT, 8, "bold"), fill=GOLD)
         else:
             cv.create_text(lb / 2 + 1, 52, text="ALT · CTRL = mehr", font=(SCHRIFT, 7), fill=TX2)
 
-    def _kuerzen(self, text, breite, groesse):
-        maxz = max(4, int(breite / (groesse * 0.68)))
-        return text if len(text) <= maxz else text[:maxz - 1] + "…"
+    def rec_text(self):
+        s = int(time.monotonic() - self.aufnahme)
+        return f"● REC {s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"● REC {s // 60}:{s % 60:02d}"
+
+    def f_zeile(self, x, xe):
+        """„S1 Live: F1 Stotter · F2 Echo …“ Stück für Stück, Tasten gold. Was nicht mehr passt, fällt hinten weg.
+        → rechtes Ende"""
+        cv, f = self.cv, (SCHRIFT, 9)
+        teile = self.f_text.split(" · ")
+        lz = textpassen.breite(cv, "  ", f) + 4
+        while len(teile) > 1 and sum(textpassen.breite(cv, t, f) + 2 for t in teile) + lz * (len(teile) - 1) > xe - x:
+            teile.pop()
+        for n, t in enumerate(teile):
+            t = textpassen.knapp(cv, t, xe - x, f)
+            m = re.match(r"^(.*?)\b(F\d(?:–F\d)?|ALT|PAD)\b(.*)$", t)
+            stuecke = [(m.group(1), TX2), (m.group(2), GOLD), (m.group(3), CHAMP)] if m else [(t, CHAMP)]
+            for text, farbe in stuecke:
+                if text:
+                    cv.create_text(x, 52, anchor="w", text=text, font=f, fill=farbe)
+                    x += textpassen.breite(cv, text, f)
+            x += lz if n < len(teile) - 1 else 0
+        return x
+
+    def balken(self):
+        """Nur die Werte-Balken nachziehen."""
+        cv = self.cv
+        for i, k in enumerate(getattr(self, "balken_ids", None) or []):
+            w = self.werte[i] if i < len(self.werte) else None
+            da = w is not None
+            for was in ("bahn", "wert", "strich"):
+                if k[was] is not None:
+                    cv.itemconfigure(k[was], state="normal" if da else "hidden")
+            cv.itemconfigure(k["ohne"], state="hidden" if da else "normal")
+            if not da:
+                continue
+            ba, bc, by = k["von"], k["bis"], k["y"]
+            xw, farbe = ba + (bc - ba) * w, k["farbe"]
+            links = ba
+            if k["mitte"]:
+                m = (ba + bc) / 2
+                links, xw = min(m, xw), max(m, xw)
+                farbe = farbe if abs(w - 0.5) > 0.004 else TX2
+            cv.coords(k["wert"], links, by - 3, xw, by + 3)
+            cv.itemconfigure(k["wert"], fill=farbe)
 
     def warnung_zeigen(self):
         w = self.wcv
@@ -175,7 +213,8 @@ class Leiste:
             self.ww.withdraw()
             return
         w.create_rectangle(0, 0, self.W, 26, fill="#4a0f18", outline=ROT, width=2)
-        w.create_text(self.W / 2, 13, text=self.warnung, font=(SCHRIFT, 10, "bold"), fill="#ffffff")
+        fw = (SCHRIFT, 10, "bold")
+        w.create_text(self.W / 2, 13, text=textpassen.knapp(w, self.warnung, self.W - 16, fw), font=fw, fill="#ffffff")
         self.ww.geometry(f"{self.W}x26+0+{self.H - HOEHE - 26}")
         if self.sichtbar:
             self.ww.deiconify()
@@ -188,7 +227,8 @@ class Leiste:
         t.delete("all")
         farbe = FARBE.get(self.ansicht, GOLD)
         t.create_rectangle(1, 1, 439, 57, fill="#2a2014", outline=farbe, width=2)
-        t.create_text(220, 29, text=text, font=(SCHRIFT, 12, "bold"), fill=CHAMP, width=420, justify="center")
+        ft, tt, _ = textpassen.einpassen(t, text, 422, 52, (SCHRIFT, 12, "bold"), kleinste=8, max_zeilen=3)
+        t.create_text(220, 29, text=tt, font=ft, fill=CHAMP, justify="center")
         oben = self.H - HOEHE - 66 - (26 if self.warnung else 0)
         self.tw.geometry(f"440x58+{(self.W - 440) // 2}+{oben}")
         if self.sichtbar:
@@ -203,8 +243,6 @@ class Leiste:
         art = teile[0]
         if art == "B" and len(teile) >= 8:
             ctrl = int(teile[3]) if teile[3].isdigit() else 0
-            if ctrl == 1 and self.ctrl != 1:
-                self.ctrl_seit = time.monotonic()
             self.ansicht, self.alt, self.ctrl = teile[1], teile[2] == "1", ctrl
             self.regler = [regler_lesen(t) for t in teile[4:8]]
             self.f_text = "|".join(teile[8:]) or self.f_text
@@ -218,12 +256,17 @@ class Leiste:
                     neu.append(None)
             if neu != self.werte:
                 self.werte = neu
-                self.zeichnen()
+                self.balken()
         elif art == "W":
             text = "|".join(teile[1:])
             if text != self.warnung:
                 self.warnung = text
                 self.warnung_zeigen()
+        elif art == "R" and len(teile) >= 2:
+            an = teile[1] == "1"
+            if an != bool(self.aufnahme):
+                self.aufnahme = time.monotonic() if an else 0.0
+                self.zeichnen()
         elif art == "T" and len(teile) >= 2:
             self.toast("|".join(teile[1:]))
         elif art == "E" and len(teile) >= 4:          # ältere Mappings
@@ -240,8 +283,6 @@ class Leiste:
         if self.toast_bis and time.monotonic() > self.toast_bis:
             self.toast_bis = 0
             self.tw.withdraw()
-        if self.ctrl == 1:
-            self.zeichnen()                 # Fortschritt „→ Mischpult“
         self.root.after(40, self.lesen)
 
     def pruefen(self):
@@ -252,7 +293,10 @@ class Leiste:
         if au != self.auftritt:
             self.auftritt = au
             self.zeichnen()
-        da = self.sichtbar if self.n % 4 else mixxx_da()
+        if self.rec_id is not None and self.aufnahme:
+            self.cv.itemconfigure(self.rec_id, text=self.rec_text())
+        w = getattr(self, "wache", None)
+        da = bool(w and w.da)
         soll = da and not menue
         if soll and not self.sichtbar:
             self.root.deiconify()

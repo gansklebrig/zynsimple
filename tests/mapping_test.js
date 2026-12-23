@@ -11,7 +11,7 @@ const vm = require("vm");
 
 const BEKANNT = [
     /^\[Master\],(gain|headGain|balance|crossfader|num_decks)$/, /^\[Main\],peak_indicator$/,
-    /^\[Channel[12]\],(play|pfl|volume|mute|pregain|orientation|track_loaded|LoadSelectedTrack|stem_count|loop_enabled|beatloop_size|beatloop_(4|8|16)_toggle|reloop_toggle|beatsync|beatsync_tempo|bpm_tap|bpm|sync_enabled|beat_active|stars_up|stars_down|start_stop|rate|jog|duration|playposition|file_bpm|CloneFromDeck|eject)$/,
+    /^\[Channel[12]\],(play|pfl|volume|mute|pregain|orientation|track_loaded|LoadSelectedTrack|stem_count|loop_enabled|beatloop_size|beatloop_(4|8|16)_toggle|reloop_toggle|beatsync|beatsync_tempo|tempo_tap|bpm|sync_enabled|beat_active|stars_up|stars_down|start_stop|rate|jog|duration|playposition|file_bpm|CloneFromDeck|eject|pitch_adjust|file_key|track_samplerate|track_samples|beat_prev|intro_start_position)$/,
     /^\[Channel[34]\],(play|beat_active|volume|orientation|bpm)$/,
     /^\[Channel[12]\],(quantize|keylock|key)$/,
     /^\[Channel[12]_Stem[1-4]\],(mute|volume)$/,
@@ -19,16 +19,16 @@ const BEKANNT = [
     /^\[EqualizerRack1_\[Channel[12]\]_Effect1\],(parameter[123]|button_parameter[123])$/,
     /^\[Channel[12]\],(beatlooproll_(0\.03125|0\.0625|0\.125|0\.25|0\.5|1|2|4)_activate|reverseroll)$/,
     /^\[EffectRack1_EffectUnit4\],(enabled|mix|mix_mode|group_\[Channel[12](_Stem[1-4])?\]_enable)$/,
-    /^\[EffectRack1_EffectUnit4_Effect[23]\],(loaded_effect|enabled|parameter[1-5]|button_parameter[12])$/,
+    /^\[EffectRack1_EffectUnit4_Effect[234]\],(loaded_effect|enabled|meta|parameter[1-5]|button_parameter[12])$/,
     /^\[QuickEffectRack1_\[Channel[12]_Stem[1-4]\]\],super1$/, /^\[Channel[12]\],beat_distance$/,
-    /^\[EffectRack1_EffectUnit[1-3]\],(enabled|mix|super1|focused_effect|group_\[(Channel[12]|Master|Auxiliary1)\]_enable)$/,
-    /^\[EffectRack1_EffectUnit[1-3]_Effect1\],(effect_selector|loaded_effect|enabled|loaded)$/,
+    /^\[EffectRack1_EffectUnit[1-3]\],(enabled|mix|mix_mode|super1|focused_effect|group_\[(Channel[12]|Master|Auxiliary1)\]_enable)$/,
+    /^\[EffectRack1_EffectUnit[1-3]_Effect1\],(effect_selector|loaded_effect|enabled|loaded|meta)$/,
     /^\[Sampler[1-4]\],(play|play_indicator|track_loaded|cue_gotoandstop|cue_gotoandplay)$/,
     /^\[Auxiliary1\],(talkover|main_mix|master|pregain|input_configured)$/,
     /^\[Library\],(MoveVertical|MoveUp|MoveDown|MoveFocusForward|MoveFocusBackward|focused_widget)$/,
     /^\[Recording\],(status|toggle_recording)$/,
     /^\[ReplayGain\],(ReplayGainEnabled|ReplayGainBoost)$/,
-    /^\[AutoDJ\],enabled$/, /^\[Skin\],(show_maximized_library|zs_pult)$/, /^\[InternalClock\],(bpm|sync_leader)$/,
+    /^\[AutoDJ\],(enabled|fade_now)$/, /^\[Skin\],(show_maximized_library|zs_pult)$/, /^\[InternalClock\],(bpm|sync_leader)$/,
 ];
 const START = {
     "[Master],gain": 1, "[Master],headGain": 1, "[Master],num_decks": 2, "[Master],crossfader": 0,
@@ -38,7 +38,8 @@ const START = {
     "[EffectRack1_EffectUnit1],mix": 1, "[EffectRack1_EffectUnit2],mix": 1, "[EffectRack1_EffectUnit3],mix": 1,
     "[Auxiliary1],input_configured": 1, "[Auxiliary1],pregain": 1, "[Skin],zs_pult": 1,
 };
-for (const d of [1, 2]) { for (const k of [1, 2, 3]) { START["[EqualizerRack1_[Channel" + d + "]_Effect1],parameter" + k] = 1; } }
+for (const d of [1, 2]) { for (const k of [1, 2, 3]) { START["[EqualizerRack1_[Channel" + d + "]_Effect1],parameter" + k] = 1; }
+    for (const st of [1, 2, 3, 4]) { START["[Channel" + d + "_Stem" + st + "],volume"] = 1; } }
 const GRENZEN = {
     "[Master],gain": [0, 5], "[Master],headGain": [0, 5], "[Master],crossfader": [-1, 1],
     "[QuickEffectRack1_[Channel1]],super1": [0, 1], "[QuickEffectRack1_[Channel2]],super1": [0, 1],
@@ -62,7 +63,16 @@ function neueWelt(cfg, fxReihe) {
             if (k === "LoadSelectedTrack" && v) { werte[g + ",track_loaded"] = 1; return; }
             if (/beatloop_\d+_toggle/.test(k)) { werte[g + ",loop_enabled"] = werte[g + ",loop_enabled"] ? 0 : 1; werte[g + ",beatloop_size"] = +k.match(/\d+/)[0]; return; }
             if (k === "reloop_toggle") { werte[g + ",loop_enabled"] = 0; return; }
-            if (k === "loaded_effect") { werte[g + ",loaded"] = 1; }
+            // wie im echten Mixxx: der Effekt kommt erst gleich danach (Oberflächen-Faden) – mit den Grundwerten von Mixxx,
+            // Echo und Hall also mit „Send“ (parameter4) = 0. Wer vorher einstellt, wird überschrieben.
+            if (k === "loaded_effect") {
+                tid++;
+                timer.push({ id: tid, ms: 8, einmal: true, faellig: jetzt + 8, fn: () => {
+                    werte[s] = v; werte[g + ",loaded"] = 1; werte[g + ",meta"] = 0;
+                    [0.5, 0.7, 0, 0, 0].forEach((x, i) => { werte[g + ",parameter" + (i + 1)] = x; });
+                } });
+                return;
+            }
             if (k === "toggle_recording") { werte["[Recording],status"] = werte["[Recording],status"] ? 0 : 2; return; }
             werte[s] = v;
         },
@@ -80,7 +90,7 @@ function neueWelt(cfg, fxReihe) {
         },
     };
     const ctx = { engine, midi, print: (s) => fehler.push("print: " + s), Date: { now: () => jetzt }, Math, ZynV5Config: cfg,
-                  ZynSimpleWiederauf: null, ZynSimpleFxReihe: fxReihe };
+                  ZynSimpleWiederauf: cfg.wiederauf || null, ZynSimpleFxReihe: fxReihe };
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "dj", "mixxx", "Zynthian-V5-ZynSimple.js"), "utf8") + "\nthis.ZynV5 = ZynV5;", ctx);
     const Z = ctx.ZynV5;
@@ -209,7 +219,7 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     w.tippe(N.PAD);
     soll(w.letzte("T").includes("Seite 2/3") && w.letzte("B").includes("Flächen"), "PAD: Pad-Seite 2 (Flächen)");
     w.taste(N.F1, true);
-    soll(w.werte["[EffectRack1_EffectUnit4_Effect2],loaded_effect"] === 3, "Seite 2: F1 = Eis (Hall)");
+    soll(w.werte["[EffectRack1_EffectUnit4_Effect3],loaded_effect"] === 3 && w.werte["[EffectRack1_EffectUnit4_Effect3],parameter4"] === 1, "Seite 2: F1 = Eis (Hall, Send voll)");
     w.taste(N.F1, false);
     w.tippe(N.PAD); w.tippe(N.PAD);
     soll(w.letzte("T").includes("Seite 1/3"), "PAD dreimal: wieder Seite 1");
@@ -219,8 +229,8 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     w.werte["[Channel2],track_loaded"] = 0;
     w.tippe(N.RIGHT);
     soll(!w.werte["[Channel2],track_loaded"] && w.letzte("T").includes("nochmal ▶"), "▶ bei laufendem Deck B: erst Rückfrage");
-    w.tippe(N.RIGHT);
-    soll(w.werte["[Channel2],track_loaded"] === 1, "▶ nochmal: lädt trotzdem in Deck B");
+    w.tippe(N.RIGHT); w.zeit(100);
+    soll(w.werte["[Channel2],track_loaded"] === 1 && w.werte["[Channel2],play"] === 0, "▶ nochmal: Deck B hält an und lädt (Mixxx lädt sonst nie in ein laufendes Deck)");
     soll(!w.fehler.length, "keine Skriptfehler (Handpan aus)" + (w.fehler.length ? "\n" + w.fehler.join("\n") : ""));
 }
 
@@ -273,6 +283,206 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     w.tippe(N.STOP);
     soll(w.werte["[Channel1],play"] === 0 && w.werte["[Channel1],volume"] === 1, "STOP nimmt einen laufenden Übergang zurück");
     soll(!w.fehler.length, "keine Skriptfehler (Übergang)" + (w.fehler.length ? "\n" + w.fehler.join("\n") : ""));
+}
+
+// ---- 1e. 11.82: Übergang robust, Ton-Wächter nur bei Stille, Regler-Druck je Ebene, Tempo tippen, Pegel in %, Hotkeys
+{
+    const w = neueWelt({ ddj: false, kopfhoerer: false, lautstaerke: 100 }, true);
+    const auf = (d, mehr) => Object.assign(w.werte, { ["[Channel" + d + "],track_loaded"]: 1, ["[Channel" + d + "],bpm"]: 120,
+        ["[Channel" + d + "],file_bpm"]: 120, ["[Channel" + d + "],duration"]: 300 }, mehr || {});
+    auf(1, { "[Channel1],play": 1, "[Channel1],playposition": 0.1 }); auf(2, {});
+    w.werte["[Master],crossfader"] = -1; w.werte["[Channel1],quantize"] = 0;
+    // neues Deck läuft weggeblendet mit (nächsten Titel vorbereiten): keine rote Warnung, solange A zu hören ist
+    w.werte["[Channel2],play"] = 1; w.zeit(1500);
+    soll(!w.letzte("W"), "Ton-Wächter: Deck A ist zu hören → keine Warnung wegen Deck B (weggeblendet)");
+    w.werte["[QuickEffectRack1_[Channel1]],super1"] = 0; w.zeit(1500);
+    soll(w.letzte("W").includes("Filter ganz zu") && w.letzte("W").includes("☰"), "beide nicht zu hören: Warnung, Rat passt (STOP allein hilft hier nicht)");
+    w.werte["[QuickEffectRack1_[Channel1]],super1"] = 0.5; w.werte["[Channel2],play"] = 0; w.zeit(1500);
+    soll(w.letzte("W") === "", "wieder zu hören: Warnung weg");
+    w.werte["[QuickEffectRack1_[Channel1]],super1"] = 0; w.zeit(1500);
+    soll(w.letzte("W").includes("STOP = alles wieder an"), "nur Filter zu: STOP hilft – steht so da");
+    w.tippe(N.STOP); w.zeit(1500);
+    soll(w.letzte("W") === "", "… und STOP behebt es wirklich");
+    // Titel endet gleich → Übergang verkürzt; 300 s bei 120 BPM, noch 9 s = 4 Takte
+    w.werte["[Channel1],playposition"] = 1 - 9 / 300;
+    w.tippe(N.MIXER);
+    soll(w.letzte("T").includes("4 Takte") && w.letzte("T").includes("verkürzt"), "Titel endet gleich: Übergang auf 4 Takte verkürzt");
+    w.zeit(8600);
+    soll(w.werte["[Channel2],play"] === 1 && w.werte["[Channel1],play"] === 0 && w.werte["[Master],crossfader"] === 1, "… und ist vor dem Ende fertig");
+    soll(w.werte["[Channel1],quantize"] === 0 && w.werte["[Channel2],quantize"] === 0, "Quantisieren steht danach wieder wie vorher");
+    // altes Deck hält mitten im Übergang an → neues kommt schnell ganz hoch (keine Lücke)
+    w.werte["[Channel1],playposition"] = 0; w.werte["[Channel2],playposition"] = 0;
+    w.tippe(N.MIXER); w.zeit(3000);
+    w.werte["[Channel2],play"] = 0; w.zeit(1700);
+    soll(w.werte["[Channel1],play"] === 1 && w.werte["[Master],crossfader"] === -1 && w.werte["[EqualizerRack1_[Channel1]_Effect1],parameter1"] === 1,
+        "altes Deck steht plötzlich: neues Deck ist nach 1,5 s voll da");
+    // neues Deck hält an → zurück zum alten, nie in die Stille
+    w.zeit(500); w.tippe(N.MIXER); w.zeit(3000);
+    soll(w.werte["[Channel2],play"] === 1, "Übergang A → B läuft");
+    w.werte["[Channel2],play"] = 0; w.zeit(200);
+    soll(w.werte["[Channel1],play"] === 1 && w.werte["[Master],crossfader"] === -1 && w.letzte("T").includes("abgebrochen"), "neues Deck steht: zurück zu Deck A");
+    soll(!w.Z.ueb, "… Übergang ist zu Ende");
+    // Auto-DJ an: MIXER lässt ihn sofort überblenden, statt dagegen zu mischen
+    w.werte["[AutoDJ],enabled"] = 1; w.tippe(N.MIXER);
+    soll(w.werte["[AutoDJ],fade_now"] === 1 && !w.Z.ueb, "Auto-DJ an: MIXER = jetzt überblenden");
+    w.werte["[AutoDJ],enabled"] = 0;
+    // Regler mit ALT drücken, ALT zuerst loslassen: es gilt die Ebene vom Drücken
+    w.werte["[Master],crossfader"] = -0.5; w.werte["[Master],gain"] = 0.3;
+    w.taste(N.ALT, true); w.taste(N.DREH2, true); w.taste(N.ALT, false); w.taste(N.DREH2, false);
+    soll(w.werte["[Master],gain"] === 1 && w.werte["[Master],crossfader"] === -0.5, "ALT + R2 drücken, ALT zuerst los: Gesamtlautstärke normal, Überblender bleibt");
+    w.taste(N.ALT, true); w.taste(N.DREH3, true); w.dreh(3, 1); w.taste(N.ALT, false); w.dreh(3, 1); w.taste(N.DREH3, false);
+    const k = JSON.parse(w.letzte("K"));
+    soll(k["MISCHEN/ALT"] && !k.MISCHEN, "umbelegen mit ALT, ALT zu früh los: nur die ALT-Belegung ändert sich");
+    // Pegel: 100 % = normal
+    w.taste(N.ALT, true); w.dreh(2, 1); w.taste(N.ALT, false);
+    soll(w.letzte("T") === "Gesamtlautstärke: 103 %", "Gesamtlautstärke zählt ab 100 % = normal (" + w.letzte("T") + ")");
+    w.taste(N.ALT, true); w.dreh(2, -2);
+    soll(w.werte["[Master],gain"] === 1 && w.letzte("T").includes("normal"), "… rastet bei normal ein");
+    w.taste(N.ALT, false);
+    // Tempo tippen ändert das Spieltempo, nie den Titel in der Bibliothek
+    for (let i = 0; i < 4; i++) { w.taste(N.TEMPO, true); w.zeit(60); w.taste(N.TEMPO, false); w.zeit(440); }
+    soll(w.werte["[Channel1],tempo_tap"] === 1 && w.texte.some(t => t.includes("3 von 4")) && w.letzte("T").includes("getippt"), "Tempo tippen: zählt bis 4, dann gilt es");
+    soll(![...BENUTZT].some(x => x.endsWith(",bpm_tap")), "nie „bpm_tap“ (schreibt das Tempo dauerhaft in den Titel)");
+    // Hotkeys „Echo“/„Hall“ schalten wirklich Echo und Hall; STOP beendet auch Pads auf Hotkeys
+    w.Z.fxWahl[0] = 2; w.werte["[EffectRack1_EffectUnit1],enabled"] = 0;
+    w.Z.kombi("echo", true); w.zeit(100);
+    soll(w.werte["[EffectRack1_EffectUnit1_Effect1],loaded_effect"] === 1 && w.werte["[EffectRack1_EffectUnit1],enabled"] === 1, "Hotkey „Echo“ lädt und startet Echo, auch wenn Flanger gewählt war");
+    w.Z.kombi("echo", true);
+    soll(w.werte["[EffectRack1_EffectUnit1],enabled"] === 0, "… nochmal: aus");
+    w.Z.kombi("pad:stotter", true);
+    soll(w.werte["[Channel1],beatlooproll_0.5_activate"] === 1, "Pad auf Hotkey: Stotter an");
+    w.tippe(N.STOP);
+    soll(w.werte["[Channel1],beatlooproll_0.5_activate"] === 0, "STOP beendet auch Pads auf Hotkeys");
+    w.Z.kombi("pad:stotter", false);
+    w.werte["[Channel1],play"] = 0; w.zeit(300); w.Z.kombi("loop8", true);
+    soll(!w.werte["[Channel1],loop_enabled"] && w.letzte("T").includes("keins"), "Hotkey-Loop ohne laufendes Deck: Hinweis statt stiller Loop");
+    soll(!w.fehler.length && !w.unbekannt.size, "keine Skriptfehler (1e)" + w.fehler.join("\n") + [...w.unbekannt].join(","));
+}
+
+// ---- 1f. Übergang auf der Eins, Tonart zur Handpan, ALT + SEL
+{
+    const w = neueWelt({ ddj: false, kopfhoerer: false, handpanTon: [22, 17, 15, 1] }, true);      // Handpan A-Moll: Am, Em, Dm, C
+    const S = 48000 * 2 * 0.5;                                                                      // ein Schlag bei 120 BPM in Mixxx-Samples
+    const deck = (d, schlag, mehr) => Object.assign(w.werte, { ["[Channel" + d + "],track_loaded"]: 1, ["[Channel" + d + "],bpm"]: 120,
+        ["[Channel" + d + "],file_bpm"]: 120, ["[Channel" + d + "],duration"]: 300, ["[Channel" + d + "],track_samplerate"]: 48000,
+        ["[Channel" + d + "],track_samples"]: 300 * 96000, ["[Channel" + d + "],playposition"]: schlag * S / (300 * 96000),
+        ["[Channel" + d + "],beat_prev"]: Math.floor(schlag) * S, ["[Channel" + d + "],intro_start_position"]: 0 }, mehr || {});
+    deck(1, 41.0, { "[Channel1],play": 1 }); deck(2, 0);                    // A steht auf Schlag 2 des Takts (41 = 40 + 1)
+    w.werte["[Master],crossfader"] = -1;
+    const etwa = (x, y, n) => { const d = Math.abs(x - y) % n; return Math.min(d, n - d) < 1e-6; };
+    soll(etwa(w.Z.taktLage(1, 4), 1, 4) && etwa(w.Z.taktLage(1, 16), 9, 16), "Takt-Lage: Schlag 41 = 2. Schlag im Takt, 10. in der Phrase");
+    w.werte["[Channel1],intro_start_position"] = 1.1 * S;
+    soll(etwa(w.Z.taktLage(1, 4), 0, 4), "Auftakt: die Eins richtet sich nach der Intro-Marke");
+    w.werte["[Channel1],intro_start_position"] = 0;
+    w.tippe(N.MIXER);
+    soll(!w.werte["[Channel2],play"] && w.letzte("T").includes("nächsten Eins"), "MIXER: wartet auf die nächste Eins");
+    w.zeit(1380);
+    soll(!w.werte["[Channel2],play"], "… noch nicht");
+    w.zeit(120);
+    soll(w.werte["[Channel2],play"] === 1 && w.letzte("T").includes("8 Takte"), "… nach 3 Schlägen (1,5 s) startet Deck B");
+    w.tippe(N.STOP);
+    w.tippe(N.MIXER); w.zeit(200); w.tippe(N.MIXER); w.zeit(3000);
+    soll(!w.werte["[Channel2],play"] && !w.Z.ueb && w.letzte("T").includes("abgesagt"), "MIXER nochmal, bevor es losgeht: abgesagt, nichts verstellt");
+    w.befehl(124, 12); w.tippe(N.MIXER); w.zeit(3300);
+    soll(!w.werte["[Channel2],play"], "auf der Phrase: 7 Schläge warten (3,5 s)");
+    w.zeit(300);
+    soll(w.werte["[Channel2],play"] === 1, "… dann los");
+    w.tippe(N.STOP); w.befehl(124, 10); w.tippe(N.MIXER);
+    soll(w.werte["[Channel2],play"] === 1, "Einstellung „sofort“: startet gleich");
+    w.tippe(N.STOP); w.befehl(124, 11);
+    w.werte["[Channel1],beat_prev"] = -1; w.tippe(N.MIXER);
+    soll(w.werte["[Channel2],play"] === 1, "Titel ohne Taktraster: startet gleich wie bisher");
+    w.tippe(N.STOP);
+    // Tonart: Bm (24) → zwei Halbtöne runter wäre Am, zwei hoch Dbm – am nächsten liegt … Am (−2)
+    w.werte["[Channel1],file_key"] = 24;
+    soll(w.Z.tonFuerHandpan(1) === -2, "Handpan A-Moll, Titel in H-Moll: −2 Halbtöne passt");
+    w.Z.kombi("tonA", true);
+    soll(w.werte["[Channel1],pitch_adjust"] === -2 && w.letzte("T").includes("A-Moll") && w.letzte("T").includes("passt zur Handpan"), "Hotkey: Titel passend verschoben");
+    w.Z.kombi("tonA", true);
+    soll(w.werte["[Channel1],pitch_adjust"] === 0 && w.letzte("T").includes("original"), "… nochmal: original");
+    w.Z.kombiDrehen("d_tonA", 1);
+    soll(w.werte["[Channel1],pitch_adjust"] === 1 && w.letzte("T").includes("C-Moll"), "Regler: ein Halbton hoch (H-Moll → C-Moll)");
+    w.werte["[Channel1],pitch_adjust"] = 0; w.werte["[Channel1],file_key"] = 22; w.Z.kombi("tonA", true);
+    soll(w.werte["[Channel1],pitch_adjust"] === 0 && w.letzte("T").includes("passt schon"), "passt schon: bleibt");
+    w.taste(N.ALT, true); w.tippe(N.SEL); w.taste(N.ALT, false);
+    soll(w.texte[w.texte.length - 1].startsWith("O|naechster") || w.texte.some(t => t === "O|naechster"), "ALT + SEL öffnet „Passt als Nächstes“");
+    soll(!w.fehler.length && !w.unbekannt.size, "keine Skriptfehler (1f)" + w.fehler.join("\n") + [...w.unbekannt].join(","));
+}
+// Texte an die Hinweisleiste gehen als 14-Bit-Zeichen – Emoji kämen verstümmelt an
+{
+    const js = fs.readFileSync(path.join(__dirname, "..", "dj", "mixxx", "Zynthian-V5-ZynSimple.js"), "utf8").replace(/\/\/.*$/gm, "");
+    const boese = [...js].filter(c => c.codePointAt(0) > 0x3FFF);
+    soll(!boese.length, "keine Emoji in den Texten an die Hinweisleiste" + (boese.length ? ": " + boese.join(" ") : ""));
+}
+
+// ---- 1i. Nach einem Absturz: Stelle, Play und das verstellte Tempo sind wieder da
+{
+    const w = neueWelt({ ddj: false, kopfhoerer: false, wiederauf: { d1: { pos: 0.25, play: true, tempo: 122.3 }, d2: { pos: 0.5, play: false } } }, true);
+    w.werte["[Channel1],track_loaded"] = 1; w.werte["[Channel2],track_loaded"] = 1; w.werte["[Channel2],bpm"] = 128; w.zeit(1200);
+    soll(w.werte["[Channel1],bpm"] === 122.3 && w.werte["[Channel1],playposition"] === 0.25 && w.werte["[Channel1],play"] === 1, "Wiederaufnahme: Deck A mit Tempo 122,3 an der alten Stelle");
+    soll(w.werte["[Channel2],bpm"] === 128 && w.werte["[Channel2],playposition"] === 0.5 && !w.werte["[Channel2],play"], "Wiederaufnahme: Deck B unverändert schnell, steht");
+}
+
+// ---- 1h. Rückmeldungen für bibliothek.py und das Beenden
+{
+    for (const ddj of [false, true]) {
+        const v = neueWelt({ ddj, kopfhoerer: false }, true), seiten = () => v.werte["[Channel1],orientation"] === 0 && v.werte["[Channel2],orientation"] === 2;
+        soll(seiten(), "Start: Deck A links, Deck B rechts am Crossfader" + (ddj ? " (DDJ)" : ""));
+        v.werte["[Channel1],orientation"] = 1; v.werte["[Channel2],orientation"] = 1; v.Z.allesNormal();
+        soll(seiten(), "„Kein Ton?“ stellt die Decks nie auf „Mitte“ – Überblenden und Auto-DJ brauchen links und rechts");
+    }
+    const w = neueWelt({ ddj: false, kopfhoerer: false }, true);
+    w.werte["[Library],focused_widget"] = 1; w.befehl(112, 1);
+    soll(w.texte.some(t => t === "F|1"), "Suchfeld hatte die Tastatur schon: wird gemeldet (F|1)");
+    Object.assign(w.werte, { "[Channel1],play": 1, "[Channel1],track_loaded": 1, "[Channel2],play": 1, "[AutoDJ],enabled": 1 });
+    w.befehl(115, 3);
+    soll(!w.werte["[Channel1],play"] && !w.werte["[Channel2],play"] && !w.werte["[AutoDJ],enabled"], "CC 115 3: alles angehalten – Mixxx fragt beim Beenden nicht nach");
+    Object.assign(w.werte, { "[Channel1],play": 0, "[Channel1],duration": 200, "[Channel1],file_bpm": 128, "[Channel1],bpm": 126 });
+    w.befehl(113, 11); w.zeit(1000);
+    soll(w.texte.some(t => t.startsWith("S|1|200.00|") && t.includes("|128.00|126.00;")), "nach dem Laden: Länge, Titel-BPM und gespieltes Tempo gemeldet");
+}
+
+// ---- 1g. Effekte sind wirklich zu hören: Start trocken, Laden abwarten, Send offen, zwei Effekt-Pads zusammen
+{
+    const w = neueWelt({ ddj: false, kopfhoerer: false }, true), E = n => "[EffectRack1_EffectUnit4_Effect" + n + "]";
+    for (const u of [1, 2, 3]) { soll(w.werte["[EffectRack1_EffectUnit" + u + "],enabled"] === 0, "Start: Effekt-Einheit " + u + " aus"); }
+    soll(w.werte[E(2) + ",loaded_effect"] === 1 && w.werte[E(3) + ",loaded_effect"] === 3, "Echo und Hall liegen für die Pads schon bereit");
+    Object.assign(w.werte, { "[Channel1],play": 1, "[Channel1],track_loaded": 1, "[Channel1],bpm": 120 });
+    w.dreh(1, 1); w.taste(N.CTRL, true); w.dreh(1, 3);
+    soll(w.werte["[EffectRack1_EffectUnit1],enabled"] === 1 && w.werte["[EffectRack1_EffectUnit1_Effect1],meta"] === 0.6 && w.werte["[EffectRack1_EffectUnit1],mix_mode"] === 1,
+        "CTRL + R1 aufdrehen: Echo an, wirklich hörbar (Charakter 60 %), Titel bleibt voll");
+    w.dreh(2, 1); w.dreh(2, 1); w.zeit(500);
+    soll(w.werte["[EffectRack1_EffectUnit1_Effect1],loaded_effect"] === 2 && w.werte["[EffectRack1_EffectUnit1_Effect1],meta"] === 0.8 && w.werte["[EffectRack1_EffectUnit1],mix_mode"] === 0,
+        "Effekt gewechselt (Flanger): nach dem Laden kräftig gestellt");
+    soll(w.werte["[EffectRack1_EffectUnit1_Effect1],enabled"] === 1, "… und wieder an");
+    w.taste(N.CTRL, false);
+    w.taste(N.F2, true); w.zeit(5);
+    soll(w.werte[E(2) + ",enabled"] === 1 && w.werte[E(2) + ",parameter4"] === 1, "Pad Echo: sofort da, Send offen");
+    w.taste(N.F3, true); w.zeit(5);
+    soll(w.werte[E(3) + ",enabled"] === 1 && w.werte[E(2) + ",enabled"] === 1 && w.werte[E(3) + ",parameter4"] === 0.9, "Pad Hall dazu: beide klingen zusammen");
+    w.taste(N.F2, false); w.zeit(100);
+    soll(w.werte[E(2) + ",parameter4"] === 0 && w.werte[E(3) + ",parameter4"] === 0.9, "Echo los: klingt aus, Hall bleibt");
+    w.taste(N.F3, false); w.zeit(9000);
+    soll(!w.werte[E(2) + ",enabled"] && !w.werte[E(3) + ",enabled"], "beide Fahnen vorbei: aus");
+    // Effekt im vierten Platz muss erst geladen werden
+    w.Z.padBelegung[0] = "gate"; w.taste(N.F1, true); w.zeit(5);
+    soll(!w.werte[E(4) + ",enabled"], "Gate: noch nicht an, solange Mixxx lädt");
+    w.zeit(100);
+    soll(w.werte[E(4) + ",loaded_effect"] === 6 && w.werte[E(4) + ",enabled"] === 1 && w.werte[E(4) + ",parameter1"] === 1 && w.werte[E(4) + ",parameter2"] === 2, "Gate: geladen, eingestellt, an");
+    w.taste(N.F1, false); w.zeit(5);
+    soll(!w.werte[E(4) + ",enabled"], "Gate los: aus");
+    w.Z.padBelegung[0] = "zerre"; w.taste(N.F1, true); w.zeit(20); w.taste(N.F1, false); w.zeit(300);
+    soll(!w.werte[E(4) + ",enabled"], "ganz kurz getippt, noch beim Laden losgelassen: bleibt aus");
+    w.taste(N.F1, true); w.zeit(100);
+    soll(w.werte[E(4) + ",meta"] === 0.5, "Zerre: kräftig statt fast unhörbar");
+    w.tippe(N.STOP);
+    soll([2, 3, 4].every(n => !w.werte[E(n) + ",enabled"]), "STOP: alle Pad-Plätze aus");
+    soll(!w.fehler.length && !w.unbekannt.size, "keine Skriptfehler (1g)" + w.fehler.join("\n") + [...w.unbekannt].join(","));
+    // mit DDJ bleibt die Einheit an (BEAT FX am DDJ schaltet nur den Effekt darin), der Effekt ist aus
+    const d = neueWelt({ ddj: true, kopfhoerer: true }, true);
+    soll(d.werte["[EffectRack1_EffectUnit1],enabled"] === 1 && d.werte["[EffectRack1_EffectUnit1_Effect1],enabled"] === 0, "mit DDJ: Einheit an, Effekt aus");
+    d.tippe(N.STOP);
+    soll(d.werte["[EffectRack1_EffectUnit1],enabled"] === 1, "mit DDJ: STOP lässt BEAT FX bedienbar");
 }
 
 // ---- 2b. Ohne DDJ: Ebenen Deck A/B mit Höhen/Mitten/Tiefen, ALT-Funktionen, Regler umbelegen
@@ -590,8 +800,8 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     w.befehl(124, 30);
     soll(Math.abs(w.werte["[ReplayGain],ReplayGainBoost"] - Math.pow(10, 2 / 20)) < 1e-9, "CC 124 = 30: Zielpegel leiser (+2 dB)");
     const uebVorher = w.Z.uebTakte;
-    w.befehl(124, 12);
-    soll(w.Z.uebTakte === uebVorher && w.werte["[ReplayGain],ReplayGainBoost"] === Math.pow(10, 2 / 20), "CC 124 = 12 (frei): ändert nichts");
+    w.befehl(124, 13);
+    soll(w.Z.uebTakte === uebVorher && w.werte["[ReplayGain],ReplayGainBoost"] === Math.pow(10, 2 / 20), "CC 124 = 13 (frei): ändert nichts");
     soll(!w.fehler.length && !w.unbekannt.size, "Lautstärke angleichen: keine Skriptfehler, nur bekannte Regler"
          + (w.unbekannt.size ? ": " + [...w.unbekannt].join(", ") : "") + (w.fehler.length ? ": " + w.fehler.join("; ") : ""));
 }
