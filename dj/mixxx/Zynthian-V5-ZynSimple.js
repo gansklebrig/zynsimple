@@ -239,11 +239,17 @@ ZynV5.init = function(id, debugging) {
     // Handpan/Mikro (Zynthian-Eingänge) in den Mix, mit eigener Effekt-Einheit 3
     // Handpan-Eingang nur anfassen, wenn Mixxx dafür wirklich ein Eingangsgerät hat – sonst öffnet Mixxx eine
     // Rückfrage („kein Eingabegerät für diesen Aux“), die am Zynthian niemand wegtippen kann
-    if (ZynV5.cfg.handpanFx && ZynV5.auxDa()) {
-        ZynV5.setze("[Auxiliary1]", "main_mix", 1);
-        ZynV5.setze("[Auxiliary1]", "master", 1);
-        ZynV5.setze("[EffectRack1_EffectUnit2]", "group_[Auxiliary1]_enable", 0);
-        ZynV5.setze(ZynV5.HANDPAN_FX, "group_[Auxiliary1]_enable", 1);
+    // Das steht erst fest, wenn Mixxx die Soundkarte öffnet – und das kommt NACH init. Bis 11.82 schauten wir nur hier nach:
+    // die Handpan blieb stumm, obwohl sie in ☰ „AN“ war, bis jemand in der Handpan-Ebene F1 drückte.
+    if (ZynV5.cfg.handpanFx) {
+        ZynV5.verbinde("[Auxiliary1]", "input_configured", function(v) {
+            if (!v) { return; }
+            ZynV5.setze("[Auxiliary1]", "main_mix", 1);
+            ZynV5.setze("[Auxiliary1]", "master", 1);
+            ZynV5.setze("[EffectRack1_EffectUnit2]", "group_[Auxiliary1]_enable", 0);
+            ZynV5.setze(ZynV5.HANDPAN_FX, "group_[Auxiliary1]_enable", 1);
+            ZynV5.ebeneMelden(); ZynV5.fLeds();
+        });
     }
     // Lautstärke am Zynthian-Ausgang (Einstellungen → DJ-Pult); der MASTER-Regler am DDJ ist reine Hardware
     if (ZynV5.cfg.lautstaerke) { ZynV5.setze("[Master]", "gain", Math.max(0, Math.min(5, ZynV5.cfg.lautstaerke / 100))); }
@@ -661,6 +667,10 @@ ZynV5.eqNormal = function(dk, band) {
 };
 
 // ---------------------------------------------------------------------------------------------
+// Regler nach rechts = schneller. Mixxx' „rate“ läuft ab Werk andersherum (wie der Tempo-Schieber am Plattenspieler: nach unten =
+// schneller, rate_dir = −1) – bis 11.82 wurde der Titel beim Rechtsdrehen darum langsamer.
+ZynV5.schneller = function(g) { return ZynV5.hole(g, "rate_dir") < 0 ? -1 : 1; };
+
 // Tonart eines Titels verschieben (in Halbtönen, das Tempo bleibt) – z. B. damit er zur Handpan passt.
 // cfg.handpanTon = Tonarten, die zur eingestellten Handpan passen (dj-einrichten.py: gleiche, ±1 Quinte, Parallele)
 // ---------------------------------------------------------------------------------------------
@@ -765,9 +775,9 @@ ZynV5.def("kopfhoerer", { name: "Kopfhörer", druck: "normal", mitte: 1, nur: fu
         wert: function() { return ZynV5.hole(g, "volume"); },
         dreh: function(d) { ZynV5.drehen(g, "volume", d, 0, 1, 0.02, "Lautstärke Deck " + L); },
         drueck: function() { ZynV5.setze(g, "volume", 1); ZynV5.zeige("Lautstärke Deck " + L + ": 100 %"); } });
-    ZynV5.def("tempo" + L, { name: "Tempo " + L, druck: "original", mitte: 1, wert: function() { return (ZynV5.hole(g, "rate") + 1) / 2; },
+    ZynV5.def("tempo" + L, { name: "Tempo " + L, druck: "original", mitte: 1, wert: function() { return (ZynV5.hole(g, "rate") * ZynV5.schneller(g) + 1) / 2; },
         dreh: function(d) {
-            ZynV5.drehen(g, "rate", d, -1, 1, 0.0125, "Tempo " + L, 0);
+            ZynV5.drehen(g, "rate", d * ZynV5.schneller(g), -1, 1, 0.0125, "Tempo " + L, 0);
             ZynV5.zeige("Tempo Deck " + L + ": " + ZynV5.hole(g, "bpm").toFixed(1) + " BPM" + (ZynV5.hole(g, "rate") === 0 ? " (original)" : ""));
         },
         drueck: function() { ZynV5.setze(g, "rate", 0); ZynV5.zeige("Tempo Deck " + L + ": original"); } });
@@ -1984,7 +1994,7 @@ ZynV5.kombiDrehen = function(id, d) {
     case "d_lautA": case "d_lautB": ZynV5.drehen(g, "volume", d, 0, 1, 0.02, "Lautstärke Deck " + ZynV5.deckName(dk)); return;
     case "d_filterA": case "d_filterB":
         ZynV5.drehen("[QuickEffectRack1_" + g + "]", "super1", d, 0, 1, 0.02, "Filter Deck " + ZynV5.deckName(dk), 0.5); return;
-    case "d_tempoA": case "d_tempoB": ZynV5.drehen(g, "rate", d, -1, 1, 0.005, "Tempo Deck " + ZynV5.deckName(dk), 0); return;
+    case "d_tempoA": case "d_tempoB": ZynV5.drehen(g, "rate", d * ZynV5.schneller(g), -1, 1, 0.005, "Tempo Deck " + ZynV5.deckName(dk), 0); return;
     case "d_tonA": case "d_tonB": ZynV5.tonSetzen(dk, ZynV5.tonVersatz(dk) + (d > 0 ? 1 : -1)); return;
     case "d_ueber": ZynV5.drehen("[Master]", "crossfader", d, -1, 1, 0.04, "Überblenden", 0); return;
     case "d_summe": ZynV5.pegelDrehen("[Master]", "gain", d, 5, 0.05, "Gesamtlautstärke", ZynV5.normalGain()); return;

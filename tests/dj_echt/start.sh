@@ -4,6 +4,7 @@
 # MIDI (falsch_midi + socat) sind nachgestellt. Bedienen und nachsehen: bedienen.py.
 #   start.sh <Musik-Ordner> [ddj]      „ddj“ = ein DDJ-400 hängt dran
 #   stopp.sh                           alles beenden
+#   ZSECHT_HANDPAN=1                   Handpan-Eingang (Auxiliary 1) ist eingeschaltet
 # Braucht: /opt/mixxx-2.6/bin/mixxx, Xvfb, jackd, socat, xdotool, gcc, python3-tk. NUR in einem Wegwerf-Rechner
 # laufen lassen: legt /zynthian, /dev/snd und /usr/local/bin/zynsimple-dj an.
 set -u
@@ -44,11 +45,12 @@ cat > /opt/mixxx-2.6/bin/mixxx <<'EOS'
 #!/bin/bash
 [ "${1:-}" = --version ] && exec /opt/mixxx-2.6/echt/mixxx --version
 E="$HOME/.mixxx"
-cat > "$E/soundconfig.xml" <<'X'
+cat > "$E/soundconfig.xml" <<X
 <!DOCTYPE SoundManagerConfig>
 <SoundManagerConfig api="ALSA" samplerate="48000" latency="5" sync_buffers="2" deck_count="4" force_network_clock="0">
  <SoundDevice name="default" alias="default" portAudioIndex="-1">
   <output type="Master" index="0" channel="0" channel_count="2"/>
+$([ -f /tmp/zsecht/handpan ] && echo '  <input type="Auxiliary" index="0" channel="0" channel_count="2"/>')
  </SoundDevice>
 </SoundManagerConfig>
 X
@@ -70,6 +72,7 @@ LD_PRELOAD=/tmp/zsecht/falsch_midi.so exec /opt/mixxx-2.6/echt/mixxx "$@"
 EOS
 chmod +x /opt/mixxx-2.6/bin/mixxx
 cp "$HIER"/zstest.* $Z/
+rm -f $Z/handpan; [ -n "${ZSECHT_HANDPAN:-}" ] && touch $Z/handpan
 export JACK_DEFAULT_SERVER=zsecht JACK_NO_AUDIO_RESERVATION=1
 # ZSECHT_TON_AB=20: der Ton-Server kommt erst nach 20 s (wie eine Soundkarte, die beim Start fehlt)
 ( [ -n "${ZSECHT_TON_AB:-}" ] && sleep "$ZSECHT_TON_AB"; exec jackd -n zsecht -r -d dummy -r 48000 -p 1024 ) > $Z/jack.log 2>&1 & echo $! >> $Z/pids

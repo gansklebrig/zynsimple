@@ -31,9 +31,9 @@ WTrackTableView, QTableView {
   selection-background-color: #7a5a26; selection-color: #ffffff; border: none; outline: none;
 }
 /* schon gespielte Titel: deutlich gedämpft, aber lesbar (Mixxx nimmt sonst #555 auf Schwarz) */
-WTrackTableView { qproperty-trackPlayedColor: #9a8468; qproperty-trackMissingColor: #e0445e; qproperty-dropIndicatorColor: #e8b04a; }
+WTrackTableView { qproperty-trackPlayedColor: #b39d7e; qproperty-trackMissingColor: #e0445e; qproperty-dropIndicatorColor: #e8b04a; }
 WTrackTableView::item, QTableView::item { padding: 0px 8px; border: none; }
-QTableView::item:selected { background: #7a5a26; color: #ffffff; border-left: 4px solid #e8b04a; }
+QTableView::item:selected { background: #7a5a26; color: #ffffff; }   /* kein Rand je Zelle: er deckte die Tonart zu */
 /* Mixxx legt die Höhe der Kopfzeile selbst fest (Schrift + 4 px): kein Rand oben/unten, sonst ist die Schrift unten abgeschnitten.
    Der Kopf selbst bekommt keinen Innenabstand – sonst stehen die Überschriften neben ihren Spalten. */
 QHeaderView { background: #1f1915; border: none; padding: 0; margin: 0; }

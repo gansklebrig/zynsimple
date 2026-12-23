@@ -86,6 +86,13 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.83 – DJ-Pult: Handpan sofort im Mix, Tempo-Regler richtig herum
+
+- **Handpan-Eingang:** Ist er in ☰ „AN“, hört man die Handpan jetzt gleich nach dem Start. Bisher blieb sie stumm, bis man in der
+  Handpan-Ebene F1 drückte – das Pult schaute nach dem Eingang, bevor Mixxx die Soundkarte geöffnet hatte.
+- **Tempo-Regler (ALT + Regler 3/4): rechts = schneller.** Er lief andersherum. Der Schieber am DDJ bleibt, wie er ist.
+- Titelliste: Die Tonart im gewählten Titel ist nicht mehr halb verdeckt, gespielte Titel sind etwas heller.
+
 ## Neu in Version 11.82 – DJ-Pult: große Prüfung im echten Mixxx, viele Fehler weg
 
 Das DJ-Pult lief dafür komplett mit dem echten Mixxx 2.6: jede Taste, jeder Regler, der Ton mitgeschnitten und nachgemessen.

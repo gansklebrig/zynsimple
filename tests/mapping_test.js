@@ -11,7 +11,7 @@ const vm = require("vm");
 
 const BEKANNT = [
     /^\[Master\],(gain|headGain|balance|crossfader|num_decks)$/, /^\[Main\],peak_indicator$/,
-    /^\[Channel[12]\],(play|pfl|volume|mute|pregain|orientation|track_loaded|LoadSelectedTrack|stem_count|loop_enabled|beatloop_size|beatloop_(4|8|16)_toggle|reloop_toggle|beatsync|beatsync_tempo|tempo_tap|bpm|sync_enabled|beat_active|stars_up|stars_down|start_stop|rate|jog|duration|playposition|file_bpm|CloneFromDeck|eject|pitch_adjust|file_key|track_samplerate|track_samples|beat_prev|intro_start_position)$/,
+    /^\[Channel[12]\],(play|pfl|volume|mute|pregain|orientation|track_loaded|LoadSelectedTrack|stem_count|loop_enabled|beatloop_size|beatloop_(4|8|16)_toggle|reloop_toggle|beatsync|beatsync_tempo|tempo_tap|bpm|sync_enabled|rate_dir|beat_active|stars_up|stars_down|start_stop|rate|jog|duration|playposition|file_bpm|CloneFromDeck|eject|pitch_adjust|file_key|track_samplerate|track_samples|beat_prev|intro_start_position)$/,
     /^\[Channel[34]\],(play|beat_active|volume|orientation|bpm)$/,
     /^\[Channel[12]\],(quantize|keylock|key)$/,
     /^\[Channel[12]_Stem[1-4]\],(mute|volume)$/,
@@ -32,6 +32,7 @@ const BEKANNT = [
 ];
 const START = {
     "[Master],gain": 1, "[Master],headGain": 1, "[Master],num_decks": 2, "[Master],crossfader": 0,
+    "[Channel1],rate_dir": -1, "[Channel2],rate_dir": -1,          // Mixxx ab Werk: rate positiv = langsamer
     "[Channel1],volume": 1, "[Channel2],volume": 1, "[Channel1],orientation": 1, "[Channel2],orientation": 1,
     "[Channel1],pregain": 1, "[Channel2],pregain": 1,
     "[QuickEffectRack1_[Channel1]],super1": 0.5, "[QuickEffectRack1_[Channel2]],super1": 0.5,
@@ -50,6 +51,7 @@ const GRENZEN = {
 
 const BENUTZT = new Set();
 function neueWelt(cfg, fxReihe) {
+    const verb = [];
     if (cfg && cfg.handpanFx === undefined) { cfg = Object.assign({ handpanFx: true }, cfg); }   // ohne Angabe: Handpan-Eingang an (alle vier Ebenen)
     const werte = Object.assign({}, START), fehler = [], texte = [], unbekannt = new Set(), timer = [];
     let jetzt = 1000000, tid = 0;
@@ -76,7 +78,7 @@ function neueWelt(cfg, fxReihe) {
             if (k === "toggle_recording") { werte["[Recording],status"] = werte["[Recording],status"] ? 0 : 2; return; }
             werte[s] = v;
         },
-        makeConnection: (g, k, fn) => { pruefe(g, k); return { trigger: () => fn(werte[g + "," + k] || 0, g, k), disconnect: () => {} }; },
+        makeConnection: (g, k, fn) => { pruefe(g, k); verb.push([g + "," + k, fn, g, k]); return { trigger: () => fn(werte[g + "," + k] || 0, g, k), disconnect: () => {} }; },
         beginTimer: (ms, fn, einmal) => { tid++; timer.push({ id: tid, ms, fn, einmal, faellig: jetzt + ms }); return tid; },
         stopTimer: (id) => { const i = timer.findIndex(t => t.id === id); if (i >= 0) { timer.splice(i, 1); } },
         brake() {}, spinback() {},
@@ -113,6 +115,7 @@ function neueWelt(cfg, fxReihe) {
         ebene() { welt.taste(5, true); welt.tippe(2); welt.taste(5, false); },   // ALT + MIXER = Ebene weiter (MIXER allein = Übergang)
         dreh(nr, d) { try { Z.regler(0, nr, 64 + d, 0xB0, "[Master]"); } catch (e) { fehler.push("regler: " + e.stack); } },
         befehl(cc, v) { try { Z.befehl(0, cc, v, 0xB0, "[Master]"); } catch (e) { fehler.push("befehl: " + e.stack); } },
+        aendern(s, v) { werte[s] = v; verb.filter(x => x[0] === s).forEach(x => x[1](v, x[2], x[3])); },   // Mixxx ändert selbst einen Wert
         letzte(art) { for (let i = texte.length - 1; i >= 0; i--) { if (texte[i].startsWith(art + "|")) { return texte[i].slice(2); } } return null; },
     };
     try { Z.init("t", false); } catch (e) { fehler.push("init: " + e.stack); }
@@ -415,6 +418,18 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     soll(!boese.length, "keine Emoji in den Texten an die Hinweisleiste" + (boese.length ? ": " + boese.join(" ") : ""));
 }
 
+// ---- 1j. Handpan-Eingang: Mixxx öffnet die Soundkarte erst NACH init
+{
+    START["[Auxiliary1],input_configured"] = 0;
+    const w = neueWelt({ ddj: false, kopfhoerer: false, handpanFx: true }, true), aus = neueWelt({ ddj: false, kopfhoerer: false, handpanFx: false }, true);
+    START["[Auxiliary1],input_configured"] = 1;
+    soll(!w.werte["[Auxiliary1],main_mix"], "Handpan: ohne Eingang nichts einschalten (sonst fragt Mixxx nach)");
+    w.aendern("[Auxiliary1],input_configured", 1);
+    soll(w.werte["[Auxiliary1],main_mix"] === 1 && w.werte["[EffectRack1_EffectUnit3],group_[Auxiliary1]_enable"] === 1, "Handpan: sobald der Eingang da ist, ist sie im Mix");
+    aus.aendern("[Auxiliary1],input_configured", 1);
+    soll(!aus.werte["[Auxiliary1],main_mix"], "Handpan in ☰ aus: bleibt aus");
+}
+
 // ---- 1i. Nach einem Absturz: Stelle, Play und das verstellte Tempo sind wieder da
 {
     const w = neueWelt({ ddj: false, kopfhoerer: false, wiederauf: { d1: { pos: 0.25, play: true, tempo: 122.3 }, d2: { pos: 0.5, play: false } } }, true);
@@ -502,7 +517,7 @@ const N = { MENU: 1, MIXER: 2, CTRL: 3, ZS3: 4, ALT: 5, TEMPO: 6, PAD: 7, F1: 8,
     soll(w.werte["[EqualizerRack1_[Channel1]_Effect1],parameter3"] > 1, "R3: Höhen A rauf");
     w.taste(N.ALT, true);
     w.dreh(1, 2);
-    soll(w.werte["[Channel1],rate"] > 0, "ALT + R1 in Deck A: Tempo");
+    soll(w.werte["[Channel1],rate"] < 0, "ALT + R1 in Deck A nach rechts: schneller (rate läuft in Mixxx andersherum)");
     w.taste(N.ALT, false);
     // R4 gedrückt halten und drehen: neuer Inhalt
     w.taste(N.DREH4, true); w.dreh(4, 1); w.dreh(4, 1);
