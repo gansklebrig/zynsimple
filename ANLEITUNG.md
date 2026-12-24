@@ -86,6 +86,20 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.84 – Mischpult hängt nicht mehr, Wechsel ins DJ-Pult schneller
+
+Aus den Dauertests vom 22. bis 24. Dezember:
+
+- **Hänger beim Umbenennen einer Spur (und anderen Fenstern) behoben.** Zwei Programmteile warteten gegenseitig aufeinander.
+- **Abstürze des Mischpults kurz nach dem Start behoben.** Zwei Programmteile gaben denselben Speicher doppelt frei. Dasselbe
+  ließ einmal den gespeicherten Stand kaputt aussehen, obwohl er in Ordnung war.
+- **Effekt oder Synth laden bleibt nicht mehr stecken.** Nach einem Fehler beim Verkabeln blieb eine Sperre liegen – ab da
+  blieben neue Klänge stumm, und das Mischpult ließ sich nur noch hart beenden.
+- **Wechsel ins DJ-Pult:** kein Warten mehr auf einen hängenden Ton-Server (war zweimal rund 100 s) und auf übrig gebliebene
+  Klangerzeuger (war fünfmal 25 s).
+- **Dauertest:** „Ton kam an: nein“ war oft ein Fehler des Tests, nicht des Mischpults – die Töne gingen an den falschen Anschluss.
+- **Protokoll:** Wartet das Gerät spürbar auf die Speicherkarte, steht in der Wache jetzt `stau=…s`.
+
 ## Neu in Version 11.83 – DJ-Pult: Handpan sofort im Mix, Tempo-Regler richtig herum
 
 - **Handpan-Eingang:** Ist er in ☰ „AN“, hört man die Handpan jetzt gleich nach dem Start. Bisher blieb sie stumm, bis man in der

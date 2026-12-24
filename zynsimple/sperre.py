@@ -42,8 +42,14 @@ def _sperre():
             import zynautoconnect as za  # noqa: F811
         except Exception:
             return None
-    lk = getattr(za, "lock", None)
-    return lk if hasattr(lk, "acquire") and hasattr(lk, "release") else None
+    # Das Paket holt sich alles mit „from … import *“ – beim Laden, da ist lock noch None. Die echte Sperre legt start() später
+    # im Untermodul an. Bis 11.83 sahen wir nur im Paket nach: am Gerät galt die Sperre darum IMMER als frei, und keine der
+    # Prüfungen hier griff (dieselbe Falle wie zynthian_gui_config in zynsimple_boot.py).
+    for m in (sys.modules.get("zynautoconnect.zynthian_autoconnect"), za):
+        lk = getattr(m, "lock", None)
+        if hasattr(lk, "acquire") and hasattr(lk, "release"):
+            return lk
+    return None
 
 
 def frei(warte=WARTE_S):
@@ -97,6 +103,84 @@ def nach_fehler_freigeben(fehler):
         return False
     log.warning(f"ZynSimple: Autoconnect-Sperre nach Fehler in {', '.join(wo)} ({fehler!r}) wieder freigegeben")
     return True
+
+
+# ---------------------------------------------------------------------------
+# Liegengebliebene Sperre: an der Quelle verhindern
+# ---------------------------------------------------------------------------
+# rebuild_audio_graph & Co. nehmen die Sperre ohne try/finally. Fliegt darin eine Ausnahme (ein Anschluss verschwand mitten im
+# Umbau), bleibt sie für immer belegt: neue Klänge bleiben stumm, der Autoconnect-Faden steht, und beim Programmwechsel hängt das
+# Beenden, bis das Mischpult abgeschossen wird. Dauertests 23./24.12.2026: 3 von 3 Meldungen „Umbau läuft seit 30 s“ – alle
+# Fäden warteten auf die Sperre, keiner hielt sie. nach_fehler_freigeben() half nur ZynSimples eigenen Aufrufen.
+_halter = {"faden": None}
+
+
+def _module():
+    return [m for m in (sys.modules.get("zynautoconnect.zynthian_autoconnect"), sys.modules.get("zynautoconnect")) if m is not None]
+
+
+def _aufraeumend(fn):
+    """fn aufrufen; endet es mit einer Ausnahme und hält dieser Faden die Sperre seit dem Aufruf, wird sie freigegeben."""
+    import functools
+
+    @functools.wraps(fn)
+    def mantel(*a, **k):
+        ich = threading.get_ident()
+        vorher = _halter["faden"] == ich
+        try:
+            return fn(*a, **k)
+        except BaseException as e:
+            if not vorher and _halter["faden"] == ich:
+                _halter["faden"] = None
+                lk = _sperre()
+                try:
+                    lk.release()
+                    log.warning(f"ZynSimple: {fn.__name__} scheiterte ({e!r}) – Autoconnect-Sperre wieder freigegeben")
+                except Exception:
+                    pass
+            raise
+    mantel._zs_aufraeumend = True
+    return mantel
+
+
+def schuetzen():
+    """Beim Start: merkt sich, wer die Sperre hält, und gibt sie frei, wenn ein Umbau des Zynthian mit einem Fehler abbricht.
+    → Zahl der ummantelten Funktionen (0 = unbekannte Zynthian-Fassung, nichts geändert)"""
+    module = _module()
+    if not module or not all(callable(getattr(module[0], n, None)) for n in ("acquire_lock", "release_lock")):
+        return 0
+    nehmen, geben = module[0].acquire_lock, module[0].release_lock
+    if getattr(nehmen, "_zs_aufraeumend", False):
+        return 0
+
+    def acquire_lock():
+        ok = nehmen()
+        if ok:
+            _halter["faden"] = threading.get_ident()
+        return ok
+
+    def release_lock():
+        _halter["faden"] = None
+        return geben()
+
+    acquire_lock._zs_aufraeumend = True
+    n = 0
+    for m in module:                                # das Paket hat eigene Kopien der Namen
+        m.acquire_lock, m.release_lock = acquire_lock, release_lock
+    for name in ("audio_autoconnect", "midi_autoconnect", "update_hw_midi_ports"):
+        fn = getattr(module[0], name, None)
+        if callable(fn):
+            neu = _aufraeumend(fn)
+            for m in module:
+                setattr(m, name, neu)
+            n += 1
+    kette = getattr(sys.modules.get("zyngine.zynthian_chain"), "zynthian_chain", None)
+    for name in ("rebuild_audio_graph", "rebuild_midi_graph"):
+        fn = getattr(kette, name, None)
+        if callable(fn):
+            setattr(kette, name, _aufraeumend(fn))
+            n += 1
+    return n
 
 
 letzte = {"fehler": "", "t": 0.0}     # zuletzt gescheiterter Hintergrund-Umbau (für Anzeige und Tests)

@@ -13,6 +13,15 @@ ist=$(printf ' 3.0 9000 session-2.scope Xorg /usr/lib/xorg/Xorg :0\n' | top_text
 pruef "Sitzungen ohne Dienstnamen" "$ist" "Xorg 3.0% 8MB | "
 ist=$(printf ' 50.0 20480 zynsimple-wache.service bash /bin/bash /z/dj/zynsimple-wache.sh\n' | top_text)
 pruef "Shell-Skripte" "$ist" "bash(zynsimple-wache.sh)@zynsimple-wache 50.0% 20MB | "
+# Schreibstau der Speicherkarte: Unterschied zweier Stände von /proc/pressure/io, erst ab 0,3 s
+eval "$(sed -n '/^io_stau() {/,/^}/p' "$HIER/dj/zynsimple-wache.sh")"
+IO_T=$(mktemp -d); IO_DATEI="$IO_T/io"; IO_STAND="$IO_T/stand"
+stand() { printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=%s\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=5\n' "$1" > "$IO_DATEI"; }
+stand 1000000; pruef "erster Stand: nichts" "$(io_stau)" ""
+stand 1200000; pruef "0,2 s Stau: nichts" "$(io_stau)" ""
+stand 3600000; pruef "2,4 s Stau" "$(io_stau)" " stau=2.4s"
+IO_DATEI="$IO_T/fehlt"; pruef "Kernel ohne diese Datei: nichts" "$(io_stau)" ""
+rm -rf "$IO_T"
 # Update-Prüfung während des Dauertests nur jede Minute
 grep -q 'dt=""; for f in /run/zynsimple-dauertest.laeuft' "$HIER/dj/zynsimple-wache.sh" \
   && echo "ok   Update-Prüfung im Dauertest gedrosselt" || { echo "FEHLER Drossel fehlt"; fehler=$((fehler + 1)); }

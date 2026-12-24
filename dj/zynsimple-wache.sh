@@ -60,6 +60,21 @@ THR_START=""
 # Bühnen-Check) warnen nur dann. Beim Zynthian V5 steht Bit 16 fast immer schon in der ersten Sekunde nach dem
 # Einschalten (Einschaltmoment der Stromversorgung auf der Platine) – das ist harmlos und kein Netzteil-Problem.
 STROM_BETRIEB="${ZS_STROM_BETRIEB:-/run/zynsimple-unterspannung-betrieb}"
+# Wie lange standen Programme in den letzten 10 s still, weil sie auf die Speicherkarte warteten? (/proc/pressure/io, „some total“ in
+# µs). Dauertest 24.12.2026: Speichern 3–5 s, Bedienung bis 8 s ohne Rechenlast – die Karte war nur zu vermuten. Ab 0,3 s im
+# Protokoll als „ stau=2.4s“; darunter bleibt die Zeile, wie sie war.
+IO_DATEI="${ZS_WACHE_IO:-/proc/pressure/io}"
+IO_STAND="${ZS_WACHE_IO_STAND:-/run/zynsimple-wache-io}"
+io_stau() {   # läuft in $( ) – der letzte Stand liegt darum in einer Datei (Arbeitsspeicher)
+  local j v
+  j=$(sed -n 's/^some .*total=//p' "$IO_DATEI" 2>/dev/null)
+  [ -n "$j" ] || return 0
+  v=$(cat "$IO_STAND" 2>/dev/null)
+  echo "$j" > "$IO_STAND" 2>/dev/null
+  [ -n "$v" ] && [ $((j - v)) -ge 300000 ] && awk -v d=$((j - v)) 'BEGIN{printf " stau=%.1fs", d/1000000}'
+  return 0
+}
+
 # vcgencmd get_throttled in Worte: Bit 0/2 = jetzt, Bit 16/18 = seit dem Einschalten schon einmal
 # ps-Zeilen „pcpu rss unit comm args…“ → „comm(skript)@dienst cpu% MB | …“ (Skript: erstes Argument auf .py/.sh/.js)
 top_text() {
@@ -401,7 +416,7 @@ while true; do
     (timeout 60 nice -n 10 /usr/bin/python3 "$HIER/lan.py" einrichten 2>&1 | while IFS= read -r z; do
       [ -n "$z" ] && echo "$(date '+%F %T') $z" >> "$LOG"; done) &
   fi
-  echo "$(date '+%F %T') strom=$thr temp=$temp last=$last frei=${frei}MB karte=${karte:-?}MB swap=${swap}MB aussetzer=$aus${up} aktiv=[${dienste% }] top: ${top% | }" >> "$LOG"
+  echo "$(date '+%F %T') strom=$thr temp=$temp last=$last frei=${frei}MB karte=${karte:-?}MB swap=${swap}MB$(io_stau) aussetzer=$aus${up} aktiv=[${dienste% }] top: ${top% | }" >> "$LOG"
   if [ "$(wc -l < "$LOG")" -gt 6000 ]; then tail -n 4000 "$LOG" > "$LOG.k" && mv "$LOG.k" "$LOG"; fi
   sleep 10
 done

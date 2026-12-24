@@ -40,6 +40,13 @@ grep -q "kill -s KILL zynthian.service" "$T/zustand/aufrufe"; pruef $? "Mischpul
 grep -q "hängt beim Beenden" "$ZS_DJ_START_LOG"; pruef $? "im Start-Protokoll vermerkt"
 grep -q -- "--job-mode=replace-irreversibly" "$T/zustand/aufrufe"; pruef $? "Start kann nicht still abgebrochen werden"
 
+# 1b) Der Ton-Server beendet sich nicht (23.12.2026: Dienst-Start wartete still 90 s auf ihn) → nach 5 s hart beenden
+rm -f "$T/zustand/"*; echo active > "$T/zustand/jack2.service"; touch "$T/zustand/jack2.service.haengt"
+t0=$(date +%s)
+bash "$HIER/dj/zynsimple-dj" dj >/dev/null 2>&1; rc=$?
+dt=$(( $(date +%s) - t0 ))
+[ $rc = 0 ] && [ $dt -lt 12 ] && grep -q "kill -s KILL jack2.service" "$T/zustand/aufrufe"; pruef $? "Ton-Server hängt: hart beendet, DJ-Pult läuft nach $dt s"
+
 # 2) Start scheitert zweimal (Auftrag abgebrochen) → dritter Versuch klappt
 rm -f "$T/zustand/"*; echo active > "$T/zustand/zynthian.service"
 SCHEITERN=2 bash "$HIER/dj/zynsimple-dj" dj >/dev/null 2>&1; rc=$?

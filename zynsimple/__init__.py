@@ -129,6 +129,11 @@ def setup(zyngui):
     bridge.settings = settings
     _titel_zeitgeber_zaehmen()                     # muss beim START geschehen (siehe dort), nicht erst beim Beenden
     try:
+        from . import faeden                         # vor dem Laden des letzten Stands: Sperren, an denen sich Fäden verklemmten
+        faeden.einrichten(zyngui, bridge.sm)
+    except Exception as e:
+        log.warning(f"ZynSimple: Faden-Schutz nicht aktiv ({e})")
+    try:
         from . import updater
         updater.start_background_check(settings)
     except Exception as e:
@@ -230,7 +235,7 @@ def setup(zyngui):
 # dem Start. Ein „from . import …“ im Tk-Faden liest sonst beim ersten Mal von der SD-Karte – ist sie gerade langsam
 # (ein Update schreibt; 04.12.: 27 s für eine kleine Datei), stünde die Oberfläche (so geschehen in der Tekk-Maschine).
 VORLADEN = ("dj", "helfer", "fortschritt", "hintergrund", "dauertest", "updater", "imres", "auftritt", "spiel", "sicher",
-            "sperre", "takt", "ruhebild", "gans", "stick", "playlists", "bluetooth_seite", "wlan_seite", "zeichen", "hilfe",
+            "sperre", "faeden", "takt", "ruhebild", "gans", "stick", "playlists", "bluetooth_seite", "wlan_seite", "zeichen", "hilfe",
             "effekte", "werkzeuge")
 VORLADEN_STD = ("zipfile", "tempfile", "shutil", "subprocess", "fcntl", "array", "io", "json", "re")
 
@@ -402,6 +407,7 @@ def absturz_stapel_einrichten(pfad=None):
     an incorrect port 65534“ → Assertion in JackGraphManager → Oberfläche weg; welcher Faden die JACK-Abfrage machte,
     stand nirgends. Eine Kopfzeile je Start (mit Zeit) ordnet den Stapel zu. → Pfad oder None"""
     import faulthandler
+    import signal
     import time
     pfad = pfad or ABSTURZ_LOG
     try:
@@ -415,6 +421,10 @@ def absturz_stapel_einrichten(pfad=None):
         f.flush()
         faulthandler.enable(file=f, all_threads=True)
         _ABSTURZ["datei"] = f
+        try:                                       # dj/zynthian-stopp.sh fragt so, wo sie steht – geht auch, wenn der Hauptfaden hängt
+            faulthandler.register(signal.SIGUSR2, file=f, all_threads=True)
+        except Exception as e:
+            log.debug(f"ZynSimple: Stapel auf Anfrage: {e}")
 
         def nochmal():
             # Dauertest 19.12.2026 13:55: wieder „jack_port_flags called an incorrect port“ + Assertion – aber kein Stapel in der
@@ -925,6 +935,10 @@ def _notbremse(code, nach=7.0):
                 seit = None
             time.sleep(0.1)
         try:
+            _klangerzeuger_abschiessen()              # sonst hält ein verwaister Synth den Dienst bis zu 18 s fest
+        except Exception:
+            pass
+        try:
             wo = _notbremse_protokoll(nach)
             log.warning(f"ZynSimple: Beenden hing länger als {nach:.1f} s (in {wo}) – Prozess endet jetzt (Stand ist gesichert)")
         except Exception:
@@ -1024,6 +1038,27 @@ def _klangerzeuger_abraeumen(zyngui, gnade=None):
     threading.Thread(target=los, daemon=True, name="zs-klang-ende").start()
 
 
+def _klangerzeuger_abschiessen():
+    """Unmittelbar vor dem harten Ende: Klangerzeuger, Klangkern und Gesangskern sofort beenden. Zieht die Notbremse schon beim
+    Sichern (die Karte schreibt zu langsam), lief _klangerzeuger_abraeumen noch gar nicht: die Prozesse blieben im Dienst
+    zurück, und der nächste Start wartete die vollen 25 s (Dauertest 22.–24.12.2026: 5× „vorige App beenden 25,1 s“)."""
+    zyngui = _NOTBREMSE.get("zyngui")
+    procs = _klangerzeuger_prozesse(zyngui)
+    b = getattr(zyngui, "_zs_bridge", None)
+    for name in ("klang", "gesang"):
+        p = getattr(getattr(b, name, None), "kern", None)
+        if p is not None and p not in procs and _prozess_laeuft(p):
+            procs.append(p)
+    for p in procs:
+        _prozess_beenden(p, hart=True)
+    return len(procs)
+
+
+# Zeichen für dj/zynthian-stopp.sh: „die Bitte ist angekommen, es wird gesichert“. Fehlt es, hängt die Oberfläche schon vorher –
+# dann lohnt das volle Warten nicht.
+ANGENOMMEN = os.environ.get("ZS_ENDE_ANGENOMMEN", "/run/zynsimple-ende-angenommen")
+
+
 def _hook_exit(zyngui, extras):
     """Vor dem Beenden/Herunterfahren noch einmal alles speichern – und dafür sorgen, dass das Beenden nie hängt."""
     orig = getattr(zyngui, "exit", None)
@@ -1079,6 +1114,11 @@ def _hook_exit(zyngui, extras):
         erst NOTBREMSE_SICHERN_S fürs Sichern, danach nur noch NOTBREMSE_UI_S für Zynthians Abbau."""
         _beenden_beginnt()                          # ab hier schreibt kein Titel-Zeitgeber mehr in Tk
         _NOTBREMSE["ui"] = True
+        try:
+            with open(ANGENOMMEN, "w") as f:
+                f.write(str(os.getpid()))
+        except OSError:
+            pass
         _notbremse(101, nach=NOTBREMSE_SICHERN_S)
         try:
             zyngui.screens["admin"].last_state_action()
@@ -1086,6 +1126,7 @@ def _hook_exit(zyngui, extras):
             log.warning(f"ZynSimple: letzter Stand beim Beenden: {e}")
         zyngui.exit(101)
 
+    _NOTBREMSE["zyngui"] = zyngui
     zyngui.exit = exit_and_save
     zyngui.cuia_exit_ui = exit_ui
     zyngui._zs_exit_hooked = True

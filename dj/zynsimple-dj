@@ -37,16 +37,19 @@ start_log() { echo "$(date '+%F %T') $*" >> "$START_LOG" 2>/dev/null; logger -t 
 jetzt_s() { local t="${EPOCHREALTIME:-$(date +%s.%N)}"; echo "${t/,/.}"; }
 marke() { echo "$(date '+%F %T') MARKE $1 $(jetzt_s)${2:+ $2}" >> "$START_LOG" 2>/dev/null; return 0; }
 # Programme, die dem DJ-Pult Platz machen müssen (wie Conflicts= im Dienst)
-ANDERE="zynthian.service imres-buehne.service bard-hero.service tekk-maschine.service"
+# Der Ton-Server gehört dazu und kommt als Letzter dran: beendete er sich nicht, wartete der Dienst-Start still 90 s auf ihn
+# (Dauertest 23.12.2026, 03:21 und 16:37: „Start gescheitert (inactive)“, Wechsel ins DJ-Pult 97 und 107 s).
+ANDERE="zynthian.service imres-buehne.service bard-hero.service tekk-maschine.service jack2.service"
 # Platz machen, aber nie ewig warten: hängt ein Programm beim Beenden (Dauertest 6.12.: 7× nach dem Mischpult), wartete
 # der Start bisher ohne Ende (After= im Dienst) – und danach luden auch die anderen Programme nicht mehr.
 platz_machen() {
-  local D Z
+  local D Z G
   for D in $ANDERE; do
     Z=$(systemctl is-active "$D" 2>/dev/null)
     case "$Z" in active|activating|deactivating|reloading) ;; *) continue ;; esac
     start_log "beende $D ($Z)"
-    timeout 25 systemctl stop "$D" 2>>"$START_LOG"
+    G=14; [ "$D" = jack2.service ] && G=5
+    timeout "$G" systemctl stop "$D" 2>>"$START_LOG"
     Z=$(systemctl is-active "$D" 2>/dev/null)
     case "$Z" in
       active|activating|deactivating|reloading)

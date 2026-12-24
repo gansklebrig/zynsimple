@@ -1400,6 +1400,9 @@ def seq_ziele(clients, ich, port):
         return [], None
     meins = ((clients.get(ich) or {}).get("ports") or {}).get(port) or {}
     da = [((clients.get(c) or {}).get("name") or f"Client {c}", c, p) for c, p in meins.get("zu", [])]
+    # Der MIDI-Verteiler (zyngemeinsam) abonniert jeden neuen Anschluss nur zum Mithören, ins Mischpult reicht er nichts weiter.
+    # Bis 11.83 galt er als Weg nach JACK: 28 von 28 Runden so „Ton kam an: nein“, über VirMIDI 85 von 86 „ja“ (22.–24.12.2026).
+    da = [x for x in da if not re.search(r"zyngemeinsam", x[0], re.I)]
     if da:
         return da, None
     for muster in (r"Virtual Raw MIDI|VirMIDI", r"Midi Through"):

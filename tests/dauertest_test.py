@@ -451,6 +451,11 @@ pruef("niemand abonniert → selbst mit VirMIDI verbinden (nie f_midi)", da == [
 open(pc, "w").write(PROC.rstrip("\n") + "\n    Connecting To: 128:0\n")
 da, vor = dt.seq_ziele(dt.seq_clients(pc), 140, 0)
 pruef("a2jmidid hat den Anschluss abonniert → nichts weiter verbinden", da == [("a2j", 128, 0)] and vor is None)
+# MIDI-Verteiler: abonniert jeden neuen Anschluss nur zum Mithören – kein Weg ins Mischpult (22.–24.12.2026: 28 von 28 „nein“)
+nur_mit = PROC.replace('"a2j"', '"zyngemeinsam"').rstrip("\n") + "\n    Connecting To: 128:0\n"
+open(pc, "w").write(nur_mit)
+da, vor = dt.seq_ziele(dt.seq_clients(pc), 140, 0)
+pruef("nur der MIDI-Verteiler hört mit → trotzdem selbst mit VirMIDI verbinden", da == [] and vor == ("Virtual Raw MIDI 4-0", 36, 0))
 ohne = "\n".join(z for z in PROC.splitlines() if "Virtual" not in z and "VirMIDI" not in z)
 open(pc, "w").write(ohne)
 pruef("ohne VirMIDI → Midi Through", dt.seq_ziele(dt.seq_clients(pc), 140, 0)[1] == ("Midi Through", 14, 0))

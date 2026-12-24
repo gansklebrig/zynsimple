@@ -43,6 +43,18 @@ read -r D RC <<< "$(stoppen nur-term)"
 read -r D RC <<< "$(stoppen haengt)"
 [ "$RC" = 137 ] && [ "$(echo "$D < 6.0" | bc)" = 1 ]; soll $? "Oberfläche hängt ganz: wird abgeschossen – statt 40 s höchstens wenige Sekunden" "$D s, rc=$RC"
 t0=$(jetzt); ZS_STOPP_LOG="$T/stopp.log" bash dj/zynthian-stopp.sh; [ "$(echo "$(dauer "$t0") < 0.5" | bc)" = 1 ]; soll $? "läuft keine Oberfläche, kehrt der Stopp sofort zurück"
+# Bitte angenommen oder nicht? (22.–24.12.2026: 8× „abgeschossen nach 11,3 s“ – die Bitte kam nie an)
+A="$T/angenommen"
+lauf() {  # $1 = angenommen? → Dauer mit der echten Wartezeit
+  python3 "$T/zynthian_main.py" haengt & local P=$!
+  sleep 0.4
+  printf '#!/bin/bash\n[ "%s" = ja ] && echo 1 > "%s"\nexit 0\n' "$1" "$A" > "$T/bin/send_osc"
+  local t0; t0=$(jetzt)
+  PATH="$T/bin:$PATH" ZS_ENDE_ANGENOMMEN="$A" ZS_STOPP_LOG="$T/stopp2.log" bash dj/zynthian-stopp.sh >/dev/null
+  dauer "$t0"; wait $P 2>/dev/null
+}
+D=$(lauf nein); [ "$(echo "$D < 7.5" | bc)" = 1 ]; soll $? "Bitte kommt nicht an: nach gut 6 s abgeschossen statt nach 11,3 s" "$D s"
+D=$(lauf ja); [ "$(echo "$D > 9.5 && $D < 12.5" | bc)" = 1 ]; soll $? "Bitte angenommen (sichert gerade): volle 8 s Zeit" "$D s"
 ARTEN=$(awk '{print $4}' "$T/stopp.log" | tr '\n' ' ')
 [ "$ARTEN" = "selbst term kill " ]; soll $? "Stopp-Protokoll: Art je Beenden (selbst · term · kill) mit Dauer" "$ARTEN · $(cat "$T/stopp.log")"
 
