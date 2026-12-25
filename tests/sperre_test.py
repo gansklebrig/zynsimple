@@ -119,6 +119,10 @@ for _ in range(100):
         break
     time.sleep(0.02)
 pruef("liegengelassene Sperre wieder freigegeben (sonst stünde auch der Autoconnect-Faden für immer)", sperre.frei(0.5))
+for _ in range(100):      # erst wird die Sperre frei, gleich darauf der Grund notiert
+    if sperre.letzte["fehler"]:
+        break
+    time.sleep(0.02)
 pruef("Grund gemerkt (für die Anzeige)", "Sperre wieder freigegeben" in sperre.letzte["fehler"], sperre.letzte)
 vorher = kette.umbauten
 t.set_inputs(3, [1, 2])
