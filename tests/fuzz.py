@@ -2190,11 +2190,15 @@ try:
         raise AssertionError("Rhythmus-Seite neu gezeichnet: Feinheiten fehlen")
     if "Tempo aus der Handpan" not in o.canvas.svg():
         raise AssertionError("Rhythmus-Seite: Schalter „Tempo aus der Handpan“ fehlt")
-    o.kl.kern_stat = dict(o.kl.kern_stat or {}, bpm=97.0)
-    o.kl.kern_zeit = time.monotonic()
-    _gl_r.vergessen(o, "klang")
-    o.canvas.delete("all")
-    o.draw_klang()
+    for _v in range(5):      # der Klangteppich-Faden setzt kern_stat selbst zurück – fällt das genau dazwischen, nochmal
+        o.kl.kern_stat = dict(o.kl.kern_stat or {}, bpm=97.0)
+        o.kl.kern_zeit = time.monotonic()
+        _gl_r.vergessen(o, "klang")
+        o.canvas.delete("all")
+        o.draw_klang()
+        if "97 BPM aus deinem Handpan-Spiel" in o.canvas.svg():
+            break
+        time.sleep(0.05)
     if "97 BPM aus deinem Handpan-Spiel" not in o.canvas.svg():
         raise AssertionError("Rhythmus-Seite: erkanntes Handpan-Tempo wird nicht gezeigt")
     o.kl.kern_stat = {}
