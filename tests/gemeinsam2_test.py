@@ -782,6 +782,10 @@ while time.time() < ende_ and len(aus_) < 11:
 pruef("DinLeser: Start, Clock, Stop gehen hinaus – und die Noten unversehrt (Clock mitten in der Note stört nicht)",
       [b for b in aus_ if b >= 0xF8] == [0xFA, 0xF8, 0xF8, 0xF8, 0xFC]
       and [b & 0xF0 if b & 0x80 else b for b in aus_ if b < 0xF8] == [0x90, 60, 100, 0x80, 60, 0], aus_.hex(" "))
+for _ in range(100):      # die Bytes sind schon draußen, bevor der Leser sie auch der App gemeldet hat – kurz warten
+    if len(takt2) >= 5 and len(noten2) >= 2 and ls.takt_n >= 5:
+        break
+    time.sleep(0.02)
 pruef("… die App bekommt Takt und Noten trotzdem beide", takt2 == [0xFA, 0xF8, 0xF8, 0xF8, 0xFC] and len(noten2) == 2, (takt2, noten2))
 pruef("… Takt zählt nicht als gesendete Note", ls.takt_n == 5 and ls.raus_n == 2, (ls.takt_n, ls.raus_n))
 midiweg.weiter("takt_durch")
