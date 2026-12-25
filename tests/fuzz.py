@@ -2193,7 +2193,7 @@ try:
     # Ausgangslage festlegen: die Zufalls-Eingaben davor können „Im Takt“ ausgeschaltet oder eine Clock hinterlassen haben –
     # dann steht dort zu Recht etwas anderes (25.12.2026, Saat 6 im CI)
     o.kl.st["takt_an"] = 1
-    _takte_vor = {_n: _s.pop("takt") for _n, _s in (getattr(getattr(o.b, "geraete", None), "stat", None) or {}).items() if "takt" in _s}
+    _takte_vor = {_n: _s.pop("takt") for _n, _s in (getattr(getattr(o.kl.b, "geraete", None), "stat", None) or {}).items() if "takt" in _s}
     for _v in range(5):      # der Klangteppich-Faden setzt kern_stat selbst zurück – fällt das genau dazwischen, nochmal
         o.kl.kern_stat = dict(o.kl.kern_stat or {}, bpm=97.0)
         o.kl.kern_zeit = time.monotonic()
@@ -2207,7 +2207,7 @@ try:
         raise AssertionError("Rhythmus-Seite: erkanntes Handpan-Tempo wird nicht gezeigt – "
                              f"{o.kl.takt_quelle()} im Takt {o.kl._wert('takt_an')} {o.kl.kern_stat}")
     for _n, _t in _takte_vor.items():
-        o.b.geraete.stat[_n]["takt"] = _t
+        o.kl.b.geraete.stat[_n]["takt"] = _t
     o.kl.kern_stat = {}
     if os.environ.get("ZS_FUZZ_BILDER"):
         open(os.path.join(os.environ["ZS_FUZZ_BILDER"], "klang-rhythmus.svg"), "w").write(o.canvas.svg())
