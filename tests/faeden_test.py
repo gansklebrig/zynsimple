@@ -208,7 +208,7 @@ def anlegen(k):
         p = c.midi_inports.register(f"in_{{k}}_{{i % 7}}"); assert p.name.startswith("probe:in_"), p.name; p.unregister()
 f = [threading.Thread(target=verbinden)] + [threading.Thread(target=anlegen, args=(k,)) for k in range(2)]
 [x.start() for x in f]; [x.join() for x in f]
-print("HEIL" if not schlecht else schlecht[:2])
+print("HEIL" if not schlecht else schlecht[:2], flush=True)
 os._exit(0 if not schlecht else 4)
 """
 pj = next((p for p in (sys.executable, "/usr/bin/python3") if subprocess.run([p, "-c", "import jack"], capture_output=True).returncode == 0
