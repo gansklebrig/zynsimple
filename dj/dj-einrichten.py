@@ -13,6 +13,8 @@ ZynSimple DJ-Pult: richtet Mixxx vor jedem Start passend ein, damit niemand in d
 
 Alles, was der Nutzer in Mixxx selbst ändert, bleibt – außer den hier verwalteten Schlüsseln.
 """
+import filecmp
+import io
 import glob
 import hashlib
 import json
@@ -46,6 +48,74 @@ def log(*a):
 # Dauertest-Bericht („DJ-Start: x s (davon … Einrichten 2,1 s [Bibliothek prüfen 0,9 · Ton 0,2 …])“).
 START_LOG = os.environ.get("ZS_DJ_START_LOG", "/tmp/zynsimple-dj-start.log")
 _TEILE = []
+
+
+# Schreiben kostet Zeit: Die Karte braucht in schlechten Phasen je dauerhaftem Schreibvorgang rund 1 s (Dauertest 25.12.2026:
+# „Einrichten“ meist 0,8 s, zeitweise bis 21,8 s – immer in Sekunden-Schritten). Bei fast jedem Start ist aber alles schon so,
+# wie es sein soll. Darum: erst vergleichen, nur Geändertes schreiben.
+class nur_neu:
+    """with nur_neu(pfad) as f: f.write(…) – schreibt die Datei nur, wenn sich ihr Inhalt ändert."""
+
+    def __init__(self, pfad):
+        self.pfad = pfad
+
+    def __enter__(self):
+        self.puffer = io.StringIO()
+        return self.puffer
+
+    def __exit__(self, art, *_):
+        if art is None:
+            inhalt = self.puffer.getvalue().encode("utf-8")
+            try:
+                with open(self.pfad, "rb") as f:
+                    if f.read() == inhalt:
+                        return False
+            except OSError:
+                pass
+            with open(self.pfad, "wb") as f:
+                f.write(inhalt)
+        return False
+
+
+def ersetzen(neu, pfad):
+    """os.replace, aber eine gleiche Datei bleibt liegen (die Zwischendatei erreicht dann die Karte nie)."""
+    try:
+        if filecmp.cmp(neu, pfad, shallow=False):
+            os.remove(neu)
+            return
+    except OSError:
+        pass
+    os.replace(neu, pfad)
+
+
+def kopieren(quelle, ordner):
+    """shutil.copy, aber nur, wenn dort noch nicht dasselbe liegt."""
+    ziel = os.path.join(ordner, os.path.basename(quelle))
+    try:
+        if filecmp.cmp(quelle, ziel, shallow=False):
+            return
+    except OSError:
+        pass
+    shutil.copy(quelle, ordner)
+
+
+def gleicher_baum(a, b):
+    """Sind zwei Ordner samt Unterordnern Datei für Datei gleich?"""
+    def dateien(w):
+        return {os.path.relpath(os.path.join(o, n), w) for o, _, ns in os.walk(w) for n in ns}
+    try:
+        na = dateien(a)
+        return bool(na) and na == dateien(b) and all(filecmp.cmp(os.path.join(a, n), os.path.join(b, n), shallow=False) for n in na)
+    except OSError:
+        return False
+
+
+def kiste_stimmt(con, kid, ids):
+    """Enthält die Kiste schon genau diese Titel (und stimmt ihre Anzahl)?"""
+    ids = set(ids)
+    da = {r[0] for r in con.execute("SELECT track_id FROM crate_tracks WHERE crate_id = ?", (kid,))}
+    n = con.execute("SELECT count FROM crates WHERE id = ?", (kid,)).fetchone()
+    return da == ids and n is not None and n[0] == len(ids)
 
 
 class schritt_zeit:
@@ -286,28 +356,28 @@ def ton_einrichten(s):
     else:
         zeilen += ['pcm.zs_aus { type plug; slave.pcm "zs_haupt" }']
     zeilen += ['pcm.!default { type asym; playback.pcm "zs_aus"; capture.pcm "plug:zs_haupt" }']
-    with open(os.path.join(DATEN, ".asoundrc"), "w", encoding="utf-8") as f:
+    with nur_neu(os.path.join(DATEN, ".asoundrc")) as f:
         f.write("\n".join(zeilen) + "\n")
     if kh and not ton_probe(4):
         # Zusammenschalten klappt mit dieser Karte nicht → lieber ohne Kopfhörer als ganz ohne Ton
         log(f"Kopfhörer über {kh[2]} lässt sich nicht öffnen – DJ-Pult spielt nur über den Zynthian-Ausgang")
         zeilen = zeilen[:3] + ['pcm.zs_aus { type plug; slave.pcm "zs_haupt" }',
                                'pcm.!default { type asym; playback.pcm "zs_aus"; capture.pcm "plug:zs_haupt" }']
-        with open(os.path.join(DATEN, ".asoundrc"), "w", encoding="utf-8") as f:
+        with nur_neu(os.path.join(DATEN, ".asoundrc")) as f:
             f.write("\n".join(zeilen) + "\n")
         kh = None
     # Bluetooth / Netz-Lautsprecher an: Mixxx schreibt zusätzlich in die Ton-Schleife (seit 11.42). Klappt das
     # Öffnen nicht, bleibt alles wie ohne – der Kabelausgang geht immer vor.
     if spiegel_gewuenscht() and spiegel_laden(haupt[1]):
         mit = spiegel_zeilen(zeilen, 4 if kh else 2)
-        with open(os.path.join(DATEN, ".asoundrc"), "w", encoding="utf-8") as f:
+        with nur_neu(os.path.join(DATEN, ".asoundrc")) as f:
             f.write("\n".join(mit) + "\n")
         if ton_probe(4 if kh else 2):
             log("Bluetooth/WLAN: Mixxx spielt zusätzlich in die Ton-Schleife (für Bluetooth bzw. den Netz-Lautsprecher)")
             s["_spiegel"] = True
         else:
             log("Bluetooth/WLAN: Ton-Schleife ließ sich nicht mit öffnen – DJ-Pult spielt ohne")
-            with open(os.path.join(DATEN, ".asoundrc"), "w", encoding="utf-8") as f:
+            with nur_neu(os.path.join(DATEN, ".asoundrc")) as f:
                 f.write("\n".join(zeilen) + "\n")
     return True, kh
 
@@ -386,7 +456,7 @@ def soundconfig_rate_pruefen(pfad, log_pfad=None):
     neu = xml[:m.start(2)] + str(SICHERE_RATE) + xml[m.end(2):]
     with open(pfad + ".neu", "w", encoding="utf-8") as f:
         f.write(neu)
-    os.replace(pfad + ".neu", pfad)
+    ersetzen(pfad + ".neu", pfad)
     log(f"Ton-Einstellungen: Abtastrate auf {SICHERE_RATE} Hz gestellt ({grund}) – sonst bleibt alles, wie es ist")
     return SICHERE_RATE
 
@@ -416,7 +486,7 @@ def _xml_schreiben(pfad, wurzel):
     import xml.etree.ElementTree as ET
     with open(pfad + ".neu", "w", encoding="utf-8") as f:
         f.write("<!DOCTYPE SoundManagerConfig>\n" + ET.tostring(wurzel, encoding="unicode") + "\n")
-    os.replace(pfad + ".neu", pfad)
+    ersetzen(pfad + ".neu", pfad)
 
 
 def eigene_ergaenzen(pfad, s):
@@ -557,7 +627,7 @@ def cfg_schreiben(pfad, data, order):
             for k, v in data[sek].items():
                 f.write(f"{k} {v}\n")
             f.write("\n")
-    os.replace(pfad + ".neu", pfad)
+    ersetzen(pfad + ".neu", pfad)
 
 
 def midi_namen():
@@ -649,7 +719,7 @@ def effekt_reihe():
             ET.SubElement(e, "Id").text = i
             ET.SubElement(e, "BackendType").text = "Built-In"
         baum.write(pfad + ".neu", encoding="utf-8", xml_declaration=True)
-        os.replace(pfad + ".neu", pfad)
+        ersetzen(pfad + ".neu", pfad)
         return True
     except Exception as e:
         log("Effekt-Reihenfolge:", e)
@@ -734,7 +804,7 @@ def pegel_schutz(an, data=None):
             ET.SubElement(p, "LinkInversion").text = "0"
             ET.SubElement(p, "Hidden").text = "0"
     baum.write(pfad + ".neu", encoding="utf-8", xml_declaration=True)
-    os.replace(pfad + ".neu", pfad)
+    ersetzen(pfad + ".neu", pfad)
     return "an" if an else "aus"
 
 
@@ -747,8 +817,8 @@ def ddj400_padfx(orig, ziel, reihe_ok):
         for m in re.finditer(r'filename="([^"]+\.js)"', xml):
             q = os.path.join(os.path.dirname(orig), m.group(1))
             if os.path.exists(q):
-                shutil.copy(q, ziel)
-        with open(os.path.join(ziel, "ZynSimple-DDJ-PadFX-config.js"), "w", encoding="utf-8") as f:
+                kopieren(q, ziel)
+        with nur_neu(os.path.join(ziel, "ZynSimple-DDJ-PadFX-config.js")) as f:
             f.write("var ZynSimpleFxReihe = %s;\n" % ("true" if reihe_ok else "false"))
         xml = xml.replace("</scriptfiles>",
                           '    <file functionprefix="" filename="ZynSimple-DDJ-PadFX-config.js"/>\n'
@@ -771,7 +841,7 @@ def ddj400_padfx(orig, ziel, reihe_ok):
         xml = xml.replace("</controls>", "\n".join(ctl) + "\n        </controls>", 1)
         xml = re.sub(r"<name>([^<]*)</name>", r"<name>\1 (ZynSimple)</name>", xml, count=1)
         neu = os.path.join(ziel, "Pioneer-DDJ-400-ZynSimple.midi.xml")
-        with open(neu, "w", encoding="utf-8") as f:
+        with nur_neu(neu) as f:
             f.write(xml)
         return neu
     except Exception as e:
@@ -783,7 +853,7 @@ def controller(data, ver):
     ziel = os.path.join(MIXXX, "controllers")
     os.makedirs(ziel, exist_ok=True)
     for f in glob.glob(os.path.join(HIER, "mixxx", "*.midi.xml")) + glob.glob(os.path.join(HIER, "mixxx", "*.js")):
-        shutil.copy(f, ziel)
+        kopieren(f, ziel)
     # Belegung je DDJ-Modell (DDJ-200, DDJ-400, DDJ-FLX4 …) – angeschlossene zuerst, sonst die üblichen
     modelle = angeschlossene_ddj() or {"200", "400", "FLX4"}
     mappings = {}
@@ -792,7 +862,7 @@ def controller(data, ver):
         if x:
             mappings[mo] = x
     reihe_ok = effekt_reihe()            # auch für die Zynthian-Regler: Effekte mit Namen durchschalten
-    with open(os.path.join(ziel, "ZynSimple-FxReihe.js"), "w", encoding="utf-8") as f:
+    with nur_neu(os.path.join(ziel, "ZynSimple-FxReihe.js")) as f:
         f.write("var ZynSimpleFxReihe = %s;\n" % ("true" if reihe_ok else "false"))
     if "400" in mappings:
         mappings["400"] = ddj400_padfx(mappings["400"], ziel, reihe_ok) or mappings["400"]
@@ -897,19 +967,23 @@ def passende_kiste(s):
     wert = s.get("tonart") or ""
     try:
         con = sicher.db_verbinden(db, schreiben=True)
-        alt = con.execute("SELECT id FROM crates WHERE name LIKE 'Passt zur Handpan%'").fetchall()
-        for (cid,) in alt:
-            con.execute("DELETE FROM crate_tracks WHERE crate_id=?", (cid,))
-            con.execute("DELETE FROM crates WHERE id=?", (cid,))
+        alt = con.execute("SELECT id, name FROM crates WHERE name LIKE 'Passt zur Handpan%'").fetchall()
         keys = []
         for ton, art in passende_tonarten(wert):
             keys.append(ton + 1 if art == "dur" else ton + 13)      # Mixxx: 1–12 Dur ab C, 13–24 Moll ab C
         if keys:
             name = f"Passt zur Handpan ({tonart_name(wert)})"
-            cur = con.execute("INSERT INTO crates (name, count, show, locked, autodj_source) VALUES (?, 0, 1, 0, 0)", (name,))
-            cid = cur.lastrowid
             q = "SELECT id FROM library WHERE mixxx_deleted=0 AND key_id IN (%s)" % ",".join("?" * len(keys))
             ids = [r[0] for r in con.execute(q, keys).fetchall()]
+            if [n for _, n in alt] == [name] and kiste_stimmt(con, alt[0][0], ids):
+                con.close()
+                return
+        for cid, _ in alt:
+            con.execute("DELETE FROM crate_tracks WHERE crate_id=?", (cid,))
+            con.execute("DELETE FROM crates WHERE id=?", (cid,))
+        if keys:
+            cur = con.execute("INSERT INTO crates (name, count, show, locked, autodj_source) VALUES (?, 0, 1, 0, 0)", (name,))
+            cid = cur.lastrowid
             con.executemany("INSERT OR IGNORE INTO crate_tracks (crate_id, track_id) VALUES (?, ?)", [(cid, t) for t in ids])
             con.execute("UPDATE crates SET count=? WHERE id=?", (len(ids), cid))
             log(f"Kiste „{name}“: {len(ids)} Tracks")
@@ -975,6 +1049,9 @@ def playlist_kisten():
                 con.execute("DELETE FROM crate_tracks WHERE crate_id = ?", (kid,))
                 con.execute("DELETE FROM crates WHERE id = ?", (kid,))
         for name, pid in soll.items():
+            if name in da and kiste_stimmt(con, da[name], [r[0] for r in con.execute(
+                    "SELECT track_id FROM PlaylistTracks WHERE playlist_id = ?", (pid,))]):
+                continue
             kid = da.get(name) or con.execute("INSERT INTO crates (name, count, show, locked, autodj_source) VALUES (?, 0, 1, 0, 0)",
                                               (name,)).lastrowid
             con.execute("DELETE FROM crate_tracks WHERE crate_id = ?", (kid,))
@@ -1000,8 +1077,11 @@ def favoriten_kiste():
         row = con.execute("SELECT id FROM crates WHERE name='★ Favoriten'").fetchone()
         cid = row[0] if row else con.execute(
             "INSERT INTO crates (name, count, show, locked, autodj_source) VALUES ('★ Favoriten', 0, 1, 0, 0)").lastrowid
-        con.execute("DELETE FROM crate_tracks WHERE crate_id=?", (cid,))
         ids = [r[0] for r in con.execute("SELECT id FROM library WHERE mixxx_deleted=0 AND rating>=4").fetchall()]
+        if row and kiste_stimmt(con, cid, ids):
+            con.close()
+            return
+        con.execute("DELETE FROM crate_tracks WHERE crate_id=?", (cid,))
         con.executemany("INSERT OR IGNORE INTO crate_tracks (crate_id, track_id) VALUES (?, ?)", [(cid, t) for t in ids])
         con.execute("UPDATE crates SET count=? WHERE id=?", (len(ids), cid))
         con.commit()
@@ -1018,8 +1098,9 @@ def skin(data, s):
         for basis in [b + "/skins" for b in MIXXX_SHARE] + ["/usr/share/mixxx/skins", "/usr/local/share/mixxx/skins"]:
             if os.path.isdir(basis):
                 ziel = os.path.join(basis, SKIN)
-                shutil.rmtree(ziel, ignore_errors=True)
-                shutil.copytree(quelle, ziel)
+                if not gleicher_baum(quelle, ziel):
+                    shutil.rmtree(ziel, ignore_errors=True)
+                    shutil.copytree(quelle, ziel)
                 break
         if os.path.exists("/run/zynsimple-dj-skin-ersatz"):      # setzt dj-sitzung.sh, nur für diese Sitzung
             wahl = SKIN_ERSATZ
@@ -1048,7 +1129,7 @@ def handpan_tonarten(s):
 
 def config_js(s):
     ziel = os.path.join(MIXXX, "controllers", "Zynthian-V5-ZynSimple-config.js")
-    with open(ziel, "w", encoding="utf-8") as f:
+    with nur_neu(ziel) as f:
         f.write("// Von ZynSimple erzeugt – Einstellungen kommen aus dem Zynthian (Einstellungen → DJ-Pult)\n")
         f.write("var ZynV5Config = " + json.dumps({
             "autoRec": bool(s.get("dj_auto_rec")),
@@ -1153,7 +1234,7 @@ def analyse_pc_einspielen():
 
 def wiederauf_leeren():
     """Normaler Start: keine Wiederaufnahme (die Datei muss aber da sein – das Mapping lädt sie)."""
-    with open(os.path.join(MIXXX, "controllers", "ZynSimple-Wiederauf.js"), "w", encoding="utf-8") as f:
+    with nur_neu(os.path.join(MIXXX, "controllers", "ZynSimple-Wiederauf.js")) as f:
         f.write("var ZynSimpleWiederauf = null;\n")
 
 

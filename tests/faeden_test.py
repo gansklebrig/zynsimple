@@ -187,6 +187,62 @@ elif os.environ.get("CI"):
 else:
     print("  – kein Tk/Xvfb hier: Bildschirm-Sperre mit echtem Tk übersprungen (läuft im CI)")
 
+# ---- 3b. Anfragen an den Ton-Server aus mehreren Fäden über EINEN Client – mit echtem jackd (Treiber „dummy“) ----
+JK = f"""
+import os, sys, threading
+import jack
+sys.path[:0] = [{os.path.join(HIER, '..')!r}, {os.path.join(HIER, 'stub')!r}]
+if sys.argv[1] == "schutz":
+    from zynsimple import faeden
+    assert faeden.jack_anfragen(jack) and faeden.jack_anfragen(jack)
+c = jack.Client("probe", no_start_server=True, servername=os.environ["JACK_DEFAULT_SERVER"])
+c.activate()
+a, b = c.outports.register("a"), c.inports.register("b")
+schlecht = []
+def verbinden():
+    for _ in range(1500):
+        try: c.connect(a, b); c.disconnect(a, b)
+        except jack.JackError as e: schlecht.append(str(e))
+def anlegen(k):
+    for i in range(700):
+        p = c.midi_inports.register(f"in_{{k}}_{{i % 7}}"); assert p.name.startswith("probe:in_"), p.name; p.unregister()
+f = [threading.Thread(target=verbinden)] + [threading.Thread(target=anlegen, args=(k,)) for k in range(2)]
+[x.start() for x in f]; [x.join() for x in f]
+print("HEIL" if not schlecht else schlecht[:2])
+os._exit(0 if not schlecht else 4)
+"""
+pj = next((p for p in (sys.executable, "/usr/bin/python3") if subprocess.run([p, "-c", "import jack"], capture_output=True).returncode == 0
+           and os.path.basename(p)), None) if shutil.which("jackd") else None
+if pj:
+    umg = dict(os.environ, JACK_DEFAULT_SERVER=f"zsfaeden{os.getpid()}", JACK_NO_AUDIO_RESERVATION="1")
+    srv = subprocess.Popen(["jackd", "-r", "-n", umg["JACK_DEFAULT_SERVER"], "-d", "dummy", "-r", "48000", "-p", "128"],
+                           env=umg, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def jk(art):
+        try:
+            return subprocess.run([pj, "-c", JK, art], capture_output=True, text=True, timeout=60, env=umg)
+        except subprocess.TimeoutExpired:
+            return types.SimpleNamespace(returncode="steht", stdout="", stderr="")
+    try:
+        time.sleep(2)
+        r = jk("schutz")
+        soll(r.returncode == 0 and "HEIL" in r.stdout, "mit Schutz: 5800 gleichzeitige JACK-Anfragen, jede mit der eigenen Antwort",
+             f"rc={r.returncode} {r.stdout} {r.stderr[-400:]}")
+        for _ in range(4):                          # Zufall der Fäden: meist schlägt es beim ersten Mal zu
+            r = jk("ohne")
+            if r.returncode != 0:
+                break
+        print("  " + ("✓ Gegenprobe: ohne Schutz vertauscht JACK die Antworten" if r.returncode != 0
+                      else "– Gegenprobe schlug diesmal nicht zu (reiner Zufall, kein Fehler)"))
+        print(f"      (Rückgabe {r.returncode}: {' | '.join((r.stderr or r.stdout).strip().splitlines()[:2])[:230]})")
+    finally:
+        srv.kill()
+        srv.wait()
+elif os.environ.get("CI"):
+    soll(False, "jackd oder JACK-Client fehlt im CI – dieser Fall muss dort laufen")
+else:
+    print("  – kein jackd hier: Anfragen an den Ton-Server übersprungen (läuft im CI)")
+
 # ---- 4. Notbremse beim Sichern: kein verwaister Klangerzeuger ----
 import zynsimple  # noqa: E402
 kinder = [subprocess.Popen(["sleep", "60"]) for _ in range(3)]

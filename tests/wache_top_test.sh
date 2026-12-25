@@ -13,14 +13,17 @@ ist=$(printf ' 3.0 9000 session-2.scope Xorg /usr/lib/xorg/Xorg :0\n' | top_text
 pruef "Sitzungen ohne Dienstnamen" "$ist" "Xorg 3.0% 8MB | "
 ist=$(printf ' 50.0 20480 zynsimple-wache.service bash /bin/bash /z/dj/zynsimple-wache.sh\n' | top_text)
 pruef "Shell-Skripte" "$ist" "bash(zynsimple-wache.sh)@zynsimple-wache 50.0% 20MB | "
-# Schreibstau der Speicherkarte: Unterschied zweier Stände von /proc/pressure/io, erst ab 0,3 s
+# Zähe Speicherkarte: mittlere Schreib-/Flush-Dauer aus zwei Ständen von /proc/diskstats, erst ab 150 ms
 eval "$(sed -n '/^io_stau() {/,/^}/p' "$HIER/dj/zynsimple-wache.sh")"
 IO_T=$(mktemp -d); IO_DATEI="$IO_T/io"; IO_STAND="$IO_T/stand"
-stand() { printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=%s\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=5\n' "$1" > "$IO_DATEI"; }
-stand 1000000; pruef "erster Stand: nichts" "$(io_stau)" ""
-stand 1200000; pruef "0,2 s Stau: nichts" "$(io_stau)" ""
-stand 3600000; pruef "2,4 s Stau" "$(io_stau)" " stau=2.4s"
-IO_DATEI="$IO_T/fehlt"; pruef "Kernel ohne diese Datei: nichts" "$(io_stau)" ""
+stand() { printf ' 7 0 loop0 1 0 1 1 9 0 9 99999 0 1 1 0 0 0 0 9 99999\n 179 0 mmcblk0 500 0 900 80 %s 0 900 %s 0 70 70 0 0 0 0 %s %s\n' "$@" > "$IO_DATEI"; }
+stand 100 1000 10 100; pruef "erster Stand: nichts" "$(io_stau)" ""
+stand 200 3000 20 300; pruef "20 ms je Schreibvorgang: nichts" "$(io_stau)" ""
+stand 212 14520 21 310; pruef "960 ms je Schreibvorgang" "$(io_stau)" " karte_zaeh=960ms/12"
+stand 222 14530 25 4310; pruef "langsam erst beim Flush" "$(io_stau)" " karte_zaeh=1000ms/4"
+stand 222 14530 25 4310; pruef "nichts geschrieben: nichts" "$(io_stau)" ""
+printf ' 179 0 mmcblk0 500 0 900 80 300 0 900 90000 0 70 70\n' > "$IO_DATEI"; pruef "alter Kernel ohne Flush-Spalten" "$(io_stau)" " karte_zaeh=967ms/78"
+IO_DATEI="$IO_T/fehlt"; pruef "keine Datei: nichts" "$(io_stau)" ""
 rm -rf "$IO_T"
 # Update-Prüfung während des Dauertests nur jede Minute
 grep -q 'dt=""; for f in /run/zynsimple-dauertest.laeuft' "$HIER/dj/zynsimple-wache.sh" \

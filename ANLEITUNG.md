@@ -86,13 +86,22 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.85 – kein Neustart des Mischpults mehr aus heiterem Himmel, DJ-Pult startet gleichmäßiger
+
+Aus dem Dauertest vom 25. Dezember:
+
+- **Absturz des Mischpults behoben.** Mehrere Programmteile fragten den Ton-Server gleichzeitig über dieselbe Leitung und
+  bekamen die Antwort des anderen. Jetzt stellen sie sich an. (Die Abstürze, die 11.84 beheben sollte, hatten diese Ursache.)
+- **DJ-Pult:** Beim Start wird nur noch geschrieben, was sich geändert hat (Kisten, Belegungen, Ansicht). Ist die
+  Speicherkarte gerade zäh, dauerte die Einrichtung sonst bis zu 22 s statt unter 1 s.
+- **Protokoll:** Schreibt die Speicherkarte zäh, steht in der Wache `karte_zaeh=…ms`. Das `stau=…` aus 11.84 blieb am Gerät leer.
+
 ## Neu in Version 11.84 – Mischpult hängt nicht mehr, Wechsel ins DJ-Pult schneller
 
 Aus den Dauertests vom 22. bis 24. Dezember:
 
 - **Hänger beim Umbenennen einer Spur (und anderen Fenstern) behoben.** Zwei Programmteile warteten gegenseitig aufeinander.
-- **Abstürze des Mischpults kurz nach dem Start behoben.** Zwei Programmteile gaben denselben Speicher doppelt frei. Dasselbe
-  ließ einmal den gespeicherten Stand kaputt aussehen, obwohl er in Ordnung war.
+- **Gespeicherter Stand galt einmal als kaputt**, obwohl er in Ordnung war: Zwei Programmteile lasen ihn gleichzeitig.
 - **Effekt oder Synth laden bleibt nicht mehr stecken.** Nach einem Fehler beim Verkabeln blieb eine Sperre liegen – ab da
   blieben neue Klänge stumm, und das Mischpult ließ sich nur noch hart beenden.
 - **Wechsel ins DJ-Pult:** kein Warten mehr auf einen hängenden Ton-Server (war zweimal rund 100 s) und auf übrig gebliebene

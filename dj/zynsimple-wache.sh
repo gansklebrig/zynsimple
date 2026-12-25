@@ -60,18 +60,22 @@ THR_START=""
 # Bühnen-Check) warnen nur dann. Beim Zynthian V5 steht Bit 16 fast immer schon in der ersten Sekunde nach dem
 # Einschalten (Einschaltmoment der Stromversorgung auf der Platine) – das ist harmlos und kein Netzteil-Problem.
 STROM_BETRIEB="${ZS_STROM_BETRIEB:-/run/zynsimple-unterspannung-betrieb}"
-# Wie lange standen Programme in den letzten 10 s still, weil sie auf die Speicherkarte warteten? (/proc/pressure/io, „some total“ in
-# µs). Dauertest 24.12.2026: Speichern 3–5 s, Bedienung bis 8 s ohne Rechenlast – die Karte war nur zu vermuten. Ab 0,3 s im
-# Protokoll als „ stau=2.4s“; darunter bleibt die Zeile, wie sie war.
-IO_DATEI="${ZS_WACHE_IO:-/proc/pressure/io}"
+# Wie zäh schreibt die Speicherkarte? Aus /proc/diskstats: mittlere Dauer je Schreibvorgang bzw. je „wirklich auf die Karte damit“
+# (flush) in den letzten 10 s. Ab 150 ms im Protokoll: „ karte_zaeh=960ms/12“ (Dauer/Anzahl). 11.84 las dafür /proc/pressure/io –
+# im Dauertest vom 25.12.2026 stand davon in keiner Zeile etwas (vermutlich Kernel ohne PSI).
+IO_DATEI="${ZS_WACHE_IO:-/proc/diskstats}"
 IO_STAND="${ZS_WACHE_IO_STAND:-/run/zynsimple-wache-io}"
 io_stau() {   # läuft in $( ) – der letzte Stand liegt darum in einer Datei (Arbeitsspeicher)
   local j v
-  j=$(sed -n 's/^some .*total=//p' "$IO_DATEI" 2>/dev/null)
+  j=$(awk '$3=="mmcblk0"{print $8+0, $11+0, $19+0, $20+0; exit}' "$IO_DATEI" 2>/dev/null)
   [ -n "$j" ] || return 0
   v=$(cat "$IO_STAND" 2>/dev/null)
   echo "$j" > "$IO_STAND" 2>/dev/null
-  [ -n "$v" ] && [ $((j - v)) -ge 300000 ] && awk -v d=$((j - v)) 'BEGIN{printf " stau=%.1fs", d/1000000}'
+  [ -n "$v" ] || return 0
+  echo "$v $j" | awk '{ws=$5-$1; wt=$6-$2; fs=$7-$3; ft=$8-$4; m=0; n=0
+    if (ws>0 && wt>=0) {m=wt/ws; n=ws}
+    if (fs>0 && ft>=0 && ft/fs>m) {m=ft/fs; n=fs}
+    if (m>=150) printf " karte_zaeh=%dms/%d", m, n}'
   return 0
 }
 
