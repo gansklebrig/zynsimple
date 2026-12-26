@@ -76,6 +76,7 @@ jobs:
           bash tests/dj_startzeit_test.sh
           bash tests/wache_top_test.sh
           bash tests/wache_takt_test.sh
+          bash tests/ton_wache_test.sh
           bash tests/bild_wache_test.sh
           bash tests/din_uebernahme_test.sh
           bash tests/altlasten_test.sh

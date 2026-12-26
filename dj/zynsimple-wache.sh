@@ -37,6 +37,8 @@ dmesg -w -T 2>/dev/null | grep --line-buffered -iE "i2c|mcp23|gpio|under-?voltag
       case "$z" in *"blocked for more"*) bash "$(dirname "$0")/kernel-d.sh" "$z" >> "$LOG" 2>/dev/null ;; esac
     done &
 HIER="$(cd "$(dirname "$0")" && pwd)"
+# Läuft die Soundkarte wirklich? Sonst Ton-Server neu (dj/ton-wache.sh, eigener Takt: alle 3 s)
+[ -f "$HIER/ton-wache.sh" ] && ZS_WACHE_LOG="$LOG" bash "$HIER/ton-wache.sh" &
 KONF=/zynthian/zynthian-my-data/zynsimple/diagnose.json
 # Gemeinsamer MIDI-Verteiler (zyngemeinsam): fällt er aus, startet verteiler_pruefen den alten Weg (ttymidi + DIN-Thru)
 verteiler_pruefen() { :; }

@@ -86,6 +86,15 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.86 – kommt der Ton nicht von selbst zurück, holt ihn die Wache
+
+Dauertest 25./26. Dezember, 8 Stunden: kein Absturz mehr. Einmal blieb aber die Soundkarte nach einem Aussetzer ganz stehen –
+Barden Beats war rund eine Minute ohne sauberen Ton, die Tekk-Maschine danach 16 Sekunden stumm.
+
+- **Ton-Wache:** Läuft die Soundkarte 5 Sekunden lang gar nicht, startet das Gerät den Ton-Server selbst neu. Bei einzelnen
+  Aussetzern passiert nichts. Die Tekk-Maschine spielt danach von selbst weiter, in Barden Beats lädt die Seite neu, das
+  Mischpult sichert vorher seinen Stand und startet neu. Im Protokoll der Wache steht dann „TON steht …“.
+
 ## Neu in Version 11.85 – kein Neustart des Mischpults mehr aus heiterem Himmel, DJ-Pult startet gleichmäßiger
 
 Aus dem Dauertest vom 25. Dezember:
