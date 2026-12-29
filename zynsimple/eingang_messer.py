@@ -7,7 +7,7 @@ Pegelbalken der Kanäle messen hinter Mute und Fader; dieser Messer misst roh am
 −23 dB“ im MIDI-Weg und im Bühnen-Check, ganz ohne Internet.
 
 Kostet nur etwas, solange eine dieser Seiten offen ist: ein kleiner JACK-Client mit zwei Eingängen, im Ton-Faden nur
-„größter Betrag dieses Blocks“ (numpy, sonst array). Wird pegel() 8 s lang nicht mehr gefragt, beendet er sich selbst
+„größter Betrag dieses Blocks“ (in C, tonhelfer.py). Wird pegel() 8 s lang nicht mehr gefragt, beendet er sich selbst
 (eine Seite kann also nie vergessen, ihn zu stoppen). Start/Stopp laufen im eigenen Faden – nie in der Oberfläche.
 """
 import logging
@@ -31,6 +31,7 @@ class EingangMesser:
         self._jack = jack_modul
         self.client = None
         self.ports = []
+        self._kern = None            # tonhelfer.Audio (Spitzenwerte aus C)
         self._spitze = [0.0, 0.0]
         self._halt = [(-120.0, 0.0), (-120.0, 0.0)]
         self._gefragt = 0.0
@@ -63,7 +64,9 @@ class EingangMesser:
                 np = None
             spitze = self._spitze
 
-            @c.set_process_callback
+            from . import tonhelfer
+            kern = tonhelfer.Audio(c, *ports) if tonhelfer.moeglich(c) else None      # in C: nie Python im Ton-Takt
+
             def process(frames):
                 for k, p in enumerate(ports):
                     try:
@@ -79,7 +82,10 @@ class EingangMesser:
                     except Exception:
                         pass
 
+            if kern is None:
+                c.set_process_callback(process)
             c.activate()
+            self._kern = kern
             quellen = c.get_ports(is_audio=True, is_output=True, is_physical=True)
             self.verbunden = []
             for k, q in enumerate(quellen[:2]):
@@ -109,7 +115,10 @@ class EingangMesser:
         if c is not None:
             try:
                 c.deactivate()
+                kern, self._kern = self._kern, None
                 c.close()
+                if kern is not None:
+                    kern.frei()
             except Exception:
                 pass
             log.info("ZynSimple: Eingangsmesser aus")
@@ -125,6 +134,8 @@ class EingangMesser:
         with self._lock:
             for k in range(2):
                 v, self._spitze[k] = self._spitze[k], 0.0
+                if self._kern is not None:
+                    v = self._kern.spitze(k)
                 db = _db(v)
                 hdb, ht = self._halt[k]
                 if db >= hdb or jetzt - ht > NACHLEUCHTEN_S:

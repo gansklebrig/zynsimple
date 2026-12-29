@@ -86,6 +86,7 @@ class Geraete:
         self.thru = None              # eigener MIDI-Ausgang: Handpan → externer Synth
         self._thru_kanaele = (0, 0)   # (nur dieser Kanal rein, Kanal raus) – 0 = alle / wie gekommen; aus den Einstellungen
         self._hp = None               # Name des Handpan-Geräts, solange weitergegeben wird
+        self._kern = None             # tonhelfer.Mithoerer: der Ton-Takt läuft in C (None = alter Weg, _process in Python)
         self._extra = collections.deque(maxlen=16)   # Bühnen-Check: Testnote an den DIN-Ausgang (über den Thru-Ausgang)
         self._clock = {}              # Gerät → Zeit der letzten MIDI-Clock (für Leiste und MIDI-Weg)
         self._mw = None               # zyngemeinsam.midiweg (Lämpchen, Selbsterkennung) – None = ohne Bibliothek
@@ -114,7 +115,12 @@ class Geraete:
         try:
             import jack
             jc = jack.Client("zynsimple_midi", no_start_server=True)
-            jc.set_process_callback(self._process)
+            from . import tonhelfer
+            if tonhelfer.moeglich(jc):                     # nie Python im Ton-Takt: das hielt den Ton des ganzen Geräts an
+                self._kern = tonhelfer.Mithoerer(jc)
+            else:
+                self._kern = None
+                jc.set_process_callback(self._process)
             jc.activate()
             if getattr(self, "_gestoppt", False):          # inzwischen beendet (Oberfläche geht zu)
                 jc.deactivate()
@@ -143,6 +149,7 @@ class Geraete:
         jc, self.jc = self.jc, None
         self.ports, self.thru, self._hp = {}, None, None
         self._begleit, self._begleit_q = {}, {}
+        self._kern = None                                  # (gibt der Ton-Faden erst mit deactivate frei – der Speicher bleibt)
         if jc is None:
             return
 
@@ -158,7 +165,34 @@ class Geraete:
         t.join(1.5)
 
     # ---- Begleitung (begleitung.py): je Begleiter ein eigener MIDI-Ausgang, geschrieben im Echtzeit-Rückruf ----
+    def _kern_abgleich(self):
+        """Eingänge, Ausgänge und Weitergabe an den C-Teil melden (nur, was sich geändert hat)"""
+        k = self._kern
+        if k is None:
+            return
+        for name, port in list(self.ports.items()):
+            k.ein(name, port, name in self.ddj_namen)
+        k.aus(0, self.thru)
+        for i, port in enumerate(list(self._begleit.values())[:k.AUS - 1]):
+            k.aus(i + 1, port)
+        k.stellen(self._hp, *self._thru_kanaele, self._direkt_an, self._takt_durch)
+
+    def _kern_abholen(self):
+        k = self._kern
+        if k is None:
+            return
+        self.q.extend(k.noten())
+        zahl, takt, self.thru_n = k.zaehler()
+        self.ein_zahl.update(zahl)
+        for name, n in takt.items():
+            self._clock[name] = self._clock.get(name, 0) + n
+
     def begleit_senden(self, rolle, daten):
+        k = self._kern
+        if k is not None:
+            if rolle in self._begleit:
+                k.senden(list(self._begleit).index(rolle) + 1, daten)
+            return
         q = self._begleit_q.get(rolle)
         if q is not None:
             q.append(daten)
@@ -175,6 +209,7 @@ class Geraete:
             port = jc.midi_outports.register(f"begleitung_{rolle}")
             self._begleit_q[rolle] = collections.deque(maxlen=512)
             self._begleit[rolle] = port
+            self._kern_abgleich()
         try:
             ist = jack_sicher.verbindungen(jc, port)
             for n in ist:
@@ -209,6 +244,7 @@ class Geraete:
         for name, p in list(self.ports.items()):
             ddj = name in self.ddj_namen
             for t, data in p.incoming_midi_events():
+                data = bytes(data)          # (kommt als cffi-Puffer: data[0] wäre dort b"\x90" statt 0x90 → TypeError, Mithörer tot)
                 if len(data) == 1 and data[0] >= 0xF8:
                     if data[0] == 0xF8:
                         self._clock[name] = self._clock.get(name, 0) + 1    # nur zählen – Tempo rechnet der Auswerte-Faden
@@ -260,12 +296,14 @@ class Geraete:
                         self.jc.connect(pname, port)
                         self.ports[anzeige] = port
                         log.info(f"ZynSimple: höre MIDI von „{anzeige}“ mit")
+                        self._kern_abgleich()
                     else:
                         port = self.ports[anzeige]
                         if pname not in jack_sicher.verbindungen(self.jc, port):
                             self.jc.connect(pname, port)
                 self._multi_pflegen()
                 self._thru_pflegen()
+                self._kern_abgleich()
                 self._audio_weg_pflegen()
             except Exception as e:
                 log.debug(f"ZynSimple: MIDI-Geräte: {e}")
@@ -463,11 +501,14 @@ class Geraete:
                 return None
         except Exception:
             return None
+        if self._kern is not None:
+            return self._kern.senden(0, daten) or None
         self._extra.append(bytes(daten))
         return True
 
     def _auswerten(self):
         while self.lauf:
+            self._kern_abholen()
             if self._clock:
                 jetzt = time.time()
                 fenster = self.__dict__.setdefault("_clock_fenster", {})

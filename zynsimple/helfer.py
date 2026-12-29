@@ -236,6 +236,7 @@ class Stimmgeraet:
 
     def __init__(self):
         self.client = None
+        self._kern = None                      # tonhelfer.Audio
         self.eingang = 1
         self.buf = []
         self.sr = 48000
@@ -256,14 +257,18 @@ class Stimmgeraet:
         self.sr = c.samplerate
         self.buf = []
 
-        @c.set_process_callback
+        from . import tonhelfer
+        self._kern = tonhelfer.Audio(c, port) if tonhelfer.moeglich(c) else None      # in C: nie Python im Ton-Takt
+
         def process(frames):
             data = bytes(port.get_buffer())    # float32, kopiert – die Analyse läuft außerhalb
             with self._lock:
                 self.buf.append(data)
-                if len(self.buf) > 32:
-                    del self.buf[:-32]
+                if len(self.buf) > 128:                # (bei 128 Werten je Takt braucht die Analyse 32 Takte)
+                    del self.buf[:-128]
 
+        if self._kern is None:
+            c.set_process_callback(process)
         c.activate()
         quellen = c.get_ports(is_audio=True, is_output=True, is_physical=True)
         if len(quellen) >= self.eingang:
@@ -277,7 +282,10 @@ class Stimmgeraet:
         if c is not None:
             try:
                 c.deactivate()
+                kern, self._kern = self._kern, None
                 c.close()
+                if kern is not None:
+                    kern.frei()
             except Exception:
                 pass
         self.wert = {"hz": None, "note": None, "cent": 0, "pegel": -99}
@@ -290,8 +298,12 @@ class Stimmgeraet:
             np = None
         while not self._stop.is_set():
             time.sleep(0.08)
-            with self._lock:
-                roh = b"".join(self.buf[-8:])
+            kern = self._kern
+            if kern is not None:
+                roh = kern.letzte(4096)
+            else:
+                with self._lock:
+                    roh = b"".join(self.buf[-128:])
             if len(roh) < 4 * 2048:
                 continue
             a = array.array("f")

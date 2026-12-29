@@ -181,13 +181,14 @@ if [ -x /usr/bin/python3 ] && [ "$(readlink -f "$PY" 2>/dev/null)" != "$(readlin
 fi
 # Klangkern (Klangteppich) und Gesangskern gleich mit übersetzen (wenige Sekunden) – sonst beim ersten Einschalten. Fehlen
 # gcc oder die JACK-Kopfdateien, holt ZynSimple sie beim ersten Gebrauch selbst (nicht im Auftritts-Modus).
-for KERN in klangkern gesangkern; do
+for KERN in klangkern gesangkern tonhelfer; do
+    KK_ART=""; [ "$KERN" = tonhelfer ] && KK_ART="-shared -fPIC"      # (Bibliothek für die Oberfläche: MIDI-Mithörer, Pegel)
     KK_SRC="$DEST/zynsimple/klang/$KERN.c"
     if [ -f "$KK_SRC" ] && command -v gcc >/dev/null 2>&1 && [ -f /usr/include/jack/jack.h ]; then
         KK_ZIEL="$DEST/.klangkern/$KERN-$(sha1sum "$KK_SRC" | cut -c1-10)"
         if [ ! -x "$KK_ZIEL" ]; then
             mkdir -p "$DEST/.klangkern"
-            if timeout 180 nice -n 10 gcc -O2 -o "$KK_ZIEL.teil" "$KK_SRC" -ljack -lm -lpthread >/dev/null 2>&1; then
+            if timeout 180 nice -n 10 gcc -O2 $KK_ART -o "$KK_ZIEL.teil" "$KK_SRC" -ljack -lm -lpthread >/dev/null 2>&1; then
                 mv -f "$KK_ZIEL.teil" "$KK_ZIEL"
                 find "$DEST/.klangkern" -maxdepth 1 -name "$KERN-*" ! -path "$KK_ZIEL" -delete 2>/dev/null || true
             else

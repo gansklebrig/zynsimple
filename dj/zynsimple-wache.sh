@@ -22,7 +22,9 @@ echo "WACHHUND $(systemctl show -p RuntimeWatchdogUSec --value 2>/dev/null || ec
 # (Im DJ-Pult spielt Mixxx ohne JACK – dort gibt es diese Zählung nicht.)
 AUSSETZER="${ZS_AUSSETZER:-/run/zynsimple-aussetzer}"
 : > "$AUSSETZER" 2>/dev/null
-journalctl -u jack2 -f -n 0 -o cat 2>/dev/null | grep --line-buffered -i "xrun" >> "$AUSSETZER" 2>/dev/null &
+# Der Ton-Server selbst schweigt darüber (Zynthian startet ihn mit „-s“ = still): bis 11.86 stand hier darum immer 0. Das
+# Mischpult schreibt jeden Aussetzer („Jack Audio XRUN! =>count …“) – darum beide Protokolle.
+journalctl -u jack2 -u zynthian -f -n 0 -o cat 2>/dev/null | grep --line-buffered -i "xrun" >> "$AUSSETZER" 2>/dev/null &
 AUS_SUMME=0
 # Mischpult kommt nicht hoch, weil JACK keine neuen Teilnehmer annimmt („ZynMidiRouter: Error activating jack client“ –
 # zynthian.sh startet die Oberfläche dann alle 10 s neu, ohne Ende; Dauertest 6.12.: 3 min lang). Jede solche Meldung

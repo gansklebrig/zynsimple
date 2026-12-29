@@ -533,7 +533,7 @@ def kern_da():
     return os.path.isfile(p) and os.access(p, os.X_OK)
 
 
-def kern_bauen(melden=None, apt_erlaubt=True, quelle=None, name=KERN_NAME):  # hintergrund – nur im Faden „zs-klang“ (und in Tests)
+def kern_bauen(melden=None, apt_erlaubt=True, quelle=None, name=KERN_NAME, flaggen=()):  # hintergrund – nur im Faden „zs-klang“ (und in Tests)
     """Klangkern übersetzen (wenige Sekunden). Fehlen gcc oder die JACK-Kopfdateien, werden sie geholt (nicht im
     Auftritts-Modus). → (ok, text). Alte Fassungen werden weggeräumt."""
     melden = melden or (lambda t: None)
@@ -560,7 +560,7 @@ def kern_bauen(melden=None, apt_erlaubt=True, quelle=None, name=KERN_NAME):  # h
     melden("Übersetze den Klangkern …")
     teil = ziel + ".teil"
     try:
-        r = subprocess.run(["nice", "-n", "10", "gcc", "-O2", "-o", teil, quelle or QUELLE, "-ljack", "-lm", "-lpthread"],
+        r = subprocess.run(["nice", "-n", "10", "gcc", "-O2", *flaggen, "-o", teil, quelle or QUELLE, "-ljack", "-lm", "-lpthread"],
                            capture_output=True, text=True, timeout=180)
     except Exception as e:
         return False, f"Übersetzen ging nicht ({e})"

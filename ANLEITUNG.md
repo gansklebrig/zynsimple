@@ -86,6 +86,20 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.87 – das Mischpult hält den Ton nicht mehr an
+
+Aus den Dauertests vom 26. und 29. Dezember (zusammen 14,5 Stunden): 23-mal stand der Ton, fast immer in den ersten Sekunden nach dem
+Start des Mischpults. Die Ton-Wache startete es dann neu, dreimal kam es danach nicht mehr hoch.
+
+- **Ursache gefunden:** Der MIDI-Mithörer des Mischpults arbeitete in Python mitten im Ton-Takt. Hatte das Mischpult beim Hochfahren viel zu
+  tun, wartete der Ton-Server auf ihn – und mit ihm der Ton des ganzen Geräts. Dieser Teil läuft jetzt in C und wartet auf niemanden.
+- **Handpan und Keytar werden im Mischpult wieder gehört:** Derselbe Mithörer fiel bei der ersten MIDI-Nachricht aus. Davon hingen ab:
+  Klangteppich und Begleitung nach der Handpan, Tonart für den Gesang, Kanal anlernen, die MIDI-Lämpchen und „Handpan-Töne weitergeben an“.
+- **Stimmgerät:** bekam bei der üblichen Einstellung zu wenig Ton zum Messen und zeigte nichts an. Es misst wieder.
+- **Ton-Wache:** startet das Mischpult erst, wenn der Ton wirklich läuft, und schreibt auf, welches Programm hing.
+- **Aussetzer werden wieder gezählt:** Für das Mischpult stand im Protokoll immer 0. Im nächsten Dauertest können dort also Zahlen stehen,
+  ohne dass etwas schlechter geworden ist.
+
 ## Neu in Version 11.86 – kommt der Ton nicht von selbst zurück, holt ihn die Wache
 
 Dauertest 25./26. Dezember, 8 Stunden: kein Absturz mehr. Einmal blieb aber die Soundkarte nach einem Aussetzer ganz stehen –
