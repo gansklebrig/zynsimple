@@ -34,6 +34,9 @@ class Bridge:
         self.vangelis = hasattr(self.sm, "zynmixer_chan")
         self.version = "vangelis" if self.vangelis else "oram"
         self._jobs = queue.Queue()
+        # Beim Anlegen läuft der Start noch: ohne diesen Wert galt „bereit“, wenn vor dem ersten Beschäftigt-Merker des Zynthian
+        # gefragt wurde – der Klangteppich baute seine Spur dann mitten ins Laden (30.12.2026: „no attribute 'mixer_chan'“)
+        self._nicht_bereit_t = time.monotonic()
         self._last_dpm_update = 0
         self._oram_dpm = []
         self.extras = None          # wird in setup() gesetzt
@@ -206,6 +209,20 @@ class Bridge:
         except Exception:
             pass
         return time.monotonic() - getattr(self, "_nicht_bereit_t", -99.0) > 10.0
+
+    def start_abwarten(self, hoechstens=20.0):  # hintergrund – nur aus dem Arbeiter-Faden und create_synth.run
+        """Vor dem Anlegen einer Spur auf Wunsch (Handy, ＋ Neue Spur): warten, bis der Zynthian seinen Stand geladen hat.
+        Nie im Tk-Faden rufen. → True, wenn er fertig ist"""
+        ende = time.monotonic() + hoechstens
+        while True:
+            try:
+                laedt = not getattr(self.zyngui, "startup_done", True) or \
+                    bool({"ui startup", "load snapshot"} & set(getattr(self.sm, "busy", ()) or ()))
+            except Exception:
+                laedt = False
+            if not laedt or time.monotonic() >= ende:
+                return not laedt
+            time.sleep(0.1)
 
     def snapshot(self, meters=True):
         if meters:

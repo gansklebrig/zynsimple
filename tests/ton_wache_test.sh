@@ -15,7 +15,8 @@ exit 0
 S
 printf '#!/bin/bash\necho "pkill $*" >> "$T/rufe"\n' > "$T/bin/pkill"
 chmod +x "$T/bin/"*
-export T PATH="$T/bin:$PATH" ZS_ASOUND="$T/asound" ZS_PROC="$T/proc" ZS_WACHE_LOG="$T/log" ZS_TON_PAUSE=0.02 ZS_TON_ALTER=100 ZS_TON_WARTEN=0.01 ZS_TON_WER=0.05
+export T PATH="$T/bin:$PATH" ZS_ASOUND="$T/asound" ZS_PROC="$T/proc" ZS_WACHE_LOG="$T/log" ZS_TON_PAUSE=0.02 ZS_TON_ALTER=100 ZS_TON_WARTEN=0.01 ZS_TON_WER=0.05 ZS_SHM="$T/shm" ZS_TON_ANSCHLUSS=0.01 ZS_TON_STAPEL="$T/stapel"
+mkdir -p "$T/shm"
 S="$T/asound/card2/pcm0p/sub0/status"
 stand() { printf 'state: %s\nowner_pid   : %s\ntrigger_time: 247579.641506029\ntstamp      : 247579.681025766\ndelay       : 0\navail       : 264\navail_max   : 264\n-----\nhw_ptr      : %s\nappl_ptr    : 256\n' "$1" "$2" "$3" > "$S.neu"; mv "$S.neu" "$S"; }
 lauf() { : > "$T/rufe"; : > "$T/log"; bash "$HIER/dj/ton-wache.sh" einmal; }
@@ -46,7 +47,14 @@ faden() { mkdir -p "$T/proc/$1/task/$1"; echo "$2" > "$T/proc/$1/comm"; echo "7f
   echo "$1 (a b) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 -2 0 1 0 5 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 70 1 0" > "$T/proc/$1/task/$1/stat"; }
 faden 901 zynmixer libjack.so.0 5; faden 902 python3 libjack.so.0 5; faden 903 mixxx libasound.so 5
 stand XRUN 700 128; (for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do sleep 0.03; faden 901 zynmixer libjack.so.0 $((5 + i)); done) & lauf; wait
-grep -q "rührt sich nicht: python3(902)$" "$T/log"; pruef $? "schreibt auf, wer hängt: $(grep rührt "$T/log" | cut -c21-)"
+grep -q "ohne Regung: python3(902)$" "$T/log"; pruef $? "schreibt auf, wer hängt: $(grep Regung "$T/log" | cut -c21-)"
+# … und welcher Anschluss: zynseq bleibt geweckt, die anderen nicht (oder nur manchmal); system/freewheel zählen nicht
+merker() { printf "\\x0$2\\0\\0\\0\\0\\0\\0\\0\\0\\0\\0\\0" > "$T/shm/jack_sem.0_default_$1"; }
+merker zynseq 1; merker zynmixer_chan 0; merker system 1; merker freewheel 0; merker jalv-01 0
+stand XRUN 700 128; lauf; grep -q "antwortet nicht: zynseq · " "$T/log"; pruef $? "nennt den Anschluss: $(grep antwortet "$T/log" | cut -c21-)"
+# ein Programm, das schon vor dem Ton-Server lief, kann nicht schuld sein (30.12.2026: immer „python3(1132)“)
+echo "700 (jackd) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 -2 0 1 0 900 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 70 1 0" > "$T/proc/700/stat"
+stand XRUN 700 128; lauf; grep -q "ohne Regung: keins$" "$T/log"; pruef $? "älter als der Ton-Server: unbeteiligt"
 grep -q 'ton-wache.sh' "$HIER/dj/zynsimple-wache.sh"; pruef $? "die Wache startet die Ton-Wache"
 [ $F = 0 ] && echo "Ton-Wache: alles in Ordnung" || echo "Ton-Wache: $F Fehler"
 [ $F = 0 ]

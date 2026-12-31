@@ -409,6 +409,7 @@ class Extras:
         def run():
             import zynautoconnect
             cm, sm = self.b.cm, self.b.sm
+            self.b.start_abwarten()
             try:
                 sm.start_busy("zynsimple_synth", "Synth wird geladen")
             except Exception:
@@ -1012,6 +1013,7 @@ class Extras:
         import zynautoconnect
         cm, sm = self.b.cm, self.b.sm
         done = done if done is not None else {"ev": threading.Event()}
+        self.b.start_abwarten()
         sm.start_busy("zynsimple_handpan", f"{title} wird angelegt")
         try:
             chain_id = cm.add_chain(None, None, False, True, None, fast_refresh=True)

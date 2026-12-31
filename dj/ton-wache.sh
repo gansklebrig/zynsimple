@@ -21,8 +21,11 @@ LOG="${ZS_WACHE_LOG:-/zynthian/zynthian-my-data/zynsimple/wache.log}"
 GRENZE=12000
 BLICKE="${ZS_TON_BLICKE:-10}"
 PAUSE="${ZS_TON_PAUSE:-0.5}"
-RUHE="${ZS_TON_RUHE:-60}"          # so lange nach einem Eingriff nicht noch einmal (s)
-HOECHSTENS=4                       # je Stunde – hilft es nicht, liegt es nicht am Ton-Server
+RUHE="${ZS_TON_RUHE:-20}"          # so lange nach einem Eingriff nicht noch einmal (s). Vorher 60: stand er gleich wieder, blieb es so lange still
+HOECHSTENS=8                       # je Stunde – hilft es nicht, liegt es nicht am Ton-Server
+AUS_S="${ZS_TON_AUS_S:-600}"       # dann so lange Pause (s; vorher eine Stunde – so lange war das Gerät im schlimmsten Fall stumm)
+SHM="${ZS_SHM:-/dev/shm}"
+STAPEL="${ZS_TON_STAPEL:-/zynthian/zynthian-my-data/zynsimple/ton-stapel.log}"
 SEIT="${ZS_TON_SEIT:-15}"          # so alt muss jackd sein (s): beim Start ruckelt es immer kurz
 
 notiz() { echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }
@@ -88,14 +91,44 @@ wechsel() {   # „pid tid Zahl“ der freiwilligen Fadenwechsel aller Fäden, d
   done
 }
 
+anschluss_haengt() {   # Welcher Anschluss ist geweckt und antwortet nicht? Der Ton-Server führt je Anschluss einen Merker (jack_sem.…_default_NAME,
+  # 12 Bytes, die ersten vier: 1 = geweckt, noch nicht losgelaufen). Steht er bei jedem Blick auf 1, hängt genau dieser – auch innerhalb
+  # des Mischpults, das ein Dutzend Anschlüsse hat. 11.87 sah nur ganze Programme an und nannte einen Unbeteiligten.
+  local f dateien=() i
+  for f in "$SHM"/jack_sem.*default_*; do
+    [ -f "$f" ] && [ "$(stat -c %s "$f" 2>/dev/null)" = 12 ] || continue
+    case "$f" in *_default_system|*_default_freewheel) continue ;; esac
+    dateien+=("$f")
+  done
+  [ ${#dateien[@]} -gt 0 ] || return 0
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    od -An -v -tu4 -w12 "${dateien[@]}" 2>/dev/null; echo "--"; sleep "${ZS_TON_ANSCHLUSS:-0.03}"
+  done | awk -v namen="$(printf '%s\n' "${dateien[@]}" | sed 's/.*default_//')" '
+    BEGIN { k = split(namen, n, "\n") }  $1 == "--" { r++; i = 0; next }  { i++; if ($1 != 0) z[i]++ }
+    END { for (i = 1; i <= k; i++) if (z[i] == r) printf "%s%s", (c++ ? ", " : ""), n[i] }'
+}
+
+stapel_sichern() {   # wo die Fäden des Mischpults gerade stehen (auch in den C-Bibliotheken) – höchstens dreimal am Tag
+  local pid heute; heute=$(date '+%F')
+  command -v gdb >/dev/null 2>&1 || return 0
+  [ "$(grep -c "^=== TON steht $heute" "$STAPEL" 2>/dev/null || true)" -lt 3 ] 2>/dev/null || [ ! -e "$STAPEL" ] || return 0
+  pid=$(pgrep -f 'zynthian_main\.py' | head -1); [ -n "$pid" ] || return 0
+  [ "$(stat -c %s "$STAPEL" 2>/dev/null || echo 0)" -gt 400000 ] && tail -c 150000 "$STAPEL" > "$STAPEL.neu" && mv "$STAPEL.neu" "$STAPEL"
+  { echo "=== TON steht $(date '+%F %T') · Anschluss: ${1:-?} ==="
+    timeout -k 1 8 gdb -batch -nx -p "$pid" -ex "set pagination off" -ex "thread apply all bt 8" 2>/dev/null </dev/null \
+      | grep -E '^(Thread|#)' | cut -c1-170 | head -400; } >> "$STAPEL" 2>/dev/null
+}
+
 wer_haengt() {   # Programme, bei denen sich kein Echtzeit-Faden mehr rührt (die anderen weckt der Ton-Server auch jetzt noch)
   local a
   a=$(wechsel); sleep "${ZS_TON_WER:-0.6}"
-  { echo "$a"; echo "--"; wechsel; } | awk -v proc="$PROC" '
+  { echo "$a"; echo "--"; wechsel; } | awk -v proc="$PROC" -v jackd="$JACK_PID" '
+    BEGIN { f = proc "/" jackd "/stat"; if ((getline z < f) > 0) { sub(/^.*\) /, "", z); split(z, t, " "); seit = t[20] + 0 } close(f) }
     $1 == "--" { n = 1; next }  !n { v[$1 " " $2] = $3; next }
     ($1 " " $2) in v {
       f = proc "/" $1 "/task/" $2 "/stat"; if ((getline z < f) <= 0) next; close(f)
       sub(/^.*\) /, "", z); split(z, t, " "); if (t[39] != 1 && t[39] != 2) next      # nur Echtzeit (FIFO/RR)
+      if (seit && t[20] + 0 < seit) next            # lief schon vor diesem Ton-Server: kann bei ihm nicht angemeldet sein
       da[$1] = 1; if ($3 > v[$1 " " $2]) rege[$1] = 1 }
     END { for (p in da) if (!(p in rege)) { f = proc "/" p "/comm"; c = "?"; getline c < f; close(f); printf "%s%s(%s)", (k++ ? ", " : ""), c, p } }'
 }
@@ -117,8 +150,9 @@ ton_server_neustart() {
 }
 
 heilen() {
-  local wer; wer=$(wer_haengt)
-  notiz "TON steht – es rührt sich nicht: ${wer:-niemand zu erkennen}"
+  local wer an; an=$(anschluss_haengt); wer=$(wer_haengt)
+  notiz "TON steht – geweckt, antwortet nicht: ${an:-kein Anschluss zu erkennen} · Programme ohne Regung: ${wer:-keins}"
+  laeuft zynthian.service && stapel_sichern "$an"
   if laeuft zynthian.service; then               # Mischpult: erst sauber beenden (sichert den Stand), dann Ton-Server, dann wieder an
     notiz "TON steht (Ton-Server wartet, Soundkarte läuft leer) – Ton-Server und Mischpult neu"
     timeout 20 systemctl stop zynthian.service 2>/dev/null
@@ -151,8 +185,8 @@ schleife() {
       [ $((jetzt - ab)) -gt 3600 ] && { n=0; ab=$jetzt; }
       n=$((n + 1))
       if [ "$n" -ge "$HOECHSTENS" ]; then
-        notiz "TON steht immer wieder (${n}× in einer Stunde) – die Ton-Wache greift eine Stunde nicht mehr ein (Soundkarte prüfen)"
-        sleep 3600; n=0
+        notiz "TON steht immer wieder (${n}× in einer Stunde) – die Ton-Wache wartet jetzt $((AUS_S / 60)) min (Soundkarte prüfen)"
+        sleep "$AUS_S"; n=0
       fi
       sleep "$RUHE"
     fi

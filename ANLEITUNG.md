@@ -86,6 +86,19 @@ schließt – **alle anderen Tasten und Regler 2–4 wirken weiter wie auf der l
 SELECT/SNAPSHOT/LAYER und der „Profi-Mischer“ gibt es nicht mehr – die klassische Zynthian-Oberfläche bleibt ausgeblendet,
 „Menü“ öffnet ⋯ Mehr statt des Zynthian-Hauptmenüs.
 
+## Neu in Version 11.88 – der Ton steht nicht mehr sekundenlang
+
+Aus den Dauertests vom 30. und 31. Dezember mit 11.87 (zusammen 14,4 Stunden): 16-mal stand der Ton, vorher 23-mal in 14,5 Stunden.
+11.87 hatte also nur einen Teil behoben.
+
+- **Fehler im Sequencer des Zynthian abgefangen:** Er kann seine eigene Sperre festhalten und wartet dann im Ton-Takt auf sich selbst.
+  ZynSimple merkt das jetzt nach 0,3 Sekunden und löst sie – ohne Neustart. Im Nachbau mit dem echten Sequencer sah der Stillstand genauso
+  aus wie im Protokoll. Ob das am Gerät jedes Mal der Grund war, zeigt der nächste Dauertest: Dort steht dann „TON hing im Sequencer“.
+- **Mischpult manchmal ohne Spuren:** Der Klangteppich konnte seine Spur anlegen, während der Zynthian noch den letzten Stand lud. Das Laden
+  brach dann ab. Eigene Spuren warten jetzt, bis er fertig ist, und Spuren entstehen immer nacheinander.
+- **Ton-Wache:** nennt jetzt den genauen Ton-Anschluss, der hängt (vorher nannte sie einen Unbeteiligten), sieht nach einem Eingriff schon
+  nach 20 Sekunden wieder nach und macht nach vielen Eingriffen nur noch 10 Minuten Pause statt einer Stunde.
+
 ## Neu in Version 11.87 – das Mischpult hält den Ton nicht mehr an
 
 Aus den Dauertests vom 26. und 29. Dezember (zusammen 14,5 Stunden): 23-mal stand der Ton, fast immer in den ersten Sekunden nach dem

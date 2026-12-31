@@ -194,6 +194,13 @@ def einrichten(zyngui, sm):
     except Exception as e:
         log.warning(f"ZynSimple: Sequenzer-Stand nicht geschützt ({e})")
     try:
+        from . import seq_sperre                   # Sperre im Sequencer: hielt sie der Ton-Takt fest, stand der ganze Ton
+        if seq_sperre.starten(sm) is None:
+            log.info("ZynSimple: Sequencer-Sperre: nichts zu schützen (andere Zynthian-Fassung)")
+        seq_sperre.mischer_nacheinander(sm)
+    except Exception as e:
+        log.warning(f"ZynSimple: Sequencer-Sperre nicht geschützt ({e})")
+    try:
         from . import sperre                       # Autoconnect-Sperre: bleibt nach einem Fehler im Umbau nicht mehr liegen
         sperre.schuetzen()
     except Exception as e:

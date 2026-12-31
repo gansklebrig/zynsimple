@@ -71,6 +71,7 @@ jobs:
           python3 tests/gesang_test.py
           python3 tests/gesang_jack_test.py
           python3 tests/tonhelfer_test.py
+          python3 tests/seq_sperre_test.py
           python3 tests/start_test.py
           bash tests/dienst_test.sh
           bash tests/dj_start_test.sh
